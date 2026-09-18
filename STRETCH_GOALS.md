@@ -1,10 +1,10 @@
 # High-Performance Stretch Goals & Capability Roadmap
 
-> **Document Status:** Architectural Feasibility & Extended Capabilities Roadmap (Release 2.2)  
+> **Document Status:** Architectural Feasibility & Extended Capabilities Roadmap (Release 2.3)  
 > **Target Substrate:** IHP 130nm CMOS5L (Tiny Tapeout 6x4 Tile Allocation, 24 Tiles Total)  
 > **Target On-Chip Memory:** 256×64 Single-Port SRAM Macro (4×1 Tile Footprint)  
 > **Companion Processing Unit:** RP2040 / RP2350 Microcontroller running Async Rust (`embassy-rp`) with PIO-assisted DMA  
-> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [docs/reviews/REVIEW-2.md](docs/reviews/REVIEW-2.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
+> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
 
 ---
 
@@ -12,7 +12,7 @@
 
 The Jane Street Protocol Emulator ASIC Competition proposes **Low-Speed USB (1.5 Mbit/s)** and **10Mbit Ethernet (10BASE-T)** as baseline stretch targets. 
 
-In accordance with [docs/reviews/REVIEW-2.md](docs/reviews/REVIEW-2.md), we establish a **disciplined four-phase delivery roadmap** to guarantee that the core architecture achieves tapeout closure ahead of the January 18, 2027 deadline before extending into complex protocols:
+In accordance with [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md), we establish a **disciplined four-phase delivery roadmap** to guarantee that the core architecture achieves tapeout closure ahead of the January 18, 2027 deadline before extending into complex protocols:
 
 ```
 +-----------------------------------------------------------------------------------------------+

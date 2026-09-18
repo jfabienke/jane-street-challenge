@@ -1,9 +1,9 @@
 # SBB-03: Sequencer & Branch Control Logic Engine-Let
 
-> **Document Status:** Technical Architecture Baseline (Release 2.2)  
+> **Document Status:** Technical Architecture Baseline (Release 2.3)  
 > **Assigned Tile Footprint:** 1–2 Tiles (~500 equivalent standard cells)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
-> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-04.md](SBB-04.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [SBB-09.md](SBB-09.md), [docs/reviews/REVIEW-2.md](docs/reviews/REVIEW-2.md)  
+> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-04.md](SBB-04.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [SBB-09.md](SBB-09.md)  
 
 ---
 
@@ -21,26 +21,31 @@
   - **Loop Return (`011`):** Hardware loop return target.
   - **Trap Vector (`100`):** Redirects execution to `CSR_TRAP_VECTOR` ([SBB-07.md](SBB-07.md)).
 
-### 1.2 Execution Priority Rule
+### 1.2 Delay Slot Architectural Rules & Constraints
+1. **Unconditional Execution:** The instruction immediately following any branch or jump (PC + 1) always executes before control transfers to the target.
+2. **Strict Ban on Nested Branches:** **Branches inside branch delay slots are strictly forbidden**. Placing any control-transfer opcode (`BRANCH_REL`, `BRANCH_ABS`, `TRAP`, or loop branch) in a delay slot produces undefined hardware behavior and is flagged as a fatal error at compile time by `proto-c` ([SBB-09.md](SBB-09.md)).
+
+### 1.3 Execution Priority Rule
 If `LOOP_CTRL = 10` (Decrement & Branch) is asserted concurrently with `NEXT_ADDR_SEL`:
 1. **Loop Active (Counter $\ne 0$):** The loop branch takes **strict precedence**; the decremented branch target is loaded.
 2. **Loop Terminal (Counter $= 0$ or `LOOP_CTRL = 00`):** `NEXT_ADDR_SEL` determines the next PC target.
 
-### 1.3 Conditional Flag Evaluator Matrix (~150 standard cells)
+### 1.4 Conditional Flag Evaluator Matrix (~150 standard cells)
 Evaluates 16 single-cycle branch predicates (`COND_CODE[3:0]`):
 - `0000` = Always (Unconditional)
-- `0001` / `0010` = Pin State High / Low (evaluates the specific physical pin configured in `CSR_COND_PIN_SEL`, post-synchronization)
+- `0001` / `0010` = Pin State High / Low (evaluates physical pin selected in `CSR_COND_PIN_SEL`, post-synchronization)
 - `0011` / `0100` = Timer 0 / Timer 1 Reached Terminal Zero
-- `0101` = CRC Valid (LFSR residue matches `CSR_CRC_EXPECT`)
+- `0101` = CRC Valid (LFSR accumulator matches `CSR_CRC_EXPECT_B0..B3`)
 - `0110` / `0111` = TX FIFO Empty / TX FIFO Full
 - `1000` / `1001` = RX FIFO Empty / RX FIFO Full
 - `1010` = Bit-Stuffing Violation Trap (from SBB-02)
-- `1011` = Bus Arbitration Lost (from SBB-04 CAN comparator)
+- `1011` = Bus Arbitration Lost (from SBB-04 latency-matched CAN comparator)
 - `1100` = Hardware Glitch Strobe Triggered
-- `1101` = Autonomous Frame Shift Done (from SBB-01)
-- `1110`..`1111` = Reserved
+- `1101` = TX Frame Shift Done (`TX_FRAME_DONE`, from SBB-01 TX serializer)
+- `1110` = TX Frame Busy (`TX_FRAME_BUSY`, active-high while TX serializer is running; 0 when idle)
+- `1111` = RX Frame Done (`RX_FRAME_DONE`, from SBB-01 RX deserializer)
 
-### 1.4 Zero-Overhead Hardware Loop Subsystem (~150 standard cells)
+### 1.5 Zero-Overhead Hardware Loop Subsystem (~150 standard cells)
 - Eliminates compare-and-branch instructions by maintaining an 8-bit down-counter register.
 - Loaded directly from the microcode immediate field (`IMM_DEST = 00`).
 - Decrements and auto-branches until zero is reached, incurring zero branch penalty bubbles.
@@ -83,4 +88,7 @@ assert property (@(posedge clk) (branch_taken) |-> ##2 (pc == $past(target_addre
 // Priority: Loop decrement branch takes precedence over sequential PC+1 when counter != 0:
 assert property (@(posedge clk) ((loop_ctrl == 2'b10) && (loop_count != 0)) 
                  |-> ##2 (pc == loop_target));
+
+// Delay slot safety: Branch instruction in delay slot raises illegal instruction trap:
+assert property (@(posedge clk) ($past(branch_taken) && (next_addr_sel != 3'b000)) |-> illegal_insn_trap);
 ```

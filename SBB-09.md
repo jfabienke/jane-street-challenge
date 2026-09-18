@@ -1,8 +1,8 @@
 # SBB-09: Rust DSL Compiler & Code Generator Architecture
 
-> **Document Status:** Technical Architecture Baseline (Release 2.2)  
+> **Document Status:** Technical Architecture Baseline (Release 2.3)  
 > **Assigned Scope:** Software Toolchain, Optimizing Compiler & Code Generator  
-> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-03.md](SBB-03.md), [SBB-05.md](SBB-05.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [docs/reviews/REVIEW-2.md](docs/reviews/REVIEW-2.md)  
+> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-03.md](SBB-03.md), [SBB-04.md](SBB-04.md), [SBB-05.md](SBB-05.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
 > **Architectural Inspirations:** **P4-16** (Parser FSM, match-action filtering), **LLVM** (DFA resource packetizer, TableGen declarative ISA), **MLIR** (Progressive dialect lowering), **Rustc** (Affine typestate checking, rich `miette` diagnostics).  
 
 ---
@@ -11,7 +11,7 @@
 
 `SBB-09` defines the internal architecture of the `proto-c` compiler toolchain. It compiles high-level, declarative protocol specifications into:
 1. **64-Bit Horizontal Microcode Binaries:** Packaged for on-chip single-port $256 \times 64$ SRAM execution in silicon ([SBB-08](SBB-08.md)).
-2. **Static CSR Initialization Tables:** 32-entry register maps configured by the companion MCU bootloader before core release ([SBB-07](SBB-07.md)).
+2. **Static CSR Initialization Tables:** 128-entry byte-addressed register maps (`0x00`–`0x7F`) configured by the companion MCU bootloader before core release ([SBB-07](SBB-07.md)).
 3. **Embassy Companion MCU Crates:** Emitting `#[repr(C)]` zero-copy packet codecs and asynchronous DMA flow-control handlers for the RP2040/RP2350 DPU.
 4. **Automated Verification Fixtures:** Emitting cycle-accurate JSON golden test vectors, SystemVerilog testbenches, and Cocotb test suites.
 
@@ -32,7 +32,7 @@ To preserve domain-specific semantic intent, `proto-c` lowers protocol specifica
 │ 1. ProtocolDialect (High-Level Semantic Representation)                     │
 │    - P4-style packet parser FSM (`extract`, `select`, `transition`).        │
 │    - Match-action line-rate filtering (e.g. 16-bit HFT symbol hash match).  │
-│    - Shifting strategy selection: Autonomous Hardware vs. Microcode Paced.  │
+│    - Shifting strategy selection: Dual Autonomous Shifters vs. Paced.       │
 │    - Typestate safety pass: statically prevents bus contention & empty load.│
 └─────────────────────────────────────────────────────────────────────────────┘
                │
@@ -50,8 +50,9 @@ To preserve domain-specific semantic intent, `proto-c` lowers protocol specifica
 │    - Horizontal VLIW instruction bundling across 7 parallel engine-lets.    │
 │    - DFA resource tracker: enforces engine-let exclusivity per cycle.       │
 │    - Branch Delay Slot Scheduler: fills 1-cycle delay slots productively.   │
+│    - Delay Slot Safety Check: strictly forbids branches inside delay slots. │
 │    - Immediate Allocator: maps literals into IMM[7:0] and IMM_DEST[1:0].    │
-│    - CSR Static Allocator: generates 32-register bootloader init image.     │
+│    - CSR Static Allocator: generates 128-byte bootloader initialization map.│
 └─────────────────────────────────────────────────────────────────────────────┘
                │
        ┌───────┴─────────────────────────────┬─────────────────────────────┐
@@ -70,12 +71,12 @@ Given the target reference clock $f_{\text{clk}}$ (e.g. 48.0 MHz for USB, 40.0/6
 1. The compiler calculates the integer reload $N$ and 8-bit fractional step $F$:
    $$N = \left\lfloor \frac{f_{\text{clk}}}{B} \right\rfloor$$
    $$F = \text{round}\left( 256 \times \left( \frac{f_{\text{clk}}}{B} - N \right) \right)$$
-2. **Integer Division ($F = 0$):** Exactly divisible rates require no phase stretching. The compiler emits:
-   `CSR_TIMER0_RELOAD = N`, `CSR_FRACTIONAL_ACC = 0`.
+2. **Integer Division ($F = 0$):** Exactly divisible rates require no phase stretching:
+   `CSR_TIMER0_RELOAD_LO/HI = N`, `CSR_TIMER0_FRAC = 0`.
 3. **Fractional Division ($F > 0$):** For non-integer baud rates, `SBB-05` supplements the 16-bit integer down-counter with the 8-bit accumulator:
    $$\text{Average Bit Period } T = N + \frac{F}{256} \text{ clock cycles}$$
    $$\text{Synthesized Baud Rate } f_{\text{baud}} = \frac{f_{\text{clk}}}{N + F/256}$$
-   - On every Timer 0 expiration, accumulator adds $F$. On overflow ($\ge 256$), the down-counter reload value is stretched by $+1$ cycle ($N + 1$).
+   - On every Timer 0 expiration, accumulator adds $F$. On overflow ($\ge 256$), the down-counter reload value is incremented by $+1$ cycle ($N + 1$).
    - Phase jitter is strictly bounded to $\pm 1$ clock cycle ($1/N$ relative error), with zero cumulative drift over arbitrary transmission lengths.
 
 | Target Protocol | $f_{\text{clk}}$ | Baud Rate $B$ | Integer $N$ | Fractional $F$ | Residual Error | Jitter Bound |
@@ -90,28 +91,27 @@ Given the target reference clock $f_{\text{clk}}$ (e.g. 48.0 MHz for USB, 40.0/6
 
 ---
 
-### 3.2 Shifting Strategy Selection: Autonomous vs. Microcode-Paced
-To enable true full-duplex operation (such as concurrent UART TX/RX or SPI slave transactions at up to 25 MHz), `proto-c` partitions serialization into two operational modes:
+### 3.2 Shifting Strategy Selection: Dual Autonomous vs. Microcode-Paced
+To enable true full-duplex operation, `proto-c` partitions serialization into two decoupled paths:
 
-1. **Autonomous Hardware Shifting (`SHIFT_CLK_SEL`):**
-   - Emitted for continuous streaming protocols (UART, SPI, USB, 10BASE-T).
-   - Configures `CSR_SHIFT_CTRL.SHIFT_CLK_SEL` to Timer 0, Timer 1, or external pin edge (`PIN_CH0_CLK` / `PIN_CH1_CLK`).
-   - The sequencer asserts `SHIFT_LOAD` and `SHIFT_START`, then continues executing microcode in parallel. The SBB-01 shift register shifts autonomously on each hardware clock edge.
-   - The microcode sequencer is completely free to monitor incoming RX samples, push completed words to the RX FIFO, or service host DMA requests without stalling the pipeline.
+1. **Autonomous Dual Hardware Shifting:**
+   - **TX Serializer:** Clocked autonomously by Timer 0 (`CSR_TX_SHIFTER_CTRL = 01`) or external pin clock (`11`). Shifter executes $N$ bits (`CSR_TX_FRAME_LEN`) while microcode monitors `TX_FRAME_BUSY`.
+   - **RX Deserializer:** Clocked autonomously by Timer 1 (`CSR_RX_SHIFTER_CTRL = 10`) or external pin clock (`11`). When armed, the hardware start-edge detector automatically triggers Timer 1 with an initial half-bit delay $T_{1/2} = \lfloor N/2 \rfloor$, sampling all incoming data bits at mid-bit with zero phase dependence on the TX clock.
+   - Microcode is completely unblocked during frame shifting, only handling FIFO transfers and frame status monitoring.
 2. **Microcode-Paced Bit-Banging (`PACE_WAIT`):**
    - Emitted for protocols requiring cycle-exact bit-level mutation (e.g. 20 ns glitch pulse injection, 1-Wire open-drain handshakes, or JTAG state-walking).
    - The sequencer gates instruction dispatch using `PACE_WAIT = 1`, halting the PC until Timer 0 or Timer 1 expires.
 
 ---
 
-### 3.3 Branch Delay Slot Scheduler
+### 3.3 Branch Delay Slot Scheduler & Safety Enforcement
 Because synchronous SRAM requires a 1-cycle access latency, `SBB-03` executes a 1-cycle branch delay slot on all control transfer instructions (`BRANCH_ABS`, `BRANCH_REL`, `TRAP`, and loop branches). The instruction immediately following a branch is **always executed**.
 
 The `VLIWMicrocodeDialect` scheduler performs an automated delay-slot filling pass:
 1. **Candidate Selection:** Scans candidate instructions within the preceding basic block that do not have data hazards with the branch condition.
 2. **Productive Relocation:** Safe operations (such as `TIMER_START`, `SHIFT_LOAD`, FIFO push/pop, pin drive updates, or CSR strobes) are relocated into the delay slot.
 3. **Execution Priority Adherence:** In `SBB-03`, `LOOP_CTRL` takes absolute precedence over `NEXT_ADDR_SEL`. The compiler ensures no conflicting branch instructions are placed in the delay slot of an active hardware loop.
-4. **Target Address Resolution:** Branch target addresses are resolved as absolute PC values mapped into `IMM[7:0]` (`NEXT_ADDR_SEL = BRANCH_ABS`) or relative offsets (`BRANCH_REL`).
+4. **Strict Ban on Delay Slot Branches:** Placing any branch, jump, trap, or loop-branch instruction within a delay slot generates a fatal compile-time error.
 5. **Zero-Overhead NOP Insertion:** If no productive, independent operation is available, an explicit 64-bit `NOP` (all zeros) is emitted.
 
 ---
@@ -119,7 +119,7 @@ The `VLIWMicrocodeDialect` scheduler performs an automated delay-slot filling pa
 ### 3.4 DFA-Based VLIW Packetizer
 A Deterministic Finite Automaton (DFA) models hardware resource availability across all seven engine-lets to pack parallel operations into a single 64-bit microcode word ([SBB-08](SBB-08.md)):
 - **Exclusivity Enforcement:** Enforces single-use rules per cycle:
-  - $\le 1$ Shift register command (`SHIFT_LOAD`, `SHIFT_EN`, `SHIFT_START`).
+  - $\le 1$ Shift register command (`SHIFT_LOAD`, `SHIFT_EN`).
   - $\le 1$ Sequencer control transfer (`NEXT_ADDR_SEL`, `LOOP_CTRL`).
   - $\le 1$ Pin direction and drive update (`PIN_OE_EN`, `PIN_OUT_VAL`).
   - $\le 1$ Timer action (`TIMER_START`, `PACE_WAIT`).
@@ -135,14 +135,14 @@ The compiler handles runtime literals and static hardware configurations through
 
 1. **Microcode Immediate Channel (`IMM[7:0]` & `IMM_DEST[1:0]`):**
    - Bits `[63:56]` carry an 8-bit literal operand.
-   - Bits `[55:54]` dynamically steer the literal to the appropriate internal destination:
-     - `00`: `BRANCH_ABS` (Absolute jump target PC, `0x00`–`0xFF`).
-     - `01`: `TIMER0_RELOAD` (Bit-rate down-counter reload value).
-     - `10`: `LOOP_COUNT` (Hardware loop counter reload value, `1`–`256`).
-     - `11`: `CSR_DATA` (Paired with `CSR_STROBE` [bit 7] and `CSR_ADDR[4:0]` [bits 6:2] for single-cycle runtime CSR mutation).
+   - Bits `[55:54]` dynamically steer the literal to the appropriate internal destination (strictly adhering to [SBB-08](SBB-08.md)):
+     - `00`: `LOOP_COUNT` (Hardware loop counter reload value, $1\dots 256$).
+     - `01`: `TIMER0_RELOAD` (Timer 0 reload value low byte).
+     - `10`: `BRANCH_ABS` (Absolute jump target PC, `0x00`–`0xFF`).
+     - `11`: `CSR_DATA` (Paired with `CSR_STROBE` [bit 7] and `CSR_ADDR[6:0]` [bits 6:0] across the 128-byte CSR space).
 2. **Static CSR Initialization Generator:**
    - Static parameters (pin crossbar mappings `CSR_CHx_OUT_SRC` and `CSR_CHx_OE_SRC`, bit-stuff thresholds, CRC polynomials and seeds, glitch widths, and synchronizer depths) are extracted during lowering.
-   - Generates a static 32-entry configuration table (`csr_init_table[32]`).
+   - Generates a flat 128-entry configuration table (`csr_init_table[128]`).
    - The companion MCU bootloader streams this table over the host bus while holding `CSR_CORE_CTRL.run = 0`, completing hardware initialization before the ASIC microcode core begins execution.
 
 ---
@@ -184,4 +184,4 @@ pub fn verify_pin_allocation(pins: &[PinChannel<BusOutputActive>]) {
 ### Static Compiler Checks:
 1. **Drive Contention Prevention:** Emitting an active output drive (`PIN_OE_EN = 1`) on a pin mapped to an external clock or active input causes a static compile-time error.
 2. **FIFO Hazard Prevention:** Pushing to an unvalidated RX FIFO or popping an empty TX FIFO without a guard condition generates a compile-time warning or automated guard insertion.
-3. **Delay Slot Branch Ban:** Placing a branch instruction inside the delay slot of another branch is detected as a fatal compiler error, preventing hardware sequencer undefined behavior.
+3. **Delay Slot Branch Ban:** Placing any branch instruction inside the delay slot of another branch is detected as a fatal compile-time error.

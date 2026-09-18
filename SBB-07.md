@@ -1,9 +1,9 @@
 # SBB-07: DPU Bridge, Host Interface & CSR Subsystem
 
-> **Document Status:** Technical Architecture Baseline (Release 2.2)  
+> **Document Status:** Technical Architecture Baseline (Release 2.3)  
 > **Assigned Tile Footprint:** 1–2 Tiles (~680 equivalent standard cells)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
-> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-04.md](SBB-04.md), [SBB-06.md](SBB-06.md), [SBB-08.md](SBB-08.md), [docs/reviews/REVIEW-2.md](docs/reviews/REVIEW-2.md)  
+> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-04.md](SBB-04.md), [SBB-05.md](SBB-05.md), [SBB-06.md](SBB-06.md), [SBB-08.md](SBB-08.md)  
 
 ---
 
@@ -13,15 +13,15 @@
 
 ### Core Functional Responsibilities:
 1. **Collision-Free Host Bus Protocol:** A framed 6-bit nibble protocol over `ui_in[5:0]` and `uo_out[5:0]` with dedicated control lines (`HOST_STROBE`, `HOST_CMD_DATA_N`, `HOST_DREQ`, `IRQ_LINE`).
-2. **On-Chip SRAM Bootloader (Halt Mode):** Loads 256×64 microcode words into the SRAM macro while the core is halted (`CSR_CORE_CTRL.run = 0`), avoiding reset-state circuit violations.
-3. **Comprehensive 32-Register CSR Map:** Memory-mapped registers (`0x00`–`0x1F`) configuring crossbar routing, shifter clock sources, programmable Galois CRC polynomials, 32-bit expected residues, and stuffer parameters.
-4. **RP2040 PIO-Assisted DMA Flow Control:** Dedicated hardware flow control line `uo_out[6]` (`HOST_DREQ`) sampled by an RP2040 PIO state machine to pace DMA descriptor rings without CPU polling.
+2. **On-Chip SRAM Bootloader (Halt Mode):** Loads 256×64 microcode words into the SRAM macro while the core is halted (`CSR_CORE_CTRL.run = 0`), guaranteeing clean startup without reset contention.
+3. **Full 128-Register Byte-Addressed CSR Map:** Flat byte-addressed memory-mapped registers (`0x00`–`0x7F`) eliminating banking hacks and providing dedicated single-byte addresses for all configuration fields.
+4. **RP2040 PIO-Assisted DMA Handshake:** Dedicated hardware flow control line `uo_out[6]` (`HOST_DREQ`) whose direction and watermark semantics are explicitly controlled via `CSR_DMA_CTRL`.
 
 ---
 
-## 2. Tiny Tapeout Pinout & Formal Host Bus Protocol
+## 2. Tiny Tapeout Pinout & Host Bus Protocol
 
-To completely resolve pin multiplexing collisions ([docs/reviews/REVIEW-2.md](docs/reviews/REVIEW-2.md) §REV2-05), `SBB-07` partitions the 24 pad-ring pins as follows:
+`SBB-07` partitions the 24 pad-ring pins into collision-free functional channels:
 
 ```
 +-------------------------------------------------------------------------------+
@@ -31,82 +31,131 @@ To completely resolve pin multiplexing collisions ([docs/reviews/REVIEW-2.md](do
 |  +---------------------------------------+         +-----------------------+  |
 |  | HOST_STROBE (Transaction Strobe)      | ======> | ui_in[7]              |  |
 |  | HOST_CMD_DATA_N (1=Addr/Cmd, 0=Data)  | ======> | ui_in[6]              |  |
-|  | HOST_PAYLOAD[5:0] (Nibble Channel)    | ======> | ui_in[5:0]            |  |
+|  | HOST_PAYLOAD[5:0] (Ingress Nibble)    | ======> | ui_in[5:0]            |  |
 |  | IRQ_LINE (Edge Interrupt for Embassy) | <====== | uo_out[7]             |  |
 |  | HOST_DREQ (Dedicated DMA Flow Ready) | <====== | uo_out[6]             |  |
-|  | ASIC_DATA_OUT[5:0] (Read Data Stream) | <====== | uo_out[5:0]           |  |
-|  | Host Reference Clock (40/48/50 MHz)   | ======> | clk                   |  |
+|  | ASIC_DATA_OUT[5:0] (Egress Nibble)    | <====== | uo_out[5:0]           |  |
+|  | Host Reference Clock (40/48/50/60 MHz)| ======> | clk                   |  |
 |  | Active-Low Hardware Reset             | ======> | rst_n                 |  |
 |  +---------------------------------------+         +-----------------------+  |
 +-------------------------------------------------------------------------------+
 ```
 
-### 2.1 Nibble-Serial Transaction Framing:
-All transfers across the 6-bit data channel (`HOST_PAYLOAD[5:0]` and `ASIC_DATA_OUT[5:0]`) are formatted as 4-bit nibbles:
-- `PAYLOAD[3:0]`: Carries the 4-bit data nibble.
-- `PAYLOAD[5:4]`: Carries the nibble index tag: `00` = Low Nibble [3:0], `01` = High Nibble [7:4].
+### 2.1 Nibble-Serial Transaction Framing
+All data transfers across the 6-bit ingress/egress channels (`HOST_PAYLOAD[5:0]` and `ASIC_DATA_OUT[5:0]`) use tagged 4-bit nibbles:
+- `PAYLOAD[3:0]`: 4-bit data nibble.
+- `PAYLOAD[5:4]`: Nibble index tag: `00` = Low Nibble [3:0], `01` = High Nibble [7:4].
 - **Byte Transfer (2 Beats):**
   - Beat 1: Low nibble [3:0] with tag `00`.
   - Beat 2: High nibble [7:4] with tag `01`.
-- **32-Bit Word Transfer (8 Beats):** Transferred sequentially as 4 byte transactions, advancing the FIFO upon the 8th beat.
 
-### 2.2 RP2040 PIO DMA Pacing (`HOST_DREQ`):
-- `uo_out[6]` is a **dedicated flow-control line (`HOST_DREQ`)**, completely separated from data bits `uo_out[5:0]`.
-- For TX: `HOST_DREQ = 1` indicates the TX FIFO is not full.
-- For RX: `HOST_DREQ = 1` indicates the RX FIFO has valid data.
-- The RP2040 PIO state machine samples `HOST_DREQ` and asserts internal DMA pacing strobes with zero CPU cycles.
+### 2.2 Host Command Header Format (`HOST_CMD_DATA_N = 1`)
+When `HOST_CMD_DATA_N = 1`, the first byte transferred defines the operation:
+- `ui_in[5]`: `RNW` (`0` = Host Write to ASIC, `1` = Host Read from ASIC).
+- `ui_in[4:0]`: Command Type:
+  - `00000`: CSR Register Access (`TARGET = CSR_ADDR[6:0]` transferred in beat 2).
+  - `00001`: SRAM Microcode Access (`TARGET = PC[7:0]` transferred in beat 2).
+  - `00010`: TX FIFO Stream Burst (Host Write only).
+  - `00011`: RX FIFO Stream Burst (Host Read only).
+
+### 2.3 Host Read Path & FIFO Advancement
+1. **Initiating a Read:** Host asserts `HOST_CMD_DATA_N = 1` with `RNW = 1` and selects CSR address or RX FIFO.
+2. **Data Streaming:** Host strobes `ui_in[7]` (`HOST_STROBE`) with `HOST_CMD_DATA_N = 0`. On each strobe, the ASIC presents the corresponding tagged nibble on `uo_out[5:0]`.
+3. **Automatic FIFO Advancement:** When streaming 32-bit words from the RX FIFO (8 nibble beats total), the RX FIFO read pointer advances automatically upon completion of the 8th beat (high nibble of byte 3).
+
+### 2.4 DMA Flow Control & `HOST_DREQ` Semantics
+`uo_out[6]` is a **dedicated flow-control line (`HOST_DREQ`)** sampled by the companion MCU PIO state machine. Its semantics are governed strictly by `CSR_DMA_CTRL` (`0x02`):
+- **`CSR_DMA_CTRL.DMA_DIR = 0` (Host-to-ASIC / TX Streaming):**
+  - `HOST_DREQ` asserts high when the TX FIFO has available space (`!TX_FIFO_FULL` or below programmed watermark).
+  - PIO streams words into `ui_in[5:0]` until `HOST_DREQ` deasserts.
+- **`CSR_DMA_CTRL.DMA_DIR = 1` (ASIC-to-Host / RX Streaming):**
+  - `HOST_DREQ` asserts high when the RX FIFO contains received data (`!RX_FIFO_EMPTY` or at/above programmed watermark).
+  - PIO clocks out data from `uo_out[5:0]` until `HOST_DREQ` deasserts.
 
 ---
 
 ## 3. Microcode Bootloader Protocol (Halt Mode)
 
-Bootloading operates cleanly within standard reset semantics:
-1. **Power-On Reset:** System reset is asserted (`rst_n = 0`), resetting all registers.
-2. **Release Reset into Halt Mode:** `rst_n` transitions to `1`. The core boots with `CSR_CORE_CTRL.run = 0` (Execution Halted, PC = 0).
+Bootloading operates cleanly within standard reset semantics without requiring non-standard reset-hold tricks:
+1. **Power-On Reset:** System reset is asserted (`rst_n = 0`), resetting all sequential logic.
+2. **Release Reset into Halt Mode:** `rst_n` transitions to `1`. The core enters Halt Mode (`CSR_CORE_CTRL.run = 0`, PC = 0).
 3. **SRAM Loading:**
-   - Host presents microcode write command: `HOST_CMD_DATA_N = 1, PAYLOAD = {WRITE_SRAM, TARGET_PC[7:0]}` (2 beats).
+   - Host presents SRAM write command: `HOST_CMD_DATA_N = 1, RNW = 0, TYPE = 00001`, followed by `TARGET_PC[7:0]`.
    - Host streams 16 nibble beats (8 bytes / 64 bits total) into `ui_in[5:0]`.
    - `SBB-07` asserts SRAM macro write enable (`WE = 1`), latching the 64-bit word into the `256x64` macro.
-4. **Execution Start:** When loading completes, the host writes `1` to `CSR_CORE_CTRL.run`, releasing the sequencer to execute from PC = 0.
+4. **CSR Initialization:** Host writes initial static configuration table (`0x00`–`0x7F`) into CSR space.
+5. **Execution Start:** When loading completes, the host writes `1` to `CSR_CORE_CTRL.run`, releasing the sequencer to begin autonomous execution from PC = 0.
 
 ---
 
-## 4. Enumerated 32-Register CSR Memory Map
+## 4. Flat 128-Register Byte-Addressed CSR Memory Map (`0x00`–`0x7F`)
+
+The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a dedicated, non-banked byte address to every configuration register:
 
 | Address | Register Name | Access | Width | Description & Bitfield Assignments |
 |---|---|---|---|---|
-| `0x00` | `CSR_CORE_CTRL` | R/W | 8 bits | `[0]`: Core Run (`1`=Execute, `0`=Halt), `[1]`: Single-Step, `[2]`: Debug Halt. |
-| `0x01` | `CSR_TIMER0_RELOAD_LO` | R/W | 8 bits | Timer 0 integer reload low byte [7:0] ($N$). |
-| `0x02` | `CSR_TIMER0_RELOAD_HI` | R/W | 8 bits | Timer 0 integer reload high byte [15:8]. |
-| `0x03` | `CSR_TIMER1_RELOAD_LO` | R/W | 8 bits | Timer 1 (timeout) reload low byte [7:0]. |
-| `0x04` | `CSR_TIMER1_RELOAD_HI` | R/W | 8 bits | Timer 1 (timeout) reload high byte [15:8]. |
-| `0x05` | `CSR_PRESCALER_DIV` | R/W | 8 bits | Clock divider: `/1, /2, /4, /8, /16, /32, /64, /128`. |
-| `0x06` | `CSR_FRACTIONAL_ACC`| R/W | 8 bits | Additive Fractional-N baud step ($F$). Period = $N + F/256$. |
-| `0x07` | `CSR_SHIFTER_CONFIG`| R/W | 8 bits | `[1:0]`: `SHIFT_CLK_SEL` (`00`=Microcode, `01`=Timer0, `10`=Timer1, `11`=External Pin). |
-| `0x08` | `CSR_CRC_CONFIG` | R/W | 8 bits | `[4:0]`: CRC width (1 to 32 bits), `[5]`: Reflect-In, `[6]`: Reflect-Out, `[7]`: Invert. |
-| `0x09` | `CSR_CRC_POLY_B0` | R/W | 8 bits | Programmable Galois CRC polynomial bits [7:0]. |
-| `0x0A` | `CSR_CRC_POLY_B1..B3`| R/W | 24 bits| Banked writes to CRC polynomial bits [31:8]. |
-| `0x0B` | `CSR_CRC_EXPECT_B0..B3`| R/W | 32 bits| Banked writes to expected 32-bit residue (e.g. `0x800D`, `0xC704DD7B`). |
-| `0x0C` | `CSR_CRC_SEED_B0..B3` | R/W | 32 bits| Banked writes to initial 32-bit CRC seed value. |
-| `0x0D` | `CSR_STUFFER_CONFIG`| R/W | 8 bits | `[3:0]`: Run-length threshold (1–15 bits), `[4]`: Stuff polarity. |
-| `0x0E` | `CSR_LINE_MOD_CONFIG`| R/W | 8 bits | `[1:0]`: Modulation (`00`=NRZ, `01`=NRZI, `10`=Manchester), `[2]`: Manchester polarity (`0`=IEEE 802.3, `1`=Inverted). |
-| `0x0F` | `CSR_CH0_OUT_SRC` | R/W | 8 bits | Channel 0 output source: `0`=Literal, `1`=Shifter, `2`=LineCoder, `3`=TimerStrobe, `4`=Glitch. |
-| `0x10` | `CSR_CH1_OUT_SRC` | R/W | 8 bits | Channel 1 (Clock) output source. |
-| `0x11` | `CSR_CH2_OUT_SRC` | R/W | 8 bits | Channel 2 (Chip Select / Control) output source. |
-| `0x12` | `CSR_CH3_OUT_SRC` | R/W | 8 bits | Channel 3 (Auxiliary / Glitch) output source. |
-| `0x13` | `CSR_IO_CROSSBAR_MAP`| R/W | 8 bits | Maps logical channels [3:0] to physical `uio[7:0]` pins. |
-| `0x14` | `CSR_PIN_INPUT_SEL` | R/W | 8 bits | `[2:0]`: `DESER_IN_PIN` (shifter input), `[5:3]`: `COND_PIN_SEL` (branch condition pin). |
-| `0x15` | `CSR_IO_GLITCH_SYNC`| R/W | 8 bits | `[1:0]`: Glitch filter depth (0, 2, 4, 8 cycles), `[2]`: Synchronizer stages (2 or 3). |
-| `0x16` | `CSR_TX_WATERMARK` | R/W | 8 bits | TX FIFO DREQ trigger threshold (0 or 1 words). |
-| `0x17` | `CSR_RX_WATERMARK` | R/W | 8 bits | RX FIFO DREQ trigger threshold (1 or 2 words). |
-| `0x18` | `CSR_IRQ_MASK` | R/W | 8 bits | `[0]`: TX Empty, `[1]`: RX Full, `[2]`: Frame Complete, `[3]`: Error/Stuff Trap. |
-| `0x19` | `CSR_IRQ_STATUS` | R/Clr | 8 bits | Latched interrupt status flags (write 1 to clear). |
-| `0x1A` | `CSR_HFT_HASH_LO/HI`| R/W | 16 bits| HFT symbol hash match ID. |
-| `0x1B` | `CSR_TIMESTAMP_B0..B3`| RO | 32 bits| Banked read of captured 32-bit hardware timestamp. |
-| `0x1C` | `CSR_GLITCH_WIDTH` | R/W | 8 bits | Glitch pulse width in clock cycles (1 to 255 cycles). |
-| `0x1D` | `CSR_GLITCH_TRIGGER`| R/W | 8 bits | Protocol state index arming the glitch strobe. |
-| `0x1E` | `CSR_TRAP_VECTOR` | R/W | 8 bits | Program Counter address loaded upon exception trap. |
-| `0x1F` | `CSR_CHIP_ID_REV` | RO | 8 bits | Silicon ID signature: reads `0x51` (Protocol Emulator v2.2). |
+| `0x00` | `CSR_CORE_CTRL` | R/W | 8 bits | `[0]`: Core Run (`1`=Execute, `0`=Halt), `[1]`: Single-Step, `[2]`: Core Reset. |
+| `0x01` | `CSR_CORE_STATUS` | RO | 8 bits | `[0]`: Halted, `[1]`: Trapped, `[2]`: Error, `[7:3]`: Active microcode status. |
+| `0x02` | `CSR_DMA_CTRL` | R/W | 8 bits | `[0]`: DMA Enable, `[1]`: Direction (`0`=TX/Host-to-ASIC, `1`=RX/ASIC-to-Host), `[3:2]`: Watermark. |
+| `0x03` | `CSR_DMA_STATUS` | RO | 8 bits | `[1:0]`: TX FIFO occupancy, `[3:2]`: RX FIFO occupancy, `[4]`: Overrun, `[5]`: Underrun. |
+| `0x04` | `CSR_IRQ_MASK` | R/W | 8 bits | Interrupt enables: `[0]`: TX Empty, `[1]`: RX Ready, `[2]`: Frame Done, `[3]`: Error/Stuff Trap. |
+| `0x05` | `CSR_IRQ_STATUS` | R/Clr | 8 bits | Latched interrupt status flags (write 1 to clear). |
+| `0x06` | `CSR_TRAP_VECTOR` | R/W | 8 bits | Program Counter address loaded upon exception trap. |
+| `0x07` | `CSR_COND_PIN_SEL` | R/W | 8 bits | `[2:0]`: Physical pin index evaluated by `COND_CODE = Pin High / Pin Low`. |
+| `0x08` | `CSR_TIMER0_RELOAD_LO` | R/W | 8 bits | Timer 0 (TX baud pacer) integer reload low byte [7:0] ($N$). |
+| `0x09` | `CSR_TIMER0_RELOAD_HI` | R/W | 8 bits | Timer 0 integer reload high byte [15:8]. |
+| `0x0A` | `CSR_TIMER0_FRAC` | R/W | 8 bits | Timer 0 additive Fractional-N accumulator step ($F$). Period = $N + F/256$. |
+| `0x0B` | `CSR_TIMER1_RELOAD_LO` | R/W | 8 bits | Timer 1 (RX bit clock / watchdog) reload low byte [7:0]. |
+| `0x0C` | `CSR_TIMER1_RELOAD_HI` | R/W | 8 bits | Timer 1 reload high byte [15:8]. |
+| `0x0D` | `CSR_TIMER1_FRAC` | R/W | 8 bits | Timer 1 Fractional-N step ($F$). |
+| `0x0E` | `CSR_TIMER_SAMPLE_PT` | R/W | 8 bits | Timer 0 count threshold asserting `TIMER0_SAMPLE_STROBE` (CAN arb sample point). |
+| `0x0F` | `CSR_PRESCALER_DIV` | R/W | 8 bits | Reference clock prescaler divider: `/1, /2, /4, /8, /16, /32, /64, /128`. |
+| `0x10` | `CSR_TX_SHIFTER_CTRL` | R/W | 8 bits | `[1:0]`: Clock Sel (`00`=Microcode, `01`=Timer0, `10`=Timer1, `11`=Ext Pin), `[2]`: Dir, `[3]`: Bit-Rev. |
+| `0x11` | `CSR_TX_FRAME_LEN` | R/W | 8 bits | `[4:0]`: Programmed TX bit count ($1\dots 32$ bits; e.g. 10 for UART 8N1). |
+| `0x12` | `CSR_RX_SHIFTER_CTRL` | R/W | 8 bits | `[1:0]`: Clock Sel (`00`=Microcode, `01`=Timer0, `10`=Timer1, `11`=Ext Pin), `[3]`: Auto-Arm on Edge. |
+| `0x13` | `CSR_RX_FRAME_LEN` | R/W | 8 bits | `[4:0]`: Programmed RX bit count ($1\dots 32$ bits). |
+| `0x14` | `CSR_SHIFT_CLK_PIN` | R/W | 8 bits | `[2:0]`: External shift clock pin from `uio[7:0]`, `[3]`: Active Edge (`0`=Rising, `1`=Falling). |
+| `0x15` | `CSR_DESER_IN_PIN` | R/W | 8 bits | `[2:0]`: Physical pin from `uio[7:0]` routing serial data into RX deserializer. |
+| `0x18` | `CSR_LINE_MOD_CONFIG` | R/W | 8 bits | `[1:0]`: Modulation (`00`=NRZ, `01`=NRZI, `10`=Manchester), `[2]`: Polarity (`0`=IEEE, `1`=Inv). |
+| `0x19` | `CSR_STUFFER_CONFIG` | R/W | 8 bits | `[3:0]`: Run-length threshold (1–15 bits), `[4]`: Stuff enable, `[5]`: Invert polarity. |
+| `0x20` | `CSR_CRC_CONFIG` | R/W | 8 bits | `[1:0]`: Width (`00`=5b, `01`=15/16b, `10`=17/21b, `11`=32b), `[2]`: Ref-In, `[3]`: Ref-Out. |
+| `0x21` | `CSR_CRC_POLY_B0` | R/W | 8 bits | CRC generator polynomial bits [7:0]. |
+| `0x22` | `CSR_CRC_POLY_B1` | R/W | 8 bits | CRC generator polynomial bits [15:8]. |
+| `0x23` | `CSR_CRC_POLY_B2` | R/W | 8 bits | CRC generator polynomial bits [23:16]. |
+| `0x24` | `CSR_CRC_POLY_B3` | R/W | 8 bits | CRC generator polynomial bits [31:24]. |
+| `0x25` | `CSR_CRC_SEED_B0` | R/W | 8 bits | CRC initial seed bits [7:0]. |
+| `0x26` | `CSR_CRC_SEED_B1` | R/W | 8 bits | CRC initial seed bits [15:8]. |
+| `0x27` | `CSR_CRC_SEED_B2` | R/W | 8 bits | CRC initial seed bits [23:16]. |
+| `0x28` | `CSR_CRC_SEED_B3` | R/W | 8 bits | CRC initial seed bits [31:24]. |
+| `0x29` | `CSR_CRC_EXPECT_B0` | R/W | 8 bits | CRC expected residue bits [7:0]. |
+| `0x2A` | `CSR_CRC_EXPECT_B1` | R/W | 8 bits | CRC expected residue bits [15:8]. |
+| `0x2B` | `CSR_CRC_EXPECT_B2` | R/W | 8 bits | CRC expected residue bits [23:16]. |
+| `0x2C` | `CSR_CRC_EXPECT_B3` | R/W | 8 bits | CRC expected residue bits [31:24]. |
+| `0x30` | `CSR_CH0_OUT_SRC` | R/W | 8 bits | `[2:0]`: 0=Literal, 1=TX Shift, 2=LineCoder, 3=TimerStrobe, 4=Glitch. |
+| `0x31` | `CSR_CH0_OE_SRC` | R/W | 8 bits | `[1:0]`: 0=Literal, 1=Fixed Input, 2=TX Frame Active, 3=Open-Drain Active-Low. |
+| `0x32` | `CSR_CH1_OUT_SRC` | R/W | 8 bits | Channel 1 (Clock / SCL / SCK) output source. |
+| `0x33` | `CSR_CH1_OE_SRC` | R/W | 8 bits | Channel 1 output enable source. |
+| `0x34` | `CSR_CH2_OUT_SRC` | R/W | 8 bits | Channel 2 (Chip Select / Control) output source. |
+| `0x35` | `CSR_CH2_OE_SRC` | R/W | 8 bits | Channel 2 output enable source. |
+| `0x36` | `CSR_CH3_OUT_SRC` | R/W | 8 bits | Channel 3 (Auxiliary / Glitch) output source. |
+| `0x37` | `CSR_CH3_OE_SRC` | R/W | 8 bits | Channel 3 output enable source. |
+| `0x38` | `CSR_IO_CROSSBAR_CH0` | R/W | 8 bits | `[2:0]`: Physical pin in `uio[7:0]` assigned to Logical Channel 0. |
+| `0x39` | `CSR_IO_CROSSBAR_CH1` | R/W | 8 bits | `[2:0]`: Physical pin in `uio[7:0]` assigned to Logical Channel 1. |
+| `0x3A` | `CSR_IO_CROSSBAR_CH2` | R/W | 8 bits | `[2:0]`: Physical pin in `uio[7:0]` assigned to Logical Channel 2. |
+| `0x3B` | `CSR_IO_CROSSBAR_CH3` | R/W | 8 bits | `[2:0]`: Physical pin in `uio[7:0]` assigned to Logical Channel 3. |
+| `0x3C` | `CSR_IO_SYNC_STAGES` | R/W | 8 bits | `[0]`: Synchronizer stages (`0`=2-stage, `1`=3-stage). |
+| `0x3D` | `CSR_IO_GLITCH_CFG` | R/W | 8 bits | `[1:0]`: Glitch filter depth (`00`=Bypass, `01`=2-cycle, `10`=4-cycle, `11`=8-cycle). |
+| `0x40` | `CSR_GLITCH_WIDTH` | R/W | 8 bits | Glitch pulse width down-counter in clock cycles (1 to 255). |
+| `0x41` | `CSR_GLITCH_TRIGGER` | R/W | 8 bits | Trigger condition index arming the glitch strobe. |
+| `0x42` | `CSR_TIMESTAMP_B0` | RO | 8 bits | Captured 32-bit hardware timestamp bits [7:0]. |
+| `0x43` | `CSR_TIMESTAMP_B1` | RO | 8 bits | Captured timestamp bits [15:8]. |
+| `0x44` | `CSR_TIMESTAMP_B2` | RO | 8 bits | Captured timestamp bits [23:16]. |
+| `0x45` | `CSR_TIMESTAMP_B3` | RO | 8 bits | Captured timestamp bits [31:24]. |
+| `0x46` | `CSR_TIMESTAMP_CFG` | R/W | 8 bits | `[1:0]`: 0=Pin Edge, 1=Symbol Match, 2=Microcode Strobe, 3=SFD Match. |
+| `0x48` | `CSR_HFT_HASH_LO` | R/W | 8 bits | 16-bit HFT symbol hash match target bits [7:0]. |
+| `0x49` | `CSR_HFT_HASH_HI` | R/W | 8 bits | 16-bit HFT symbol hash match target bits [15:8]. |
+| `0x4A` | `CSR_HFT_CFG` | R/W | 8 bits | `[0]`: Register slice compared (`0`=RX deserializer [15:0], `1`=[31:16]). |
+| `0x7F` | `CSR_CHIP_ID_REV` | RO | 8 bits | Silicon ID signature: reads `0x52` (Protocol Emulator v2.3). |
 
 ---
 
@@ -115,8 +164,8 @@ Bootloading operates cleanly within standard reset semantics:
 | Sub-Component | Standard Cells | Implementation Notes |
 |---|---|---|
 | **Host Bus Framing & Nibble Logic** | ~200 cells | Shift register, command/address decoder, strobe state machine. |
-| **32-Entry CSR Register Bank** | ~360 cells | 32 byte registers with read/write multiplexer trees. |
-| **Dedicated DREQ & IRQ Router** | ~120 cells | Dedicated flow control latch, edge-triggered interrupt circuit. |
+| **128-Entry Byte CSR Register Bank** | ~380 cells | Flat byte-addressed registers with 7-bit decode multiplexers. |
+| **Dedicated DREQ & IRQ Router** | ~100 cells | Dedicated flow control latch, edge-triggered interrupt circuit. |
 | **TOTAL FOR SBB-07** | **~680 cells** | **Comfortably fits in 1 Tiny Tapeout tile (<70% density).** |
 
 ---
@@ -124,8 +173,9 @@ Bootloading operates cleanly within standard reset semantics:
 ## 6. Formal Verification Invariants
 
 ```systemverilog
-// Dedicated HOST_DREQ assertion corresponds strictly to FIFO availability:
-assert property (@(posedge clk) (host_dreq == (!tx_fifo_full || !rx_fifo_empty)));
+// HOST_DREQ assertion strictly obeys CSR_DMA_CTRL direction:
+assert property (@(posedge clk) (csr_dma_en && (csr_dma_dir == 1'b0)) |-> (host_dreq == !tx_fifo_full));
+assert property (@(posedge clk) (csr_dma_en && (csr_dma_dir == 1'b1)) |-> (host_dreq == !rx_fifo_empty));
 
 // Host DMA handshake assumption (modeled as ASSUME, not ASSERT):
 assume property (@(posedge clk) host_dreq |-> strong(##[1:32] host_strobe));

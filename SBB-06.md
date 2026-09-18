@@ -1,9 +1,9 @@
 # SBB-06: Split TX/RX Staging FIFO Subsystem
 
-> **Document Status:** Technical Architecture Baseline (Release 2.2)  
+> **Document Status:** Technical Architecture Baseline (Release 2.3)  
 > **Assigned Tile Footprint:** 1–2 Tiles (~900 equivalent standard cells)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
-> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [docs/reviews/REVIEW-2.md](docs/reviews/REVIEW-2.md)  
+> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
 
 ---
 

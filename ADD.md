@@ -1,12 +1,12 @@
 # Architecture Definition Document (ADD): Programmable Protocol Emulator ASIC
 
-> **Document Status:** Target Architecture Baseline (Comprehensive Release 2.2)  
+> **Document Status:** Target Architecture Baseline (Comprehensive Release 2.3)  
 > **Architecture Domain:** Technology, Application & Silicon Microarchitecture  
 > **Target Substrate:** IHP 130nm CMOS5L (Tiny Tapeout Shuttle, 6×4 Tile Grid)  
 > **On-Chip Memory:** Tiny Tapeout 256×64 Single-Port SRAM Macro (4×1 Tile Footprint)  
 > **Companion Processing Unit:** RP2040 / RP2350 Microcontroller running Async Rust (`embassy-rp`) with PIO-Assisted DMA  
 > **Companion Specification:** [Architecture Requirements Specification (ARS)](ARS.md)  
-> **Primary References:** [STRETCH_GOALS.md](STRETCH_GOALS.md), [docs/reviews/REVIEW-2.md](docs/reviews/REVIEW-2.md), [SBB-01.md](SBB-01.md)–[SBB-09.md](SBB-09.md)  
+> **Primary References:** [STRETCH_GOALS.md](STRETCH_GOALS.md), [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md), [SBB-01.md](SBB-01.md)–[SBB-09.md](SBB-09.md)  
 
 ---
 
@@ -17,39 +17,39 @@ This document defines the target hardware and software architecture for a genera
 Traditional embedded platforms implement serial wire protocols either through fixed-function silicon peripherals (which cannot adapt to custom or proprietary framing post-fabrication) or through software bit-banging on microcontrollers (which suffer from CPU starvation, execution jitter, and severe throughput limits). This design bridges that divide by implementing an ultra-compact, cycle-accurate VLIW execution engine coupled to dedicated hardware primitives ("engine-lets") fabricated on the **IHP 130nm CMOS5L** open-source process via **Tiny Tapeout**.
 
 The architecture employs a modern **Data Processing Unit (DPU) co-design pattern**:
-- **Data-Plane (ASIC Silicon):** Real-time nanosecond-level physical transformations (serialization, dynamic bit reversal, programmable Galois CRC calculation, NRZI/Manchester line modulation, parameterized run-length bit-stuffing, and autonomous hardware shifting for full-duplex streaming) execute directly in hardware engine-lets ([SBB-01](SBB-01.md) through [SBB-06](SBB-06.md)).
+- **Data-Plane (ASIC Silicon):** Real-time nanosecond-level physical transformations (serialization, dynamic bit reversal, programmable Galois CRC calculation, NRZI/Manchester line modulation, parameterized run-length bit-stuffing, and autonomous dual-shifter hardware execution for true full-duplex streaming) execute directly in hardware engine-lets ([SBB-01](SBB-01.md) through [SBB-06](SBB-06.md)).
 - **Control-Plane (Companion MCU):** High-level packet framing, session states, protocol reassembly, and host communications are executed asynchronously by an on-board RP2040/RP2350 microcontroller running Embassy async Rust, streaming data over dedicated, collision-free DMA channels via [SBB-07](SBB-07.md).
 
 ```
-+---------------------------------------------------------------------------------------+
-|                                    DPU CO-DESIGN SYSTEM                               |
-|                                                                                       |
-|  +-------------------------------------+      Tiny Tapeout Pad Ring (24 Pins)         |
-|  |  Host DPU: RP2040 / RP2350          |                                              |
-|  |  Dual ARM Cortex-M0+/M33            |      ui_in[7:0]  (Host Ingress Stream)        |
-|  |  Embassy Async Rust Runtime         | ===> ui_in[7]: HOST_STROBE                   |
-|  |  Zero-Copy Packet Ring Buffers      |      ui_in[6]: HOST_CMD_DATA_N (1=Cmd, 0=Data)|
-|  |  Session & Transport State Machines |      ui_in[5:0]: HOST_PAYLOAD[5:0]           |
-|  +-------------------------------------+                                              |
-|                    ^                   |      uo_out[7:0] (Host Egress & Flow Control)|
-|                    | PIO DMA Stream    | <=== uo_out[7]: IRQ_LINE (Interrupt Strobe)  |
-|                    v                   |      uo_out[6]: HOST_DREQ (Dedicated DREQ)   |
-|  +-------------------------------------+      uo_out[5:0]: ASIC_DATA_OUT[5:0]         |
-|  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, ~4,220 Logic Standard Cells)    |
-|  |                                                                                    |
-|  |  [SBB-07] Host Bus Bridge & 32-CSR  <---> [SBB-06] Split TX/RX FIFOs (2x32 each)   |
-|  |  [SBB-05] Dual Timers & Frac-N Baud <---> [SBB-03] Sequencer & Delay Slot Engine   |
-|  |  [SBB-01] Shifter & 32b Galois CRC  <---> [SBB-02] Line Coder & Run Stuffer        |
-|  |  [SBB-04] Crossbar Matrix & Filter  <---> 256x64 Single-Port SRAM Macro (4x1)      |
-|  +------------------------------------------------------------------------------------+
-|                                       ||                                              |
-|                                       || uio[7:0] (External Bidirectional PHY)       |
-|                                       \/                                              |
-|                    +---------------------------------------+                          |
-|                    | Physical Busses & Target Devices:     |                          |
-|                    | UART, SPI, I2C, CAN Bus, USB, 10BASE-T|                          |
-|                    +---------------------------------------+                          |
-+---------------------------------------------------------------------------------------+
++-----------------------------------------------------------------------------------------+
+|                                    DPU CO-DESIGN SYSTEM                                 |
+|                                                                                         |
+|  +-------------------------------------+      Tiny Tapeout Pad Ring (24 Pins)           |
+|  |  Host DPU: RP2040 / RP2350          |                                                |
+|  |  Dual ARM Cortex-M0+/M33            |      ui_in[7:0]  (Host Ingress Stream)         |
+|  |  Embassy Async Rust Runtime         | ===> ui_in[7]: HOST_STROBE                     |
+|  |  Zero-Copy Packet Ring Buffers      |      ui_in[6]: HOST_CMD_DATA_N (1=Cmd, 0=Data) |
+|  |  Session & Transport State Machines |      ui_in[5:0]: HOST_PAYLOAD[5:0]             |
+|  +-------------------------------------+                                                |
+|                    ^                   |      uo_out[7:0] (Host Egress & Flow Control)  |
+|                    | PIO DMA Stream    | <=== uo_out[7]: IRQ_LINE (Interrupt Strobe)    |
+|                    v                   |      uo_out[6]: HOST_DREQ (Dedicated DREQ)     |
+|  +-------------------------------------+      uo_out[5:0]: ASIC_DATA_OUT[5:0]           |
+|  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, ~4,440 Logic Standard Cells)      |
+|  |                                                                                      |
+|  |  [SBB-07] Host Bus Bridge & 128-CSR <---> [SBB-06] Split TX/RX FIFOs (2x32 each)     |
+|  |  [SBB-05] Dual Timers & Frac-N Baud <---> [SBB-03] Sequencer & Delay Slot Engine     |
+|  |  [SBB-01] Dual Shifter & Galois CRC <---> [SBB-02] Line Coder & Run Stuffer          |
+|  |  [SBB-04] Crossbar Matrix & Filter  <---> 256x64 Single-Port SRAM Macro (4x1)        |
+|  +--------------------------------------------------------------------------------------+
+|                                       ||                                                |
+|                                       || uio[7:0] (External Bidirectional PHY)          |
+|                                       \/                                                |
+|                    +---------------------------------------+                            |
+|                    | Physical Busses & Target Devices:     |                            |
+|                    | UART, SPI, I2C, CAN Bus, USB, 10BASE-T|                            |
+|                    +---------------------------------------+                            |
++-----------------------------------------------------------------------------------------+
 ```
 
 ---
@@ -57,13 +57,13 @@ The architecture employs a modern **Data Processing Unit (DPU) co-design pattern
 ## 2. Scope, Goals & Operational Constraints
 
 ### 2.1 Scope
-- **In-Scope:** RTL microarchitecture, engine-let decomposition, 64-bit VLIW microcode ISA with embedded immediate operands, 256×64 SRAM macro bootloading, 32-entry CSR map, OCaml-inspired DSL compiler in Rust, cycle-accurate reference simulator, and targeted SymbiYosys formal verification.
+- **In-Scope:** RTL microarchitecture, engine-let decomposition, 64-bit VLIW microcode ISA with embedded immediate operands, 256×64 SRAM macro bootloading, 128-entry byte CSR map, OCaml-inspired DSL compiler in Rust, cycle-accurate reference simulator, and targeted SymbiYosys formal verification.
 - **Out-of-Scope:** Multi-gigabit SerDes physical layers, full TCP/IP offload engines, and high-order algorithmic trading strategies.
 
 ### 2.2 Goals & Key Objectives
 1. **Universal Protocol Reconfigurability:** Any serial protocol bounded by pin bandwidth can be emulated purely via microcode and CSR updates post-fabrication.
 2. **Cycle Determinism:** Elimination of pipeline bubbles, branch prediction jitter, and cache misses. All operations execute with mathematical cycle determinism.
-3. **Silicon Feasibility:** Grounded standard-cell gate budget (~3,750 cells), fitting comfortably within 20 standard-cell tiles alongside a 4×1 tile SRAM macro with $\approx 70\%$ routing relief.
+3. **Silicon Feasibility:** Grounded standard-cell gate budget (~4,440 cells), fitting comfortably within 20 standard-cell tiles alongside a 4×1 tile SRAM macro with standard OpenLane placement targets (~40–50%).
 4. **Developer Experience:** Expressive OCaml-inspired DSL compiled via a modern Rust toolchain with rich `miette` source diagnostics and automated test vector generation.
 
 ---
@@ -84,20 +84,20 @@ The silicon architecture is partitioned across the 24-tile layout (6 columns × 
 
 | SBB Module | Engine-Let Description | Tiles | Est. Cells | Core Hardware Capabilities |
 |---|---|---|---|---|
-| **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~760 | 32-bit barrel shifter, dynamic bit-reversal, 32-bit Galois LFSR CRC (`CSR_CRC_SEED`/`EXPECT`), 16-bit HFT symbol hash match, autonomous `SHIFT_CLK_SEL`. |
+| **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~960 | 32-bit TX serializer + barrel shifter, 32-bit RX deserializer, start-edge detector, 32-bit Galois LFSR CRC (`CSR_CRC_SEED`/`EXPECT`), 16-bit HFT symbol hash match. |
 | **[SBB-02](SBB-02.md)** | Line Coding & Parameterized Stuffer | 1 | ~300 | NRZ, NRZI, Manchester (IEEE 802.3 polarity: 1=Low-to-High); parameterized run-length stuffer (1–15 bits; USB 6-bit stuff; CAN NRZ). |
 | **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~500 | 8-bit PC, 1-cycle branch delay slot engine, 16-condition evaluator matrix, zero-overhead hardware loop counter (`LOOP_CTRL` priority). |
-| **[SBB-04](SBB-04.md)** | I/O Conditioning & Crossbar Matrix | 1 | ~430 | 8-channel DFF synchronizers, 2/4/8-cycle digital glitch filters, 4-channel crossbar with per-channel output & OE muxes (`CSR_CHx_OUT_SRC`, `CSR_CHx_OE_SRC`), CAN arb lost detector. |
-| **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 2 | ~650 | Dual 16-bit down-counters, additive Fractional-N baud accumulator ($N + F/256$, $1/N$ jitter), 32-bit timestamp counter, 20 ns glitch pulse counter. |
+| **[SBB-04](SBB-04.md)** | I/O Conditioning & Crossbar Matrix | 1 | ~450 | 8-channel DFF synchronizers, 2/4/8-cycle digital glitch filters, 4-channel crossbar with `CSR_CHx_OUT_SRC` (5 options) and `CSR_CHx_OE_SRC` (4 options), latency-matched CAN arb comparator. |
+| **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 2 | ~650 | Dual 16-bit down-counters, additive Fractional-N baud accumulator ($N + F/256$, $1/N$ jitter), dual-mode Timer 1 RX pacer/watchdog, 32-bit timestamp counter, 20 ns glitch generator. |
 | **[SBB-06](SBB-06.md)** | Split TX/RX Staging FIFOs | 2 | ~900 | Dedicated 2-entry 32-bit TX FIFO and 2-entry 32-bit RX FIFO with independent watermark flags. |
-| **[SBB-07](SBB-07.md)** | DPU Bridge & CSR Subsystem | 2 | ~680 | Byte-serial host bus protocol with dedicated `HOST_DREQ` on `uo_out[6]`, SRAM macro bootloader (`CSR_CORE_CTRL.run = 0`), 32-register CSR map. |
+| **[SBB-07](SBB-07.md)** | DPU Bridge & CSR Subsystem | 2 | ~680 | Byte-serial host bus protocol with dedicated `HOST_DREQ` on `uo_out[6]`, SRAM macro bootloader (`CSR_CORE_CTRL.run = 0`), flat 128-byte CSR map. |
 | **SRAM Macro** | 256×64 Single-Port SRAM Memory | 4 | Macro | Tiny Tapeout IHP 256×64 SRAM macro (4×1 tile footprint) providing 256 64-bit microcode instruction slots. |
 | **Routing / CTS** | Clock Tree & Placement Margins | 8 | Glue | Global routing channels, CTS distribution buffers, and pad-ring I/O level-shifter glue logic. |
-| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~4,220** | **~211 cells/tile active density across 20 logic tiles (~25–35% core placement density, leaving standard 40–50% OpenLane placement margin and ample routing tracks).** |
+| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~4,440** | **~222 cells/tile active density across 20 logic tiles (~25–35% core placement density, leaving standard 40–50% OpenLane placement margin and ample routing tracks).** |
 
 ### 4.1 On-Chip SRAM Macro Integration & Bootloading
 - **Memory Macro:** Utilizes the Tiny Tapeout IHP **`256x64` single-port SRAM macro** (4×1 tiles). This provides 256 full 64-bit instruction words fetched in a single clock cycle, eliminating multi-cycle fetch penalties.
-- **Bootloader Protocol:** When the ASIC is held in reset (`rst_n = 0`) or in Halt mode (`CSR_CORE_CTRL.run = 0`), `ui_in` enters byte-serial bootload mode ([SBB-07](SBB-07.md)). The companion MCU streams microcode address and data words into the SRAM macro and initializes the 32-register CSR space before releasing the core, guaranteeing collision-free startup.
+- **Bootloader Protocol:** When the ASIC is held in reset (`rst_n = 0`) or in Halt mode (`CSR_CORE_CTRL.run = 0`), `ui_in` enters byte-serial bootload mode ([SBB-07](SBB-07.md)). The companion MCU streams microcode address and data words into the SRAM macro and initializes the 128-register byte CSR space before releasing the core, guaranteeing collision-free startup.
 - **Standard-Cell Footprint Comparison:** Storing 64 instructions of 64 bits in standard-cell D-flip-flops requires $\approx 4,096$ DFFs plus multiplexer read trees ($\approx 8,000 - 9,000$ standard cells). The dedicated 4×1 tile SRAM macro saves thousands of standard cells for logic routing.
 
 ---
@@ -112,18 +112,18 @@ The software architecture decouples the language contract from the optimizing co
   ```
   +---------------+---------------+---------------+---------------+---------------+---------------+---------------+---------------+
   | IMM & DEST    | SBB-01 (Shift)| SBB-02 (Line) | SBB-03 (Seq)  | SBB-04 (I/O)  | SBB-05 (Time) | SBB-06 (FIFO) | SBB-07 (CSR)  |
-  | [63:54] 10b   | [53:44] 10b   | [43:41] 3b    | [40:26] 15b   | [25:18] 8b    | [17:13] 5b    | [12:10] 3b    | [9:2] 8b [1:0]|
+  | [63:54] 10b   | [53:44] 10b   | [43:41] 3b    | [40:26] 15b   | [25:18] 8b    | [17:13] 5b    | [12:10] 3b    | [9:0] 10b     |
   +---------------+---------------+---------------+---------------+---------------+---------------+---------------+---------------+
-  *(Total: 10 + 10 + 3 + 15 + 8 + 5 + 3 + 8 + 2 RSV = 64 bits)*
+  *(Total: 10 + 10 + 3 + 15 + 8 + 5 + 3 + 10 = 64 bits)*
   ```
-  - **Embedded 8-Bit Immediate:** `IMM[7:0]` and `IMM_DEST[1:0]` allow passing loop counts, timer reloads, absolute addresses, and CSR writes directly in microcode.
-  - **Autonomous Hardware Shifting:** SBB-01 supports hardware-clocked shift via `SHIFT_CLK_SEL` (Timer 0, Timer 1, or external pin clock), freeing the sequencer to handle concurrent RX/TX for full-duplex protocols.
-  - **Static Config in CSR Space:** Glitch filters, synchronizer depths, stuffer thresholds, CRC seeds/expect, and crossbar routing (`CSR_CHx_OUT_SRC`, `CSR_CHx_OE_SRC`) are configured via 32 memory-mapped CSRs.
+  - **Embedded 8-Bit Immediate:** `IMM[7:0]` and `IMM_DEST[1:0]` (`00`=LOOP_COUNT, `01`=TIMER0_RELOAD, `10`=BRANCH_ABS, `11`=CSR_DATA) allow passing loop counts, timer reloads, absolute addresses, and CSR writes directly in microcode.
+  - **Autonomous Dual-Shifter Shifting:** SBB-01 supports hardware-clocked shift via independent clock selectors for TX serialization and RX deserialization, freeing the sequencer to handle concurrent RX/TX for full-duplex protocols.
+  - **Static Config in CSR Space:** Glitch filters, synchronizer depths, stuffer thresholds, CRC seeds/expect, and crossbar routing (`CSR_CHx_OUT_SRC`, `CSR_CHx_OE_SRC`) are configured via 128 flat memory-mapped byte CSRs (`0x00`–`0x7F`).
 
 ### 5.2 Optimizing Compiler Architecture ([SBB-09](SBB-09.md))
 - **P4-16 Inspired Parsing:** Models protocol ingress as a parser state machine (`extract`, `select`, `transition`) and compiles match-action rules for line-rate HFT symbol filtering.
 - **LLVM-Style DFA VLIW Packetizer:** Evaluates structural resource availability and bundles independent operations into single 64-bit microcode words per cycle.
-- **Branch Delay Slot Scheduling:** Automatically identifies independent operations preceding a branch and relocates them into the 1-cycle delay slot, observing `LOOP_CTRL` priority.
+- **Branch Delay Slot Scheduling:** Automatically identifies independent operations preceding a branch and relocates them into the 1-cycle delay slot, observing `LOOP_CTRL` priority and strictly forbidding branches inside delay slots.
 - **Additive Fractional-N Baud Synthesis:** Calculates exact integer reload $N$ and 8-bit phase accumulator step $F$ ($T = N + F/256$), bounding jitter to $1/N$ with zero cumulative drift.
 
 ---
@@ -166,14 +166,14 @@ To directly address the competition prompt ("rethink the PIO / PRU paradigm"), t
 | **Bit-Stuffing Handling** | Software counter loops (impractical at high speed) | Software conditional branching (e.g. 5–8 instructions/bit) | **Hardware Autonomous Stuffer (SBB-02: 0 instruction overhead)** |
 | **CRC Calculation** | Handled by host CPU in software | Software LFSR loop (dozens of instructions per byte) | **Programmable 32-bit Galois LFSR (SBB-01: concurrent with shifting)** |
 | **Instruction Budget (UART TX 8N1)**| ~6 PIO instructions | ~15 RISC instructions | **4 microcode words (with embedded immediate & autonomous hardware shifting)** |
-| **Instruction Budget (USB Low-Speed)**| Exceeds single SM memory (requires CPU help) | ~40–50 RISC instructions (complex NRZI/stuff loops)| **12 microcode words (all modulation & stuffing offloaded to silicon)** |
-| **Silicon Area per Channel** | ~10k gates per PIO block | ~40k–60k gates per PRU core | **~4,220 logic cells total across all 7 engine-lets** |
+| **Instruction Budget (USB Low-Speed)**| Requires significant host CPU assistance for bit-stuffing, NRZI, and CRC calculation (e.g. pico-pio-usb offloads CRC and stuffing to ARM core) | ~40–50 RISC instructions (complex NRZI/stuff loops)| **12 microcode words (all modulation & stuffing offloaded to silicon)** |
+| **Silicon Area per Channel** | ~10k gates per PIO block | ~40k–60k gates per PRU core | **~4,440 logic cells total across all 7 engine-lets** |
 
 ---
 
 ## 8. Milestone Delivery Roadmap
 
-In accordance with [docs/reviews/REVIEW-2.md](docs/reviews/REVIEW-2.md), development follows a four-phase roadmap:
+In accordance with [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md), development follows a four-phase roadmap:
 1. **Phase 1 (Core MVP):** Baseline UART, SPI, and I2C end-to-end (DSL $\rightarrow$ microcode $\rightarrow$ Verilator $\rightarrow$ FPGA + Pico demo).
 2. **Phase 2 (Official Stretch):** USB Low-Speed (1.5 Mbps @ 48 MHz) and 10BASE-T Ethernet (10 Mbps @ 40/60 MHz).
 3. **Phase 3 (Novel Capability):** 20 ns Cycle-Exact Hardware Glitcher and HFT Binary Stream Filter.
