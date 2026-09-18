@@ -1,0 +1,79 @@
+{
+  "protocol": "Ethernet",
+  "standards": [
+    "IEEE 802.3 Clause 14 (10BASE-T 10 Mbps Manchester)",
+    "IEEE 802.3cg Clause 147 (10BASE-T1S Single Pair Ethernet)"
+  ],
+  "crc32_polynomial": "0x04C11DB7 (reversed: 0xEDB88320)",
+  "vectors": [
+    {
+      "dest_mac": "FF:FF:FF:FF:FF:FF",
+      "src_mac": "52:54:00:12:34:56",
+      "eth_type_hex": "0x0806",
+      "payload_len": 28,
+      "padding_len": 18,
+      "total_frame_len": 64,
+      "fcs_crc32_hex": "0x67F89FE7",
+      "fcs_crc32_bytes_lsb": [
+        "0xE7",
+        "0x9F",
+        "0xF8",
+        "0x67"
+      ],
+      "receiver_residual_hex": "0x2144DF1C",
+      "total_wire_bits": 576,
+      "manchester_samples_count": 1152,
+      "frame_hex_dump": "55555555555555d5ffffffffffff52540012345608060001080006040001525400123456c0a80164000000000000c0a80101000000000000000000000000000000000000e79ff867",
+      "test_name": "ETH_10BASET_ARP_Request_Broadcast",
+      "description": "IEEE 802.3 ARP Request Broadcast frame (padded to 64-byte minimum with CRC-32 FCS)"
+    },
+    {
+      "dest_mac": "00:1A:2B:3C:4D:5E",
+      "src_mac": "52:54:00:12:34:56",
+      "eth_type_hex": "0x0800",
+      "payload_len": 46,
+      "padding_len": 0,
+      "total_frame_len": 64,
+      "fcs_crc32_hex": "0x3070DCB1",
+      "fcs_crc32_bytes_lsb": [
+        "0xB1",
+        "0xDC",
+        "0x70",
+        "0x30"
+      ],
+      "receiver_residual_hex": "0x2144DF1C",
+      "total_wire_bits": 576,
+      "manchester_samples_count": 1152,
+      "frame_hex_dump": "55555555555555d5001a2b3c4d5e52540012345608004500002e123440004001b6d4c0a80164c0a8010108004d5a000100014a616e65537472656574415349434a616e65b1dc7030",
+      "test_name": "ETH_10BASET_IPv4_ICMP_Ping",
+      "description": "IEEE 802.3 IPv4 ICMP Echo Request unicast frame to default gateway"
+    }
+  ],
+  "t1s_spe_plca_symbols": {
+    "BEACON": {
+      "4b5b_code": "11111",
+      "hex": "0x1F",
+      "desc": "PLCA synchronization beacon pulse emitted by node 0"
+    },
+    "COMMIT": {
+      "4b5b_code": "01001",
+      "hex": "0x09",
+      "desc": "PLCA transmit opportunity commitment"
+    },
+    "SYNC": {
+      "4b5b_code": "10001",
+      "hex": "0x11",
+      "desc": "Preamble symbol for DME clock synchronization"
+    },
+    "SSD": {
+      "4b5b_code": "10110",
+      "hex": "0x16",
+      "desc": "Start of Stream Delimiter 1"
+    },
+    "ESD": {
+      "4b5b_code": "01101",
+      "hex": "0x0D",
+      "desc": "End of Stream Delimiter"
+    }
+  }
+}

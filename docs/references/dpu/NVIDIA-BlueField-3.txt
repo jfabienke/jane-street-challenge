@@ -1,0 +1,1032 @@
+NVIDIA DATA CENTER
+PROCESSING UNIT (DPU)
+ARCHITECTURE
+Idan Burstein, DPU Principal Architect
+
+DATA CENTER IS THE NEW UNIT OF COMPUTING
+
+Monolithic
+
+Software-Defined
+Datacenter
+
+Disaggregated,
+Micro-Services, Scaled Out
+
+GPU-Accelerated
+Computer
+
+DPU-Accelerated
+Data Center Infrastructure
+
+EVOLUTION OF THE DATA CENTER
+NETWORKING LOAD IS GROWING EXPONENTIALLY
+ZERO TRUST SECURITY
+
+2
+
+NAIVELY MOVING WORKLOADS TO NIC CPUS DOESN’T WORK
+Traditional Server – 30 Total Cores
+
+Server with Non-Accelerated DPU Offload – 36 Total Cores
+
+Shift CPU Workload
+to DPU Cores
+Server Cores for Applications
+
+Server Cores for Applications
+
+Server Cores for
+Infrastructure
+
+Regular NIC
+DPU Cores for Infrastructure
+Regular NIC
+
+18 DPU Cores Replace 12 Server CPU Cores —
+No Gain in Performance or Efficiency
+Not compatible for higher bandwidth without requiring
+significant system modification
+3
+
+DPU MUST INCLUDE HARDWARE ACCELERATION
+Today’s Environment
+
+Offload, Accelerate, Isolate
+
+CPU
+
+CPU
+
+Containers
+
+VMs
+
+Infrastructure Management
+
+Software-defined Security
+
+Software-defined Storage
+
+Software-defined Networking
+
+NVIDIA NIC
+Acceleration Engines
+
+DPU accelerators and 8
+Arm cores replace 20 to
+120 CPU cores—HUGE
+efficiency gain
+Containers
+
+VMs
+
+NVIDIA DPU with Arm Cores & Accelerators
+Arm cores run control
+Infrastructure Management
+Software-defined
+Security
+plane or security
+workloads requiring
+domain
+isolation
+Software-defined Storage
+Software-defined
+Networking
+
+Arm Cores Run Control
+Plane or Security Workloads
+Requiring Domain Isolation
+
+Acceleration Engines
+
+DPU Accelerators and 8 Arm Cores Replace
+20 to 120 CPU Cores — HUGE Efficiency Gain
+NVIDIA CONFIDENTIAL. DO NOT DISTRIBUTE.
+
+4
+
+NVIDIA DPU ROADMAP
+Exponential Growth in Data Center Infrastructure Processing
+BlueField-4
+64B Transistors
+160 SPECint*
+1000 TOPS
+800 Gbps
+
+100X
+
+BlueField-3
+22B Transistors
+42 SPECint*
+1.5 TOPS
+400 Gbps
+
+10X
+
+BlueField-2
+7B Transistors
+9 SPECint*
+0.7 TOPS
+200 Gbps
+
+1X
+
+DOCA — ONE DEVELOPMENT ARCHITECTURE
+
+2020
+
+2022
+* SPECint2k17-rate
+
+2024
+5
+
+NVIDIA BLUEFIELD-3 DPU
+
+DDR5 MEMORY INTERFACE
+DATA PATH ACCELERATOR
+
+First 400Gb/s Data Processing Unit
+CONNECTX-7
+
+22 Billion Transistors
+400Gb/s Ethernet & InfiniBand Connectivity (1-4 Ports)
+
+PCIe GEN 5.0
+
+ARM CORES
+
+PCIe Switch Gen 3/4/5 x32+x4
+400Gb/s Crypto / Security Acceleration
+2x370M PPS, 2x40M PPS at scale of millions of flows
+
+ACCELERATION
+ENGINES
+
+18M IOP/s Elastic Block Storage
+300 Equivalent x86 Cores
+16C A78 ARM 42 SPECINT2k17-rate
+128b DDR5-5600
+
+6
+
+PLATFORM
+INFRASTRUCTURE
+
+STORAGE
+
+CYBER SECURITY
+
+EDGE
+
+NVIDIA DOCA
+Enabling Broad BlueField
+Partner Ecosystem
+Software Development Framework for BlueField DPUs
+
+Software Compatibility for Generations of BlueField DPUs
+Offload, Accelerate, and Isolate Infrastructure Processing
+
+DOCA
+Orchestration
+
+Support for Hyperscale, Enterprise, Supercomputing and
+Hyperconverged Infrastructure
+
+Security
+
+Networking
+
+Storage
+
+Management
+
+DOCA is for DPUs what CUDA is for GPUs
+
+Acceleration Libraries
+Telemetry
+
+7
+
+BLUEFIELD-3 PROGRAMMABLE ENGINES
+ARM
+
+16 Arm A78 cores
+
+Fully programmable OS
+Apps/services, service chaining
+Control Path / Slow Path
+Memory to Memory Accelerators
+
+Datapath
+Accelerator
+
+16 cores, 256 threads
+Programmability through DOCA
+Heavy multi-threading application
+acceleration
+
+ASAP2
+
+Programmable packet processor
+flow pipeline
+Flow table based
+Data Path
+8
+
+NVIDIA DPU SYSTEM ARCHITECTURE
+Server Class CPU subsystem
+
+Host
+
+Data center operating system control plane
+
+Isolated memory subsystem optimized for networking
+NIC subsystem
+Isolated boot domain, real time OS
+
+PCIe Switch
+DRAM
+
+System
+Level
+Cache
+
+Arm CPU Complex
+
+DPA
+
+Accelerating data path at line rate
+
+RDMA / TCP / UDP
+
+PCIe subsystem
+Flexible EP/RP assignment, PCIe switching, NTB, p2p
+communication, emulated devices, optimized for IO
+
+NIC Subsystem
+
+ASAP2
+Data Acceleration
+
+PCIe Switch
+Ethernet / InfiniBand
+
+Data acceleration
+Accelerating ARM workload
+SSDs / GPU
+
+Network
+
+9
+
+DPU ACCELERATED SWITCHING AND PACKET PROCESSING
+Programmable Data Path | Software-Defined Orchestration
+Accelerated
+
+Software Defined
+Bare Metal Host
+
+✓
+✓
+✓
+
+Virtio-Net/Other Emulation
+
+✓
+
+Micro Segmentation / IPS / IDS
+/ WAF
+
+✓
+✓
+✓
+✓
+✓
+
+Encryption (Ipsec / MACsec)
+
+QoS & scheduling
+Telemetry and statistics
+
+Tunneling (VXLAN / GRE)
+
+NAT
+
+✓
+✓
+✓
+✓
+
+eSwitch management
+Connection Establishment
+
+Data Path
+
+Key Association
+
+Control Path
+ARM
+
+Virtual PCIe Switch
+
+Hypervisor
+
+Monitoring & Stats
+
+NVMe
+
+BlueField
+
+Net
+
+SDS
+
+IO Processors
+
+SDN
+
+RDMA / TCP Pipeline
+ASAP2 Pipeline
+
+InfiniBand/Ethernet
+
+Routing
+BlueField DPU
+
+ACL
+Network
+
+10
+
+100G OVS-DPDK – VXLAN & CONNECTION TRACKING
+Faster Performance | Lower CAPEX
+
+~60X
+
+~20X
+
+Throughput
+
+Throughput
+
+114B, 64 connections
+
+114B, 250K connections
+
+70
+
+25
+
+63.08
+
+20
+
+50
+
+Mpps
+
+Mpps
+
+60
+
+23.1
+
+40
+30
+
+15
+10
+
+20
+5
+
+10
+0
+
+1
+
+1
+X86 &
+Commodity NIC
+
+0
+BlueField-2
+
+X86 &
+Commodity NIC
+
+BlueField-2
+
+BlueField-2 P-series DPU, 100GbE Single Port Card | AMD EPYC 7742 64-Core Processor
+11
+
+BLUEFIELD-2 100G IPSEC TCP PERFORMANCE
+Faster Performance | Lower CAPEX
+~4X
+
+Throughput
+
+Server Cores Utilization
+
+IPSec + VXLAN, single tunnel, 8 processes
+100
+
+IPSec + VXLAN, single tunnel, 8 processes
+
+~50
+less cores
+
+16
+
+~6X
+
+Performance per Core
+IPSec + VXLAN, single tunnel, 8 processes
+7
+
+88.9
+90
+14
+
+6
+
+80
+12
+5
+
+Gbps
+
+70
+10
+60
+
+4
+50
+
+8
+3
+
+40
+6
+30
+
+2
+4
+
+21.2
+20
+
+1
+
+2
+10
+
+0
+
+0
+
+x86 & Commodity NIC
+
+-
+
+BlueField-2
+
+BlueField-2 P-series 100GbE Single port
+Intel(R) Xeon(R) CPU E5-2687W v4 @ 3.00GHz
+Host OS : RHEL 8.3 (Ootpa)
+
+0
+
+x86 & Commodity NIC
+
+BlueField-2
+
+- Each SW core does : 21.2 / 14.2 = ~1.5G
+- To reach ~90G in SW we need ~60 cores
+- To reach ~90G w/ DPU we need ~10 cores
+
+x86 & Commodity NIC
+
+BlueField-2
+
+- SW cores do
+: 21.2 / 14.2 = ~1.5G
+- With DPU SW cores do : 88.9 / 10.3 = ~9G
+- Core performance increased by magnitude 6X
+12
+
+DPU ACCELERATED STORAGE PROCESSING
+Programable Data Path | Software Defined Orchestration
+
+Accelerated
+
+✓
+✓
+✓
+✓
+✓
+
+NVMe / Virtio-Block Emulation
+Data Reduction, Erasure Coding
+Data at Rest Crypto & Integrity
+RDMA – RoCE / InfiniBand, TCP
+Data-in-Flight Encryption
+
+Bare Metal Host
+
+Software Defined
+
+✓
+✓
+
+LVM / RAID control plane
+
+Data Path
+
+Control Path
+ARM
+
+Virtual PCIe Switch
+
+Key Association
+
+Hypervisor
+NVMe
+
+✓
+
+QoS Monitoring & Stats
+
+✓
+
+Namespace/controller
+management
+
+BlueField
+
+Net
+
+SDS
+
+IO Processors
+
+SDN
+
+RDMA/TCP Pipeline
+ASAP2 Pipeline
+
+InfiniBand/Ethernet
+
+BlueField DPU
+
+Network
+
+13
+
+STORAGE NVME-OF PERFORMANCE
+Latency Determinism | IOPs Efficiency
+
+Latency CDG for 4K Reads and Writes with PFC CC
+
+IO Reads IOPs (100Gb/s)
+
+KIOPs
+
+0.8
+
+TCP Target CPU
+
+10000
+
+40
+
+8000
+
+30
+
+6000
+20
+
+4000
+10
+
+0
+
+RDMA Write
+
+0
+512B
+
+4k
+
+8k
+
+TCP Write
+
+0.4
+
+RDMA Target CPU
+
+2000
+
+Local Write
+
+0.6
+
+RDMA IOPS
+
+Percent CPU usage
+
+TCP IOPS
+
+1
+
+16k
+IO size
+
+32k
+
+64k
+
+128k
+
+Local Read
+
+IO Writes (100Gb/s)
+TCP IOPS
+
+TCP Read
+
+KIOPs
+
+0.2
+
+0.0
+0
+
+25
+
+50
+
+75
+100
+125
+Latency in Micro Seconds
+
+150
+
+175
+
+200
+
+RoCE Maintains the latency determinism of local SSD access
+
+RDMA IOPS
+
+RDMA Target CPU
+
+TCP Target CPU
+
+10000
+
+50
+
+8000
+
+40
+
+6000
+
+30
+
+4000
+
+20
+
+2000
+
+10
+
+0
+
+0
+512B
+
+4k
+
+8k
+
+16k
+IO size
+
+32k
+
+64k
+
+128k
+
+RoCE IO Processing @ 4KB is x4-5 Lower
+14
+
+Percent CPU usage
+
+RDMA Read
+
+DPU ENABLES
+CLOUD-NATIVE
+SUPERCOMPUTING
+Multi-Tenancy with Zero-Trust Security
+Collective offload with UCC accelerator
+Smart MPI progression
+
+Traditional Supercomputing
+
+Cloud-Native Supercomputing
+
+Host
+
+Host
+
+Applications
+HPC / AI
+Communication
+Frameworks
+
+HPC / AI
+Storage: File
+System Client
+
+Management
+Isolation
+Monitoring
+
+InfiniBand Adapter
+Acceleration Engines
+
+InfiniBand Switch
+
+Applications
+
+InfiniBand BlueField DPU
+HPC / AI
+Communication
+Frameworks
+
+Magnum IO
+
+HPC / AI
+Storage: File
+System Client
+
+Management
+Isolation
+Monitoring
+
+DOCA
+
+User-defined algorithms
+Acceleration Engines
+
+Acceleration Engines
+
+1.4X higher application performance
+InfiniBand Switch
+Acceleration Engines
+
+15
+
+IMPROVING NON-BLOCKING MPI PERFORMANCE
+44% Faster for MPI iAlltoall, 36% Faster for MPI iAllgather
+
+Non-Blocking MPI Alltoall Overall Time
+
+Non-Blocking MPI Allgather Overall Time
+DPU Accelerated
+
+Not Offloaded
+
+50000
+
+2000000
+
+40000
+
+1600000
+
+Time (usec)
+
+Time (usec)
+
+Not Offloaded
+
+30000
+20000
+
+1200000
+800000
+
+10000
+
+400000
+
+0
+
+0
+128K
+
+256K
+
+512K
+
+1M
+
+DPU Accelerated
+
+2M
+
+Message Size (Bytes)
+
+Source: Courtesy of Ohio State University MVAPICH Team and X-ScaleSolutions
+
+16K
+
+32K
+
+64K
+
+128K
+
+256K
+
+Message Size (Bytes)
+
+16
+
+HIGHER APPLICATION PERFORMANCE
+Up to 35% App Performance, MPI Collectives Offload
+P3DFFT Performance
+
+32 servers, Dual Socket Intel® Xeon® 16-core CPUs E5-2697A V4 @ 2.60 GHz (32 processes per node), NVIDIA
+BlueField-2 HDR100 DPUs and ConnectX-6 HDR100 adapters, NVIDIA HDR Quantum Switch QM7800 40-Port 200Gb/s
+HDR InfiniBand, 256GB DDR4 2400MHz RDIMMs memory and 1TB 7.2K RPM SATA 2.5" hard drive per node.
+
+Courtesy of Ohio State
+University MVAPICH team
+and X-ScaleSolutions
+
+17
+
+DPU ISOLATES GEFORCE NOW CLOUD GAMING
+Isolated and Secured Infrastructure | More Concurrent Users
+TRADITIONAL CLOUD
+GAMING SERVER
+
+GeForce NOW Pod
+
+BLUEFIELD-ACCELERATED
+CLOUD GAMING SERVER
+
+Game Engine
+40ms
+Encode
+5ms
+10ms
+
+Game
+
+10ms
+
+SDDC
+User Input
+10ms
+
+Decode
+5ms
+Render
+10ms
+
+<100ms
+
+Graphics
+Driver
+Security
+
+Video
+Telemetry
+
+Game
+
+NAT | DDOS | Reverse Proxy
+
+Ethernet NIC
+
+Graphics
+Driver
+
+Video
+
+BlueField-2 DPU
+Driver Accelerator
+SDDC
+
+Streamer Accelerator
+
+Security
+
+Telemetry
+
+NAT | DDOS | Reverse Proxy
+
+18
+
+DPU ENABLES
+FULLY INLINE 5G
+NETWORK PROCESSING
+Offload, Isolate, Accelerate 5G Infra
+Accelerate 5G or AI – Fully fungible – Fully programmable
+Support for CUDA, DOCA – Toolchains, SDKs, Libraries
+Secure, Isolated, Accelerated data processing
+No need to move data back and forth from accelerators to
+host memory
+Domain specific acceleration for 5G, AI, Network Security
+
+Traditional AI-on-5G Platforms
+
+DPU-GPU Accelerated 5G
+
+Heterogeneous, Mixed Programming Models
+
+Homogeneous, Common Programming
+
+Host
+
+Host
+
+Applications
+Applications
+vRAN
+
+Core Network
+
+VRAN Accelerator
+(FPGA/SoC)
+
+NIC
+
+BlueField-3X
+Aerial VRAN
+Stack
+
+AI Accelerator
+(GPU)
+
+Core
+Network
+
+AI Apps
+
+Acceleration
+DOCA
+
+CUDA
+
+Bluefield-DPU
+
+GPU
+
+UPF
+
+Crypto,
+DPI
+
+ASAP2
+
+5T for 5G
+
+AI
+
+Signal
+Processing
+
+Independent DPU time domain (5T for 5G)
+Fully optimized data path
+
+19
+
+SUMMARY
+NVIDIA DPU Enables the Data Center as the New Unit of Computing
+
+The CPU can no longer do it all
+Must offload & isolate server infrastructure tasks to a DPU
+Effective DPU must offer hardware acceleration and security isolation
+To enable such effective DPU, need to develop broad software eco-system to utilize hardware acceleration across
+variety of disciplines (e.g. HPC, AI/ML, Storage, Networking, Security) - DOCA
+NVIDIA DPU & DOCA is a computing platform with rich stack optimized ideal for AI, bare metal cloud, cloud
+supercomputing, storage, gaming, 5G wireless, and more
+NVIDIA is committed to line rate performance every generation.
+
+20
+
+

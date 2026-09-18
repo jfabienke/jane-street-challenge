@@ -1,0 +1,179 @@
+# Architecture Definition Document (ADD): Programmable Protocol Emulator ASIC
+
+> **Document Status:** Target Architecture Baseline (Comprehensive Release 2.1)  
+> **Architecture Domain:** Technology, Application & Silicon Microarchitecture  
+> **Target Substrate:** IHP 130nm CMOS5L (Tiny Tapeout Shuttle, 6×4 Tile Grid)  
+> **On-Chip Memory:** Tiny Tapeout 256×64 Single-Port SRAM Macro (4×1 Tile Footprint)  
+> **Companion Processing Unit:** RP2040 / RP2350 Microcontroller running Async Rust (`embassy-rp`) with PIO-Assisted DMA  
+> **Companion Specification:** [Architecture Requirements Specification (ARS)](ARS.md)  
+> **Primary References:** [STRETCH_GOALS.md](STRETCH_GOALS.md), [REVIEW.md](REVIEW.md), [SBB-01.md](SBB-01.md)–[SBB-09.md](SBB-09.md)  
+
+---
+
+## 1. Executive Summary
+
+This document defines the target hardware and software architecture for a general-purpose, open-source microcoded protocol emulator ASIC, submitted to the **Jane Street Protocol Emulator ASIC Competition**.
+
+Traditional embedded platforms implement serial wire protocols either through fixed-function silicon peripherals (which cannot adapt to custom or proprietary framing post-fabrication) or through software bit-banging on microcontrollers (which suffer from CPU starvation, execution jitter, and severe throughput limits). This design bridges that divide by implementing an ultra-compact, cycle-accurate VLIW execution engine coupled to dedicated hardware primitives ("engine-lets") fabricated on the **IHP 130nm CMOS5L** open-source process via **Tiny Tapeout**.
+
+The architecture employs a modern **Data Processing Unit (DPU) co-design pattern**:
+- **Data-Plane (ASIC Silicon):** Real-time nanosecond-level physical transformations (serialization, dynamic bit reversal, programmable Galois CRC calculation, NRZI/Manchester line modulation, and parameterized run-length bit-stuffing) execute directly in hardware engine-lets ([SBB-01](SBB-01.md) through [SBB-06](SBB-06.md)).
+- **Control-Plane (Companion MCU):** High-level packet framing, session states, protocol reassembly, and host communications are executed asynchronously by an on-board RP2040/RP2350 microcontroller running Embassy async Rust, streaming data over direct DMA descriptor rings via [SBB-07](SBB-07.md).
+
+```
++---------------------------------------------------------------------------------------+
+|                                    DPU CO-DESIGN SYSTEM                               |
+|                                                                                       |
+|  +-------------------------------------+      Tiny Tapeout Pad Ring (24 Pins)         |
+|  |  Host DPU: RP2040 / RP2350          |                                              |
+|  |  Dual ARM Cortex-M0+/M33            |      ui_in[7:0]  (Framed Host Bus Stream)    |
+|  |  Embassy Async Rust Runtime         | ===> =======================================>|
+|  |  Zero-Copy Packet Ring Buffers      | <=== =======================================<|
+|  |  Session & Transport State Machines |      uo_out[6:0] (Telemetry & RX Data Stream)|
+|  +-------------------------------------+      uo_out[7]   (Edge-Triggered IRQ_LINE)   |
+|                    ^                                                                  |
+|                    | PIO-Assisted DMA Handshake & IRQ Line                            |
+|                    v                                                                  |
+|  +---------------------------------------------------------------------------------+  |
+|  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, ~3,750 Logic Standard Cells) |  |
+|  |                                                                                 |  |
+|  |  [SBB-07] Host Bus Bridge & 32-CSR  <---> [SBB-06] Split TX/RX FIFOs (2x32 each)|  |
+|  |  [SBB-05] Dual Timers & Frac-N Baud <---> [SBB-03] Sequencer & Delay Slot Engine|  |
+|  |  [SBB-01] Shifter & 32b Galois CRC  <---> [SBB-02] Line Coder & Run Stuffer     |  |
+|  |  [SBB-04] Crossbar Matrix & Filter  <---> 256x64 Single-Port SRAM Macro (4x1)   |  |
+|  +---------------------------------------------------------------------------------+  |
+|                                       ||                                              |
+|                                       || uio[7:0] (External Bidirectional PHY)       |
+|                                       \/                                              |
+|                    +---------------------------------------+                          |
+|                    | Physical Busses & Target Devices:     |                          |
+|                    | UART, SPI, I2C, CAN Bus, USB, 10BASE-T|                          |
+|                    +---------------------------------------+                          |
++---------------------------------------------------------------------------------------+
+```
+
+---
+
+## 2. Scope, Goals & Operational Constraints
+
+### 2.1 Scope
+- **In-Scope:** RTL microarchitecture, engine-let decomposition, 64-bit VLIW microcode ISA with embedded immediate operands, 256×64 SRAM macro bootloading, 32-entry CSR map, OCaml-inspired DSL compiler in Rust, cycle-accurate reference simulator, and targeted SymbiYosys formal verification.
+- **Out-of-Scope:** Multi-gigabit SerDes physical layers, full TCP/IP offload engines, and high-order algorithmic trading strategies.
+
+### 2.2 Goals & Key Objectives
+1. **Universal Protocol Reconfigurability:** Any serial protocol bounded by pin bandwidth can be emulated purely via microcode and CSR updates post-fabrication.
+2. **Cycle Determinism:** Elimination of pipeline bubbles, branch prediction jitter, and cache misses. All operations execute with mathematical cycle determinism.
+3. **Silicon Feasibility:** Grounded standard-cell gate budget (~3,750 cells), fitting comfortably within 20 standard-cell tiles alongside a 4×1 tile SRAM macro with $\approx 70\%$ routing relief.
+4. **Developer Experience:** Expressive OCaml-inspired DSL compiled via a modern Rust toolchain with rich `miette` source diagnostics and automated test vector generation.
+
+---
+
+## 3. Architecture Principles
+
+1. **P1: Programmable Hardware Primitives:** Low-level bit-banging transformations (shifter arrays, dynamic bit reversal, Galois polynomial LFSRs, line modulation, and run-length stuffing) are handled by dedicated hardware engine-lets rather than microcode spin loops.
+2. **P2: Decoupled Control Storage & Single-Cycle Fetch:** Microcode instruction storage is decoupled from logic cells by incorporating an on-chip **256×64 single-port SRAM macro** (4×1 tiles), providing 256 full 64-bit instructions fetched in a single clock cycle.
+3. **P3: DPU Partitioning (Nanoseconds in Silicon, Microseconds in Rust):** Physical bit-timing and line coding reside in the ASIC data-plane; upper-layer packetization, session handling, and DMA streaming reside in the companion MCU control-plane.
+4. **P4: 1-Cycle Branch Delay Slot Execution:** Synchronous SRAM read latency is managed honestly through a 1-cycle branch delay slot, scheduled productively by the compiler.
+5. **P5: Grounded Verification:** Mathematical invariants are verified through a combination of Rust cycle-accurate golden simulation, Verilator co-simulation, and targeted SymbiYosys formal proofs on critical stateful blocks (stuffers, FIFOs, timer reloads, and OE mutual exclusion).
+
+---
+
+## 4. Technology Architecture: Hardware Building Blocks (SBBs)
+
+The silicon architecture is partitioned across the 24-tile layout (6 columns × 4 rows, ~0.7 mm² active silicon):
+
+| SBB Module | Engine-Let Description | Tiles | Est. Cells | Core Hardware Capabilities |
+|---|---|---|---|---|
+| **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~700 | 32-bit logarithmic barrel shifter, dynamic bit-reversal matrix, parameterizable 32-bit Galois LFSR CRC. |
+| **[SBB-02](SBB-02.md)** | Line Coding & Parameterized Stuffer | 1 | ~300 | NRZ, NRZI, and Manchester modulation (configurable polarity); parameterized run-length stuffer (1–15 bits). |
+| **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~500 | 8-bit PC, 1-cycle branch delay slot engine, 16-condition evaluator matrix, zero-overhead hardware loop counter. |
+| **[SBB-04](SBB-04.md)** | I/O Conditioning & Crossbar Matrix | 1 | ~400 | 8-channel multi-stage DFF synchronizers, 2/4/8-cycle digital glitch filters, 4-channel crossbar to `uio[7:0]`. |
+| **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 1 | ~350 | Dual 16-bit synchronous down-counters (Timer 0/1), 8-bit Fractional-N baud accumulator, `PACE_WAIT` sequence gating. |
+| **[SBB-06](SBB-06.md)** | Split TX/RX Staging FIFOs | 2 | ~900 | Dedicated 2-entry 32-bit TX FIFO and 2-entry 32-bit RX FIFO with independent watermark flags. |
+| **[SBB-07](SBB-07.md)** | DPU Bridge & CSR Subsystem | 2 | ~600 | Byte-serial host bus protocol, SRAM macro bootloader, 32-register CSR map, RP2040 PIO DMA handshaking. |
+| **SRAM Macro** | 256×64 Single-Port SRAM Memory | 4 | Macro | Tiny Tapeout IHP 256×64 SRAM macro (4×1 tile footprint) providing 256 64-bit microcode instruction slots. |
+| **Routing / CTS** | Clock Tree & Placement Margins | 9 | Glue | Global routing channels, CTS distribution buffers, and pad-ring I/O level-shifter glue logic. |
+| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~3,750** | **~190 cells/tile active density (<20% placement density, >80% routing relief margin).** |
+
+### 4.1 On-Chip SRAM Macro Integration & Bootloading
+- **Memory Macro:** Utilizes the Tiny Tapeout IHP **`256x64` single-port SRAM macro** (4×1 tiles). This provides 256 full 64-bit instruction words fetched in a single clock cycle, eliminating multi-cycle fetch penalties.
+- **Bootloader Protocol:** When the ASIC is held in reset (`rst_n = 0`), `ui_in` enters byte-serial bootload mode ([SBB-07](SBB-07.md)). The companion MCU streams microcode address and data bytes into the SRAM macro before releasing reset, guaranteeing collision-free initialization.
+- **Standard-Cell Footprint Comparison:** Storing 64 instructions of 64 bits in standard-cell D-flip-flops requires $\approx 4,096$ DFFs plus multiplexer read trees ($\approx 8,000 - 9,000$ standard cells). The dedicated 4×1 tile SRAM macro saves thousands of standard cells for logic routing.
+
+---
+
+## 5. Software Tier & Toolchain Architecture
+
+The software architecture decouples the language contract from the optimizing compiler:
+
+### 5.1 Language & ISA Contract ([SBB-08](SBB-08.md))
+- **OCaml-Inspired DSL:** Declarative syntax for defining protocol state machines, header fields, timing annotations, and CSR register mappings.
+- **Refactored 64-Bit Horizontal VLIW ISA:**
+  ```
+  +---------------+---------------+---------------+---------------+---------------+---------------+---------------+---------------+
+  | IMM & DEST    | SBB-01 (Shift)| SBB-02 (Line) | SBB-03 (Seq)  | SBB-04 (I/O)  | SBB-05 (Time) | SBB-06 (FIFO) | SBB-07 (CSR)  |
+  | [63:54] 10b   | [53:44] 10b   | [43:41] 3b    | [40:26] 15b   | [25:18] 8b    | [17:13] 5b    | [12:10] 3b    | [9:2] 8b [1:0]|
+  +---------------+---------------+---------------+---------------+---------------+---------------+---------------+---------------+
+  *(Total: 10 + 10 + 3 + 15 + 8 + 5 + 3 + 8 + 2 RSV = 64 bits)*
+  ```
+  - **Embedded 8-Bit Immediate:** `IMM[7:0]` and `IMM_DEST[1:0]` allow passing loop counts, timer reloads, absolute addresses, and CSR writes directly in microcode.
+  - **Static Config in CSR Space:** Glitch filters, synchronizer depths, stuffer thresholds, and CRC polynomials are configured via memory-mapped CSRs.
+
+### 5.2 Optimizing Compiler Architecture ([SBB-09](SBB-09.md))
+- **P4-16 Inspired Parsing:** Models protocol ingress as a parser state machine (`extract`, `select`, `transition`) and compiles match-action rules for line-rate HFT symbol filtering.
+- **LLVM-Style DFA VLIW Packetizer:** Evaluates structural resource availability and bundles independent operations into single 64-bit microcode words per cycle.
+- **Branch Delay Slot Scheduling:** Automatically identifies independent operations preceding a branch and relocates them into the 1-cycle delay slot.
+- **Fractional-N Timing Resolution:** Calculates exact integer prescaler and phase accumulator step values for non-integer baud rates.
+
+---
+
+## 6. Verification Architecture & Signoff Strategy
+
+```
++-------------------------------------------------------------------------------+
+|                       GROUNDED VERIFICATION PIPELINE                          |
+|                                                                               |
+|  [TIER 1: RUST GOLDEN REFERENCE SIMULATOR]                                    |
+|  Cycle-accurate behavioral model simulating all 7 engine-lets and SRAM.       |
+|  - Generates authoritative JSON golden vectors ([tests/oracles/]).            |
+|                                     │                                         |
+|                                     ▼ (Differential Testing Cross-Check)      |
+|  [TIER 2: VERILATOR GATE-LEVEL CO-SIMULATION]                                 |
+|  Executes golden test vectors against synthesized SystemVerilog RTL.          |
+|  - Asserts bit-for-bit, cycle-for-cycle parity across all protocol suites.    |
+|                                     │                                         |
+|                                     ▼ (Mathematical Invariant Proofs)         |
+|  [TIER 3: TARGETED FORMAL SVA & SYMBIYOSYS PROOFS]                            |
+|  Bounded Model Checking (BMC) focused strictly where formal excels:           |
+|  - SBB-02: Run-length stuffer counter bounds (never exceeds N without stuff). |
+|  - SBB-04: I/O Output Enable (OE) mutual exclusion (no internal bus fights).  |
+|  - SBB-06: Split FIFO pointer invariants (occupancy strictly 0 <= N <= 2).    |
+|  - SBB-07: Host response handshake assumptions (assume property).             |
++-------------------------------------------------------------------------------+
+```
+
+---
+
+## 7. Architectural Comparison: ASIC vs. RP2040 PIO & TI Sitara PRU
+
+To directly address the competition prompt ("rethink the PIO / PRU paradigm"), the table below compares resource efficiency across representative serial protocols:
+
+| Evaluation Metric | Raspberry Pi RP2040 PIO | TI Sitara PRU (32-bit RISC) | Our Protocol Emulator ASIC |
+|---|---|---|---|
+| **Architecture Paradigm** | 32-instruction state machines with shift registers | Dedicated 200 MHz 32-bit RISC core with barrel shifter | 64-bit Horizontal VLIW Engine-Lets + On-Chip SRAM |
+| **Physical Line Modulation** | Software bit-toggle loops (wastes instruction slots) | Software bit-manipulation loops in assembly | **Dedicated Hardware Engine-Let (SBB-02: NRZ, NRZI, Manchester in 1 cycle)** |
+| **Bit-Stuffing Handling** | Software counter loops (impractical at high speed) | Software conditional branching (e.g. 5–8 instructions/bit) | **Hardware Autonomous Stuffer (SBB-02: 0 instruction overhead)** |
+| **CRC Calculation** | Handled by host CPU in software | Software LFSR loop (dozens of instructions per byte) | **Programmable 32-bit Galois LFSR (SBB-01: concurrent with shifting)** |
+| **Instruction Budget (UART TX 8N1)**| ~6 PIO instructions | ~15 RISC instructions | **4 microcode words (with embedded immediate & delay slot pacing)** |
+| **Instruction Budget (USB Low-Speed)**| Exceeds single SM memory (requires CPU help) | ~40–50 RISC instructions (complex NRZI/stuff loops)| **12 microcode words (all modulation & stuffing offloaded to silicon)** |
+| **Silicon Area per Channel** | ~10k gates per PIO block | ~40k–60k gates per PRU core | **~3,750 logic cells total across all 7 engine-lets** |
+
+---
+
+## 8. Milestone Delivery Roadmap
+
+In accordance with [REVIEW.md](REVIEW.md), development follows a four-phase roadmap:
+1. **Phase 1 (Core MVP):** Baseline UART, SPI, and I2C end-to-end (DSL $\rightarrow$ microcode $\rightarrow$ Verilator $\rightarrow$ FPGA + Pico demo).
+2. **Phase 2 (Official Stretch):** USB Low-Speed (1.5 Mbps @ 48 MHz) and 10BASE-T Ethernet (10 Mbps @ 40/60 MHz).
+3. **Phase 3 (Novel Capability):** 20 ns Cycle-Exact Hardware Glitcher and HFT Binary Stream Filter.
+4. **Phase 4 (Extended / Research):** USB 2.0 Full-Speed (12 Mbps @ 48 MHz) and CAN-FD (5.0 Mbps @ 50 MHz).

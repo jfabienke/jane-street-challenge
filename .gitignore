@@ -1,0 +1,35 @@
+# Operating System Files
+.DS_Store
+Thumbs.db
+
+# Python & Test Artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+*.venv
+venv/
+env/
+
+# Rust & Cargo Build Artifacts
+target/
+**/*.rs.bk
+
+# EDA, Waveforms & Simulation Outputs
+*.vcd
+*.fst
+*.lxt
+*.lxt2
+sim_build/
+runs/
+results/
+build/
+*.log
+
+# IDE & Editor Configuration
+.idea/
+.vscode/
+*.swp
+*~

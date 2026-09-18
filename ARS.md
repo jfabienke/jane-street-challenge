@@ -1,0 +1,412 @@
+# Architecture Requirements Specification (ARS)
+# Open-Source Reconfigurable Protocol Emulator ASIC
+
+> **Document Identifier:** `ARS-2027-PROTO-EMU`  
+> **Version:** 2.1 (Target Architecture Baseline)  
+> **Target Process Node:** IHP 130nm CMOS5L (via Tiny Tapeout Shuttle)  
+> **Target Substrate:** 6×4 Tile Grid (24 Tiles Total, ~0.7 mm² active area)  
+> **On-Chip Memory:** Tiny Tapeout 256×64 Single-Port SRAM Macro (4×1 Tile Footprint)  
+> **Companion Processing Unit:** RP2040 / RP2350 Microcontroller (Embassy Async Rust DPU with PIO-Assisted DMA)  
+> **Companion Specification:** [Architecture Definition Document (ADD)](ADD.md)  
+> **Primary References:** [STRETCH_GOALS.md](STRETCH_GOALS.md), [REVIEW.md](REVIEW.md), [SBB-01.md](SBB-01.md)–[SBB-09.md](SBB-09.md)  
+> **Submission Deadline:** January 18, 2027 | **Fabrication Shuttle:** March 2027 Tiny Tapeout CMOS5L  
+
+---
+
+## 1. Document Control & Executive Summary
+
+### 1.1 Executive Summary
+This Architecture Requirements Specification (ARS) establishes the formal functional, non-functional, physical, protocol, and verification requirements for the **Open-Source Reconfigurable Protocol Emulator ASIC**, designed in response to the Jane Street Protocol Emulator ASIC Competition.
+
+Traditional embedded systems execute serial communication protocols using either fixed-function silicon peripherals (which lack flexibility for novel or custom protocols) or software bit-banging on microcontrollers (which suffer from CPU starvation, jitter, and low throughput). This project designs an ultra-compact, microcoded protocol emulator execution engine fabricated on the **IHP 130nm CMOS5L** open-source process via **Tiny Tapeout**. 
+
+The ASIC employs a **Data Processing Unit (DPU) co-design pattern**: high-frequency, cycle-accurate physical layer transformations, line coding, and serialization are executed entirely in ASIC hardware engine-lets (Solution Building Blocks [SBB-01](SBB-01.md) through [SBB-06](SBB-06.md)), while high-level framing, session states, and packet buffers are orchestrated asynchronously by an on-board RP2040/RP2350 microcontroller executing Embassy async Rust via PIO-assisted DMA over the Tiny Tapeout pad frame ([SBB-07](SBB-07.md)).
+
+In accordance with [REVIEW.md](REVIEW.md), the architecture establishes a **disciplined four-phase delivery roadmap**:
+1. **Phase 1 (Core MVP):** Baseline UART, SPI, and I2C end-to-end (DSL $\rightarrow$ Microcode $\rightarrow$ Verilator $\rightarrow$ FPGA + Pico demo).
+2. **Phase 2 (Official Stretch):** USB Low-Speed (1.5 Mbit/s @ 48 MHz) and 10BASE-T Ethernet (10 Mbit/s @ 40/60 MHz).
+3. **Phase 3 (Novel Capability):** 20 ns Cycle-Exact Hardware Glitcher / Fault Injector and HFT Binary Stream Filter.
+4. **Phase 4 (Extended / Research):** USB 2.0 Full-Speed (12 Mbit/s @ 48 MHz) and CAN-FD (5.0 Mbit/s @ 50 MHz).
+
+```
++---------------------------------------------------------------------------------------+
+|                                    DPU CO-DESIGN SYSTEM                               |
+|                                                                                       |
+|  +-------------------------------------+      Tiny Tapeout Pad Ring (24 Pins)         |
+|  |  Host DPU: RP2040 / RP2350          |                                              |
+|  |  Dual ARM Cortex-M0+/M33            |      ui_in[7:0]  (Framed Host Bus Stream)    |
+|  |  Embassy Async Rust Runtime         | ===> =======================================>|
+|  |  Zero-Copy Packet Ring Buffers      | <=== =======================================<|
+|  |  Session & Transport Logic          |      uo_out[6:0] (Telemetry & RX Data Stream)|
+|  +-------------------------------------+      uo_out[7]   (Edge-Triggered IRQ_LINE)   |
+|                    ^                                                                  |
+|                    | PIO-Assisted DMA Handshake & IRQ Line                            |
+|                    v                                                                  |
+|  +---------------------------------------------------------------------------------+  |
+|  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, ~3,750 Logic Standard Cells) |  |
+|  |                                                                                 |  |
+|  |  [SBB-07] Host Bus Bridge & 32-CSR  <---> [SBB-06] Split TX/RX FIFOs (2x32 each)|  |
+|  |  [SBB-05] Dual Timers & Frac-N Baud <---> [SBB-03] Sequencer & Delay Slot Engine|  |
+|  |  [SBB-01] Shifter & 32b Galois CRC  <---> [SBB-02] Line Coder & Run Stuffer     |  |
+|  |  [SBB-04] Crossbar Matrix & Filter  <---> 256x64 Single-Port SRAM Macro (4x1)   |  |
+|  +---------------------------------------------------------------------------------+  |
+|                                       ||                                              |
+|                                       || uio[7:0] (External Bidirectional PHY)       |
+|                                       \/                                              |
+|                    +---------------------------------------+                          |
+|                    | Physical Busses & Target Devices:     |                          |
+|                    | UART, SPI, I2C, CAN Bus, USB, 10BASE-T|                          |
+|                    +---------------------------------------+                          |
++---------------------------------------------------------------------------------------+
+```
+
+### 1.2 Document Conventions & Requirement Taxonomy
+Each requirement in this specification is assigned a unique identifier:
+`REQ-[CATEGORY]-[SUBCATEGORY]-[ID]`
+
+* **`REQ-FR-...`**: Functional Requirements (Datapath, Control, Timing, I/O, ISA, Toolchain)
+* **`REQ-NFR-...`**: Non-Functional Requirements (Performance, Area, Frequency, Power, Ergonomics)
+* **`REQ-PROT-...`**: Protocol Baseline & Candidate Requirements (UART, SPI, I2C, CAN, SWD/JTAG)
+* **`REQ-STR-...`**: High-Performance Stretch Target Requirements (USB, 10BASE-T, Glitcher, HFT, CAN-FD)
+* **`REQ-INT-...`**: Interface & Integration Requirements (Harness Pinout, DMA, Register Map, SRAM)
+* **`REQ-VER-...`**: Verification & Validation Requirements (Rust Simulator, Verilator, Targeted SVA, STA)
+
+Requirement priority levels follow RFC 2119 keywords:
+- **MUST / SHALL**: Mandatory for tapeout qualification.
+- **SHOULD**: High-priority architectural goal, mandatory for stretch compliance.
+- **MAY**: Optional capability evaluated against area/congestion trade-offs.
+
+---
+
+## 2. Business & Competition Drivers
+
+| Driver ID | Statement | Architectural Implication |
+|---|---|---|
+| **DRV-01** | **Universal Programmable Primitives** | The ASIC must provide general-purpose, parameterizable hardware primitives capable of emulating entirely unforeseen protocols post-fabrication via microcode and CSR configuration. |
+| **DRV-02** | **Extreme Silicon Area Efficiency** | Hard silicon boundary of 24 Tiny Tapeout tiles. Active logic must remain under ~5,000 standard cells to provide $\ge 70\%$ routing relief margin alongside the 4×1 tile SRAM macro. |
+| **DRV-03** | **Grounded Verification Rigor** | Competition emphasizes mathematical correctness. A cycle-accurate Rust reference simulator, gate-level Verilator co-simulation, and targeted SymbiYosys SVA proofs must prove correctness prior to tapeout. |
+| **DRV-04** | **Modern Tooling & Ergonomics** | High-level declarative protocol modeling via an OCaml-inspired DSL compiled by a high-performance Rust toolchain with rich `miette` source diagnostics. |
+| **DRV-05** | **100% Open-Source Reproducibility** | All RTL, compiler toolchains, formal models, testbenches, and documentation must be permissively licensed (Apache 2.0 / MIT). |
+
+---
+
+## 3. Architecture Principles & Tenets
+
+1. **P1: Programmable Hardware Primitives:** Complex physical-layer transformations (multi-bit shifts, dynamic bit reversal, Galois LFSR CRC, NRZI/Manchester modulation, and run-length stuffing) MUST be handled by dedicated hardware engine-lets rather than microcode spin-loops.
+2. **P2: Decoupled Control Storage via 256×64 Single-Port SRAM:** Microcode instruction memory MUST NOT be synthesized using flip-flops. The ASIC SHALL incorporate a **256×64 single-port SRAM macro** (4×1 tiles), providing 256 full 64-bit microcode instructions fetched in a single clock cycle.
+3. **P3: DPU Co-Design Partitioning:** Real-time physical bit timing and line coding MUST execute in the ASIC data-plane; upper-layer packetization, session handling, and transport state machines MUST execute in the companion MCU control-plane.
+4. **P4: 1-Cycle Branch Delay Slot Execution:** Synchronous SRAM read latency SHALL be managed honestly through a 1-cycle branch delay slot, scheduled productively by the compiler.
+5. **P5: Zero-Jitter Cycle Determinism:** Instruction execution, branch evaluation, and timer countdowns MUST be strictly cycle-deterministic. The architecture SHALL NOT contain speculative execution, caches, or unpredictable pipeline stalls.
+
+---
+
+## 4. System & Physical Constraints
+
+```
++-------------------------------------------------------------------------------+
+|                      TINY TAPEOUT 6x4 TILE GRID ALLOCATION                    |
+|                                                                               |
+|  +------------------------+------------------------+-----------------------+  |
+|  | SBB-01: Shift & CRC    | SBB-02: Line Coding    | SBB-03: Sequencer     |  |
+|  | (2 Tiles / ~700 cells) | (1 Tile / ~300 cells)  | (2 Tiles / ~500 cells)|  |
+|  +------------------------+------------------------+-----------------------+  |
+|  | SBB-04: I/O Matrix     | SBB-05: Timing Engine  | SBB-06: Split FIFOs   |  |
+|  | (1 Tile / ~400 cells)  | (1 Tile / ~350 cells)  | (2 Tiles / ~900 cells)|  |
+|  +------------------------+------------------------+-----------------------+  |
+|  | SBB-07: Host Bridge    | Tiny Tapeout IHP       | Global Routing Margins|  |
+|  | (2 Tiles / ~600 cells) | 256x64 SRAM Macro      | & Clock Tree Buffers  |  |
+|  |                        | (4x1 Tile Footprint)   | (9 Tiles / ~70% Relief)| |
+|  +------------------------+------------------------+-----------------------+  |
++-------------------------------------------------------------------------------+
+```
+
+### 4.1 Physical Silicon Constraints
+| Constraint ID | Parameter | Specification | Verification / Enforcement |
+|---|---|---|---|
+| **CST-PHY-01** | **Process Node** | IHP 130nm BiCMOS/CMOS5L (SG13G2 open PDK) | DRC/LVS via KLayout & Magic |
+| **CST-PHY-02** | **Tile Budget** | 6 columns × 4 rows = 24 Tiny Tapeout tiles (~0.7 mm² active area) | Tiny Tapeout pad frame template |
+| **CST-PHY-03** | **Standard Cell Limit** | Total active standard cells $\le 5,000$ cells (Nominal design: ~3,750 cells across 20 standard-cell tiles) | Yosys cell count synthesis check |
+| **CST-PHY-04** | **Placement Density** | Maximum cell placement density $\le 30\%$ per tile to ensure 100% congestion-free routing | OpenLane detailed placement check |
+| **CST-PHY-05** | **Supply Voltages** | Core $V_{\text{DD}} = 1.2\text{ V} \pm 10\%$, I/O $V_{\text{DDIO}} = 3.3\text{ V} \pm 10\%$ | Tiny Tapeout carrier board regulation |
+
+### 4.2 Pinout & Harness Constraints
+| Constraint ID | Signal Group | Pin Count | Function & Restrictions |
+|---|---|---|---|
+| **CST-PIN-01** | `ui_in[7:0]` | 8 Dedicated Inputs | Framed byte-serial host bus from RP2040: `[7]` Strobe, `[6]` Cmd/Data, `[5:0]` Payload. |
+| **CST-PIN-02** | `uo_out[6:0]` | 7 Dedicated Outputs | Telemetry status flags and RX FIFO burst read stream to companion MCU. |
+| **CST-PIN-03** | `uo_out[7]` | 1 Dedicated Output | Dedicated edge-triggered `IRQ_LINE` to wake companion MCU Embassy tasks. |
+| **CST-PIN-04** | `uio[7:0]` | 8 Bidirectional I/Os | External protocol physical interface (open-drain, tri-state, differential pairs). |
+| **CST-PIN-05** | `clk`, `rst_n` | 2 Dedicated Inputs | Primary reference clock (40/48/50 MHz) and asynchronous active-low system reset. |
+
+---
+
+## 5. Functional Requirements (FR)
+
+### 5.1 SBB-01: Serialization & Shift Datapath Engine-Let
+* **REQ-FR-DP-01 (Barrel Shifting):** The ASIC SHALL implement a 32-bit bidirectional logarithmic barrel shifter supporting single-cycle logical left, logical right, and arithmetic right shifts by 0 to 31 bit positions.
+* **REQ-FR-DP-02 (Dynamic Bit Reversal):** The datapath SHALL provide combinational bit-reversal logic enabling single-cycle transformation between MSB-first and LSB-first bit orders.
+* **REQ-FR-DP-03 (Programmable 32-Bit Galois CRC Engine):** The datapath SHALL incorporate a parameterizable 32-bit Galois LFSR configured via memory-mapped CSRs (`CSR_CRC_POLY`, `CSR_CRC_CONFIG`) supporting:
+  - CRC-5: $x^5 + x^2 + 1$ (`0x05`, USB token)
+  - CRC-15: $x^{15} + x^{14} + x^{10} + x^8 + x^7 + x^4 + x^3 + 1$ (`0x4599`, CAN 2.0B)
+  - CRC-16: $x^{16} + x^{15} + x^2 + 1$ (`0x8005`, USB data packet)
+  - CRC-17 / CRC-21: CAN-FD flexible data rate payloads
+  - CRC-32: IEEE 802.3 standard Ethernet polynomial (`0x04C11DB7`)
+  - Arbitrary custom polynomials up to 32 bits defined post-fabrication.
+* **REQ-FR-DP-04 (CRC Seed & Residue Readback):** The LFSR SHALL allow programmable initial seeds and direct residue comparison, asserting `CRC_VALID` to sequencer branch evaluators upon checksum match.
+* **REQ-FR-DP-05 (Parallel Load/Store):** The shift register SHALL support single-cycle parallel loading from the TX FIFO and unloading into the RX FIFO.
+
+### 5.2 SBB-02: Line Coding & Parameterized Bit-Stuffing Engine-Let
+* **REQ-FR-LC-01 (Line Modulation):** The engine-let SHALL provide hardware line modulation configurable via `CSR_LINE_MOD_CONFIG` for NRZ (UART/SPI/CAN), NRZI (USB), and Manchester phase encoding (10BASE-T) with configurable edge polarity.
+* **REQ-FR-LC-02 (CAN Protocol Compliance):** The line coder SHALL treat CAN communication as standard **NRZ with bit-stuffing**; NRZI modulation SHALL NOT be applied to CAN streams.
+* **REQ-FR-LC-03 (Parameterized Bit-Stuffer):** The engine-let SHALL maintain a synchronous run-length counter configurable via `CSR_STUFFER_CONFIG` for run-length thresholds $N = 1\dots 15$:
+  - Automatically halt serializer and insert an inverted `0` after **six consecutive `1`s** (USB mode).
+  - Automatically halt serializer and insert an inverted bit after **five consecutive identical bits** (CAN mode).
+  - Automatically strip stuffed bits during reception prior to FIFO ingestion.
+* **REQ-FR-LC-04 (Stuff Violation Trapping):** The engine-let SHALL detect run-length threshold violations and assert an immediate single-cycle exception flag to SBB-03.
+
+### 5.3 SBB-03: Sequencer & Branch Control Engine-Let
+* **REQ-FR-SEQ-01 (Program Counter & Addressing):** The sequencer SHALL maintain an 8-bit Program Counter ($0\dots 255$) addressing the on-chip 256×64 SRAM macro, supporting sequential stepping ($PC+1$), relative branch offsets ($\pm 32$), and absolute jumps via `IMM[7:0]`.
+* **REQ-FR-SEQ-02 (1-Cycle Branch Delay Slot):** To account for synchronous SRAM read latency, the sequencer SHALL execute a **1-cycle branch delay slot**: the instruction immediately following any branch or jump SHALL execute unconditionally while the target address is fetched.
+* **REQ-FR-SEQ-03 (Single-Cycle Conditional Evaluation):** The sequencer SHALL evaluate 16 branch predicates in a single clock cycle based on pin levels, timer zero flags, CRC validity, FIFO status flags, stuff errors, and arbitration loss.
+* **REQ-FR-SEQ-04 (Zero-Overhead Hardware Loops):** The sequencer SHALL incorporate an 8-bit hardware loop down-counter loaded via `IMM` that decrements and conditional-branches in parallel with datapath operations with zero branch bubbles.
+* **REQ-FR-SEQ-05 (Hardware Interrupt Trapping):** The sequencer SHALL redirect PC execution to hardware exception trap vectors upon error detection.
+
+### 5.4 SBB-04: I/O Conditioning & Crossbar Matrix Engine-Let
+* **REQ-FR-IO-01 (Multi-Stage DFF Synchronizers):** All external input signals on `uio[7:0]` SHALL pass through 2-stage or 3-stage flip-flop synchronizers.
+* **REQ-FR-IO-02 (Digital Glitch Filtering):** The engine-let SHALL provide digital integration glitch filters configurable for bypass, 2, 4, or 8 clock cycles of noise rejection.
+* **REQ-FR-IO-03 (Calibrated Input Latency Budget):** The sequencer and compiler SHALL calibrate all protocol sample points against the total input pipeline latency:
+  $$T_{\text{input\_latency}} = T_{\text{sync}}\ (2\text{ or }3\text{ cycles}) + T_{\text{filter}}\ (0, 2, 4, \text{ or } 8\text{ cycles}) = 2\text{ to }11\text{ clock cycles}$$
+* **REQ-FR-IO-04 (4-Channel Pin-Mux Crossbar):** The engine-let SHALL map 4 logical output channels (`PIN_OUT_VAL[3:0]`, `PIN_OE_EN[3:0]`) to any of the 8 physical `uio[7:0]` pins via `CSR_IO_CROSSBAR_CH0..CH3`.
+
+### 5.5 SBB-05: Timing, Pacing & Fractional-N Baud Engine-Let
+* **REQ-FR-TIME-01 (Dual 16-Bit Down-Counters):** The timing engine SHALL include two independent 16-bit synchronous down-counters: Timer 0 (baud pacing) and Timer 1 (frame timeout/watchdog).
+* **REQ-FR-TIME-02 (Fractional-N Baud Accumulator):** The engine SHALL incorporate an 8-bit Fractional-N phase accumulator (`CSR_FRACTIONAL_ACC`) to synthesize non-integer baud rates with bounded $\pm 1$ cycle jitter and zero cumulative phase drift.
+* **REQ-FR-TIME-03 (Sequence Gating `PACE_WAIT`):** The microcode word SHALL include a `PACE_WAIT` bit that halts sequencer execution until the active timer reaches zero, eliminating multi-instruction spin-wait loops.
+* **REQ-FR-TIME-04 (Protocol-Optimized Clocks):** The engine SHALL support operation at 48.0 MHz (USB Low/Full-Speed), 40.0/60.0 MHz (10BASE-T), and 50.0 MHz (CAN-FD and high-speed serial).
+
+### 5.6 SBB-06: Split TX/RX Staging FIFO Subsystem
+* **REQ-FR-FIFO-01 (Dedicated Split FIFOs):** The ASIC SHALL implement an independent 2-entry 32-bit register-based **TX FIFO** and a 2-entry 32-bit register-based **RX FIFO** to guarantee stall-free full-duplex communication.
+* **REQ-FR-FIFO-02 (Independent Telemetry Flags):** The subsystem SHALL emit separate continuous status flags: `TX_FIFO_EMPTY`, `TX_FIFO_FULL`, `RX_FIFO_EMPTY`, and `RX_FIFO_FULL`.
+* **REQ-FR-FIFO-03 (RX Source Selection):** The RX FIFO input multiplexer SHALL accept data from either the SBB-01 shift register (`RX_SRC_SEL = 0`) or directly from synchronized pin inputs (`RX_SRC_SEL = 1`) for logic analysis and glitch capture.
+
+### 5.7 SBB-07: DPU Bridge & Host Interface Subsystem
+* **REQ-FR-BRG-01 (Framed Byte-Serial Host Protocol):** The bridge SHALL communicate across `ui_in[7:0]` using a framed byte-serial protocol (`HOST_STROBE`, `HOST_CMD_DATA_N`, 6-bit payload) to transfer register writes and FIFO stream bursts.
+* **REQ-FR-BRG-02 (SRAM Macro Bootloader):** When `rst_n = 0`, `SBB-07` SHALL enter bootloader mode, receiving microcode address and 64-bit instruction bytes over `ui_in` and writing them into the 256×64 SRAM macro.
+* **REQ-FR-BRG-03 (Enumerated 32-Register CSR Map):** The bridge SHALL expose an internal 32-register Control & Status Register bank (`0x00`–`0x1F`) configuring timers, prescalers, CRC polynomials, stuffer thresholds, crossbars, and interrupt masks.
+* **REQ-FR-BRG-04 (Hardware Interrupt Signaling):** The bridge SHALL drive `uo_out[7]` as an active-high edge-triggered `IRQ_LINE` to wake companion MCU Embassy async tasks upon frame completion, CRC validation, or error traps.
+* **REQ-FR-BRG-05 (RP2040 PIO DMA Pacing):** The host bridge SHALL interface with an RP2040 PIO state machine that generates hardware DMA `DREQ` flow control based on FIFO watermarks.
+
+### 5.8 SBB-08: Refactored 64-Bit Microcode ISA
+* **REQ-FR-ISA-01 (64-Bit Horizontal VLIW Microcode):** The ASIC execution engine SHALL be driven by a 64-bit horizontal microcode word partitioning control bits directly to each SBB:
+  - `IMM` & `IMM_DEST` [63:54]: 8-bit Immediate operand and 2-bit destination selector.
+  - `SBB-01` [53:44]: `SHIFT_DIR` (1), `SHIFT_EN` (1), `SHIFT_AMT` (5), `SHIFT_LOAD` (1), `CRC_EN` (1), `CRC_RESET` (1).
+  - `SBB-02` [43:41]: `LINE_MOD_EN` (1), `STUFF_EN` (1), `STUFF_ERR_CLR` (1).
+  - `SBB-03` [40:26]: `NEXT_ADDR_SEL` (3), `COND_CODE` (4), `LOOP_CTRL` (2), `BRANCH_TARGET` (6).
+  - `SBB-04` [25:18]: `PIN_OUT_VAL` (4), `PIN_OE_EN` (4).
+  - `SBB-05` [17:13]: `TIMER_START` (1), `TIMER_SEL` (1), `TIMER_MODE` (2), `PACE_WAIT` (1).
+  - `SBB-06` [12:10]: `TX_FIFO_POP` (1), `RX_FIFO_PUSH` (1), `RX_SRC_SEL` (1).
+  - `SBB-07` [9:2]: `DMA_REQ_TRIG` (1), `IRQ_ASSERT` (1), `CSR_STROBE` (1), `CSR_ADDR` (5).
+  - `RESERVED` [1:0]: 2 spare bits tied to 0.
+  *(Total: 10 + 10 + 3 + 15 + 8 + 5 + 3 + 8 + 2 = 64 bits)*
+* **REQ-FR-ISA-02 (Single-Cycle Dispatch):** All bitfield commands within a 64-bit microcode word SHALL be dispatched and latched into their respective engine-lets simultaneously on the rising clock edge.
+
+### 5.9 SBB-09: Rust DSL Compiler & Code Generator Architecture
+* **REQ-FR-COMP-01 (Progressive Dialect Lowering):** The compiler SHALL lower protocol specifications through three intermediate representations (`ProtocolDialect` $\rightarrow$ `TimedCFGDialect` $\rightarrow$ `VLIWMicrocodeDialect`), preserving domain semantics during optimization.
+* **REQ-FR-COMP-02 (P4-Style Parser FSM & Match-Action):** The compiler SHALL support declarative packet header definitions, state transitions (`extract`, `select`, `transition`), and match-action tables for line-rate packet dropping (HFT stretch target).
+* **REQ-FR-COMP-03 (LLVM DFA-Based VLIW Packetizer):** The compiler SHALL implement a Deterministic Finite Automaton (DFA) resource tracker to pack parallel operations into 64-bit microcode words without structural or data hazards.
+* **REQ-FR-COMP-04 (Delay Slot Scheduling):** The compiler optimizer SHALL schedule non-dependent instructions into 1-cycle branch delay slots, emitting explicit `NOP`s only when no independent operation is available.
+* **REQ-FR-COMP-05 (Timing & Fractional-N Solver):** The compiler SHALL resolve human-readable timing declarations into exact integer prescaler divisions and 8-bit fractional phase accumulator step values.
+* **REQ-FR-COMP-06 (Typestate Safety & Miette Diagnostics):** The compiler frontend SHALL use Rust affine typestates to detect bus driver contention, buffer overflows, and state non-exhaustiveness at compile time, presenting rich source-span diagnostics via `miette`.
+* **REQ-FR-COMP-07 (Tri-Target Code Generation):** The compiler backend SHALL emit ASIC microcode binaries (`.bin`, `.hex`, Verilog `$readmemh`), Embassy companion MCU driver crates (`#[repr(C)]` zero-copy codecs and async tasks), and cycle-accurate JSON simulation oracles.
+
+---
+
+## 6. Non-Functional Requirements (NFR)
+
+### 6.1 Performance & Timing Determinism
+* **REQ-NFR-PERF-01 (Static Timing Signoff):** The ASIC SHALL achieve static timing closure at nominal target clock frequencies (40.0 MHz, 48.0 MHz, and 50.0 MHz) across all PVT corners.
+* **REQ-NFR-PERF-02 (Zero Pipeline Jitter):** Microcode execution SHALL exhibit zero cycle jitter: conditional branch latency, hardware loop execution, and shifter operations SHALL have fixed, mathematically provable durations.
+* **REQ-NFR-PERF-03 (Clock Tree Skew):** Synthesized clock tree skew across all 24 tiles SHALL maintain a maximum global skew $\le 400\text{ ps}$ to prevent hold-time violations.
+
+### 6.2 Area, Density & Silicon Budget
+* **REQ-NFR-AREA-01 (Tile Allocation):** Total active logic footprint SHALL be strictly contained within 24 Tiny Tapeout tiles ($6 \times 4$ array, $\approx 0.7\text{ mm}^2$ active silicon).
+* **REQ-NFR-AREA-02 (Standard Cell Limit):** Synthesized standard cell count SHALL NOT exceed 5,000 equivalent logic gates (~3,750 cells nominal design), with target allocation per SBB as specified in Table 6.1.
+* **REQ-NFR-AREA-03 (Placement Density Margin):** Post-placement cell density SHALL NOT exceed 30% in standard-cell tiles, guaranteeing $\ge 70\%$ routing relief margin for OpenLane detailed placement and routing.
+* **REQ-NFR-AREA-04 (Routing DRC/LVS):** The final layout SHALL achieve zero Design Rule Check (DRC) violations and zero Layout-Versus-Schematic (LVS) mismatches under Magic and KLayout.
+
+#### Table 6.1: Silicon Budget & Area Allocation Matrix
+| SBB Module | Functional Name | Assigned Tiles | Cell Budget | Placement Density Target |
+|---|---|---|---|---|
+| **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~700 | <35% |
+| **[SBB-02](SBB-02.md)** | Line Coding & Parameterized Stuffer | 1 | ~300 | <30% |
+| **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~500 | <25% |
+| **[SBB-04](SBB-04.md)** | I/O Conditioning & Crossbar Matrix | 1 | ~400 | <40% |
+| **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 1 | ~350 | <35% |
+| **[SBB-06](SBB-06.md)** | Split TX/RX Staging FIFOs | 2 | ~900 | <45% |
+| **[SBB-07](SBB-07.md)** | DPU Bridge & CSR Subsystem | 2 | ~600 | <30% |
+| **SRAM Macro** | 256×64 Single-Port SRAM Memory | 4 | Macro | 4×1 Tile Macro Footprint |
+| **Routing / CTS** | Clock Tree Synthesis & Routing Relief | 9 | Glue | Global Routing Channels & Pad Glue |
+| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~3,750** | **~190 cells/tile active density (<20% average)** |
+
+---
+
+## 7. Protocol Specification & Emulation Requirements
+
+### 7.1 Baseline Protocol Requirements (Phase 1 MVP)
+* **REQ-PROT-UART-01 (UART Framing):** The ASIC SHALL emulate asynchronous UART transmission and reception (8N1, 8E1, 8O1) with standard baud rates up to 3.125 Mbaud via SBB-05 prescalers and Fractional-N baud generation.
+* **REQ-PROT-SPI-01 (SPI Multi-Mode):** The ASIC SHALL emulate full-duplex SPI master and slave modes (Modes 0, 1, 2, 3) at SCK clock frequencies up to 25 MHz with programmable `CS_N` setup and hold guards.
+* **REQ-PROT-I2C-01 (I2C Open-Drain Bus):** The ASIC SHALL emulate I2C master and slave modes conforming to NXP UM10204 (100 kbit/s Standard, 400 kbit/s Fast) using true open-drain bus driving (`OE=1, OUT=0` for Low; `OE=0` for High-Z) with hardware START/STOP generation and ACK verification.
+
+### 7.2 Intermediate Protocol Requirements
+* **REQ-PROT-CAN-01 (CAN 2.0B Framing):** The ASIC SHALL support CAN 2.0B framing using **NRZ modulation with 5-bit run-length bit-stuffing**, ISO 11898-1 CRC-15 generation ($G(x) = x^{15} + x^{14} + x^{10} + x^8 + x^7 + x^4 + x^3 + 1$, `0x4599`, residue `0x0000`), and single-cycle arbitration backoff.
+* **REQ-PROT-DEBUG-01 (ARM SWD & IEEE 1149.1 JTAG):** The ASIC SHALL support ARM SWD single-wire turnaround cycles and IEEE 1149.1 JTAG TAP controller state machine traversals.
+
+---
+
+## 8. High-Performance Stretch Target Requirements
+
+### 8.1 Official Competition Stretch Goals (Phase 2)
+* **REQ-STR-USB-LS-01 (USB Low-Speed 1.5 Mbit/s):** The ASIC SHALL synthesize a USB Low-Speed transceiver operating at a 48.0 MHz clock (exact 32.0 cycles per bit), executing NRZI line coding, hardware bit-stuffing after 6 consecutive 1s, CRC-5/16 calculation, and SE0 End-of-Packet detection.
+* **REQ-STR-ETH-10M-01 (10BASE-T Ethernet 10.0 Mbit/s):** The ASIC SHALL synthesize a 10BASE-T Ethernet interface operating at 40.0 MHz (2 cycles per half-bit) or 60.0 MHz (3 cycles per half-bit), executing IEEE 802.3 Manchester phase encoding, continuous IEEE 802.3 CRC-32 calculation, and DMA frame streaming.
+
+### 8.2 Novel High-Value Stretch Goals (Phase 3)
+* **REQ-STR-SEC-01 (20 ns Hardware Glitch Generation):** SBB-05 and SBB-04 SHALL generate single-pulse glitch waveforms with programmable pulse widths down to **20.0 ns** (single clock cycle at 50 MHz).
+* **REQ-STR-SEC-02 (Protocol-Triggered Fault Injection):** The sequencer SHALL trigger glitch strobes conditionally based on exact protocol state matches (e.g. pulsing `uio[3]` low for 40 ns exactly $N$ cycles following an ARM SWD authenticate packet).
+* **REQ-STR-HFT-01 (Line-Rate SBE/ITCH Message Filtering):** SBB-01 and SBB-03 SHALL inspect incoming serialized binary market data headers at 50 MHz, matching symbol hash IDs against `CSR_HFT_HASH_LO/HI`. Messages that fail symbol filters SHALL be discarded **before FIFO insertion, saving 100% of host CPU and DMA bandwidth**.
+* **REQ-STR-HFT-02 (Sub-20ns PTP Hardware Timestamping):** SBB-05 SHALL latch a 32-bit freerunning timer value into a shadow timestamp register on the exact clock cycle where the Start-of-Frame Delimiter (SFD) enters the pin synchronizer.
+
+### 8.3 Extended Research Goals (Phase 4)
+* **REQ-STR-USB-FS-01 (USB 2.0 Full-Speed 12.0 Mbit/s):** The ASIC SHALL synthesize a Full-Speed USB transceiver operating at 48.0 MHz (exact 4.0 cycles per bit) with hardware NRZI, 6-bit stuff/destuff, CRC-5/16, and SE0 detection.
+* **REQ-STR-CANFD-01 (CAN-FD 5.0 Mbit/s):** The ASIC SHALL support CAN-FD dual-rate timing (500 kbit/s arbitration / 5.0 Mbit/s data at 50 MHz) with single-cycle timer reload switching at the BRS bit, programmable 17/21-bit Galois CRC, and real-time arbitration backoff.
+
+---
+
+## 9. Host-ASIC Interface & DPU Co-Design Requirements
+
+### 9.1 Physical Interconnect Requirements
+* **REQ-INT-PIN-01 (Dedicated Input Bus `ui_in[7:0]`):** The ASIC SHALL receive framed host transactions across `ui_in[7:0]`: `[7]` Strobe, `[6]` Cmd/Data, `[5:0]` Payload.
+* **REQ-INT-PIN-02 (Dedicated Output Bus `uo_out[6:0]`):** The ASIC SHALL drive RX FIFO burst data and CSR telemetry flags across `uo_out[6:0]`.
+* **REQ-INT-PIN-03 (Hardware IRQ Line `uo_out[7]`):** The ASIC SHALL drive `uo_out[7]` as an active-high edge-triggered interrupt line to wake the companion MCU Embassy runtime.
+* **REQ-INT-PIN-04 (Bidirectional PHY Bus `uio[7:0]`):** The ASIC SHALL map external physical serial lines to `uio[7:0]` via the 4-channel crossbar matrix.
+
+### 9.2 DMA Streaming & RP2040 PIO Pacing
+* **REQ-INT-DMA-01 (RP2040 PIO Flow Control):** The companion RP2040 SHALL execute a dedicated 4-instruction PIO program that samples ASIC FIFO watermarks on `uo_out[6]` and asserts hardware DMA `DREQ` pacing signals.
+* **REQ-INT-DMA-02 (Zero-Copy Frame Codecs):** The Rust toolchain SHALL auto-generate `#[repr(C, packed)]` zero-copy packet structs and deserializers matching the microcode packet definitions.
+
+### 9.3 On-Chip SRAM Macro Requirements
+* **REQ-INT-MEM-01 (256×64 Single-Port SRAM Macro):** The ASIC SHALL incorporate the Tiny Tapeout IHP **`256x64` single-port SRAM macro** (4×1 tiles), providing 256 instruction slots of 64-bit microcode with single-cycle fetch latency.
+* **REQ-INT-MEM-02 (Reset Bootload Mode):** When `rst_n = 0`, `SBB-07` SHALL reconfigure `ui_in` to receive microcode address and instruction bytes, latching them into the SRAM macro prior to releasing reset.
+
+---
+
+## 10. Verification, Testing & Correctness Requirements
+
+### 10.1 Tier 1: Rust Reference Behavioral Simulation
+* **REQ-VER-SIM-01 (Rust Cycle-Accurate Reference Model):** The toolchain SHALL implement a cycle-accurate software simulator in Rust modeling all 7 engine-lets, the 256×64 SRAM macro, and external I/O pins.
+* **REQ-VER-SIM-02 (Golden Vector Generation):** The reference model SHALL synthesize authoritative golden JSON vectors for all baseline and stretch protocols ([tests/oracles/]).
+* **REQ-VER-SIM-03 (CRC Residual Golden Verification):** All generated golden vectors SHALL verify residue invariants:
+  - CAN CRC-15 residue: `0x0000`
+  - USB Token CRC-5 residue: `01100b` (`0x0C`)
+  - USB Data CRC-16 residue: `0x800D` ($x^{16}+x^{15}+x^2+1$, `0x8005`)
+  - Ethernet CRC-32 residue: `0xC704DD7B`
+
+### 10.2 Tier 2: Verilator Gate-Level Co-Simulation
+* **REQ-VER-VERIL-01 (Differential Co-Simulation):** The CI testbench SHALL execute all golden vectors against synthesized SystemVerilog RTL in Verilator, requiring 100% bit-for-bit, cycle-for-cycle parity.
+* **REQ-VER-VERIL-02 (Code Coverage Threshold):** RTL simulation SHALL achieve $>95\%$ line, branch, and toggle coverage across the regression suite.
+
+### 10.3 Tier 3: Targeted RTL Formal Verification (SymbiYosys / SVA)
+* **REQ-VER-SVA-01 (Embedded SystemVerilog Assertions):** All SBB RTL modules SHALL embed SVAs expressing hardware invariants directly in silicon.
+* **REQ-VER-SVA-02 (Targeted Formal Proofs):** SymbiYosys formal model checking SHALL prove that:
+  - SBB-02 bit-stuffer inserts an inverted bit exactly on threshold $N$ and never overflows.
+  - SBB-04 bidirectional pins guarantee output enable (`OE`) mutual exclusion (no internal bus fights).
+  - SBB-06 split FIFO occupancy strictly satisfies $0 \le \text{occupancy} \le 2$ with zero overruns.
+  - SBB-05 auto-reload down-counters reload terminal counts deterministically.
+* **REQ-VER-SVA-03 (Host DMA Handshake Assumptions):** Handshakes dependent on external host MCU responses SHALL be modeled as `assume property` on the ASIC interface.
+
+### 10.4 Physical Tapeout Signoff Requirements
+* **REQ-VER-STA-01 (Static Timing Signoff):** OpenSTA SHALL verify setup and hold timing closure at target clock frequencies with positive worst negative slack ($WNS \ge 0.0\text{ ns}$) across all PVT corners.
+* **REQ-VER-DRC-01 (Zero DRC / LVS Violations):** Magic and KLayout scripts SHALL report zero DRC errors, zero antenna rule violations, and zero LVS discrepancies prior to GDSII freeze.
+
+---
+
+## 11. Requirements Traceability Matrix (RTM)
+
+| Requirement ID | Description | Solution Component | ADD Section | Verification Tier / Artifact |
+|---|---|---|---|---|
+| **REQ-FR-DP-01** | 32-bit bidirectional logarithmic shifter | `SBB-01` | §4, SBB-01 | Verilator Shifter TB / SVA |
+| **REQ-FR-DP-02** | Dynamic bit reversal matrix (MSB/LSB) | `SBB-01` | §4, SBB-01 | Verilator Bit Reversal TB |
+| **REQ-FR-DP-03** | Programmable 32-bit Galois CRC LFSR | `SBB-01` | §4, SBB-01 | SymbiYosys Galois proof / `verify_oracles.py` |
+| **REQ-FR-DP-04** | CRC seed reload & residue comparator | `SBB-01` | §4, SBB-01 | SVA residue assertion / Golden JSON |
+| **REQ-FR-DP-05** | Parallel FIFO load/store | `SBB-01`, `SBB-06` | §4, SBB-06 | SVA transfer handshake check |
+| **REQ-FR-LC-01** | Line modulation (NRZ, NRZI, Manchester) | `SBB-02` | §4, SBB-02 | Verilator modulation test |
+| **REQ-FR-LC-02** | CAN uses NRZ with stuffing (not NRZI) | `SBB-02` | §4, SBB-02 | `can_golden.json` / Verilator |
+| **REQ-FR-LC-03** | Parameterized run-length stuffer (1–15b) | `SBB-02` | §4, SBB-02 | SymbiYosys stuffer boundary proof |
+| **REQ-FR-LC-04** | Stuff violation exception trap | `SBB-02`, `SBB-03` | §4, SBB-02 | SymbiYosys trap latency check |
+| **REQ-FR-SEQ-01**| PC sequencer with relative/abs branches | `SBB-03` | §4, SBB-03 | SymbiYosys PC reachability check |
+| **REQ-FR-SEQ-02**| 1-cycle branch delay slot architecture | `SBB-03` | §4, SBB-03 | Verilator delay slot trace test |
+| **REQ-FR-SEQ-03**| 16-condition branch evaluator matrix | `SBB-03` | §4, SBB-03 | Verilator branch condition test |
+| **REQ-FR-SEQ-04**| Zero-overhead hardware loop counter | `SBB-03` | §4, SBB-03 | SymbiYosys loop counter proof |
+| **REQ-FR-SEQ-05**| Hardware interrupt exception trapping | `SBB-03` | §4, SBB-03 | Verilator trap execution test |
+| **REQ-FR-IO-01** | Multi-stage DFF synchronizers (2/3-stage)| `SBB-04` | §4, SBB-04 | CDC-lint / MTBF calculation |
+| **REQ-FR-IO-02** | 2/4/8-cycle digital glitch filtering | `SBB-04` | §4, SBB-04 | Verilator pulse injection test |
+| **REQ-FR-IO-03** | Calibrated input latency budget (2–11c) | `SBB-04` | §4, SBB-04 | Timing model verification |
+| **REQ-FR-IO-04** | 4-channel crossbar to `uio[7:0]` | `SBB-04` | §4, SBB-04 | SVA OE mutual exclusion proof |
+| **REQ-FR-TIME-01**| Dual 16-bit synchronous down-counters | `SBB-05` | §4, SBB-05 | SymbiYosys timer decrement assertion |
+| **REQ-FR-TIME-02**| 8-bit Fractional-N baud accumulator | `SBB-05` | §4, SBB-05 | Verilator jitter bound verification |
+| **REQ-FR-TIME-03**| Sequence gating via `PACE_WAIT` | `SBB-05`, `SBB-03` | §4, SBB-05 | SVA sequence gating invariant |
+| **REQ-FR-TIME-04**| Protocol-optimized clocks (40/48/50 MHz) | `SBB-05` | §4, SBB-05 | OpenSTA multi-frequency timing reports |
+| **REQ-FR-FIFO-01**| Dedicated split 2x32 TX & 2x32 RX FIFOs | `SBB-06` | §4, SBB-06 | SymbiYosys FIFO occupancy bounds (0..2)|
+| **REQ-FR-FIFO-02**| Independent TX/RX telemetry flags | `SBB-06` | §4, SBB-06 | SVA pointer difference assertions |
+| **REQ-FR-FIFO-03**| RX source selection (Shifter vs Direct) | `SBB-06` | §4, SBB-06 | Verilator mux integrity test |
+| **REQ-FR-BRG-01**| Framed byte-serial host bus protocol | `SBB-07` | §4, SBB-07 | Host bus packet framing testbench |
+| **REQ-FR-BRG-02**| SRAM macro bootloader on `rst_n = 0` | `SBB-07` | §4, SBB-07 | Bootloader memory load verification |
+| **REQ-FR-BRG-03**| Enumerated 32-register CSR map | `SBB-07` | §4, SBB-07 | Verilator CSR read/write access TB |
+| **REQ-FR-BRG-04**| Edge-triggered hardware IRQ line | `SBB-07` | §4, SBB-07 | Embassy GPIO interrupt latency test |
+| **REQ-FR-BRG-05**| RP2040 PIO-assisted DMA DREQ pacing | `SBB-07`, MCU | §4, SBB-07 | Hardware DREQ pacing benchmarks |
+| **REQ-FR-ISA-01**| 64-bit horizontal VLIW microcode word | `SBB-08` | §5.1, SBB-08 | Microcode disassembler cross-check |
+| **REQ-FR-ISA-02**| Embedded 8-bit immediate (`IMM`) & dest | `SBB-08` | §5.1, SBB-08 | Rust compiler immediate emitter tests |
+| **REQ-FR-COMP-01**| Progressive dialect lowering | `SBB-09` | §5.2, SBB-09 | Compiler intermediate IR unit tests |
+| **REQ-FR-COMP-02**| P4-style parser FSM & match-action | `SBB-09` | §5.2, SBB-09 | P4 AST match-action test suite |
+| **REQ-FR-COMP-03**| LLVM DFA-based VLIW packetizer | `SBB-09` | §5.2, SBB-09 | DFA bundling hazard unit tests |
+| **REQ-FR-COMP-04**| Branch delay slot scheduling pass | `SBB-09` | §5.2, SBB-09 | Compiler delay slot filler test suite |
+| **REQ-FR-COMP-05**| Timing & Fractional-N phase solver | `SBB-09` | §5.2, SBB-09 | Bounded phase jitter math checks |
+| **REQ-FR-COMP-06**| Typestate safety engine & Miette | `SBB-09` | §5.2, SBB-09 | Rust `compile_fail` test suite |
+| **REQ-FR-COMP-07**| Tri-target code generator | `SBB-09` | §5.2, SBB-09 | End-to-end multi-target generation suite |
+| **REQ-NFR-PERF-01**| Multi-corner static timing closure | All SBBs | §6.1, ADD | OpenSTA multi-corner timing reports |
+| **REQ-NFR-PERF-02**| Zero cycle jitter & execution determinism| `SBB-03`, `SBB-05` | §6.1, ADD | Cycle-accurate trace comparison |
+| **REQ-NFR-PERF-03**| Global clock tree skew $\le 400\text{ ps}$| Clock Tree | §6.1, ADD | OpenLane CTS post-synthesis report |
+| **REQ-NFR-AREA-01**| 24 Tiny Tapeout tiles ($6 \times 4$ array)| All SBBs | §4, ADD | Tiny Tapeout layout configuration |
+| **REQ-NFR-AREA-02**| Standard cell count $\le 5,000$ cells | All SBBs | §4, ADD | Yosys synthesis cell count check (~3,750)|
+| **REQ-NFR-AREA-03**| Cell density $\le 30\%$ per tile | All SBBs | §4, ADD | OpenLane detailed placement check |
+| **REQ-NFR-AREA-04**| Zero DRC and zero LVS violations | All SBBs | §4, ADD | Magic & KLayout signoff scripts |
+| **REQ-PROT-UART-01**| UART 8N1/8E1/8O1 up to 3.125 Mbaud | `SBB-01`, `SBB-05` | §4, SBB-01 | `uart_golden.json` / Verilator UART TB |
+| **REQ-PROT-SPI-01**| SPI Modes 0–3 up to 25 MHz | `SBB-01`, `SBB-04` | §4, SBB-01 | `spi_golden.json` / Verilator SPI TB |
+| **REQ-PROT-I2C-01**| I2C Standard/Fast open-drain bus | `SBB-04`, `SBB-03` | §4, SBB-04 | `i2c_golden.json` / Verilator I2C TB |
+| **REQ-PROT-CAN-01**| CAN 2.0B with CRC-15 & 5-bit stuffing | `SBB-01`, `SBB-02` | §4, SBB-02 | `can_golden.json` / Verilator CAN TB |
+| **REQ-PROT-DEBUG-01**| ARM SWD & IEEE 1149.1 JTAG TAP | `SBB-01`, `SBB-03` | §4, SBB-03 | `swd_jtag_golden.json` / Verilator TB |
+| **REQ-STR-USB-LS-01**| USB Low-Speed (1.5 Mbps, 48 MHz) | `SBB-01`, `SBB-02` | §8, STRETCH | `usb_golden.json` / Verilator USB TB |
+| **REQ-STR-ETH-10M-01**| 10BASE-T Ethernet (10 Mbps, 40/60 MHz) | `SBB-02`, `SBB-01` | §8, STRETCH | `ethernet_golden.json` / Verilator TB |
+| **REQ-STR-SEC-01** | 20 ns single-pulse glitch generation | `SBB-05`, `SBB-04` | §8, STRETCH | Oscilloscope / Verilator pulse width check |
+| **REQ-STR-SEC-02** | Protocol-state triggered glitch strobes | `SBB-03`, `SBB-05` | §8, STRETCH | Verilator SWD authentication glitch TB |
+| **REQ-STR-HFT-01** | Line-rate SBE/ITCH stream packet parsing| `SBB-01`, `SBB-03` | §8, STRETCH | Verilator ITCH order stream test |
+| **REQ-STR-HFT-02** | Sub-20ns PTP hardware timestamping | `SBB-05`, `SBB-04` | §8, STRETCH | SymbiYosys single-cycle timestamp latch |
+| **REQ-STR-USB-FS-01**| USB Full-Speed (12 Mbps, 48 MHz) | `SBB-01`, `SBB-02` | §8, STRETCH | Verilator 48 MHz co-simulation |
+| **REQ-STR-CANFD-01**| CAN-FD 500k arb / 5.0M data dual-rate | `SBB-05`, `SBB-01` | §8, STRETCH | Verilator CAN-FD timing TB |
+| **REQ-INT-PIN-01** | Dedicated inputs `ui_in[7:0]` for host bus| `SBB-07` | §4, ADD | Tiny Tapeout harness pin mapping check |
+| **REQ-INT-PIN-02** | Dedicated outputs `uo_out[6:0]` for data | `SBB-07` | §4, ADD | Tiny Tapeout harness pin mapping check |
+| **REQ-INT-PIN-03** | Hardware interrupt line `uo_out[7]` | `SBB-07` | §4, ADD | Embassy GPIO interrupt latency test |
+| **REQ-INT-PIN-04** | Bidirectional PHY pins `uio[7:0]` | `SBB-04` | §4, ADD | Tiny Tapeout bidir pad drive verification |
+| **REQ-INT-DMA-01** | RP2040 PIO flow control & DREQ pacing | `SBB-07`, MCU | §4, ADD | Embassy DMA descriptor ring tests |
+| **REQ-INT-DMA-02** | Auto-generated Rust packed frame codecs | Compiler, MCU | §5.2, ADD | Rust deserialization test suite |
+| **REQ-INT-MEM-01** | 256×64 single-port SRAM macro (4×1) | SRAM Macro | §4.1, ADD | SRAM macro read/write testbench |
+| **REQ-INT-MEM-02** | Microcode bootloader on `rst_n = 0` | `SBB-07` | §4.1, ADD | Bootloader memory load verification |
+| **REQ-VER-SIM-01** | Rust cycle-accurate reference simulator | Toolchain | §6, ADD | Golden vector regression suite |
+| **REQ-VER-SIM-02** | Golden vector JSON generation | `tests/oracles/` | §6, ADD | `generate_golden_vectors.py` suite |
+| **REQ-VER-SIM-03** | CRC residual verification (15, 5, 16, 32)| `tests/oracles/` | §6, ADD | `verify_oracles.py` test suite |
+| **REQ-VER-VERIL-01**| Verilator differential co-simulation | All RTL modules | §6, ADD | Gate-level Verilator regression run |
+| **REQ-VER-VERIL-02**| Verilator coverage $>95\%$ threshold | All RTL modules | §6, ADD | Verilator coverage reports |
+| **REQ-VER-SVA-01** | Embedded SystemVerilog Assertions | All RTL modules | §6, ADD | SVA syntax & synthesis check |
+| **REQ-VER-SVA-02** | Targeted SymbiYosys formal proofs | All RTL modules | §6, ADD | SymbiYosys BMC proof logs |
+| **REQ-VER-SVA-03** | External host handshake modeled as ASSUME| `SBB-07` | §6, ADD | SVA assumption check |
+| **REQ-VER-STA-01** | Static timing closure ($WNS \ge 0$) | P&R Netlist | §6.1, ADD | OpenSTA multi-frequency timing reports |
+| **REQ-VER-DRC-01** | Zero DRC / LVS physical signoff | Layout GDSII | §6.2, ADD | Magic & KLayout signoff logs |
