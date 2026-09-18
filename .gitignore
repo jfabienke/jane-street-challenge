@@ -26,6 +26,7 @@ sim_build/
 runs/
 results/
 build/
+obj_dir/
 *.log
 
 # IDE & Editor Configuration

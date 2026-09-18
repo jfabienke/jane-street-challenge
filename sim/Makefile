@@ -1,0 +1,37 @@
+# ============================================================================
+# File: sim/Makefile
+# Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
+# ============================================================================
+
+export PATH := /usr/bin:$(PATH)
+export SDKROOT ?= /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
+export AR ?= /usr/bin/ar
+
+VERILATOR = verilator
+VERILATOR_FLAGS = -Wall -Wno-DECLFILENAME -Wno-UNUSEDPARAM -Wno-UNUSEDSIGNAL \
+                  -I../rtl/include --cc --exe --build
+
+.PHONY: all clean run_sbb01 run_sbb03
+
+all: run_sbb01 run_sbb03
+
+run_sbb01: obj_dir/Vsbb01_shift
+	./obj_dir/Vsbb01_shift
+
+obj_dir/Vsbb01_shift: ../rtl/include/proto_pkg.sv ../rtl/sbb01_shift/*.sv sbb01_tb.cpp
+	$(VERILATOR) $(VERILATOR_FLAGS) \
+		--top-module sbb01_shift \
+		../rtl/include/proto_pkg.sv ../rtl/sbb01_shift/*.sv \
+		sbb01_tb.cpp
+
+run_sbb03: obj_dir/Vsbb03_seq
+	./obj_dir/Vsbb03_seq
+
+obj_dir/Vsbb03_seq: ../rtl/include/proto_pkg.sv ../rtl/sbb03_seq/*.sv sbb03_tb.cpp
+	$(VERILATOR) $(VERILATOR_FLAGS) \
+		--top-module sbb03_seq \
+		../rtl/include/proto_pkg.sv ../rtl/sbb03_seq/*.sv \
+		sbb03_tb.cpp
+
+clean:
+	rm -rf obj_dir
