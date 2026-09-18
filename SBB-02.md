@@ -1,9 +1,9 @@
 # SBB-02: Line Coding & Parameterized Bit-Stuffing Engine-Let
 
-> **Document Status:** Technical Architecture Baseline (Release 2.1)  
+> **Document Status:** Technical Architecture Baseline (Release 2.2)  
 > **Assigned Tile Footprint:** 1 Tile (~300 equivalent standard cells)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
-> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [REVIEW.md](REVIEW.md)  
+> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [docs/reviews/REVIEW-2.md](docs/reviews/REVIEW-2.md)  
 
 ---
 
@@ -12,27 +12,28 @@
 `SBB-02` offloads low-level physical modulation and framing bit-stuffing rules from software microcode, enabling line-rate execution without instruction overhead.
 
 ### 1.1 Physical Line Modulation Engine (~150 standard cells)
-Configured via `CSR_LINE_MOD_CONFIG` ([SBB-07](SBB-07.md)), the modulator supports three primary physical modes:
-- **NRZ (Non-Return-to-Zero):** Standard wire format used in UART, SPI, and **CAN Bus**. (Note: CAN uses standard NRZ with bit-stuffing; it does *not* use NRZI).
+Configured via `CSR_LINE_MOD_CONFIG` ([SBB-07.md](SBB-07.md)), the modulator supports three primary physical modes:
+- **NRZ (Non-Return-to-Zero):** Standard wire format used in UART, SPI, and **CAN Bus**. (CAN uses standard NRZ with bit-stuffing; it does *not* use NRZI).
 - **NRZI (Non-Return-to-Zero Inverted):** Used in USB Full/Low-Speed. Toggles wire state on logical `0`, holds state on logical `1`.
 - **Manchester Phase Encoding:** Used in 10Mbit Ethernet (10BASE-T). Synthesizes synchronous mid-bit edge transitions.
-  - **Configurable Polarity:** Supported via bit 2 of `CSR_LINE_MOD_CONFIG`. Conforms to IEEE 802.3 (high-to-low for `1`, low-to-high for `0`) or inverted biphase.
+  - **Standard Conformance (IEEE 802.3 Clause 14):** Logical **`1` is a Low-to-High** transition; Logical **`0` is a High-to-Low** transition.
+  - **Configurable Inversion:** Bit 2 of `CSR_LINE_MOD_CONFIG` supports inverting edge polarity for proprietary biphase links.
 
 ### 1.2 Parameterized Hardware Run-Length Bit-Stuffer (~150 standard cells)
-Instead of rigid hardcoded protocol modes, `SBB-02` implements a **fully parameterizable run-length counter** governed by `CSR_STUFFER_CONFIG`:
+`SBB-02` implements a **parameterizable run-length counter** governed by `CSR_STUFFER_CONFIG`:
 - **Programmable Threshold ($N = 1\dots 15$):**
   - **USB Mode ($N = 6$):** Automatically halts the serializer and inserts an inverted `0` after **six consecutive `1`s**. During reception, automatically strips the stuffed `0`.
   - **CAN Mode ($N = 5$):** Automatically halts the serializer and inserts an inverted bit after **five consecutive identical bits**.
-  - **Proprietary Thresholds:** Custom run lengths supported for arbitrary serial framing.
+  - **Custom Thresholds:** Arbitrary run lengths supported for proprietary serial framing.
 - **Violation Detection & Trapping:**
   - Detects run-length threshold violations (e.g. 6 consecutive identical bits on CAN indicating error frames or delimiters).
-  - Asserts an immediate single-cycle exception flag to the sequencer ([SBB-03](SBB-03.md)).
+  - Asserts an immediate single-cycle exception flag to the sequencer ([SBB-03.md](SBB-03.md)).
 
 ---
 
 ## 2. Microcode Control Bitfields
 
-Dynamic cycle-by-cycle control is driven by bits [43:41] of the 64-bit microcode word ([SBB-08](SBB-08.md)):
+Dynamic cycle-by-cycle control is driven by bits [43:41] of the 64-bit microcode word ([SBB-08.md](SBB-08.md)):
 
 | Bit | Field Name | Function & Architectural Description |
 |---|---|---|

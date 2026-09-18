@@ -1,9 +1,9 @@
 # SBB-06: Split TX/RX Staging FIFO Subsystem
 
-> **Document Status:** Technical Architecture Baseline (Release 2.1)  
+> **Document Status:** Technical Architecture Baseline (Release 2.2)  
 > **Assigned Tile Footprint:** 1–2 Tiles (~900 equivalent standard cells)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
-> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [REVIEW.md](REVIEW.md)  
+> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [docs/reviews/REVIEW-2.md](docs/reviews/REVIEW-2.md)  
 
 ---
 
@@ -11,7 +11,7 @@
 
 `SBB-06` decouples high-speed serial shift registers from external host DMA bandwidth. To enable true **full-duplex protocols** (e.g. concurrent UART TX/RX, SPI full-duplex transactions), `SBB-06` is split into dedicated, independent transmit and receive FIFO channels.
 
-*(Note: In accordance with [REVIEW.md](REVIEW.md) §3.2, microcode instruction fetch address generation has been relocated to [SBB-03](SBB-03.md) where it structurally belongs).*
+*(Note: In accordance with [docs/reviews/REVIEW-1.md](docs/reviews/REVIEW-1.md) §3.2, microcode instruction fetch address generation has been relocated to [SBB-03](SBB-03.md) where it structurally belongs).*
 
 ### 1.1 2-Entry 32-Bit Register-Based TX FIFO (~450 standard cells)
 - **Transmit Payload Decoupling:** Buffers outgoing payload words streamed from the host companion MCU over DMA.

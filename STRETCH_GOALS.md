@@ -1,10 +1,10 @@
 # High-Performance Stretch Goals & Capability Roadmap
 
-> **Document Status:** Architectural Feasibility & Extended Capabilities Roadmap (Release 2.1)  
+> **Document Status:** Architectural Feasibility & Extended Capabilities Roadmap (Release 2.2)  
 > **Target Substrate:** IHP 130nm CMOS5L (Tiny Tapeout 6x4 Tile Allocation, 24 Tiles Total)  
 > **Target On-Chip Memory:** 256×64 Single-Port SRAM Macro (4×1 Tile Footprint)  
 > **Companion Processing Unit:** RP2040 / RP2350 Microcontroller running Async Rust (`embassy-rp`) with PIO-assisted DMA  
-> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [REVIEW.md](REVIEW.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
+> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [docs/reviews/REVIEW-2.md](docs/reviews/REVIEW-2.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
 
 ---
 
@@ -12,7 +12,7 @@
 
 The Jane Street Protocol Emulator ASIC Competition proposes **Low-Speed USB (1.5 Mbit/s)** and **10Mbit Ethernet (10BASE-T)** as baseline stretch targets. 
 
-In accordance with [REVIEW.md](REVIEW.md) (§3.10), we establish a **disciplined four-phase delivery roadmap** to guarantee that the core architecture achieves tapeout closure ahead of the January 18, 2027 deadline before extending into complex protocols:
+In accordance with [docs/reviews/REVIEW-2.md](docs/reviews/REVIEW-2.md), we establish a **disciplined four-phase delivery roadmap** to guarantee that the core architecture achieves tapeout closure ahead of the January 18, 2027 deadline before extending into complex protocols:
 
 ```
 +-----------------------------------------------------------------------------------------------+
@@ -29,7 +29,7 @@ In accordance with [REVIEW.md](REVIEW.md) (§3.10), we establish a **disciplined
 +-----------------------------------------------------------------------------------------------+
 ```
 
-*(Note: Unrealistic candidate targets identified in REVIEW.md—specifically the 14-pin dual-port RMII tap and 10BASE-T1S SPE—have been pruned to eliminate asynchronous clock-domain crossing hazards and pin-budget overruns).*
+*(Note: Unrealistic candidate targets identified in [docs/reviews/REVIEW-1.md](docs/reviews/REVIEW-1.md)—specifically the 14-pin dual-port RMII tap and 10BASE-T1S SPE—have been pruned to eliminate asynchronous clock-domain crossing hazards and pin-budget overruns).*
 
 ---
 
@@ -63,7 +63,7 @@ Rather than forcing a single 50 MHz clock onto protocols with incompatible bit w
 ### 3.2 10BASE-T Ethernet (Official Competition Stretch Target)
 - **Clocking:** Driven at **40.0 MHz** (2 cycles per 50 ns half-bit) or **60.0 MHz** (3 cycles per half-bit).
 - **Data-Plane Silicon Acceleration:**
-  - [SBB-02](SBB-02.md): Hardware Manchester phase encoding (high-to-low for `1`, low-to-high for `0` per IEEE 802.3) and transition edge recovery.
+  - [SBB-02](SBB-02.md): Hardware Manchester phase encoding (low-to-high for `1`, high-to-low for `0` per IEEE 802.3 Clause 14) and transition edge recovery.
   - [SBB-01](SBB-01.md): Streaming IEEE 802.3 CRC-32 calculation over packet payload bytes.
   - [SBB-06](SBB-06.md) & [SBB-07](SBB-07.md): DMA frame streaming between split FIFOs and companion MCU memory.
 
