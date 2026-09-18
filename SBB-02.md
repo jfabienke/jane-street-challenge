@@ -1,6 +1,6 @@
 # SBB-02: Line Coding & Parameterized Bit-Stuffing Engine-Let
 
-> **Document Status:** Technical Architecture Baseline (Release 2.3)  
+> **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
 > **Assigned Tile Footprint:** 1 Tile (~300 equivalent standard cells)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  

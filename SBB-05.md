@@ -1,6 +1,6 @@
 # SBB-05: Timing, Pacing & Fractional-N Baud Engine-Let
 
-> **Document Status:** Technical Architecture Baseline (Release 2.3)  
+> **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
 > **Assigned Tile Footprint:** 1–2 Tiles (~650 equivalent standard cells)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-04.md](SBB-04.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [SBB-09.md](SBB-09.md)  
@@ -60,7 +60,7 @@ Timing controls are driven by bits [17:13] of the 64-bit microcode word ([SBB-08
 |---|---|---|---|
 | `[17]` | `TIMER_START` | 1 bit | Strobes countdown reload on selected timer. |
 | `[16]` | `TIMER_SEL` | 1 bit | Selects target timer: `0` = Timer 0 (TX baud pacer), `1` = Timer 1 (RX bit clock / watchdog). |
-| `[15:14]` | `TIMER_MODE` | 2 bits | `00` = One-Shot, `01` = Periodic Auto-Reload, `10` = Fractional-N Baud Accumulator, `11` = Halt. |
+| `[15:14]` | `TIMER_MODE` | 2 bits | `00` = One-Shot, `01` = Periodic Auto-Reload, `10` = Reserved (behaves as `01`), `11` = Halt. Fractional-N cycle stretching applies in modes `00`/`01` whenever `CSR_TIMERx_FRAC ≠ 0`; it is not a separate mode. |
 | `[13]` | `PACE_WAIT` | 1 bit | Sequence Gating: Halts sequencer until active timer expires (zero-overhead wait). |
 
 ---

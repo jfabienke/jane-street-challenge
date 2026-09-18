@@ -1,6 +1,6 @@
 # SBB-07: DPU Bridge, Host Interface & CSR Subsystem
 
-> **Document Status:** Technical Architecture Baseline (Release 2.3)  
+> **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
 > **Assigned Tile Footprint:** 1–2 Tiles (~680 equivalent standard cells)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-04.md](SBB-04.md), [SBB-05.md](SBB-05.md), [SBB-06.md](SBB-06.md), [SBB-08.md](SBB-08.md)  
@@ -33,7 +33,7 @@
 |  | HOST_CMD_DATA_N (1=Addr/Cmd, 0=Data)  | ======> | ui_in[6]              |  |
 |  | HOST_PAYLOAD[5:0] (Ingress Nibble)    | ======> | ui_in[5:0]            |  |
 |  | IRQ_LINE (Edge Interrupt for Embassy) | <====== | uo_out[7]             |  |
-|  | HOST_DREQ (Dedicated DMA Flow Ready) | <====== | uo_out[6]             |  |
+|  | HOST_DREQ (Dedicated DMA Flow Ready)  | <====== | uo_out[6]             |  |
 |  | ASIC_DATA_OUT[5:0] (Egress Nibble)    | <====== | uo_out[5:0]           |  |
 |  | Host Reference Clock (40/48/50/60 MHz)| ======> | clk                   |  |
 |  | Active-Low Hardware Reset             | ======> | rst_n                 |  |
@@ -60,10 +60,16 @@ When `HOST_CMD_DATA_N = 1`, the first byte transferred defines the operation:
 
 ### 2.3 Host Read Path & FIFO Advancement
 1. **Initiating a Read:** Host asserts `HOST_CMD_DATA_N = 1` with `RNW = 1` and selects CSR address or RX FIFO.
-2. **Data Streaming:** Host strobes `ui_in[7]` (`HOST_STROBE`) with `HOST_CMD_DATA_N = 0`. On each strobe, the ASIC presents the corresponding tagged nibble on `uo_out[5:0]`.
+2. **Data Streaming:** Host strobes `ui_in[7]` (`HOST_STROBE`) with `HOST_CMD_DATA_N = 0`. The ASIC output is **registered**: the tagged nibble for a strobe accepted on host-bus edge $k$ is valid on `uo_out[5:0]` from host-bus edge $k+1$ until the next accepted strobe. The PIO program samples with that one-beat offset.
 3. **Automatic FIFO Advancement:** When streaming 32-bit words from the RX FIFO (8 nibble beats total), the RX FIFO read pointer advances automatically upon completion of the 8th beat (high nibble of byte 3).
 
-### 2.4 DMA Flow Control & `HOST_DREQ` Semantics
+### 2.4 Host Bus Timing (Divided Strobe Rate)
+The RP2040 and the ASIC share `clk`, but the Tiny Tapeout pad ring adds up to ~10 ns of clock insertion delay plus pad delays in each direction, so a same-cycle handshake cannot close at 40–60 MHz. The host bus therefore runs at a **divided beat rate**:
+- `HOST_STROBE` is held for at least **4 core clock cycles** per beat and is edge-detected inside the ASIC after the 2-stage input synchronizer; payload and command bits must be stable for the whole beat.
+- Registered read data on `uo_out[5:0]` is held for the whole following beat.
+- At 50 MHz this yields 12.5 M beats/s × 4 data bits = **50 Mbit/s** of host bandwidth in each direction, exceeding every Phase 1–3 protocol's line rate. The divide ratio is a PIO-side parameter and can be reduced once the FPGA + Pico prototype demonstrates margin.
+
+### 2.5 DMA Flow Control & `HOST_DREQ` Semantics
 `uo_out[6]` is a **dedicated flow-control line (`HOST_DREQ`)** sampled by the companion MCU PIO state machine. Its semantics are governed strictly by `CSR_DMA_CTRL` (`0x02`):
 - **`CSR_DMA_CTRL.DMA_DIR = 0` (Host-to-ASIC / TX Streaming):**
   - `HOST_DREQ` asserts high when the TX FIFO has available space (`!TX_FIFO_FULL` or below programmed watermark).
@@ -97,7 +103,7 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 | `0x00` | `CSR_CORE_CTRL` | R/W | 8 bits | `[0]`: Core Run (`1`=Execute, `0`=Halt), `[1]`: Single-Step, `[2]`: Core Reset. |
 | `0x01` | `CSR_CORE_STATUS` | RO | 8 bits | `[0]`: Halted, `[1]`: Trapped, `[2]`: Error, `[7:3]`: Active microcode status. |
 | `0x02` | `CSR_DMA_CTRL` | R/W | 8 bits | `[0]`: DMA Enable, `[1]`: Direction (`0`=TX/Host-to-ASIC, `1`=RX/ASIC-to-Host), `[3:2]`: Watermark. |
-| `0x03` | `CSR_DMA_STATUS` | RO | 8 bits | `[1:0]`: TX FIFO occupancy, `[3:2]`: RX FIFO occupancy, `[4]`: Overrun, `[5]`: Underrun. |
+| `0x03` | `CSR_DMA_STATUS` | RO | 8 bits | `[1:0]`: TX FIFO occupancy, `[3:2]`: RX FIFO occupancy, `[4]`: RX Overrun, `[5]`: TX Underrun, `[6]`: RX Framing Error (sticky, write-1-clear via `CSR_IRQ_STATUS[3]`). |
 | `0x04` | `CSR_IRQ_MASK` | R/W | 8 bits | Interrupt enables: `[0]`: TX Empty, `[1]`: RX Ready, `[2]`: Frame Done, `[3]`: Error/Stuff Trap. |
 | `0x05` | `CSR_IRQ_STATUS` | R/Clr | 8 bits | Latched interrupt status flags (write 1 to clear). |
 | `0x06` | `CSR_TRAP_VECTOR` | R/W | 8 bits | Program Counter address loaded upon exception trap. |
@@ -112,13 +118,13 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 | `0x0F` | `CSR_PRESCALER_DIV` | R/W | 8 bits | Reference clock prescaler divider: `/1, /2, /4, /8, /16, /32, /64, /128`. |
 | `0x10` | `CSR_TX_SHIFTER_CTRL` | R/W | 8 bits | `[1:0]`: Clock Sel (`00`=Microcode, `01`=Timer0, `10`=Timer1, `11`=Ext Pin), `[2]`: Dir, `[3]`: Bit-Rev. |
 | `0x11` | `CSR_TX_FRAME_LEN` | R/W | 8 bits | `[4:0]`: Programmed TX bit count ($1\dots 32$ bits; e.g. 10 for UART 8N1). |
-| `0x12` | `CSR_RX_SHIFTER_CTRL` | R/W | 8 bits | `[1:0]`: Clock Sel (`00`=Microcode, `01`=Timer0, `10`=Timer1, `11`=Ext Pin), `[3]`: Auto-Arm on Edge. |
+| `0x12` | `CSR_RX_SHIFTER_CTRL` | R/W | 8 bits | `[1:0]`: Clock Sel (`00`=Microcode, `01`=Timer0, `10`=Timer1, `11`=Ext Pin), `[2]`: Dir, `[3]`: Auto-Arm on Edge, `[4]`: Auto-Push holding word to RX FIFO on frame done, `[5]`: Framing check (last bit must be `1`). |
 | `0x13` | `CSR_RX_FRAME_LEN` | R/W | 8 bits | `[4:0]`: Programmed RX bit count ($1\dots 32$ bits). |
 | `0x14` | `CSR_SHIFT_CLK_PIN` | R/W | 8 bits | `[2:0]`: External shift clock pin from `uio[7:0]`, `[3]`: Active Edge (`0`=Rising, `1`=Falling). |
 | `0x15` | `CSR_DESER_IN_PIN` | R/W | 8 bits | `[2:0]`: Physical pin from `uio[7:0]` routing serial data into RX deserializer. |
 | `0x18` | `CSR_LINE_MOD_CONFIG` | R/W | 8 bits | `[1:0]`: Modulation (`00`=NRZ, `01`=NRZI, `10`=Manchester), `[2]`: Polarity (`0`=IEEE, `1`=Inv). |
-| `0x19` | `CSR_STUFFER_CONFIG` | R/W | 8 bits | `[3:0]`: Run-length threshold (1–15 bits), `[4]`: Stuff enable, `[5]`: Invert polarity. |
-| `0x20` | `CSR_CRC_CONFIG` | R/W | 8 bits | `[1:0]`: Width (`00`=5b, `01`=15/16b, `10`=17/21b, `11`=32b), `[2]`: Ref-In, `[3]`: Ref-Out. |
+| `0x19` | `CSR_STUFFER_CONFIG` | R/W | 8 bits | `[3:0]`: Run-length threshold (1–15 bits), `[4]`: Stuff enable (ANDed with microcode `STUFF_EN`), `[5]`: Invert polarity. |
+| `0x20` | `CSR_CRC_CONFIG` | R/W | 8 bits | `[4:0]`: Exact CRC width minus 1 (`0`=1 bit … `31`=32 bits; 15 vs 16 and 17 vs 21 need distinct LFSR masks), `[5]`: Reflect-In, `[6]`: Reflect-Out, `[7]`: Final XOR (invert output, required when *generating* Ethernet/CAN-FD CRCs; residue checking is unaffected). |
 | `0x21` | `CSR_CRC_POLY_B0` | R/W | 8 bits | CRC generator polynomial bits [7:0]. |
 | `0x22` | `CSR_CRC_POLY_B1` | R/W | 8 bits | CRC generator polynomial bits [15:8]. |
 | `0x23` | `CSR_CRC_POLY_B2` | R/W | 8 bits | CRC generator polynomial bits [23:16]. |
@@ -155,7 +161,7 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 | `0x48` | `CSR_HFT_HASH_LO` | R/W | 8 bits | 16-bit HFT symbol hash match target bits [7:0]. |
 | `0x49` | `CSR_HFT_HASH_HI` | R/W | 8 bits | 16-bit HFT symbol hash match target bits [15:8]. |
 | `0x4A` | `CSR_HFT_CFG` | R/W | 8 bits | `[0]`: Register slice compared (`0`=RX deserializer [15:0], `1`=[31:16]). |
-| `0x7F` | `CSR_CHIP_ID_REV` | RO | 8 bits | Silicon ID signature: reads `0x52` (Protocol Emulator v2.3). |
+| `0x7F` | `CSR_CHIP_ID_REV` | RO | 8 bits | Silicon ID signature: reads `0x53` (Protocol Emulator v2.4). |
 
 ---
 

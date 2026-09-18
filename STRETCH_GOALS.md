@@ -1,6 +1,6 @@
 # High-Performance Stretch Goals & Capability Roadmap
 
-> **Document Status:** Architectural Feasibility & Extended Capabilities Roadmap (Release 2.3)  
+> **Document Status:** Architectural Feasibility & Extended Capabilities Roadmap (Release 2.4 — Frozen Baseline)  
 > **Target Substrate:** IHP 130nm CMOS5L (Tiny Tapeout 6x4 Tile Allocation, 24 Tiles Total)  
 > **Target On-Chip Memory:** 256×64 Single-Port SRAM Macro (4×1 Tile Footprint)  
 > **Companion Processing Unit:** RP2040 / RP2350 Microcontroller running Async Rust (`embassy-rp`) with PIO-assisted DMA  

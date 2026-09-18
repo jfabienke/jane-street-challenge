@@ -1,7 +1,7 @@
 # SBB-01: Serialization & Shift Datapath Engine-Let
 
-> **Document Status:** Technical Architecture Baseline (Release 2.3)  
-> **Assigned Tile Footprint:** 1–2 Tiles (~960 equivalent standard cells)  
+> **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
+> **Assigned Tile Footprint:** 1–2 Tiles (~1,010 equivalent standard cells)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-04.md](SBB-04.md), [SBB-05.md](SBB-05.md), [SBB-06.md](SBB-06.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
 
@@ -21,7 +21,7 @@ To support true full-duplex protocols (e.g. concurrent UART TX/RX with unrelated
 |  TX FIFO Head ===(SHIFT_LOAD)===> [32-bit TX Serializer] ───> To SBB-02 Line Coder /  |
 |                                         │                      Crossbar Output        |
 |  Clock Sources:                         ├──> 5-bit TX Counter  (TX_FRAME_DONE / BUSY) |
-|  - Microcode SHIFT_EN                   └──> Bit Reversal                               |
+|  - Microcode SHIFT_EN                   └──> Bit Reversal                             |
 |  - Timer 0 Strobe (Baud Pacing)                                                       |
 |  - External Pin Clock (CSR_SHIFT_CLK_PIN)                                             |
 |                                                                                       |
@@ -35,7 +35,7 @@ To support true full-duplex protocols (e.g. concurrent UART TX/RX with unrelated
 |                           └──> [16-bit HFT Hash Match] ───> Drop Filter               |
 |                                                                                       |
 |  [CRC ACCUMULATOR]                                                                    |
-|  TX/RX Serial Bit ===> [32-bit Galois LFSR] ───> Comparator ===> CRC_VALID Condition   |
+|  TX/RX Serial Bit ===> [32-bit Galois LFSR] ───> Comparator ===> CRC_VALID Condition  |
 |                                                     ^                                 |
 |                                                     └── CSR_CRC_EXPECT[31:0]          |
 +---------------------------------------------------------------------------------------+
@@ -45,7 +45,10 @@ To support true full-duplex protocols (e.g. concurrent UART TX/RX with unrelated
 
 ### 1.1 32-Bit TX Serializer & Logarithmic Barrel Shifter (~350 standard cells)
 - **Logarithmic Shifter:** Implemented as a 5-stage multiplexer tree ($2^0, 2^1, 2^2, 2^3, 2^4$ bit offsets) executing single-cycle logical left, logical right, and arithmetic right shifts under microcode control (`SHIFT_AMT`, `SHIFT_DIR`).
-- **Parallel Load:** The head 32-bit word from the TX FIFO ([SBB-06.md](SBB-06.md)) is loaded in a single clock cycle upon assertion of `SHIFT_LOAD`.
+- **Parallel Load:** The head 32-bit word from the TX FIFO ([SBB-06.md](SBB-06.md)) is loaded in a single clock cycle upon assertion of `SHIFT_LOAD`. When `TX_FIFO_POP` is asserted in the same word, the load captures the head as of the start of the cycle and the pop advances the read pointer afterwards (load-then-pop).
+- **Shift Direction Precedence:** The microcode `SHIFT_DIR` bit governs manual barrel shifts (`SHIFT_EN`); autonomous timer- or pin-clocked shifting uses `CSR_TX_SHIFTER_CTRL[2]`. When `TX_FIFO_POP` is asserted in the same word, the load captures the head as of the start of the cycle and the pop advances the read pointer afterwards (load-then-pop).
+- **Shift Direction Precedence:** The microcode `SHIFT_DIR` bit governs manual barrel shifts (`SHIFT_EN`); autonomous timer- or pin-clocked shifting uses `CSR_TX_SHIFTER_CTRL[2]`. When `TX_FIFO_POP` is asserted in the same word, the load captures the head as of the start of the cycle and the pop advances the read pointer afterwards (load-then-pop).
+- **Shift Direction Precedence:** The microcode `SHIFT_DIR` bit governs manual barrel shifts (`SHIFT_EN`); autonomous timer- or pin-clocked shifting uses `CSR_TX_SHIFTER_CTRL[2]`.
 - **Programmable Bit Length:** Hardware 5-bit down-counter configured via `CSR_TX_FRAME_LEN` ($1\dots 32$ bits, e.g. 10 bits for UART 8N1 including start and stop bits).
 - **TX Status Flags:** Continuously emits:
   - `TX_FRAME_BUSY`: Active-high while transmission is in progress; drops low when the frame completes.
@@ -56,9 +59,11 @@ To support true full-duplex protocols (e.g. concurrent UART TX/RX with unrelated
 - **Automatic Start-Edge Detector:** When armed by microcode or CSR (`CSR_RX_SHIFTER_CTRL.auto_arm = 1`), hardware edge-detection logic monitors the incoming RX line for a falling edge (UART start bit):
   1. On the falling edge, hardware automatically arms Timer 1 with an initial half-bit delay:
      $$T_{1/2} = \left\lfloor \frac{N}{2} \right\rfloor$$
-  2. Upon Timer 1 expiration at mid-bit, the start bit is verified (must be low), and Timer 1 is automatically reloaded with the full-bit period $N$.
+  2. Upon Timer 1 expiration at mid-bit, the start bit is verified. If the line is still low, Timer 1 is automatically reloaded with the full-bit period $N$. If the line has returned high (false start / glitch), the deserializer aborts, Timer 1 is halted, the bit counter is cleared, and the edge detector re-arms automatically without sequencer involvement.
   3. Timer 1 then clocks the RX deserializer at the center of each incoming bit cell, achieving optimal sample margin with zero phase coupling to the TX clock.
-- **RX Status Flags:** Emits `RX_FRAME_DONE` upon shifting the programmed number of bits (`CSR_RX_FRAME_LEN`), allowing microcode to push the completed word into the RX FIFO via `RX_FIFO_PUSH`.
+- **Holding Register & Sticky Completion Flag:** On the terminal bit the deserialized word is copied into a 32-bit RX holding register and the **sticky** `RX_FRAME_DONE` flag is set. The shift register is then free to receive the next frame immediately, so back-to-back frames do not corrupt an unread word. The flag is cleared by `RX_FIFO_PUSH` (or by the hardware auto-push below). If a further frame completes while `RX_FRAME_DONE` is still set, the holding register is preserved and `RX_OVERRUN` (`CSR_DMA_STATUS[4]`) is latched.
+- **Hardware Auto-Push (`CSR_RX_SHIFTER_CTRL[4]`):** When set, the holding word is pushed into the RX FIFO by hardware on the same cycle `RX_FRAME_DONE` is raised (subject to `RX_FIFO_FULL`, which raises `RX_OVERRUN` instead). In this mode microcode never touches the RX path; the deserializer behaves as a conventional UART/SPI receive peripheral and the sequencer only needs to service the FIFO/DMA side. `RX_FIFO_PUSH` remains available as the manual override when the bit is clear.
+- **Framing Check (`CSR_RX_SHIFTER_CTRL[5]`):** When set, the final bit of each frame (the UART stop bit) must sample as `1`; otherwise `RX_FRAMING_ERR` (`CSR_DMA_STATUS[6]`) is latched and the `Error` interrupt source is raised. The word is still delivered so firmware can inspect it.
 
 ### 1.3 External Clock Shifting (SPI Slave / High-Speed Synch) (~70 standard cells)
 For externally clocked protocols (e.g. SPI slave up to 25 MHz):
@@ -107,13 +112,13 @@ Cycle-by-cycle datapath operations are driven by bits [53:44] of the 64-bit micr
 | Sub-Component | Standard Cells | Implementation Notes |
 |---|---|---|
 | **32-Bit TX Serializer & Logarithmic Shifter** | ~350 cells | 5-stage 2:1 mux array across 32 bit-slices plus load logic. |
-| **32-Bit RX Deserializer & Bit Counter** | ~180 cells | 32 flip-flops, 5-bit bit counter, and FIFO unload multiplexers. |
+| **32-Bit RX Deserializer, Holding Register & Bit Counter** | ~230 cells | 32 shift flip-flops, 32 holding flip-flops, 5-bit bit counter, auto-push and framing-check logic. |
 | **Start-Edge Detector & Clock Multiplexers** | ~80 cells | Glitch-free clock muxes, edge flip-flops, and Timer 1 trigger logic. |
 | **Dynamic Bit-Reversal Matrix** | ~100 cells | Wiring crossbar plus 32 2:1 selection muxes. |
 | **Programmable 32-Bit Galois LFSR** | ~250 cells | 32 flip-flops, 32 XOR gates, 32 mask AND gates. |
 | **32-Bit Expected Residue Comparator**| ~100 cells | 32-bit XOR/XNOR comparator against `CSR_CRC_EXPECT_B0..B3`. |
 | **HFT 16-Bit Symbol Hash Comparator** | ~60 cells | 16-bit comparator against `CSR_HFT_HASH_LO/HI`. |
-| **TOTAL FOR SBB-01** | **~960 cells** | **Occupies 1–2 Tiny Tapeout tiles (~48% density per tile).** |
+| **TOTAL FOR SBB-01** | **~1,010 cells** | **Occupies 1–2 Tiny Tapeout tiles (~48% density per tile).** |
 
 ---
 

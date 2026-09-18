@@ -1,6 +1,6 @@
 # SBB-03: Sequencer & Branch Control Logic Engine-Let
 
-> **Document Status:** Technical Architecture Baseline (Release 2.3)  
+> **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
 > **Assigned Tile Footprint:** 1–2 Tiles (~500 equivalent standard cells)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-04.md](SBB-04.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [SBB-09.md](SBB-09.md)  
@@ -16,7 +16,7 @@
 - **Synchronous SRAM Delay Slot Architecture:** Synchronous SRAM exhibits a 1-cycle read latency. A conditional branch evaluated during cycle $n$ allows cycle $n+1$ (the **delay slot**) to execute unconditionally, with the branch target taking effect at cycle $n+2$.
 - **Addressing Modes:**
   - **PC + 1 (`000`):** Sequential increment.
-  - **Branch Relative (`001`):** Signed 6-bit offset ($\pm 32$ instructions relative to current PC).
+  - **Branch Relative (`001`):** Signed 6-bit offset ($-32\dots+31$) measured from the address of the branch word itself (offset `0` = branch to self; the delay slot is always at `+1`).
   - **Branch Absolute (`010`):** Direct 8-bit destination ($0\dots 255$) loaded from the `IMM` field when `IMM_DEST = 10` ([SBB-08.md](SBB-08.md)).
   - **Loop Return (`011`):** Hardware loop return target.
   - **Trap Vector (`100`):** Redirects execution to `CSR_TRAP_VECTOR` ([SBB-07.md](SBB-07.md)).
@@ -61,7 +61,7 @@ Control flow is driven by bits [40:26] of the 64-bit microcode word ([SBB-08.md]
 | `[40:38]` | `NEXT_ADDR_SEL` | 3 bits | `000` = PC + 1, `001` = Relative Branch, `010` = Absolute Branch (`IMM`), `011` = Loop Return, `100` = Trap Vector (`CSR_TRAP_VECTOR`). |
 | `[37:34]` | `COND_CODE` | 4 bits | 16-condition branch predicate selector. |
 | `[33:32]` | `LOOP_CTRL` | 2 bits | `00` = NOP, `01` = Load Counter (`IMM`), `10` = Decrement & Branch if $\ne 0$, `11` = Pop Stack. |
-| `[31:26]` | `BRANCH_TARGET` | 6 bits | Signed relative branch offset ($\pm 32$ instructions). |
+| `[31:26]` | `BRANCH_TARGET` | 6 bits | Signed relative branch offset ($-32\dots+31$), measured from the branch word's own address. |
 
 ---
 

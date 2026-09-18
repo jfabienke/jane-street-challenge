@@ -1,6 +1,6 @@
 # SBB-09: Rust DSL Compiler & Code Generator Architecture
 
-> **Document Status:** Technical Architecture Baseline (Release 2.3)  
+> **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
 > **Assigned Scope:** Software Toolchain, Optimizing Compiler & Code Generator  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-03.md](SBB-03.md), [SBB-04.md](SBB-04.md), [SBB-05.md](SBB-05.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
 > **Architectural Inspirations:** **P4-16** (Parser FSM, match-action filtering), **LLVM** (DFA resource packetizer, TableGen declarative ISA), **MLIR** (Progressive dialect lowering), **Rustc** (Affine typestate checking, rich `miette` diagnostics).  

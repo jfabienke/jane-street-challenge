@@ -1,6 +1,6 @@
 # SBB-04: I/O Conditioning & Crossbar Matrix Engine-Let
 
-> **Document Status:** Technical Architecture Baseline (Release 2.3)  
+> **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
 > **Assigned Tile Footprint:** 1 Tile (~450 equivalent standard cells)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-02.md](SBB-02.md), [SBB-03.md](SBB-03.md), [SBB-05.md](SBB-05.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
@@ -111,8 +111,14 @@ I/O pin controls are driven by bits [25:18] of the 64-bit microcode word ([SBB-0
 ## 4. Formal Verification Invariants
 
 ```systemverilog
-// Output Enable (OE) mutual exclusion: Never drive multiple outputs on the same physical pin:
-assert property (@(posedge clk) $onehot0(uio_oe));
+// Crossbar uniqueness: no two logical channels with OE asserted may map to the same physical pin.
+// (Several pins may legitimately be outputs at once, e.g. SPI master SCK/MOSI/CS, so OE is NOT one-hot.)
+assert property (@(posedge clk) !(ch_oe[0] && ch_oe[1] && csr_xbar_ch0 == csr_xbar_ch1));
+assert property (@(posedge clk) !(ch_oe[0] && ch_oe[2] && csr_xbar_ch0 == csr_xbar_ch2));
+assert property (@(posedge clk) !(ch_oe[0] && ch_oe[3] && csr_xbar_ch0 == csr_xbar_ch3));
+assert property (@(posedge clk) !(ch_oe[1] && ch_oe[2] && csr_xbar_ch1 == csr_xbar_ch2));
+assert property (@(posedge clk) !(ch_oe[1] && ch_oe[3] && csr_xbar_ch1 == csr_xbar_ch3));
+assert property (@(posedge clk) !(ch_oe[2] && ch_oe[3] && csr_xbar_ch2 == csr_xbar_ch3));
 
 // CAN Arbitration Backoff: Losing arbitration forces OE to 0 within 1 cycle:
 assert property (@(posedge clk) (arb_lost_strobe) |-> ##1 (!uio_oe[can_tx_pin]));
