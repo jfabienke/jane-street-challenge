@@ -144,6 +144,7 @@ module sbb01_shift (
   wire [31:0] rx_active_shift_val;
   wire        auto_push_req;
   wire        rx_sample_pulse;
+  wire        rx_sampled_bit;
 
   sbb01_rx_deserializer u_rx_deserializer (
       .clk                (clk),
@@ -169,7 +170,8 @@ module sbb01_shift (
       .rx_auto_push_req   (auto_push_req),
       .rx_overrun         (rx_overrun),
       .rx_framing_err     (rx_framing_err),
-      .rx_sample_pulse    (rx_sample_pulse)
+      .rx_sample_pulse    (rx_sample_pulse),
+      .rx_sampled_bit     (rx_sampled_bit)
   );
 
   assign rx_fifo_push_req = auto_push_req || rx_fifo_push_ucode;
@@ -189,8 +191,13 @@ module sbb01_shift (
   wire eff_crc_en  = crc_en || tx_crc_step || rx_crc_step;
 
   // Dedicated data input per active step mode
+  // TX auto-step consumes the bit that was on the wire during the bit period just
+  // ended; RX auto-step consumes the bit captured at the sample point (registered
+  // with rx_sample_pulse, so it is correct even at 1-2 clock cycles per bit).
+  // If both strobes coincide (full duplex with both steps enabled) TX wins; a
+  // single LFSR cannot track two streams, so firmware enables one side at a time.
   wire eff_crc_data = tx_crc_step ? tx_serial_out :
-                      rx_crc_step ? raw_deser_pin :
+                      rx_crc_step ? rx_sampled_bit :
                       (tx_frame_busy ? tx_serial_out : raw_deser_pin);
 
   wire [31:0] crc_reg_val;

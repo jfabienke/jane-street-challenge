@@ -19,7 +19,9 @@
   - **Branch Relative (`001`):** Signed 6-bit offset ($-32\dots+31$) measured from the address of the branch word itself (offset `0` = branch to self; the delay slot is always at `+1`).
   - **Branch Absolute (`010`):** Direct 8-bit destination ($0\dots 255$) loaded from the `IMM` field when `IMM_DEST = 10` ([SBB-08.md](SBB-08.md)).
   - **Loop Return (`011`):** Hardware loop return target.
-  - **Trap Vector (`100`):** Redirects execution to `CSR_TRAP_VECTOR` ([SBB-07.md](SBB-07.md)).
+  - **Trap Vector (`100`):** Redirects execution to `CSR_TRAP_VECTOR` ([SBB-07.md](SBB-07.md)) with ordinary branch (delay-slot) semantics.
+- **`PACE_WAIT` Stall Semantics:** A word with `PACE_WAIT` set is captured into a 64-bit hold register on the first stalled cycle (the synchronous SRAM keeps presenting the *next* word while `pc` is held) and is masked to NOP while the selected timer is non-zero. In the cycle the timer reaches zero the held word executes **exactly once** with all of its other fields active, and `pc` advances; the following word executes once, with `exec_pc` correct for relative branches.
+- **Hardware Exception Traps (REQ-FR-SEQ-05):** External exception requests (`stuff_err`, latched in SBB-02) are **edge-triggered**: a rising edge redirects `pc` to `CSR_TRAP_VECTOR`, sets `trapped` (`CSR_CORE_STATUS[1]`), and **flushes** the word already fetched from the old stream (one-cycle bubble, no delay slot). Further hardware traps are **masked while `trapped` is set** and re-enabled by the acknowledge (`trap_ack`, i.e. writing `1` to `CSR_IRQ_STATUS[3]`). A hardware trap is taken even while the sequencer is stalled in `PACE_WAIT`; the abandoned waiting word does not execute. The illegal-delay-slot trap and the explicit `NEXT_ADDR_SEL = 100` trap keep branch semantics (the delay slot executes).
 
 ### 1.2 Delay Slot Architectural Rules & Constraints
 1. **Unconditional Execution:** The instruction immediately following any branch or jump (PC + 1) always executes before control transfers to the target.

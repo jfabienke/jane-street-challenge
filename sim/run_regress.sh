@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# ============================================================================
+# File: sim/run_regress.sh
+# Runs the self-checking SystemVerilog regression benches in sim/regress/.
+# Uses Icarus Verilog if available, otherwise Verilator (--binary --timing).
+# Each bench prints "REGRESS PASS: <name>" on success.
+# ============================================================================
+set -u
+cd "$(dirname "$0")"
+RTL=../rtl
+INC="-I$RTL/include"
+PKG=$RTL/include/proto_pkg.sv
+SBB01="$RTL/sbb01_shift/sbb01_tx_serializer.sv $RTL/sbb01_shift/sbb01_rx_deserializer.sv $RTL/sbb01_shift/sbb01_galois_crc.sv $RTL/sbb01_shift/sbb01_hft_filter.sv $RTL/sbb01_shift/sbb01_shift.sv"
+SBB03="$RTL/sbb03_seq/sbb03_cond_eval.sv $RTL/sbb03_seq/sbb03_loop_engine.sv $RTL/sbb03_seq/sbb03_pc_gen.sv $RTL/sbb03_seq/sbb03_seq.sv"
+mkdir -p obj_dir/regress
+fail=0
+run_one() {
+  local name=$1; shift
+  local srcs="$*"
+  local log=obj_dir/regress/$name.log
+  if [ -z "${REGRESS_SIM:-}" ] && command -v iverilog >/dev/null 2>&1 || [ "${REGRESS_SIM:-}" = "iverilog" ]; then
+    iverilog -g2012 $INC -o obj_dir/regress/$name.vvp $PKG $srcs regress/$name.sv >"$log" 2>&1 \
+      && vvp -N obj_dir/regress/$name.vvp >>"$log" 2>&1
+  else
+    verilator --binary --timing -Wno-fatal -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-IMPORTSTAR \
+      $INC --Mdir obj_dir/regress/$name --top-module $name $PKG $srcs regress/$name.sv >"$log" 2>&1 \
+      && obj_dir/regress/$name/V$name >>"$log" 2>&1
+  fi
+  if grep -q "REGRESS PASS: $name" "$log"; then
+    echo "PASS  $name"
+  else
+    echo "FAIL  $name  (see $log)"; grep -E "FAIL|rror" "$log" | head -20; fail=1
+  fi
+}
+run_one tb_sbb01_uart     $SBB01
+run_one tb_sbb01_spi_crc  $SBB01
+run_one tb_sbb03_pace_trap $SBB03
+exit $fail

@@ -3,9 +3,10 @@
 // Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
 // Release: 2.4 — Frozen Baseline
 // Description: SBB-01 32-bit RX Deserializer with start-edge phase detector,
-//              mid-bit sampling, holding register right-alignment,
-//              sticky completion flag, hardware auto-push, Timer 1 halt,
-//              and framing error detection on the stop bit.
+//              mid-bit sampling, general right-alignment (any 1..32-bit payload),
+//              shift-register clear at frame start, sticky completion flag,
+//              hardware auto-push, Timer 1 halt, framing error detection on the
+//              stop bit, and a registered sampled-bit output for CRC auto-step.
 // ============================================================================
 
 `include "proto_defs.svh"
@@ -46,7 +47,8 @@ module sbb01_rx_deserializer (
     output reg         rx_auto_push_req, // Strobe to push holding reg into RX FIFO
     output reg         rx_overrun,       // Latch: new completion while holding reg unread
     output reg         rx_framing_err,   // Latch: stop bit was low
-    output wire        rx_sample_pulse   // 1-cycle pulse on each sampled data bit (for CRC auto-step)
+    output wire        rx_sample_pulse,  // 1-cycle pulse on each sampled data bit (for CRC auto-step)
+    output wire        rx_sampled_bit    // The bit captured with rx_sample_pulse (valid together with it)
 );
 
   // Effective frame length: 0 encodes 32 bits, 1..31 encode 1..31 bits
@@ -65,6 +67,7 @@ module sbb01_rx_deserializer (
   reg [5:0]  rx_bit_cnt;
   reg        rx_in_d;
   reg        sample_pulse_reg;
+  reg        sampled_bit_reg;
 
   // Edge detection on rx_serial_in
   wire rx_falling_edge = (rx_in_d == 1'b1) && (rx_serial_in == 1'b0);
@@ -75,33 +78,28 @@ module sbb01_rx_deserializer (
                           (csr_rx_clk_sel == SHIFT_CLK_EXT_PIN) ? ext_clk_pulse : 1'b0;
 
   assign rx_sample_pulse = sample_pulse_reg;
+  assign rx_sampled_bit  = sampled_bit_reg;
 
   // --------------------------------------------------------------------------
-  // Payload Alignment Helper: Right-aligns received data to bits [data_len-1:0]
+  // Payload Alignment Helper: right-aligns the received payload to [data_len-1:0]
   // --------------------------------------------------------------------------
+  // The shift register is cleared when a frame starts, so:
+  //   MSB-first (shift left, insert at bit 0): payload already sits in [data_len-1:0].
+  //   LSB-first (shift right, insert at bit 31): payload sits in [31:32-data_len]
+  //   and is moved down by (32 - data_len). Works for any data_len in 1..32.
   function automatic [31:0] align_payload(
       input [31:0] sreg,
       input [5:0]  data_len,
       input        msb_first
   );
-    reg [31:0] res;
+    reg [5:0] sh;
     begin
       if (msb_first) begin
-        case (data_len)
-          6'd8:    res = {24'h0, sreg[7:0]};
-          6'd16:   res = {16'h0, sreg[15:0]};
-          6'd24:   res = {8'h0,  sreg[23:0]};
-          default: res = sreg;
-        endcase
+        align_payload = sreg;
       end else begin
-        case (data_len)
-          6'd8:    res = {24'h0, sreg[31:24]};
-          6'd16:   res = {16'h0, sreg[31:16]};
-          6'd24:   res = {8'h0,  sreg[31:8]};
-          default: res = sreg;
-        endcase
+        sh = 6'd32 - data_len;
+        align_payload = sreg >> sh[4:0];
       end
-      align_payload = res;
     end
   endfunction
 
@@ -123,6 +121,7 @@ module sbb01_rx_deserializer (
       timer1_arm_full_bit <= 1'b0;
       timer1_abort_halt   <= 1'b0;
       sample_pulse_reg    <= 1'b0;
+      sampled_bit_reg     <= 1'b0;
     end else begin
       rx_in_d             <= rx_serial_in;
       rx_auto_push_req    <= 1'b0; // Default single-cycle strobe
@@ -130,6 +129,7 @@ module sbb01_rx_deserializer (
       timer1_arm_full_bit <= 1'b0;
       timer1_abort_halt   <= 1'b0;
       sample_pulse_reg    <= 1'b0;
+      if (rx_sample_strobe) sampled_bit_reg <= rx_serial_in; // bit captured with this sample
 
       // Clear sticky rx_frame_done upon FIFO push
       if (rx_fifo_push || rx_auto_push_req) begin
@@ -157,17 +157,18 @@ module sbb01_rx_deserializer (
             // Synchronous SPI-slave or streaming mode: sample on active strobe
             if (rx_sample_strobe) begin
               sample_pulse_reg <= 1'b1;
+              // First bit of a frame: start from a cleared register (no stale bits)
               if (csr_rx_shifter_dir) begin
-                rx_shift_reg <= {rx_shift_reg[30:0], rx_serial_in};
+                rx_shift_reg <= {31'b0, rx_serial_in};
               end else begin
-                rx_shift_reg <= {rx_serial_in, rx_shift_reg[31:1]};
+                rx_shift_reg <= {rx_serial_in, 31'b0};
               end
 
               if (eff_frame_len <= 6'd1) begin
                 // Single-bit frame complete
                 rx_holding_reg <= align_payload(
-                    csr_rx_shifter_dir ? {rx_shift_reg[30:0], rx_serial_in} :
-                                         {rx_serial_in, rx_shift_reg[31:1]},
+                    csr_rx_shifter_dir ? {31'b0, rx_serial_in} :
+                                         {rx_serial_in, 31'b0},
                     6'd1, csr_rx_shifter_dir);
                 rx_frame_done  <= 1'b1;
                 if (csr_rx_auto_push) rx_auto_push_req <= 1'b1;
@@ -190,6 +191,7 @@ module sbb01_rx_deserializer (
               // Start bit has been verified; remaining bits to sample = eff_frame_len - 1.
               timer1_arm_full_bit <= 1'b1;
               rx_bit_cnt          <= eff_frame_len - 6'd1;
+              rx_shift_reg        <= 32'h0;   // start bit is not stored; clear stale bits
               state               <= RX_RECEIVING;
             end else begin
               // False start / glitch abort: halt Timer 1 and return to IDLE

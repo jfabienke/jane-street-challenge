@@ -105,7 +105,7 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 | `0x02` | `CSR_DMA_CTRL` | R/W | 8 bits | `[0]`: DMA Enable, `[1]`: Direction (`0`=TX/Host-to-ASIC, `1`=RX/ASIC-to-Host), `[3:2]`: Watermark. |
 | `0x03` | `CSR_DMA_STATUS` | RO | 8 bits | `[1:0]`: TX FIFO occupancy, `[3:2]`: RX FIFO occupancy, `[4]`: RX Overrun, `[5]`: TX Underrun, `[6]`: RX Framing Error (sticky, write-1-clear via `CSR_IRQ_STATUS[3]`). |
 | `0x04` | `CSR_IRQ_MASK` | R/W | 8 bits | Interrupt enables: `[0]`: TX Empty, `[1]`: RX Ready, `[2]`: Frame Done, `[3]`: Error/Stuff Trap. |
-| `0x05` | `CSR_IRQ_STATUS` | R/Clr | 8 bits | Latched interrupt status flags (write 1 to clear). |
+| `0x05` | `CSR_IRQ_STATUS` | R/Clr | 8 bits | Latched interrupt status flags (write 1 to clear). Writing `1` to bit `[3]` (Error/Stuff Trap) is the single error acknowledge: it clears `CSR_DMA_STATUS[4]` (RX overrun), `CSR_DMA_STATUS[6]` (RX framing error) and the sequencer `trapped` flag (`CSR_CORE_STATUS[1]`), which re-enables hardware exception traps (`csr_error_clear` / `trap_ack` strobes to SBB-01 and SBB-03). |
 | `0x06` | `CSR_TRAP_VECTOR` | R/W | 8 bits | Program Counter address loaded upon exception trap. |
 | `0x07` | `CSR_COND_PIN_SEL` | R/W | 8 bits | `[2:0]`: Physical pin index evaluated by `COND_CODE = Pin High / Pin Low`. |
 | `0x08` | `CSR_TIMER0_RELOAD_LO` | R/W | 8 bits | Timer 0 (TX baud pacer) integer reload low byte [7:0] ($N$). |
@@ -116,10 +116,10 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 | `0x0D` | `CSR_TIMER1_FRAC` | R/W | 8 bits | Timer 1 Fractional-N step ($F$). |
 | `0x0E` | `CSR_TIMER_SAMPLE_PT` | R/W | 8 bits | Timer 0 count threshold asserting `TIMER0_SAMPLE_STROBE` (CAN arb sample point). |
 | `0x0F` | `CSR_PRESCALER_DIV` | R/W | 8 bits | Reference clock prescaler divider: `/1, /2, /4, /8, /16, /32, /64, /128`. |
-| `0x10` | `CSR_TX_SHIFTER_CTRL` | R/W | 8 bits | `[1:0]`: Clock Sel (`00`=Microcode, `01`=Timer0, `10`=Timer1, `11`=Ext Pin), `[2]`: Dir, `[3]`: Bit-Rev. |
-| `0x11` | `CSR_TX_FRAME_LEN` | R/W | 8 bits | `[4:0]`: Programmed TX bit count ($1\dots 32$ bits; e.g. 10 for UART 8N1). |
-| `0x12` | `CSR_RX_SHIFTER_CTRL` | R/W | 8 bits | `[1:0]`: Clock Sel (`00`=Microcode, `01`=Timer0, `10`=Timer1, `11`=Ext Pin), `[2]`: Dir, `[3]`: Auto-Arm on Edge, `[4]`: Auto-Push holding word to RX FIFO on frame done, `[5]`: Framing check (last bit must be `1`). |
-| `0x13` | `CSR_RX_FRAME_LEN` | R/W | 8 bits | `[4:0]`: Programmed RX bit count ($1\dots 32$ bits). |
+| `0x10` | `CSR_TX_SHIFTER_CTRL` | R/W | 8 bits | `[1:0]`: Clock Sel (`00`=Microcode, `01`=Timer0, `10`=Timer1, `11`=Ext Pin), `[2]`: Dir (autonomous shifting; the microcode `SHIFT_DIR` bit governs manual shifts only), `[3]`: Bit-Rev, `[4]`: `SHIFT_LOAD` source (`0`=TX FIFO head, `1`=CRC engine output `crc_out`, for hardware CRC transmission), `[5]`: TX CRC auto-step (LFSR advances on every autonomous TX shift strobe with the bit just transmitted). |
+| `0x11` | `CSR_TX_FRAME_LEN` | R/W | 8 bits | `[4:0]`: Programmed TX bit count; `1..31` encode 1–31 bits, `0` encodes 32 bits (e.g. 10 for UART 8N1 = start + 8 data + stop). |
+| `0x12` | `CSR_RX_SHIFTER_CTRL` | R/W | 8 bits | `[1:0]`: Clock Sel (`00`=Microcode, `01`=Timer0, `10`=Timer1, `11`=Ext Pin), `[2]`: Dir, `[3]`: Auto-Arm on falling edge (asynchronous start-bit mode; `CSR_RX_FRAME_LEN` then counts the start bit), `[4]`: Auto-Push holding word to RX FIFO on frame done, `[5]`: Framing check (last bit must be `1`; the stop bit is verified but not stored), `[6]`: RX CRC auto-step (LFSR advances on every sampled data bit with the *sampled* value, valid down to 1 clock per bit). |
+| `0x13` | `CSR_RX_FRAME_LEN` | R/W | 8 bits | `[4:0]`: Programmed RX bit count; `1..31` encode 1–31 bits, `0` encodes 32 bits. With Auto-Arm the count includes the start bit (and the stop bit when the framing check is on); the delivered word is always right-aligned in `rx_holding_reg[N-1:0]` where N = payload bits (see SBB-01 §1.2). |
 | `0x14` | `CSR_SHIFT_CLK_PIN` | R/W | 8 bits | `[2:0]`: External shift clock pin from `uio[7:0]`, `[3]`: Active Edge (`0`=Rising, `1`=Falling). |
 | `0x15` | `CSR_DESER_IN_PIN` | R/W | 8 bits | `[2:0]`: Physical pin from `uio[7:0]` routing serial data into RX deserializer. |
 | `0x18` | `CSR_LINE_MOD_CONFIG` | R/W | 8 bits | `[1:0]`: Modulation (`00`=NRZ, `01`=NRZI, `10`=Manchester), `[2]`: Polarity (`0`=IEEE, `1`=Inv). |

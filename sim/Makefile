@@ -13,9 +13,15 @@ VERILATOR = verilator
 VERILATOR_FLAGS = -Wall -Wno-DECLFILENAME -Wno-UNUSEDPARAM -Wno-UNUSEDSIGNAL -Wno-IMPORTSTAR \
                   -I../rtl/include --cc --exe --build
 
-.PHONY: all clean run_sbb01 run_sbb03
+.PHONY: all clean run_sbb01 run_sbb03 regress
 
-all: run_sbb01 run_sbb03
+all: run_sbb01 run_sbb03 regress
+
+# Self-checking SystemVerilog regression benches (sim/regress/*.sv).
+# Uses Icarus Verilog if installed, otherwise Verilator --binary --timing.
+# Force one with REGRESS_SIM=iverilog|verilator.
+regress:
+	bash ./run_regress.sh
 
 run_sbb01: obj_dir/Vsbb01_shift
 	./obj_dir/Vsbb01_shift

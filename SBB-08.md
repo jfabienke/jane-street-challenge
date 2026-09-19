@@ -50,7 +50,7 @@
 | **[17]** | `TIMER_START` | 1 bit | Strobes countdown reload on selected timer. |
 | **[16]** | `TIMER_SEL` | 1 bit | Selects target timer: `0` = Timer 0 (baud down-counter), `1` = Timer 1 (RX bit clock / watchdog). |
 | **[15:14]** | `TIMER_MODE` | 2 bits | `00` = One-Shot, `01` = Periodic Auto-Reload, `10` = Reserved (tied to `01`), `11` = Halt. Fractional-N cycle stretching is applied automatically in modes `00`/`01` whenever `CSR_TIMERx_FRAC ≠ 0`; it is not a separate mode. |
-| **[13]** | `PACE_WAIT` | 1 bit | Sequence Gating: Halts sequencer until active timer expires (zero-overhead wait). |
+| **[13]** | `PACE_WAIT` | 1 bit | Sequence Gating: the word is held and masked to NOP until the selected timer reaches zero, then executes exactly once (all its other fields fire in the release cycle) and the sequencer advances. |
 | **[12]** | `TX_FIFO_POP` | 1 bit | Pops head 32-bit payload word from TX FIFO. When asserted together with `SHIFT_LOAD`, `SHIFT_LOAD` captures the head word as of the start of the cycle and the pop advances the read pointer afterwards. |
 | **[11]** | `RX_FIFO_PUSH`| 1 bit | Manual push of the RX deserializer holding word into the RX FIFO; also clears the sticky `RX_FRAME_DONE` flag. Data payload in `rx_holding_reg` is right-aligned (e.g. bits `[7:0]` for 8-bit UART bytes), matching the right-aligned TX FIFO payload convention. Not needed when `CSR_RX_SHIFTER_CTRL[4]` (hardware auto-push) is set. |
 | **[10]** | `RX_SRC_SEL` | 1 bit | RX input source: `0` = RX Deserializer, `1` = Direct Synchronized Pin Capture. |
@@ -73,7 +73,8 @@ Because the ASIC utilizes an on-chip synchronous SRAM macro (`256x64`), memory a
 0. **Relative Offset Reference:** `BRANCH_TARGET` is measured from the address of the branch word itself (not from the delay-slot address). The compiler and RTL share this definition.
 1. **Branch in Delay Slot Strictly Forbidden:** Placing any branch, jump, trap, or loop-branch instruction within a delay slot generates undefined hardware behavior and is flagged as a fatal compile-time error by `proto-c` ([SBB-09.md](SBB-09.md)).
 2. **Execution Priority Rule:** If `LOOP_CTRL = 10` (Decrement & Branch) is asserted in the same word as `NEXT_ADDR_SEL`, the **loop branch takes strict precedence** as long as the counter is non-zero.
-3. **Loop Counter Loading Semantics:** `LOOP_LOAD imm = N` executes the loop body $N + 1$ times (decrementing until counter reaches 0). The compiler and microcode programs must load $N - 1$ to execute exactly $N$ iterations.
+3. **Hardware Exception Traps:** A rising edge on a hardware exception (e.g. stuff error) redirects to `CSR_TRAP_VECTOR` and discards the already-fetched next word (one-cycle bubble, no delay slot); traps are masked while `trapped` is set and re-enabled by writing `1` to `CSR_IRQ_STATUS[3]`. A trap is taken even while stalled in `PACE_WAIT`. The explicit `NEXT_ADDR_SEL = 100` trap keeps delay-slot semantics.
+4. **Loop Counter Loading Semantics:** `LOOP_LOAD imm = N` executes the loop body $N + 1$ times (decrementing until counter reaches 0). The compiler and microcode programs must load $N - 1$ to execute exactly $N$ iterations.
 
 ---
 

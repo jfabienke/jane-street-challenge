@@ -4,8 +4,9 @@
 // Release: 2.4 — Frozen Baseline
 // Description: SBB-03 Top-Level Sequencer & Branch Control Engine-Let.
 //              Integrates 8-bit PC generator with synchronous SRAM delay-slot
-//              support, instruction hold/stall path for PACE_WAIT, NOP masking
-//              when halted, and REQ-FR-SEQ-05 hardware exception trap redirect.
+//              support, instruction hold/stall path for PACE_WAIT (the waiting
+//              word executes exactly once on release), NOP masking when halted,
+//              and edge-triggered, maskable REQ-FR-SEQ-05 hardware exception traps.
 // ============================================================================
 
 `include "proto_defs.svh"
@@ -21,17 +22,10 @@ module sbb03_seq (
     input  wire        single_step,      // 1 = Single instruction step request
 
     // Synchronous SRAM Microcode Interface (from 256x64 SRAM macro)
-    input  wire [63:0] instr_word,       // 64-bit word read from SRAM macro
+    input  wire [63:0] instr_word,       // 64-bit word read from SRAM macro (all-zero word is a NOP)
 
-    // Optional decomposed field inputs (used if instr_word is 64'd0)
-    input  wire [2:0]  next_addr_sel_in, // Microcode bits [40:38]
-    input  wire [3:0]  cond_code_in,     // Microcode bits [37:34]
-    input  wire [1:0]  loop_ctrl_in,     // Microcode bits [33:32]
-    input  wire [5:0]  branch_target_in, // Microcode bits [31:26]
-    input  wire [7:0]  imm_val_in,       // Microcode bits [63:56]
-    input  wire [1:0]  imm_dest_in,      // Microcode bits [55:54]
-    input  wire        pace_wait_in,     // Microcode bit [13]
-    input  wire        timer_sel_in,     // Microcode bit [16]
+    // Exception acknowledge (CSR_IRQ_STATUS[3] write-1-to-clear, from SBB-07)
+    input  wire        trap_ack,         // Clears `trapped`, re-enabling hardware exception traps
 
     // Condition Signal Inputs (from SBB-01, SBB-02, SBB-04, SBB-05, SBB-06)
     input  wire [7:0]  sync_uio_in,      // Physical pins post-synchronization (from SBB-04)
@@ -83,30 +77,15 @@ module sbb03_seq (
   // --------------------------------------------------------------------------
   // Instruction Word Selection & Hold Register (Stall Path)
   // --------------------------------------------------------------------------
+  // Synchronous SRAM: while `pc` is held during a stall the macro keeps
+  // presenting the *next* word, so the word that requested the stall is
+  // captured into `hold_reg` on the first stalled cycle and executed from
+  // there in the cycle the stall is released. A hardware trap discards the
+  // held word (`trap_flush`).
   reg [63:0] hold_reg;
   reg        hold_valid;
-  reg        pace_waiting;
 
-  wire [63:0] decomposed_word = {
-    imm_val_in,        // [63:56] (8 bits)
-    imm_dest_in,       // [55:54] (2 bits)
-    10'd0,             // [53:44] (10 bits)
-    3'd0,              // [43:41] (3 bits)
-    next_addr_sel_in,  // [40:38] (3 bits)
-    cond_code_in,      // [37:34] (4 bits)
-    loop_ctrl_in,      // [33:32] (2 bits)
-    branch_target_in,  // [31:26] (6 bits)
-    8'd0,              // [25:18] (8 bits)
-    1'b0,              // [17]    (1 bit)
-    timer_sel_in,      // [16]    (1 bit)
-    2'b00,             // [15:14] (2 bits)
-    pace_wait_in,      // [13]    (1 bit)
-    13'd0              // [12:0]  (13 bits)
-  };
-
-  wire [63:0] raw_instr = (instr_word != 64'd0) ? instr_word : decomposed_word;
-
-  // Current executing instruction comes from hold_reg if valid, else from raw_instr
+  wire [63:0] raw_instr     = instr_word;
   wire [63:0] current_instr = hold_valid ? hold_reg : raw_instr;
 
   // Extract fields from current executing instruction
@@ -119,12 +98,17 @@ module sbb03_seq (
   wire   pace_wait     = current_instr[PACE_WAIT_BIT];
   wire   timer_sel     = current_instr[TIMER_SEL_BIT];
 
-  // PACE_WAIT sequence gating: halt until selected timer reaches zero
-  wire active_timer_zero = timer_sel ? timer1_zero : timer0_zero;
-  wire stall_req         = pace_wait && !active_timer_zero;
+  // Hardware-trap flush: the cycle after a hardware trap redirects the PC,
+  // the word already fetched from the old stream is discarded (one bubble).
+  wire trap_flush;
 
-  // Active microcode output: masked to 64'h0 (NOP) when halted or stalled
-  assign active_ucode = (core_run && !stall_req && !pace_waiting) ? current_instr : 64'h0;
+  // PACE_WAIT sequence gating: the word is held (and masked to NOP) until the
+  // selected timer reaches zero; in that cycle it executes exactly once.
+  wire active_timer_zero = timer_sel ? timer1_zero : timer0_zero;
+  wire stall_req         = pace_wait && !active_timer_zero && !trap_flush;
+
+  // Active microcode output: masked to 64'h0 (NOP) when halted, stalled or flushed
+  assign active_ucode = (core_run && !stall_req && !trap_flush) ? current_instr : 64'h0;
 
   assign halted = !core_run;
 
@@ -177,7 +161,7 @@ module sbb03_seq (
       .clk              (clk),
       .rst_n            (rst_n),
       .core_run         (core_run),
-      .stall            (stall_req || pace_waiting),
+      .stall            (stall_req),
       .next_addr_sel    (next_addr_sel),
       .cond_met         (cond_met),
       .branch_target    (branch_target),
@@ -185,48 +169,48 @@ module sbb03_seq (
       .csr_trap_vector  (csr_trap_vector),
       .loop_branch_req  (loop_branch_req),
       .external_trap_req(stuff_err),
+      .trap_mask        (trapped),
       .pc               (pc),
       .exec_pc          (exec_pc),
       .illegal_insn_trap(illegal_insn_trap),
       .branch_taken_prev(in_delay_slot),
-      .trap_triggered   (trap_triggered)
+      .trap_triggered   (trap_triggered),
+      .trap_flush       (trap_flush)
   );
 
   // --------------------------------------------------------------------------
-  // Stall & Skid Buffer Management
+  // Stall Hold Register, Trapped Flag & Step Status
   // --------------------------------------------------------------------------
   always @(posedge clk) begin
     if (!rst_n) begin
-      hold_reg     <= 64'd0;
-      hold_valid   <= 1'b0;
-      pace_waiting <= 1'b0;
-      trapped      <= 1'b0;
-      step_done    <= 1'b0;
+      hold_reg   <= 64'd0;
+      hold_valid <= 1'b0;
+      trapped    <= 1'b0;
+      step_done  <= 1'b0;
     end else if (!core_run) begin
-      hold_reg     <= 64'd0;
-      hold_valid   <= 1'b0;
-      pace_waiting <= 1'b0;
-      trapped      <= 1'b0;
-      step_done    <= 1'b0;
+      hold_reg   <= 64'd0;
+      hold_valid <= 1'b0;
+      trapped    <= 1'b0;
+      step_done  <= 1'b0;
     end else begin
       step_done <= single_step;
 
-      if (trap_triggered) begin
-        trapped    <= 1'b1;
-        hold_valid <= 1'b0;
-      end
+      // `trapped` masks further hardware traps until acknowledged (W1C)
+      if (trap_triggered)      trapped <= 1'b1;
+      else if (trap_ack)       trapped <= 1'b0;
 
-      if (stall_req) begin
-        // PACE_WAIT stall active: capture incoming prefetched word into hold_reg
-        if (!pace_waiting) begin
-          hold_reg     <= raw_instr;
-          hold_valid   <= 1'b1;
-          pace_waiting <= 1'b1;
+      if (trap_flush) begin
+        // Hardware trap: abandon any held word
+        hold_valid <= 1'b0;
+      end else if (stall_req) begin
+        // First stalled cycle: capture the stalling word before the SRAM output moves on
+        if (!hold_valid) begin
+          hold_reg   <= raw_instr;
+          hold_valid <= 1'b1;
         end
       end else begin
-        // Stall cleared (timer zero reached)
-        pace_waiting <= 1'b0;
-        hold_valid   <= 1'b0;
+        // Release cycle (or no stall): the held word executes now; drop it
+        hold_valid <= 1'b0;
       end
     end
   end

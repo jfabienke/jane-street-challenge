@@ -14,7 +14,37 @@
 #include "Vsbb03_seq.h"
 #include "verilated.h"
 
+
+// ----------------------------------------------------------------------------
+// Instruction word model: the testbench composes the 64-bit SRAM word from
+// named fields (SBB-08 bit positions) and drives it on `instr_word`.
+// ----------------------------------------------------------------------------
+struct UcodeFields {
+    uint8_t next_addr_sel = 0;  // [40:38]
+    uint8_t cond_code     = 0;  // [37:34]
+    uint8_t loop_ctrl     = 0;  // [33:32]
+    uint8_t branch_target = 0;  // [31:26]
+    uint8_t imm_val       = 0;  // [63:56]
+    uint8_t imm_dest      = 0;  // [55:54]
+    uint8_t pace_wait     = 0;  // [13]
+    uint8_t timer_sel     = 0;  // [16]
+    uint64_t pack() const {
+        uint64_t w = 0;
+        w |= (uint64_t)(imm_val       & 0xFF) << 56;
+        w |= (uint64_t)(imm_dest      & 0x3)  << 54;
+        w |= (uint64_t)(next_addr_sel & 0x7)  << 38;
+        w |= (uint64_t)(cond_code     & 0xF)  << 34;
+        w |= (uint64_t)(loop_ctrl     & 0x3)  << 32;
+        w |= (uint64_t)(branch_target & 0x3F) << 26;
+        w |= (uint64_t)(timer_sel     & 0x1)  << 16;
+        w |= (uint64_t)(pace_wait     & 0x1)  << 13;
+        return w;
+    }
+};
+static UcodeFields ucode;
+
 static void tick(Vsbb03_seq* top) {
+    top->instr_word = ucode.pack();
     top->clk = 0;
     top->eval();
     top->clk = 1;
@@ -26,14 +56,16 @@ static void reset(Vsbb03_seq* top) {
     top->core_run = 1;
     top->single_step = 0;
     top->instr_word = 0;
-    top->next_addr_sel_in = 0;
-    top->cond_code_in = 0; // COND_ALWAYS
-    top->loop_ctrl_in = 0;
-    top->branch_target_in = 0;
-    top->imm_val_in = 0;
-    top->imm_dest_in = 0;
-    top->pace_wait_in = 0;
-    top->timer_sel_in = 0;
+    top->trap_ack = 0;
+    ucode = UcodeFields();
+    ucode.next_addr_sel = 0;
+    ucode.cond_code = 0; // COND_ALWAYS
+    ucode.loop_ctrl = 0;
+    ucode.branch_target = 0;
+    ucode.imm_val = 0;
+    ucode.imm_dest = 0;
+    ucode.pace_wait = 0;
+    ucode.timer_sel = 0;
     top->sync_uio_in = 0;
     top->csr_cond_pin_sel = 0;
     top->timer0_zero = 0;
@@ -78,14 +110,14 @@ int main(int argc, char** argv) {
     // ------------------------------------------------------------------------
     std::cout << "[Test 2] Relative branch (+4) from exec_pc with Rule 0 offset..." << std::endl;
     uint8_t branch_from = top->exec_pc;
-    top->next_addr_sel_in = 1; // NEXT_BRANCH_REL
-    top->cond_code_in = 0;     // COND_ALWAYS
-    top->branch_target_in = 4; // +4 offset from branch word
+    ucode.next_addr_sel = 1; // NEXT_BRANCH_REL
+    ucode.cond_code = 0;     // COND_ALWAYS
+    ucode.branch_target = 4; // +4 offset from branch word
     tick(top.get());
 
     // Next cycle: delay slot MUST execute!
-    top->next_addr_sel_in = 0; // NOP in delay slot
-    top->branch_target_in = 0;
+    ucode.next_addr_sel = 0; // NOP in delay slot
+    ucode.branch_target = 0;
     assert(top->in_delay_slot == 1);
     assert(top->exec_pc == (uint8_t)(branch_from + 1));
     std::cout << "  -> Delay slot executed at exec_pc=" << (int)top->exec_pc << " (in_delay_slot=1)" << std::endl;
@@ -100,15 +132,15 @@ int main(int argc, char** argv) {
     // Test 3: Absolute Branch via IMM
     // ------------------------------------------------------------------------
     std::cout << "[Test 3] Absolute branch to 0x50..." << std::endl;
-    top->next_addr_sel_in = 2; // NEXT_BRANCH_ABS
-    top->cond_code_in = 0;     // COND_ALWAYS
-    top->imm_val_in = 0x50;
-    top->imm_dest_in = 2;      // IMM_DEST_BRANCH_ABS
+    ucode.next_addr_sel = 2; // NEXT_BRANCH_ABS
+    ucode.cond_code = 0;     // COND_ALWAYS
+    ucode.imm_val = 0x50;
+    ucode.imm_dest = 2;      // IMM_DEST_BRANCH_ABS
     tick(top.get());
 
     // Delay slot
-    top->next_addr_sel_in = 0;
-    top->imm_dest_in = 0;
+    ucode.next_addr_sel = 0;
+    ucode.imm_dest = 0;
     assert(top->in_delay_slot == 1);
     tick(top.get());
 
@@ -121,21 +153,21 @@ int main(int argc, char** argv) {
     // ------------------------------------------------------------------------
     std::cout << "[Test 4] Illegal branch in delay slot: trap detection & CSR_TRAP_VECTOR redirect..." << std::endl;
     // Cycle 1: Valid branch to +6
-    top->next_addr_sel_in = 1; // NEXT_BRANCH_REL
-    top->branch_target_in = 6;
+    ucode.next_addr_sel = 1; // NEXT_BRANCH_REL
+    ucode.branch_target = 6;
     tick(top.get());
 
     // Cycle 2 (Delay slot): Attempt another branch in delay slot (ILLEGAL per Rule 1!)
-    top->next_addr_sel_in = 1; // NEXT_BRANCH_REL
-    top->branch_target_in = 3;
+    ucode.next_addr_sel = 1; // NEXT_BRANCH_REL
+    ucode.branch_target = 3;
     tick(top.get());
 
     assert(top->illegal_insn_trap == 1);
     std::cout << "  -> illegal_insn_trap correctly asserted on delay slot branch!" << std::endl;
 
     // Clear branch request and clock next cycle
-    top->next_addr_sel_in = 0;
-    top->branch_target_in = 0;
+    ucode.next_addr_sel = 0;
+    ucode.branch_target = 0;
     tick(top.get());
 
     // REQ-FR-SEQ-05 ASSERTION: PC must be redirected to CSR_TRAP_VECTOR (0x80), NOT the illegal target!
@@ -149,9 +181,9 @@ int main(int argc, char** argv) {
     // ------------------------------------------------------------------------
     std::cout << "[Test 5] Hardware Loop Subsystem (count=3, executes N+1=4 iterations)..." << std::endl;
     // Load counter with 3: LOOP_LOAD imm = 3
-    top->loop_ctrl_in = 1; // LOOP_LOAD
-    top->imm_val_in = 3;
-    top->imm_dest_in = 0;  // IMM_DEST_LOOP_COUNT
+    ucode.loop_ctrl = 1; // LOOP_LOAD
+    ucode.imm_val = 3;
+    ucode.imm_dest = 0;  // IMM_DEST_LOOP_COUNT
     tick(top.get());
     assert(top->loop_cnt == 3);
 
@@ -161,22 +193,22 @@ int main(int argc, char** argv) {
     int iterations = 0;
     while (top->loop_cnt > 0) {
         // Cycle A: Decrement & Branch
-        top->loop_ctrl_in = 2; // LOOP_DECR_BRANCH
-        top->branch_target_in = 0xFE; // -2 relative offset
+        ucode.loop_ctrl = 2; // LOOP_DECR_BRANCH
+        ucode.branch_target = 0xFE; // -2 relative offset
         tick(top.get());
         iterations++;
 
         // Cycle B: Delay slot instruction (MUST BE NOP to obey Rule 1!)
-        top->loop_ctrl_in = 0; // NOP in delay slot!
-        top->branch_target_in = 0;
+        ucode.loop_ctrl = 0; // NOP in delay slot!
+        ucode.branch_target = 0;
         assert(top->in_delay_slot == 1);
         tick(top.get());
     }
     // Terminal iteration when loop_cnt reached 0
-    top->loop_ctrl_in = 2; // DECR_BRANCH when 0 does NOT branch
+    ucode.loop_ctrl = 2; // DECR_BRANCH when 0 does NOT branch
     tick(top.get());
     iterations++; // 4th execution of body
-    top->loop_ctrl_in = 0;
+    ucode.loop_ctrl = 0;
     tick(top.get());
 
     assert(iterations == 4);
@@ -188,8 +220,8 @@ int main(int argc, char** argv) {
     // ------------------------------------------------------------------------
     std::cout << "[Test 6] Sequence Gating PACE_WAIT stall & resume..." << std::endl;
     uint8_t stall_pc = top->exec_pc;
-    top->pace_wait_in = 1;
-    top->timer_sel_in = 0; // wait on Timer 0
+    ucode.pace_wait = 1;
+    ucode.timer_sel = 0; // wait on Timer 0
     top->timer0_zero = 0;  // Timer 0 has not expired yet
     tick(top.get());
 
@@ -204,7 +236,7 @@ int main(int argc, char** argv) {
     top->timer0_zero = 1;
     tick(top.get());
     top->timer0_zero = 0;
-    top->pace_wait_in = 0;
+    ucode.pace_wait = 0;
     tick(top.get());
     assert(top->active_ucode != 0 || top->core_run == 1);
     std::cout << "  -> Sequencer resumed smoothly upon timer terminal count!" << std::endl;

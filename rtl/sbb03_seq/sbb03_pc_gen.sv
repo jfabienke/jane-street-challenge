@@ -26,7 +26,8 @@ module sbb03_pc_gen (
     input  wire [7:0]  imm_val,          // Immediate operand for absolute branch
     input  wire [7:0]  csr_trap_vector,  // Programmed trap vector address
     input  wire        loop_branch_req,  // Priority request from hardware loop engine
-    input  wire        external_trap_req,// Hardware exception trap (REQ-FR-SEQ-05: stuff_err)
+    input  wire        external_trap_req,// Hardware exception request (REQ-FR-SEQ-05: stuff_err), level
+    input  wire        trap_mask,        // 1 = hardware traps masked (trapped & not yet acknowledged)
 
     // PC Output to 256x64 SRAM Macro Fetch Port
     output reg  [7:0]  pc,               // Current fetch PC to SRAM address bus
@@ -35,7 +36,8 @@ module sbb03_pc_gen (
     // Status / Trap Outputs
     output reg         illegal_insn_trap,// Branch inside delay slot detected
     output reg         branch_taken_prev,// Delay-slot tracking flag
-    output reg         trap_triggered    // 1-cycle strobe when trap redirects PC
+    output reg         trap_triggered,   // 1-cycle strobe when a trap redirects PC
+    output reg         trap_flush        // 1-cycle strobe: discard the already-fetched word after a HW trap
 );
 
   // Sign-extend 6-bit relative offset to 8 bits
@@ -50,10 +52,15 @@ module sbb03_pc_gen (
   // Illegal branch in delay slot detection
   wire illegal_delay_slot_branch = branch_taken_prev && branch_evaluated;
 
-  // Hardware trap redirection trigger (REQ-FR-SEQ-05)
-  wire trigger_trap = illegal_delay_slot_branch || external_trap_req || (next_addr_sel == NEXT_TRAP_VEC && cond_met);
+  // Software-visible traps keep branch (delay-slot) semantics
+  wire sw_trap = illegal_delay_slot_branch || (next_addr_sel == NEXT_TRAP_VEC && cond_met);
 
-  // Target address calculation
+  // Hardware exception: edge-triggered on the (latched) request, masked while
+  // a previous trap is unacknowledged. Taken even while the sequencer is stalled.
+  reg  ext_trap_d;
+  wire hw_trap = external_trap_req && !ext_trap_d && !trap_mask;
+
+  wire trigger_trap = sw_trap;
   reg [7:0] computed_target;
   always_comb begin
     if (trigger_trap) begin
@@ -86,34 +93,43 @@ module sbb03_pc_gen (
       branch_taken_prev  <= 1'b0;
       illegal_insn_trap  <= 1'b0;
       trap_triggered     <= 1'b0;
+      trap_flush         <= 1'b0;
+      ext_trap_d         <= 1'b0;
     end else if (!core_run) begin
-      // Core halted: reset fetch PC to 0, clear execution state
       pc                 <= 8'd0;
       exec_pc            <= 8'd0;
       branch_taken_prev  <= 1'b0;
       illegal_insn_trap  <= 1'b0;
       trap_triggered     <= 1'b0;
-    end else if (stall) begin
-      // Sequencer stalled: hold fetch PC and execution PC steady
-      trap_triggered <= 1'b0;
+      trap_flush         <= 1'b0;
+      ext_trap_d         <= external_trap_req;
     end else begin
+      ext_trap_d     <= external_trap_req;
       trap_triggered <= 1'b0;
+      trap_flush     <= 1'b0;
 
-      // Track execution address
-      exec_pc <= pc;
-
-      // Update fetch PC
-      pc <= next_fetch_pc;
-
-      if (trigger_trap) begin
-        // Trap asserted: abort pending delay-slot branch and redirect to trap vector
-        illegal_insn_trap <= illegal_delay_slot_branch;
-        trap_triggered    <= 1'b1;
+      if (hw_trap) begin
+        // Hardware exception: redirect immediately (also breaks a PACE_WAIT stall).
+        // The word fetched from the old stream in the next cycle is flushed.
+        pc                <= csr_trap_vector;
+        exec_pc           <= pc;
         branch_taken_prev <= 1'b0;
-      end else begin
         illegal_insn_trap <= 1'b0;
-        // Update delay-slot state tracker
-        branch_taken_prev <= branch_evaluated;
+        trap_triggered    <= 1'b1;
+        trap_flush        <= 1'b1;
+      end else if (stall) begin
+        // PACE_WAIT: hold fetch and execution addresses
+      end else begin
+        exec_pc <= pc;
+        pc      <= next_fetch_pc;
+        if (trigger_trap) begin
+          illegal_insn_trap <= illegal_delay_slot_branch;
+          trap_triggered    <= 1'b1;
+          branch_taken_prev <= 1'b0;
+        end else begin
+          illegal_insn_trap <= 1'b0;
+          branch_taken_prev <= branch_evaluated;
+        end
       end
     end
   end
