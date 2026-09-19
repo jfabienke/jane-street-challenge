@@ -34,7 +34,7 @@
 | **[55:54]** | `IMM_DEST` | 2 bits | Directs immediate operand: `00` = Loop Count, `01` = Timer0 Reload Low (writes `CSR_TIMER0_RELOAD_LO` only; the high byte is unchanged, so runtime reload switching such as CAN-FD 100→10 requires both values < 256), `10` = Absolute PC ($0..255$), `11` = CSR Write Data. |
 | **[53]** | `SHIFT_DIR` | 1 bit | Shift direction for *manual* barrel shifts (`SHIFT_EN`/`SHIFT_AMT`): `0` = Shift Right (LSB first), `1` = Shift Left (MSB first). Autonomous (timer/pin-clocked) shifting uses `CSR_TX_SHIFTER_CTRL[2]` instead. |
 | **[52]** | `SHIFT_EN` | 1 bit | Manual single-bit shift step (active when clock select = Microcode). |
-| **[51:47]** | `SHIFT_AMT` | 5 bits | Logarithmic barrel shift amount per cycle (0 to 31 bits). |
+| **[51:47]** | `SHIFT_AMT` | 5 bits | Logarithmic barrel shift amount per cycle (0 to 31 bits; a programmed value of `0` denotes a single-bit shift step). |
 | **[46]** | `SHIFT_LOAD` | 1 bit | Parallel loads 32-bit word from TX FIFO into TX serializer. |
 | **[45]** | `CRC_EN` | 1 bit | Advances programmable Galois CRC LFSR by one serial bit position. |
 | **[44]** | `CRC_RESET` | 1 bit | Resets CRC accumulator register to initial seed value in `CSR_CRC_SEED_B0..B3`. |
@@ -43,7 +43,7 @@
 | **[41]** | `STUFF_ERR_CLR`| 1 bit | Clears latched bit-stuff violation exception flag. |
 | **[40:38]** | `NEXT_ADDR_SEL`| 3 bits | `000` = PC + 1, `001` = Branch Relative, `010` = Branch Absolute (`IMM`), `011` = Loop Return, `100` = Trap Vector (`CSR_TRAP_VECTOR`). |
 | **[37:34]** | `COND_CODE` | 4 bits | `0000` = Always, `0001` = Pin High, `0010` = Pin Low (evaluates `CSR_COND_PIN_SEL`), `0011` = Timer0 Zero, `0100` = Timer1 Zero, `0101` = CRC Valid (`== CSR_CRC_EXPECT`), `0110` = TX FIFO Empty, `0111` = TX FIFO Full, `1000` = RX FIFO Empty, `1001` = RX FIFO Full, `1010` = Stuff Error, `1011` = Arb Lost, `1100` = Glitch Trigger, `1101` = TX Frame Done, `1110` = TX Frame Busy, `1111` = RX Frame Done. |
-| **[33:32]** | `LOOP_CTRL` | 2 bits | `00` = NOP, `01` = Load Counter (`IMM`), `10` = Decrement & Branch if $\ne 0$, `11` = Pop Stack. |
+| **[33:32]** | `LOOP_CTRL` | 2 bits | `00` = NOP, `01` = Load Counter (`IMM`), `10` = Decrement & Branch if $\ne 0$, `11` = Pop Stack. **Count Semantics:** `LOOP_LOAD imm = N` executes the loop body $N + 1$ times (decrementing until zero). The compiler/software loads $N - 1$ to execute exactly $N$ iterations. |
 | **[31:26]** | `BRANCH_TARGET`| 6 bits | Signed relative branch offset ($-32\dots+31$), measured from the address of the branch word itself: offset `0` branches to self, the delay slot is always at `+1`. |
 | **[25:22]** | `PIN_OUT_VAL` | 4 bits | Literal output values for logical channels [3:0] (active when `CSR_CHx_OUT_SRC = 000`). |
 | **[21:18]** | `PIN_OE_EN` | 4 bits | Output enable masks for channels [3:0]: `0` = High-Z / Input, `1` = Active Drive (active when `CSR_CHx_OE_SRC = 00`). |
@@ -52,7 +52,7 @@
 | **[15:14]** | `TIMER_MODE` | 2 bits | `00` = One-Shot, `01` = Periodic Auto-Reload, `10` = Reserved (tied to `01`), `11` = Halt. Fractional-N cycle stretching is applied automatically in modes `00`/`01` whenever `CSR_TIMERx_FRAC ≠ 0`; it is not a separate mode. |
 | **[13]** | `PACE_WAIT` | 1 bit | Sequence Gating: Halts sequencer until active timer expires (zero-overhead wait). |
 | **[12]** | `TX_FIFO_POP` | 1 bit | Pops head 32-bit payload word from TX FIFO. When asserted together with `SHIFT_LOAD`, `SHIFT_LOAD` captures the head word as of the start of the cycle and the pop advances the read pointer afterwards. |
-| **[11]** | `RX_FIFO_PUSH`| 1 bit | Manual push of the RX deserializer holding word into the RX FIFO; also clears the sticky `RX_FRAME_DONE` flag. Not needed when `CSR_RX_SHIFTER_CTRL[4]` (hardware auto-push) is set. |
+| **[11]** | `RX_FIFO_PUSH`| 1 bit | Manual push of the RX deserializer holding word into the RX FIFO; also clears the sticky `RX_FRAME_DONE` flag. Data payload in `rx_holding_reg` is right-aligned (e.g. bits `[7:0]` for 8-bit UART bytes), matching the right-aligned TX FIFO payload convention. Not needed when `CSR_RX_SHIFTER_CTRL[4]` (hardware auto-push) is set. |
 | **[10]** | `RX_SRC_SEL` | 1 bit | RX input source: `0` = RX Deserializer, `1` = Direct Synchronized Pin Capture. |
 | **[9]** | `DMA_REQ_TRIG`| 1 bit | Asserts manual DMA transfer request pulse to host MCU. |
 | **[8]** | `IRQ_ASSERT` | 1 bit | Asserts active-high interrupt pulse on `uo_out[7]` (`IRQ_LINE`). |
@@ -73,6 +73,7 @@ Because the ASIC utilizes an on-chip synchronous SRAM macro (`256x64`), memory a
 0. **Relative Offset Reference:** `BRANCH_TARGET` is measured from the address of the branch word itself (not from the delay-slot address). The compiler and RTL share this definition.
 1. **Branch in Delay Slot Strictly Forbidden:** Placing any branch, jump, trap, or loop-branch instruction within a delay slot generates undefined hardware behavior and is flagged as a fatal compile-time error by `proto-c` ([SBB-09.md](SBB-09.md)).
 2. **Execution Priority Rule:** If `LOOP_CTRL = 10` (Decrement & Branch) is asserted in the same word as `NEXT_ADDR_SEL`, the **loop branch takes strict precedence** as long as the counter is non-zero.
+3. **Loop Counter Loading Semantics:** `LOOP_LOAD imm = N` executes the loop body $N + 1$ times (decrementing until counter reaches 0). The compiler and microcode programs must load $N - 1$ to execute exactly $N$ iterations.
 
 ---
 

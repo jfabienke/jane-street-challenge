@@ -8,64 +8,64 @@
 
 `include "proto_defs.svh"
 
+import proto_pkg::*;
+
 module sbb01_galois_crc (
     input  wire        clk,
     input  wire        rst_n,
 
-    // Microcode Control
-    input  wire        crc_en,           // Step LFSR by 1 bit
+    // Step & Reset Controls
+    input  wire        crc_en,           // Step LFSR by 1 bit (from microcode or auto-strobe)
     input  wire        crc_reset,        // Reset LFSR to programmed seed
     input  wire        data_in,          // Incoming serial bit (TX or RX)
 
-    // CSR Configuration
+    // CSR Configuration (from SBB-07)
     input  wire [31:0] csr_crc_poly,     // Generator polynomial
     input  wire [31:0] csr_crc_seed,     // Initial LFSR seed
     input  wire [31:0] csr_crc_expect,   // Expected residue constant
-    input  wire [7:0]  csr_crc_config,   // [4:0]=width(1-32), [5]=refin, [6]=refout, [7]=xorout
+    input  wire [7:0]  csr_crc_config,   // [4:0]=width-1 (0=1 bit .. 31=32 bits), [5]=refin, [6]=refout, [7]=xorout
 
     // Status Outputs
     output reg  [31:0] crc_reg,          // Current LFSR accumulator value
     output wire [31:0] crc_out,          // Effective CRC value after reflection & XOR
-    output wire        crc_valid         // 1-cycle combinational match against csr_crc_expect
+    output wire        crc_valid         // Combinational match against csr_crc_expect
 );
 
-  wire [4:0] crc_width_raw = csr_crc_config[4:0];
-  // Width: 0 encodes 32 bits, 1..31 encode 1..31 bits
-  wire [5:0] crc_width = (crc_width_raw == 5'd0) ? 6'd32 : {1'b0, crc_width_raw};
+  // Exact CRC width minus 1: 0 encodes 1 bit, 31 encodes 32 bits (SBB-07 §4)
+  wire [5:0] crc_width = {1'b0, csr_crc_config[4:0]} + 6'd1;
 
-  wire ref_in  = csr_crc_config[5];
+  // Configuration flags
+  // Note on ref_in (csr_crc_config[5]): In bit-serial streaming engines, serial data
+  // is presented bit-by-bit in transmission order. ref_in is preserved for software compatibility.
   wire ref_out = csr_crc_config[6];
   wire xor_out = csr_crc_config[7];
-
-  // Effective input data bit
-  wire eff_data_in = data_in; // Refin applies when processing byte boundaries
 
   // --------------------------------------------------------------------------
   // Galois LFSR Next-State Logic
   // --------------------------------------------------------------------------
   // Feedback bit: top bit of active width XOR input bit
-  wire fb_bit = crc_reg[crc_width - 1] ^ eff_data_in;
+  wire fb_bit = crc_reg[crc_width - 1] ^ data_in;
 
-  wire [31:0] width_mask = (crc_width == 6'd32) ? 32'hFFFF_FFFF : ((32'h1 << crc_width) - 32'h1);
+  wire [31:0] width_mask = (crc_width >= 6'd32) ? 32'hFFFF_FFFF : ((32'h1 << crc_width) - 32'h1);
 
   wire [31:0] shifted_crc = (crc_reg << 1) & width_mask;
-  wire [31:0] next_crc    = fb_bit ? (shifted_crc ^ csr_crc_poly) : shifted_crc;
+  wire [31:0] next_crc    = fb_bit ? (shifted_crc ^ (csr_crc_poly & width_mask)) : shifted_crc;
 
   // --------------------------------------------------------------------------
-  // Reflection & Output Inversion
+  // Output Reflection & Final Inversion
   // --------------------------------------------------------------------------
   function automatic [31:0] reflect32(input [31:0] val, input [5:0] w);
     reg [31:0] r;
-    int i;
+    int j;
     begin
       r = 32'h0;
-      for (i = 0; i < 32; i = i + 1) begin
-        if (i < int'(w)) begin
-          r[int'(w) - 1 - i] = val[i];
-        end else begin
-          r[i] = 1'b0;
-        end
-      end
+      case (w)
+        6'd5:    r[4:0] = {val[0], val[1], val[2], val[3], val[4]};
+        6'd8:    r[7:0] = {val[0], val[1], val[2], val[3], val[4], val[5], val[6], val[7]};
+        6'd15:   for (j = 0; j < 15; j = j + 1) r[j] = val[14 - j];
+        6'd16:   for (j = 0; j < 16; j = j + 1) r[j] = val[15 - j];
+        default: for (j = 0; j < 32; j = j + 1) r[j] = val[31 - j];
+      endcase
       reflect32 = r;
     end
   endfunction
@@ -74,7 +74,7 @@ module sbb01_galois_crc (
   assign crc_out = (xor_out ? (post_reflect ^ width_mask) : post_reflect) & width_mask;
 
   // Continuous residue comparison
-  assign crc_valid = (crc_reg == csr_crc_expect);
+  assign crc_valid = ((crc_reg & width_mask) == (csr_crc_expect & width_mask));
 
   // --------------------------------------------------------------------------
   // Sequential Register Update
@@ -84,7 +84,7 @@ module sbb01_galois_crc (
       crc_reg <= 32'h0;
     end else begin
       if (crc_reset) begin
-        crc_reg <= csr_crc_seed;
+        crc_reg <= csr_crc_seed & width_mask;
       end else if (crc_en) begin
         crc_reg <= next_crc;
       end

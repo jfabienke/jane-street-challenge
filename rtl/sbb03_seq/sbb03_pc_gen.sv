@@ -4,10 +4,12 @@
 // Release: 2.4 — Frozen Baseline
 // Description: SBB-03 8-Bit Program Counter & Next-Address Generator with
 //              synchronous SRAM delay-slot architecture, Rule 0 relative offsets,
-//              and illegal delay-slot branch trap detection.
+//              stall path, and REQ-FR-SEQ-05 hardware exception trap redirection.
 // ============================================================================
 
 `include "proto_defs.svh"
+
+import proto_pkg::*;
 
 module sbb03_pc_gen (
     input  wire        clk,
@@ -15,6 +17,7 @@ module sbb03_pc_gen (
 
     // Core Control
     input  wire        core_run,         // 1 = Active execution, 0 = Halted
+    input  wire        stall,            // 1 = Sequencer stalled (PACE_WAIT or single-step hold)
 
     // Branch Control & Decoded Fields from currently executing instruction
     input  wire [2:0]  next_addr_sel,    // 000=PC+1, 001=REL, 010=ABS, 011=LOOP, 100=TRAP
@@ -23,6 +26,7 @@ module sbb03_pc_gen (
     input  wire [7:0]  imm_val,          // Immediate operand for absolute branch
     input  wire [7:0]  csr_trap_vector,  // Programmed trap vector address
     input  wire        loop_branch_req,  // Priority request from hardware loop engine
+    input  wire        external_trap_req,// Hardware exception trap (REQ-FR-SEQ-05: stuff_err)
 
     // PC Output to 256x64 SRAM Macro Fetch Port
     output reg  [7:0]  pc,               // Current fetch PC to SRAM address bus
@@ -30,7 +34,8 @@ module sbb03_pc_gen (
 
     // Status / Trap Outputs
     output reg         illegal_insn_trap,// Branch inside delay slot detected
-    output reg         branch_taken_prev // Delay-slot tracking flag
+    output reg         branch_taken_prev,// Delay-slot tracking flag
+    output reg         trap_triggered    // 1-cycle strobe when trap redirects PC
 );
 
   // Sign-extend 6-bit relative offset to 8 bits
@@ -39,28 +44,37 @@ module sbb03_pc_gen (
   // Branch evaluation:
   // Loop branch has strict execution priority over NEXT_ADDR_SEL
   wire is_loop_branch   = loop_branch_req;
-  wire is_ucode_branch  = (next_addr_sel != 3'b000) && cond_met;
+  wire is_ucode_branch  = (next_addr_sel != NEXT_PC_PLUS_1) && cond_met;
   wire branch_evaluated = is_loop_branch || is_ucode_branch;
+
+  // Illegal branch in delay slot detection
+  wire illegal_delay_slot_branch = branch_taken_prev && branch_evaluated;
+
+  // Hardware trap redirection trigger (REQ-FR-SEQ-05)
+  wire trigger_trap = illegal_delay_slot_branch || external_trap_req || (next_addr_sel == NEXT_TRAP_VEC && cond_met);
 
   // Target address calculation
   reg [7:0] computed_target;
   always_comb begin
-    if (is_loop_branch) begin
-      // Loop branch uses relative offset from current executing word
+    if (trigger_trap) begin
+      // REQ-FR-SEQ-05: Force redirection to CSR_TRAP_VECTOR
+      computed_target = csr_trap_vector;
+    end else if (is_loop_branch) begin
+      // Loop branch uses relative offset from current executing word (Rule 0)
       computed_target = exec_pc + rel_offset;
     end else begin
       case (next_addr_sel)
-        3'b001:  computed_target = exec_pc + rel_offset;   // BRANCH_REL (Delay Slot Rule 0)
-        3'b010:  computed_target = imm_val;                // BRANCH_ABS
-        3'b011:  computed_target = exec_pc + rel_offset;   // LOOP_RETURN
-        3'b100:  computed_target = csr_trap_vector;        // TRAP_VECTOR
-        default: computed_target = pc + 8'd1;              // Fallback
+        NEXT_BRANCH_REL: computed_target = exec_pc + rel_offset; // Rule 0
+        NEXT_BRANCH_ABS: computed_target = imm_val;              // Absolute branch
+        NEXT_LOOP_RET:   computed_target = exec_pc + rel_offset; // Loop return
+        NEXT_TRAP_VEC:   computed_target = csr_trap_vector;      // Explicit trap
+        default:         computed_target = pc + 8'd1;            // Sequential
       endcase
     end
   end
 
   // Next fetch address
-  wire [7:0] next_fetch_pc = branch_evaluated ? computed_target : (pc + 8'd1);
+  wire [7:0] next_fetch_pc = (branch_evaluated || trigger_trap) ? computed_target : (pc + 8'd1);
 
   // --------------------------------------------------------------------------
   // Sequential PC Update & Delay-Slot Safety Tracking
@@ -71,24 +85,36 @@ module sbb03_pc_gen (
       exec_pc            <= 8'd0;
       branch_taken_prev  <= 1'b0;
       illegal_insn_trap  <= 1'b0;
-    end else if (core_run) begin
-      // Track execution address (delayed by 1 cycle relative to fetch PC)
+      trap_triggered     <= 1'b0;
+    end else if (!core_run) begin
+      // Core halted: reset fetch PC to 0, clear execution state
+      pc                 <= 8'd0;
+      exec_pc            <= 8'd0;
+      branch_taken_prev  <= 1'b0;
+      illegal_insn_trap  <= 1'b0;
+      trap_triggered     <= 1'b0;
+    end else if (stall) begin
+      // Sequencer stalled: hold fetch PC and execution PC steady
+      trap_triggered <= 1'b0;
+    end else begin
+      trap_triggered <= 1'b0;
+
+      // Track execution address
       exec_pc <= pc;
 
       // Update fetch PC
       pc <= next_fetch_pc;
 
-      // Delay Slot Trap Detection:
-      // If previous cycle took a branch, the instruction executing now is in the delay slot.
-      // If it also attempts to branch (next_addr_sel != 0 or loop_branch_req), that's illegal!
-      if (branch_taken_prev && branch_evaluated) begin
-        illegal_insn_trap <= 1'b1;
+      if (trigger_trap) begin
+        // Trap asserted: abort pending delay-slot branch and redirect to trap vector
+        illegal_insn_trap <= illegal_delay_slot_branch;
+        trap_triggered    <= 1'b1;
+        branch_taken_prev <= 1'b0;
       end else begin
         illegal_insn_trap <= 1'b0;
+        // Update delay-slot state tracker
+        branch_taken_prev <= branch_evaluated;
       end
-
-      // Update delay-slot state tracker
-      branch_taken_prev <= branch_evaluated;
     end
   end
 

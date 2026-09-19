@@ -3,12 +3,14 @@
 # Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
 # ============================================================================
 
+ifeq ($(shell uname -s),Darwin)
 export PATH := /usr/bin:$(PATH)
 export SDKROOT ?= /Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk
 export AR ?= /usr/bin/ar
+endif
 
 VERILATOR = verilator
-VERILATOR_FLAGS = -Wall -Wno-DECLFILENAME -Wno-UNUSEDPARAM -Wno-UNUSEDSIGNAL \
+VERILATOR_FLAGS = -Wall -Wno-DECLFILENAME -Wno-UNUSEDPARAM -Wno-UNUSEDSIGNAL -Wno-IMPORTSTAR \
                   -I../rtl/include --cc --exe --build
 
 .PHONY: all clean run_sbb01 run_sbb03

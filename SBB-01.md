@@ -1,7 +1,7 @@
 # SBB-01: Serialization & Shift Datapath Engine-Let
 
 > **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
-> **Assigned Tile Footprint:** 1–2 Tiles (~1,010 equivalent standard cells)  
+> **Assigned Tile Footprint:** 2 Tiles (~2,140 equivalent standard cells, 26,882 µm² post-synthesis)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-04.md](SBB-04.md), [SBB-05.md](SBB-05.md), [SBB-06.md](SBB-06.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
 
@@ -118,7 +118,7 @@ Cycle-by-cycle datapath operations are driven by bits [53:44] of the 64-bit micr
 | **Programmable 32-Bit Galois LFSR** | ~250 cells | 32 flip-flops, 32 XOR gates, 32 mask AND gates. |
 | **32-Bit Expected Residue Comparator**| ~100 cells | 32-bit XOR/XNOR comparator against `CSR_CRC_EXPECT_B0..B3`. |
 | **HFT 16-Bit Symbol Hash Comparator** | ~60 cells | 16-bit comparator against `CSR_HFT_HASH_LO/HI`. |
-| **TOTAL FOR SBB-01** | **~1,010 cells** | **Occupies 1–2 Tiny Tapeout tiles (~48% density per tile).** |
+| **TOTAL FOR SBB-01** | **~2,140 cells (2,137 synthesized)** | **Occupies 2 Tiny Tapeout tiles (~46% density across 2 tiles, 26,882 µm²).** |
 
 ---
 

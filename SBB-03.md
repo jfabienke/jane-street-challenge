@@ -1,7 +1,7 @@
 # SBB-03: Sequencer & Branch Control Logic Engine-Let
 
 > **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
-> **Assigned Tile Footprint:** 1–2 Tiles (~500 equivalent standard cells)  
+> **Assigned Tile Footprint:** 1–2 Tiles (~780 equivalent standard cells, 10,810 µm² post-synthesis)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-04.md](SBB-04.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [SBB-09.md](SBB-09.md)  
 
@@ -72,7 +72,7 @@ Control flow is driven by bits [40:26] of the 64-bit microcode word ([SBB-08.md]
 | **8-Bit PC & Next-Address Adder/Mux** | ~200 cells | Synchronous counter, signed adder, trap mux. |
 | **16-Condition Evaluator Matrix** | ~150 cells | Priority multiplexer, latched condition registers. |
 | **Hardware Loop Counter & Comparator** | ~150 cells | 8-bit down-counter, zero-comparator, reload shadow latch. |
-| **TOTAL FOR SBB-03** | **~500 cells** | **Occupies <1 Tiny Tapeout tile (<50% density).** |
+| **TOTAL FOR SBB-03** | **~780 cells (776 synthesized)** | **Occupies 1–2 Tiny Tapeout tiles (~19% density across 2 tiles / ~37% in 1 tile, 10,810 µm²).** |
 
 ---
 

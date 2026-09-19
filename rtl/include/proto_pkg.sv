@@ -34,16 +34,16 @@ package proto_pkg;
   // SBB-01 Control Bits [53:44] (10 bits)
   localparam int SHIFT_DIR_BIT  = 53; // 0 = Right (LSB first), 1 = Left (MSB first)
   localparam int SHIFT_EN_BIT   = 52; // Manual shift strobe
-  localparam int SHIFT_AMT_MSB  = 51; // 5-bit barrel shift amount
+  localparam int SHIFT_AMT_MSB  = 51; // 5-bit barrel shift amount (0 = shift 1 bit)
   localparam int SHIFT_AMT_LSB  = 47;
-  localparam int SHIFT_LOAD_BIT = 46; // Parallel load TX serializer from TX FIFO
+  localparam int SHIFT_LOAD_BIT = 46; // Parallel load TX serializer from TX FIFO / CRC
   localparam int CRC_EN_BIT     = 45; // Advance Galois CRC by 1 bit
   localparam int CRC_RESET_BIT  = 44; // Reset CRC register to seed
 
   // SBB-02 Line Coding Bits [43:41] (3 bits)
-  localparam int LINE_ENC_MSB   = 43; // 2-bit line encoding
-  localparam int LINE_ENC_LSB   = 42;
-  localparam int STUFF_EN_BIT   = 41; // Bit-stuff enable
+  localparam int LINE_MOD_EN_BIT   = 43; // Enable line modulation
+  localparam int STUFF_EN_BIT      = 42; // Enable bit-stuffing/destuffing
+  localparam int STUFF_ERR_CLR_BIT = 41; // Clear bit-stuff violation exception
 
   // SBB-03 Sequencer Control Bits [40:26] (15 bits)
   localparam int NEXT_ADDR_MSB  = 40;
@@ -55,6 +55,14 @@ package proto_pkg;
     NEXT_LOOP_RET   = 3'b011,
     NEXT_TRAP_VEC   = 3'b100
   } next_addr_sel_t;
+
+  // 4-way clock selector for TX & RX shifters
+  typedef enum logic [1:0] {
+    SHIFT_CLK_UCODE   = 2'b00,
+    SHIFT_CLK_TIMER0  = 2'b01,
+    SHIFT_CLK_TIMER1  = 2'b10,
+    SHIFT_CLK_EXT_PIN = 2'b11
+  } shift_clk_sel_t;
 
   localparam int COND_CODE_MSB  = 37;
   localparam int COND_CODE_LSB  = 34;
@@ -90,10 +98,10 @@ package proto_pkg;
   localparam int BRANCH_TARGET_LSB = 26; // Signed 6-bit offset (-32..+31)
 
   // SBB-04 I/O Matrix Bits [25:18] (8 bits)
-  localparam int PIN_OE_MSB     = 25;
-  localparam int PIN_OE_LSB     = 22;
-  localparam int PIN_OUT_MSB    = 21;
-  localparam int PIN_OUT_LSB    = 18;
+  localparam int PIN_OUT_MSB    = 25; // PIN_OUT_VAL[3:0]
+  localparam int PIN_OUT_LSB    = 22;
+  localparam int PIN_OE_MSB     = 21; // PIN_OE_EN[3:0]
+  localparam int PIN_OE_LSB     = 18;
 
   // SBB-05 Timing Bits [17:13] (5 bits)
   localparam int TIMER_START_BIT = 17;
@@ -115,46 +123,70 @@ package proto_pkg;
   localparam int CSR_ADDR_LSB     = 0; // 7-bit CSR address [6:0] -> 128 byte CSRs
 
   // --------------------------------------------------------------------------
-  // Flat 128-Byte CSR Address Map (0x00 - 0x7F)
+  // Flat 128-Byte CSR Address Map (0x00 - 0x7F) - Authoritative SBB-07 §4
   // --------------------------------------------------------------------------
-  localparam logic [6:0] CSR_CORE_ID           = 7'h00; // RO: 0x53 ('S')
-  localparam logic [6:0] CSR_CORE_REV          = 7'h01; // RO: 0x24 (Release 2.4)
-  localparam logic [6:0] CSR_CORE_CTRL         = 7'h02; // RW: [0]=run, [1]=single_step, [2]=reset_req
-  localparam logic [6:0] CSR_CORE_STATUS       = 7'h03; // RO: [0]=halted, [1]=trap_active, [2]=step_done
-
-  // SBB-01 CSRs (0x10 - 0x2F)
-  localparam logic [6:0] CSR_CRC_POLY_B0       = 7'h10;
-  localparam logic [6:0] CSR_CRC_POLY_B1       = 7'h11;
-  localparam logic [6:0] CSR_CRC_POLY_B2       = 7'h12;
-  localparam logic [6:0] CSR_CRC_POLY_B3       = 7'h13;
-  localparam logic [6:0] CSR_CRC_CONFIG        = 7'h14; // [4:0]=width(1-32), [5]=refin, [6]=refout, [7]=xorout
-  localparam logic [6:0] CSR_CRC_SEED_B0       = 7'h15;
-  localparam logic [6:0] CSR_CRC_SEED_B1       = 7'h16;
-  localparam logic [6:0] CSR_CRC_SEED_B2       = 7'h17;
-  localparam logic [6:0] CSR_CRC_SEED_B3       = 7'h18;
-  localparam logic [6:0] CSR_CRC_EXPECT_B0     = 7'h19;
-  localparam logic [6:0] CSR_CRC_EXPECT_B1     = 7'h1A;
-  localparam logic [6:0] CSR_CRC_EXPECT_B2     = 7'h1B;
-  localparam logic [6:0] CSR_CRC_EXPECT_B3     = 7'h1C;
-  localparam logic [6:0] CSR_TX_FRAME_LEN      = 7'h1D; // [5:0] Frame bit count (1-32)
-  localparam logic [6:0] CSR_RX_FRAME_LEN      = 7'h1E; // [5:0] Frame bit count (1-32)
-  localparam logic [6:0] CSR_TX_SHIFTER_CTRL   = 7'h1F; // [1:0]=clk_sel, [2]=dir (0=R, 1=L)
-  localparam logic [6:0] CSR_RX_SHIFTER_CTRL   = 7'h20; // [1:0]=clk_sel, [2]=auto_arm, [4]=auto_push, [5]=framing_check
-  localparam logic [6:0] CSR_SHIFT_CLK_PIN     = 7'h21; // [2:0] pin select for external shift clock
-  localparam logic [6:0] CSR_SHIFT_CLK_EDGE    = 7'h22; // [0] 0=rising, 1=falling
-  localparam logic [6:0] CSR_DESER_IN_PIN      = 7'h23; // [2:0] pin select for RX deserializer input
-  localparam logic [6:0] CSR_HFT_HASH_LO       = 7'h24;
-  localparam logic [6:0] CSR_HFT_HASH_HI       = 7'h25;
-  localparam logic [6:0] CSR_HFT_CFG           = 7'h26; // [0]=match_upper (0=bits[15:0], 1=bits[31:16])
-
-  // SBB-03 CSRs (0x30 - 0x3F)
-  localparam logic [6:0] CSR_TRAP_VECTOR       = 7'h30; // 8-bit trap jump address
-  localparam logic [6:0] CSR_COND_PIN_SEL      = 7'h31; // [2:0] pin selector for PIN_HIGH/LOW conditions
-  localparam logic [6:0] CSR_EXC_CAUSE         = 7'h32; // RO: Exception cause register
-
-  // SBB-07 Status & DMA CSRs
-  localparam logic [6:0] CSR_DMA_CTRL          = 7'h70; // [0]=DMA_DIR (0=TX space, 1=RX data)
-  localparam logic [6:0] CSR_DMA_STATUS        = 7'h71; // [4]=RX_OVERRUN, [6]=RX_FRAMING_ERR
+  localparam logic [6:0] CSR_CORE_CTRL         = 7'h00; // RW: [0]=run, [1]=single_step, [2]=reset
+  localparam logic [6:0] CSR_CORE_STATUS       = 7'h01; // RO: [0]=halted, [1]=trapped, [2]=error
+  localparam logic [6:0] CSR_DMA_CTRL          = 7'h02; // RW: [0]=dma_en, [1]=dir, [3:2]=watermark
+  localparam logic [6:0] CSR_DMA_STATUS        = 7'h03; // RO: [1:0]=tx_occ, [3:2]=rx_occ, [4]=rx_overrun, [5]=tx_underrun, [6]=rx_framing_err
+  localparam logic [6:0] CSR_IRQ_MASK          = 7'h04; // RW: [0]=tx_empty, [1]=rx_ready, [2]=frame_done, [3]=error_trap
+  localparam logic [6:0] CSR_IRQ_STATUS        = 7'h05; // W1C: latched IRQ flags
+  localparam logic [6:0] CSR_TRAP_VECTOR       = 7'h06; // RW: 8-bit PC address for hardware exceptions
+  localparam logic [6:0] CSR_COND_PIN_SEL      = 7'h07; // RW: [2:0] physical pin for COND_PIN_HIGH/LOW
+  localparam logic [6:0] CSR_TIMER0_RELOAD_LO  = 7'h08; // RW: Timer 0 reload [7:0]
+  localparam logic [6:0] CSR_TIMER0_RELOAD_HI  = 7'h09; // RW: Timer 0 reload [15:8]
+  localparam logic [6:0] CSR_TIMER0_FRAC       = 7'h0A; // RW: Timer 0 fractional-N step
+  localparam logic [6:0] CSR_TIMER1_RELOAD_LO  = 7'h0B; // RW: Timer 1 reload [7:0]
+  localparam logic [6:0] CSR_TIMER1_RELOAD_HI  = 7'h0C; // RW: Timer 1 reload [15:8]
+  localparam logic [6:0] CSR_TIMER1_FRAC       = 7'h0D; // RW: Timer 1 fractional-N step
+  localparam logic [6:0] CSR_TIMER_SAMPLE_PT   = 7'h0E; // RW: Timer 0 sample point threshold
+  localparam logic [6:0] CSR_PRESCALER_DIV     = 7'h0F; // RW: prescaler divider
+  localparam logic [6:0] CSR_TX_SHIFTER_CTRL   = 7'h10; // RW: [1:0]=clk_sel, [2]=dir, [3]=bit_rev, [4]=load_src, [5]=tx_crc_step
+  localparam logic [6:0] CSR_TX_FRAME_LEN      = 7'h11; // RW: [4:0]=TX frame bit count (1-32)
+  localparam logic [6:0] CSR_RX_SHIFTER_CTRL   = 7'h12; // RW: [1:0]=clk_sel, [2]=dir, [3]=auto_arm, [4]=auto_push, [5]=framing_check, [6]=rx_crc_step
+  localparam logic [6:0] CSR_RX_FRAME_LEN      = 7'h13; // RW: [4:0]=RX frame bit count (1-32)
+  localparam logic [6:0] CSR_SHIFT_CLK_PIN     = 7'h14; // RW: [2:0]=pin, [3]=edge (0=rising, 1=falling)
+  localparam logic [6:0] CSR_DESER_IN_PIN      = 7'h15; // RW: [2:0]=pin select for RX deserializer
+  localparam logic [6:0] CSR_LINE_MOD_CONFIG   = 7'h18; // RW: [1:0]=mod, [2]=pol
+  localparam logic [6:0] CSR_STUFFER_CONFIG    = 7'h19; // RW: [3:0]=threshold, [4]=en, [5]=invert_pol
+  localparam logic [6:0] CSR_CRC_CONFIG        = 7'h20; // RW: [4:0]=width-1, [5]=refin, [6]=refout, [7]=xorout
+  localparam logic [6:0] CSR_CRC_POLY_B0       = 7'h21; // RW: polynomial [7:0]
+  localparam logic [6:0] CSR_CRC_POLY_B1       = 7'h22; // RW: polynomial [15:8]
+  localparam logic [6:0] CSR_CRC_POLY_B2       = 7'h23; // RW: polynomial [23:16]
+  localparam logic [6:0] CSR_CRC_POLY_B3       = 7'h24; // RW: polynomial [31:24]
+  localparam logic [6:0] CSR_CRC_SEED_B0       = 7'h25; // RW: seed [7:0]
+  localparam logic [6:0] CSR_CRC_SEED_B1       = 7'h26; // RW: seed [15:8]
+  localparam logic [6:0] CSR_CRC_SEED_B2       = 7'h27; // RW: seed [23:16]
+  localparam logic [6:0] CSR_CRC_SEED_B3       = 7'h28; // RW: seed [31:24]
+  localparam logic [6:0] CSR_CRC_EXPECT_B0     = 7'h29; // RW: expected residue [7:0]
+  localparam logic [6:0] CSR_CRC_EXPECT_B1     = 7'h2A; // RW: expected residue [15:8]
+  localparam logic [6:0] CSR_CRC_EXPECT_B2     = 7'h2B; // RW: expected residue [23:16]
+  localparam logic [6:0] CSR_CRC_EXPECT_B3     = 7'h2C; // RW: expected residue [31:24]
+  localparam logic [6:0] CSR_CH0_OUT_SRC       = 7'h30; // RW: [2:0] channel 0 out mux
+  localparam logic [6:0] CSR_CH0_OE_SRC        = 7'h31; // RW: [1:0] channel 0 oe mux
+  localparam logic [6:0] CSR_CH1_OUT_SRC       = 7'h32; // RW: [2:0] channel 1 out mux
+  localparam logic [6:0] CSR_CH1_OE_SRC        = 7'h33; // RW: [1:0] channel 1 oe mux
+  localparam logic [6:0] CSR_CH2_OUT_SRC       = 7'h34; // RW: [2:0] channel 2 out mux
+  localparam logic [6:0] CSR_CH2_OE_SRC        = 7'h35; // RW: [1:0] channel 2 oe mux
+  localparam logic [6:0] CSR_CH3_OUT_SRC       = 7'h36; // RW: [2:0] channel 3 out mux
+  localparam logic [6:0] CSR_CH3_OE_SRC        = 7'h37; // RW: [1:0] channel 3 oe mux
+  localparam logic [6:0] CSR_IO_CROSSBAR_CH0   = 7'h38; // RW: [2:0] pin for logical ch0
+  localparam logic [6:0] CSR_IO_CROSSBAR_CH1   = 7'h39; // RW: [2:0] pin for logical ch1
+  localparam logic [6:0] CSR_IO_CROSSBAR_CH2   = 7'h3A; // RW: [2:0] pin for logical ch2
+  localparam logic [6:0] CSR_IO_CROSSBAR_CH3   = 7'h3B; // RW: [2:0] pin for logical ch3
+  localparam logic [6:0] CSR_IO_SYNC_STAGES    = 7'h3C; // RW: [0]=stages (0=2-stage, 1=3-stage)
+  localparam logic [6:0] CSR_IO_GLITCH_CFG     = 7'h3D; // RW: [1:0]=glitch filter depth
+  localparam logic [6:0] CSR_GLITCH_WIDTH      = 7'h40; // RW: glitch pulse width in cycles
+  localparam logic [6:0] CSR_GLITCH_TRIGGER    = 7'h41; // RW: glitch trigger condition
+  localparam logic [6:0] CSR_TIMESTAMP_B0      = 7'h42; // RO: timestamp [7:0]
+  localparam logic [6:0] CSR_TIMESTAMP_B1      = 7'h43; // RO: timestamp [15:8]
+  localparam logic [6:0] CSR_TIMESTAMP_B2      = 7'h44; // RO: timestamp [23:16]
+  localparam logic [6:0] CSR_TIMESTAMP_B3      = 7'h45; // RO: timestamp [31:24]
+  localparam logic [6:0] CSR_TIMESTAMP_CFG     = 7'h46; // RW: timestamp capture config
+  localparam logic [6:0] CSR_HFT_HASH_LO       = 7'h48; // RW: HFT hash match [7:0]
+  localparam logic [6:0] CSR_HFT_HASH_HI       = 7'h49; // RW: HFT hash match [15:8]
+  localparam logic [6:0] CSR_HFT_CFG           = 7'h4A; // RW: [0]=slice (0=bits[15:0], 1=bits[31:16])
+  localparam logic [6:0] CSR_CHIP_ID_REV       = 7'h7F; // RO: Silicon signature 0x53 ('S')
 
 endpackage : proto_pkg
 

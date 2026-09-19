@@ -28,6 +28,8 @@ results/
 build/
 obj_dir/
 *.log
+synth/*_gate.v
+synth/logs/
 
 # IDE & Editor Configuration
 .idea/

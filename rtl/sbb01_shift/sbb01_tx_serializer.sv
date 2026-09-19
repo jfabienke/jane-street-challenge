@@ -3,51 +3,64 @@
 // Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
 // Release: 2.4 — Frozen Baseline
 // Description: SBB-01 32-bit TX Serializer with 5-stage logarithmic barrel
-//              shifter, dynamic frame length counter, and autonomous clocking.
+//              shifter, dynamic frame length counter, autonomous clocking,
+//              idle-high wire hold, and selectable FIFO/CRC parallel load.
 // ============================================================================
 
 `include "proto_defs.svh"
+
+import proto_pkg::*;
 
 module sbb01_tx_serializer (
     input  wire        clk,
     input  wire        rst_n,
 
     // Microcode Control Interface
-    input  wire        shift_en,         // Microcode single-cycle shift strobe
-    input  wire        shift_dir,        // Microcode direction: 0 = Right (LSB first), 1 = Left (MSB first)
-    input  wire [4:0]  shift_amt,        // 5-bit barrel shift amount (0 to 31)
-    input  wire        shift_load,       // Parallel load from TX FIFO
-    input  wire [31:0] tx_fifo_head,     // 32-bit data from TX FIFO head
+    input  wire        shift_en,          // Microcode single-cycle shift strobe
+    input  wire        shift_dir,         // Microcode direction: 0 = Right (LSB first), 1 = Left (MSB first)
+    input  wire [4:0]  shift_amt,         // 5-bit barrel shift amount (0 = 1-bit shift)
+    input  wire        shift_load,        // Parallel load strobe
+    input  wire        shift_load_src,    // 0 = TX FIFO head, 1 = CRC engine output
+    input  wire [31:0] tx_fifo_head,      // 32-bit data from TX FIFO head
+    input  wire [31:0] crc_out,           // 32-bit effective CRC output
 
-    // Autonomous Clock & Strobe Inputs
-    input  wire        timer0_strobe,    // Baud rate generator pulse from SBB-05
-    input  wire        ext_clk_pulse,    // Synchronized pulse from external clock pin
+    // Autonomous Clock & Strobe Inputs (4-way selection)
+    input  wire        timer0_strobe,     // Baud rate pulse from SBB-05 (Timer 0)
+    input  wire        timer1_strobe,     // Strobe from SBB-05 (Timer 1)
+    input  wire        ext_clk_pulse,     // Synchronized pulse from external clock pin
 
     // CSR Configuration Inputs
-    input  wire [5:0]  csr_tx_frame_len, // 1 to 32 bits frame length
-    input  wire [1:0]  csr_tx_clk_sel,   // 00=Microcode, 01=Timer0, 10=ExtPin, 11=Reserved
+    input  wire [4:0]  csr_tx_frame_len,  // 5-bit width: 0 encodes 32 bits, 1..31 encode 1..31 bits
+    input  wire [1:0]  csr_tx_clk_sel,    // 00=Microcode, 01=Timer0, 10=Timer1, 11=ExtPin
     input  wire        csr_tx_shifter_dir,// Autonomous shift dir: 0 = Right, 1 = Left
 
     // Serial Data Output & Status Flags
-    output wire        tx_serial_out,    // Current serial wire bit
-    output reg         tx_frame_busy,    // Active-high while transmission active
-    output reg         tx_frame_done,    // 1-cycle terminal strobe
-    output reg  [31:0] tx_shift_reg      // Current internal shift register value
+    output wire        tx_serial_out,     // Current serial wire bit (idles HIGH)
+    output reg         tx_frame_busy,     // Active-high while transmission active
+    output reg         tx_frame_done,     // 1-cycle terminal strobe
+    output wire        tx_shift_strobe,   // 1-cycle pulse on each TX shift step (for CRC auto-step)
+    output reg  [31:0] tx_shift_reg       // Current internal shift register value
 );
+
+  // Effective frame length: 0 encodes 32 bits, 1..31 encode 1..31 bits
+  wire [5:0] eff_frame_len = (csr_tx_frame_len == 5'd0) ? 6'd32 : {1'b0, csr_tx_frame_len};
 
   // --------------------------------------------------------------------------
   // Bit Counter & Shift Enable Arbitration
   // --------------------------------------------------------------------------
   reg [5:0] tx_bit_cnt;
 
-  // Determine active shift strobe based on clock source selector
+  // Determine active shift strobe based on 4-way clock selector
   wire auto_shift_strobe;
-  assign auto_shift_strobe = (csr_tx_clk_sel == 2'b01) ? timer0_strobe :
-                             (csr_tx_clk_sel == 2'b10) ? ext_clk_pulse : 1'b0;
+  assign auto_shift_strobe = (csr_tx_clk_sel == SHIFT_CLK_TIMER0)  ? timer0_strobe :
+                             (csr_tx_clk_sel == SHIFT_CLK_TIMER1)  ? timer1_strobe :
+                             (csr_tx_clk_sel == SHIFT_CLK_EXT_PIN) ? ext_clk_pulse : 1'b0;
 
   // Manual shift vs autonomous shift
-  wire is_manual_shift = (csr_tx_clk_sel == 2'b00) && shift_en;
-  wire is_auto_shift   = (csr_tx_clk_sel != 2'b00) && auto_shift_strobe && tx_frame_busy;
+  wire is_manual_shift = (csr_tx_clk_sel == SHIFT_CLK_UCODE) && shift_en;
+  wire is_auto_shift   = (csr_tx_clk_sel != SHIFT_CLK_UCODE) && auto_shift_strobe && tx_frame_busy;
+
+  assign tx_shift_strobe = is_auto_shift;
 
   // Effective direction: manual shifts follow microcode, auto shifts follow CSR
   wire eff_dir = is_manual_shift ? shift_dir : csr_tx_shifter_dir;
@@ -55,9 +68,11 @@ module sbb01_tx_serializer (
   // --------------------------------------------------------------------------
   // Serial Bit Output
   // --------------------------------------------------------------------------
-  // LSB-first (eff_dir == 0): wire bit is bit[0]
-  // MSB-first (eff_dir == 1): wire bit is bit[31]
-  assign tx_serial_out = eff_dir ? tx_shift_reg[31] : tx_shift_reg[0];
+  // When idle (!tx_frame_busy), the line idles HIGH (1'b1).
+  // When active:
+  //   LSB-first (eff_dir == 0): wire bit is bit[0]
+  //   MSB-first (eff_dir == 1): wire bit is bit[31]
+  assign tx_serial_out = tx_frame_busy ? (eff_dir ? tx_shift_reg[31] : tx_shift_reg[0]) : 1'b1;
 
   // --------------------------------------------------------------------------
   // 5-Stage Logarithmic Barrel Shifter (Single-Cycle Combinational Tree)
@@ -108,9 +123,9 @@ module sbb01_tx_serializer (
       tx_frame_done <= 1'b0; // Default: 1-cycle strobe
 
       if (shift_load) begin
-        // Parallel load from TX FIFO head
-        tx_shift_reg  <= tx_fifo_head;
-        tx_bit_cnt    <= csr_tx_frame_len;
+        // Parallel load from either TX FIFO head or CRC engine output
+        tx_shift_reg  <= shift_load_src ? crc_out : tx_fifo_head;
+        tx_bit_cnt    <= eff_frame_len;
         tx_frame_busy <= 1'b1;
       end else if (is_manual_shift) begin
         // Manual shift via microcode: multi-bit if shift_amt > 0, else 1-bit
@@ -120,16 +135,16 @@ module sbb01_tx_serializer (
           tx_shift_reg <= single_shifted;
         end
       end else if (is_auto_shift) begin
-        // Autonomous shift step
-        tx_shift_reg <= single_shifted;
-
         if (tx_bit_cnt <= 6'd1) begin
-          // Terminal bit reached
+          // Terminal bit reached: stop bit has been presented on wire.
+          // Complete the frame, return to idle, and DO NOT zero-fill onto wire!
           tx_bit_cnt    <= 6'd0;
           tx_frame_busy <= 1'b0;
           tx_frame_done <= 1'b1;
         end else begin
-          tx_bit_cnt <= tx_bit_cnt - 6'd1;
+          // Non-terminal bit: advance to next bit
+          tx_shift_reg <= single_shifted;
+          tx_bit_cnt   <= tx_bit_cnt - 6'd1;
         end
       end
     end

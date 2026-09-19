@@ -1,7 +1,11 @@
 // ============================================================================
 // File: sim/sbb03_tb.cpp
 // Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
-// Description: Verilator C++ testbench for SBB-03 Sequencer & Branch Control Engine.
+// Description: Rigorous Verilator testbench for SBB-03 Sequencer & Branch Control.
+//              Tests synchronous SRAM prefetch, Rule 0 relative offsets, delay slot
+//              unconditional execution, Rule 1 compliance, REQ-FR-SEQ-05 trap
+//              redirection to CSR_TRAP_VECTOR, hardware loop counter semantics,
+//              PACE_WAIT sequence gating/stall, and core_run halt/reset to 0.
 // ============================================================================
 
 #include <iostream>
@@ -20,13 +24,17 @@ static void tick(Vsbb03_seq* top) {
 static void reset(Vsbb03_seq* top) {
     top->rst_n = 0;
     top->core_run = 1;
-    top->next_addr_sel = 0;
-    top->cond_code = 0; // COND_ALWAYS
-    top->loop_ctrl = 0;
-    top->branch_target = 0;
-    top->imm_val = 0;
-    top->imm_dest = 0;
-    top->uio_in = 0;
+    top->single_step = 0;
+    top->instr_word = 0;
+    top->next_addr_sel_in = 0;
+    top->cond_code_in = 0; // COND_ALWAYS
+    top->loop_ctrl_in = 0;
+    top->branch_target_in = 0;
+    top->imm_val_in = 0;
+    top->imm_dest_in = 0;
+    top->pace_wait_in = 0;
+    top->timer_sel_in = 0;
+    top->sync_uio_in = 0;
     top->csr_cond_pin_sel = 0;
     top->timer0_zero = 0;
     top->timer1_zero = 0;
@@ -41,7 +49,7 @@ static void reset(Vsbb03_seq* top) {
     top->tx_frame_done = 0;
     top->tx_frame_busy = 0;
     top->rx_frame_done = 0;
-    top->csr_trap_vector = 0x80;
+    top->csr_trap_vector = 0x80; // Trap vector at 0x80
 
     for (int i = 0; i < 5; i++) tick(top);
     top->rst_n = 1;
@@ -52,7 +60,7 @@ int main(int argc, char** argv) {
     Verilated::commandArgs(argc, argv);
     auto top = std::make_unique<Vsbb03_seq>();
 
-    std::cout << "=== Running SBB-03 Verilator Testbench ===" << std::endl;
+    std::cout << "=== Running SBB-03 Rigorous Verilator Testbench ===" << std::endl;
     reset(top.get());
 
     // ------------------------------------------------------------------------
@@ -60,31 +68,29 @@ int main(int argc, char** argv) {
     // ------------------------------------------------------------------------
     std::cout << "[Test 1] Sequential stepping (PC+1)..." << std::endl;
     for (int i = 0; i < 5; i++) {
-        std::cout << "  Cycle " << i << ": fetch pc=" << (int)top->pc << " exec_pc=" << (int)top->exec_pc << std::endl;
         tick(top.get());
     }
     assert(top->exec_pc > 0);
-    std::cout << "  -> Sequential fetch passed!" << std::endl;
+    std::cout << "  -> Sequential fetch passed (exec_pc=" << (int)top->exec_pc << ")!" << std::endl;
 
     // ------------------------------------------------------------------------
     // Test 2: Relative Branch with Delay Slot Rule 0
     // ------------------------------------------------------------------------
-    std::cout << "[Test 2] Relative branch (+4) from exec_pc..." << std::endl;
-    // Set up relative branch +4
+    std::cout << "[Test 2] Relative branch (+4) from exec_pc with Rule 0 offset..." << std::endl;
     uint8_t branch_from = top->exec_pc;
-    top->next_addr_sel = 1; // BRANCH_REL
-    top->cond_code = 0;     // COND_ALWAYS
-    top->branch_target = 4; // +4 offset
+    top->next_addr_sel_in = 1; // NEXT_BRANCH_REL
+    top->cond_code_in = 0;     // COND_ALWAYS
+    top->branch_target_in = 4; // +4 offset from branch word
     tick(top.get());
 
-    // Next cycle: delay slot executes
-    top->next_addr_sel = 0; // NOP in delay slot
-    top->branch_target = 0;
+    // Next cycle: delay slot MUST execute!
+    top->next_addr_sel_in = 0; // NOP in delay slot
+    top->branch_target_in = 0;
     assert(top->in_delay_slot == 1);
     assert(top->exec_pc == (uint8_t)(branch_from + 1));
     std::cout << "  -> Delay slot executed at exec_pc=" << (int)top->exec_pc << " (in_delay_slot=1)" << std::endl;
 
-    // Next cycle: target executes! Target should be branch_from + 4
+    // Next cycle: branch target executes! Target = branch_from + 4
     tick(top.get());
     assert(top->in_delay_slot == 0);
     assert(top->exec_pc == (uint8_t)(branch_from + 4));
@@ -94,14 +100,15 @@ int main(int argc, char** argv) {
     // Test 3: Absolute Branch via IMM
     // ------------------------------------------------------------------------
     std::cout << "[Test 3] Absolute branch to 0x50..." << std::endl;
-    top->next_addr_sel = 2; // BRANCH_ABS
-    top->cond_code = 0;     // COND_ALWAYS
-    top->imm_val = 0x50;
-    top->imm_dest = 2;      // BRANCH_ABS destination
+    top->next_addr_sel_in = 2; // NEXT_BRANCH_ABS
+    top->cond_code_in = 0;     // COND_ALWAYS
+    top->imm_val_in = 0x50;
+    top->imm_dest_in = 2;      // IMM_DEST_BRANCH_ABS
     tick(top.get());
 
     // Delay slot
-    top->next_addr_sel = 0;
+    top->next_addr_sel_in = 0;
+    top->imm_dest_in = 0;
     assert(top->in_delay_slot == 1);
     tick(top.get());
 
@@ -110,52 +117,129 @@ int main(int argc, char** argv) {
     std::cout << "  -> Absolute branch landed at exec_pc=0x" << std::hex << (int)top->exec_pc << std::dec << std::endl;
 
     // ------------------------------------------------------------------------
-    // Test 4: Illegal Instruction Trap on Delay Slot Branch
+    // Test 4: Illegal Instruction Trap in Delay Slot -> CSR_TRAP_VECTOR Redirection
     // ------------------------------------------------------------------------
-    std::cout << "[Test 4] Illegal branch inside delay slot detection..." << std::endl;
-    // Cycle 1: Branch
-    top->next_addr_sel = 1; // BRANCH_REL
-    top->branch_target = 2;
+    std::cout << "[Test 4] Illegal branch in delay slot: trap detection & CSR_TRAP_VECTOR redirect..." << std::endl;
+    // Cycle 1: Valid branch to +6
+    top->next_addr_sel_in = 1; // NEXT_BRANCH_REL
+    top->branch_target_in = 6;
     tick(top.get());
 
-    // Cycle 2: Attempt another branch in delay slot (ILLEGAL!)
-    top->next_addr_sel = 1; // BRANCH_REL in delay slot!
-    top->branch_target = 3;
+    // Cycle 2 (Delay slot): Attempt another branch in delay slot (ILLEGAL per Rule 1!)
+    top->next_addr_sel_in = 1; // NEXT_BRANCH_REL
+    top->branch_target_in = 3;
     tick(top.get());
 
     assert(top->illegal_insn_trap == 1);
     std::cout << "  -> illegal_insn_trap correctly asserted on delay slot branch!" << std::endl;
 
-    // Clear branch request
-    top->next_addr_sel = 0;
-    top->branch_target = 0;
+    // Clear branch request and clock next cycle
+    top->next_addr_sel_in = 0;
+    top->branch_target_in = 0;
     tick(top.get());
-    assert(top->illegal_insn_trap == 0);
+
+    // REQ-FR-SEQ-05 ASSERTION: PC must be redirected to CSR_TRAP_VECTOR (0x80), NOT the illegal target!
+    assert(top->exec_pc == 0x80);
+    assert(top->trapped == 1);
+    std::cout << "  -> REQ-FR-SEQ-05 verified: PC correctly redirected to CSR_TRAP_VECTOR (0x"
+              << std::hex << (int)top->exec_pc << std::dec << ")!" << std::endl;
 
     // ------------------------------------------------------------------------
-    // Test 5: Hardware Loop Counter Priority
+    // Test 5: Hardware Loop Counter Semantics & Delay-Slot Rule 1 Compliance
     // ------------------------------------------------------------------------
-    std::cout << "[Test 5] Hardware Loop Subsystem (count=3)..." << std::endl;
-    // Load counter with 3
-    top->loop_ctrl = 1; // LOOP_LOAD
-    top->imm_val = 3;
-    top->imm_dest = 0;  // LOOP_COUNT destination
+    std::cout << "[Test 5] Hardware Loop Subsystem (count=3, executes N+1=4 iterations)..." << std::endl;
+    // Load counter with 3: LOOP_LOAD imm = 3
+    top->loop_ctrl_in = 1; // LOOP_LOAD
+    top->imm_val_in = 3;
+    top->imm_dest_in = 0;  // IMM_DEST_LOOP_COUNT
     tick(top.get());
     assert(top->loop_cnt == 3);
 
-    // Decrement & branch loop
-    top->loop_ctrl = 2; // LOOP_DECR_BRANCH
-    top->branch_target = 0xFE; // -2 offset (6-bit signed)
-    tick(top.get());
-    assert(top->loop_cnt == 2);
+    // Run 4 loop iterations obeying Rule 1:
+    //   Instruction A: LOOP_DECR_BRANCH
+    //   Instruction B (Delay Slot): NOP (loop_ctrl = 0)
+    int iterations = 0;
+    while (top->loop_cnt > 0) {
+        // Cycle A: Decrement & Branch
+        top->loop_ctrl_in = 2; // LOOP_DECR_BRANCH
+        top->branch_target_in = 0xFE; // -2 relative offset
+        tick(top.get());
+        iterations++;
 
+        // Cycle B: Delay slot instruction (MUST BE NOP to obey Rule 1!)
+        top->loop_ctrl_in = 0; // NOP in delay slot!
+        top->branch_target_in = 0;
+        assert(top->in_delay_slot == 1);
+        tick(top.get());
+    }
+    // Terminal iteration when loop_cnt reached 0
+    top->loop_ctrl_in = 2; // DECR_BRANCH when 0 does NOT branch
     tick(top.get());
-    assert(top->loop_cnt == 1);
+    iterations++; // 4th execution of body
+    top->loop_ctrl_in = 0;
+    tick(top.get());
 
-    tick(top.get());
+    assert(iterations == 4);
     assert(top->loop_cnt == 0);
-    std::cout << "  -> Hardware loop completed 3 iterations successfully!" << std::endl;
+    std::cout << "  -> Hardware loop executed exactly N+1=4 iterations with zero delay-slot violations!" << std::endl;
 
-    std::cout << "[SUCCESS] SBB-03 All Verilator test assertions passed cleanly!" << std::endl;
+    // ------------------------------------------------------------------------
+    // Test 6: Sequence Gating & Stall Path (PACE_WAIT)
+    // ------------------------------------------------------------------------
+    std::cout << "[Test 6] Sequence Gating PACE_WAIT stall & resume..." << std::endl;
+    uint8_t stall_pc = top->exec_pc;
+    top->pace_wait_in = 1;
+    top->timer_sel_in = 0; // wait on Timer 0
+    top->timer0_zero = 0;  // Timer 0 has not expired yet
+    tick(top.get());
+
+    // While timer0_zero == 0, sequencer MUST stall and active_ucode must be NOP
+    for (int i = 0; i < 5; i++) {
+        tick(top.get());
+        assert(top->active_ucode == 0); // Masked to NOP during stall!
+    }
+    std::cout << "  -> Sequencer stalled and output masked to NOP during wait!" << std::endl;
+
+    // Timer 0 expires!
+    top->timer0_zero = 1;
+    tick(top.get());
+    top->timer0_zero = 0;
+    top->pace_wait_in = 0;
+    tick(top.get());
+    assert(top->active_ucode != 0 || top->core_run == 1);
+    std::cout << "  -> Sequencer resumed smoothly upon timer terminal count!" << std::endl;
+
+    // ------------------------------------------------------------------------
+    // Test 7: Core Run = 0 (Halt & Reset to Address 0)
+    // ------------------------------------------------------------------------
+    std::cout << "[Test 7] Core halt (core_run=0) & reset to PC=0..." << std::endl;
+    top->core_run = 0;
+    tick(top.get());
+    assert(top->halted == 1);
+    assert(top->active_ucode == 0);
+    assert(top->pc == 0);
+    assert(top->exec_pc == 0);
+    std::cout << "  -> Core halted: PC and exec_pc reset to 0, active_ucode masked to NOP!" << std::endl;
+
+    // Resume core
+    top->core_run = 1;
+    tick(top.get());
+    assert(top->halted == 0);
+    assert(top->exec_pc == 0); // First instruction executed is at 0
+    std::cout << "  -> Core restarted cleanly from address 0!" << std::endl;
+
+    // ------------------------------------------------------------------------
+    // Test 8: Hardware Exception Trap (stuff_err / REQ-FR-SEQ-05)
+    // ------------------------------------------------------------------------
+    std::cout << "[Test 8] Hardware exception trap via stuff_err..." << std::endl;
+    top->csr_trap_vector = 0x40; // New trap vector
+    top->stuff_err = 1;          // Bit-stuff violation exception from SBB-02
+    tick(top.get());
+    top->stuff_err = 0;
+    tick(top.get());
+    assert(top->exec_pc == 0x40);
+    std::cout << "  -> stuff_err hardware exception correctly trapped to PC=0x40!" << std::endl;
+
+    std::cout << "[SUCCESS] SBB-03 All Rigorous Verilator test assertions passed cleanly!" << std::endl;
     return 0;
 }

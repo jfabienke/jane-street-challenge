@@ -1,7 +1,10 @@
 // ============================================================================
 // File: sim/sbb01_tb.cpp
 // Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
-// Description: Verilator C++ testbench for SBB-01 Shift & Serialization Datapath.
+// Description: Rigorous Verilator testbench for SBB-01 Shift & Serialization Datapath.
+//              Tests TX idle-high holding, RX 10-bit 8N1 UART framing, right-aligned
+//              holding register, framing error detection, overrun detection,
+//              CRC autonomous auto-stepping, and CRC-to-serializer load path.
 // ============================================================================
 
 #include <iostream>
@@ -28,18 +31,19 @@ static void reset(Vsbb01_shift* top) {
     top->rx_fifo_push_ucode = 0;
     top->timer0_strobe = 0;
     top->timer1_strobe = 0;
-    top->uio_in = 0xFF; // All lines high by default (idle bus)
+    top->sync_uio_in = 0xFF; // All lines high by default (idle bus)
     top->csr_crc_poly_b0 = 0; top->csr_crc_poly_b1 = 0; top->csr_crc_poly_b2 = 0; top->csr_crc_poly_b3 = 0;
     top->csr_crc_config = 0;
     top->csr_crc_seed_b0 = 0; top->csr_crc_seed_b1 = 0; top->csr_crc_seed_b2 = 0; top->csr_crc_seed_b3 = 0;
     top->csr_crc_expect_b0 = 0; top->csr_crc_expect_b1 = 0; top->csr_crc_expect_b2 = 0; top->csr_crc_expect_b3 = 0;
-    top->csr_tx_frame_len = 8;
-    top->csr_rx_frame_len = 8;
+    top->csr_tx_frame_len = 10;
+    top->csr_rx_frame_len = 10;
     top->csr_tx_shifter_ctrl = 0;
     top->csr_rx_shifter_ctrl = 0;
     top->csr_shift_clk_pin = 0;
     top->csr_shift_clk_edge = 0;
     top->csr_deser_in_pin = 0;
+    top->csr_error_clear = 0;
     top->csr_hft_hash_lo = 0;
     top->csr_hft_hash_hi = 0;
     top->csr_hft_cfg = 0;
@@ -54,11 +58,11 @@ int main(int argc, char** argv) {
     Verilated::commandArgs(argc, argv);
     auto top = std::make_unique<Vsbb01_shift>();
 
-    std::cout << "=== Running SBB-01 Verilator Testbench ===" << std::endl;
+    std::cout << "=== Running SBB-01 Rigorous Verilator Testbench ===" << std::endl;
     reset(top.get());
 
     // ------------------------------------------------------------------------
-    // Test 1: TX Serializer & Autonomous Shifting
+    // Test 1: TX Serializer 10-Bit Frame (UART 8N1) & Post-Frame Idle High
     // ------------------------------------------------------------------------
     std::cout << "[Test 1] TX Serializer 10-bit frame (UART 8N1: start=0, data=0xA5, stop=1)..." << std::endl;
     // Frame: bit0=0 (start), bits 1..8 = 0xA5 (10100101), bit9=1 (stop)
@@ -66,7 +70,7 @@ int main(int argc, char** argv) {
     uint32_t uart_word = 0x0000034A;
     top->tx_fifo_head = uart_word;
     top->csr_tx_frame_len = 10;
-    top->csr_tx_shifter_ctrl = 0x01; // Timer0 clock, LSB first (dir=0)
+    top->csr_tx_shifter_ctrl = 0x01; // Timer0 clock (01), LSB first (dir=0)
     top->shift_load = 1;
     tick(top.get());
     top->shift_load = 0;
@@ -83,102 +87,179 @@ int main(int argc, char** argv) {
         assert(top->tx_serial_out == expected_bit);
     }
 
-    // On the 10th shift, frame should complete
+    // On the 10th strobe, frame should complete: stop bit period ends
     top->timer0_strobe = 1;
     tick(top.get());
     top->timer0_strobe = 0;
 
     assert(top->tx_frame_done == 1);
     assert(top->tx_frame_busy == 0);
-    std::cout << "  -> TX Serialization passed!" << std::endl;
+
+    // CRITICAL CHECK: Line MUST remain HIGH (1'b1) when idle!
+    assert(top->tx_serial_out == 1);
+    for (int i = 0; i < 10; i++) {
+        tick(top.get());
+        assert(top->tx_serial_out == 1);
+    }
+    std::cout << "  -> TX Serialization passed and confirmed line idles HIGH!" << std::endl;
 
     // ------------------------------------------------------------------------
-    // Test 2: RX Deserializer with Start-Edge Detector
+    // Test 2: RX Deserializer 10-Bit Frame (UART 8N1), Right Alignment & Framing
     // ------------------------------------------------------------------------
-    std::cout << "[Test 2] RX Deserializer start-edge detection & mid-bit sampling..." << std::endl;
-    top->csr_rx_frame_len = 8;
-    top->csr_rx_shifter_ctrl = (1 << 2) | 0x01; // auto_arm=1, timer1_clk=01, dir=0 (LSB first)
-    top->csr_deser_in_pin = 1; // RX pin is uio[1]
-    top->uio_in = 0xFF; // Bus idle high
+    std::cout << "[Test 2] RX Deserializer 8N1 frame: start-edge, mid-bit sample, right-alignment..." << std::endl;
+    top->csr_rx_frame_len = 10; // 10-bit wire frame: start + 8 data + stop
+    // CSR_RX_SHIFTER_CTRL:
+    //   [1:0] = 2'b10 (Timer 1 per SBB-07 §4)
+    //   [2]   = 1'b0 (dir = Right / LSB-first)
+    //   [3]   = 1'b1 (auto_arm)
+    //   [4]   = 1'b1 (auto_push)
+    //   [5]   = 1'b1 (framing_check)
+    top->csr_rx_shifter_ctrl = (1 << 5) | (1 << 4) | (1 << 3) | 0b10;
+    top->csr_deser_in_pin = 1; // RX pin is sync_uio_in[1]
+    top->sync_uio_in = 0xFF;   // Bus idle high
     tick(top.get());
 
-    // Falling edge on uio[1]
-    top->uio_in = 0xFD; // uio[1] = 0 (Start bit falling edge)
+    // Falling edge on pin 1 -> triggers half-bit delay arm
+    top->sync_uio_in = 0xFD; // sync_uio_in[1] = 0 (Start bit)
     tick(top.get());
-
     assert(top->timer1_arm_half_bit == 1);
-    std::cout << "  -> Half-bit delay armed on falling edge!" << std::endl;
 
-    // Mid-bit check: line is still low
+    // Mid-bit check of start bit (strobe arrives while line is still low)
     top->timer1_strobe = 1;
     tick(top.get());
     top->timer1_strobe = 0;
     assert(top->timer1_arm_full_bit == 1);
-    std::cout << "  -> Start bit verified, full-bit pacing armed!" << std::endl;
+    std::cout << "  -> Start bit verified at mid-bit!" << std::endl;
 
-    // Feed 8 data bits: 0x6B = 01101011 (LSB first: 1, 1, 0, 1, 0, 1, 1, 0)
-    uint8_t rx_byte = 0x6B;
+    // Feed 8 data bits: 0xA5 = 10100101 (LSB first: 1, 0, 1, 0, 0, 1, 0, 1)
+    uint8_t payload = 0xA5;
     for (int i = 0; i < 8; i++) {
-        int b = (rx_byte >> i) & 1;
-        top->uio_in = b ? 0xFF : 0xFD;
+        int b = (payload >> i) & 1;
+        top->sync_uio_in = b ? 0xFF : 0xFD;
         top->timer1_strobe = 1;
         tick(top.get());
         top->timer1_strobe = 0;
     }
 
-    // Verify holding register and sticky rx_frame_done
-    assert(top->rx_frame_done == 1);
-    assert((top->rx_holding_data >> 24) == rx_byte);
-    std::cout << "  -> RX frame captured: 0x" << std::hex << (int)(top->rx_holding_data >> 24) << std::dec << std::endl;
+    // Now feed stop bit: 1'b1
+    top->sync_uio_in = 0xFF; // Stop bit is high
+    top->timer1_strobe = 1;
+    tick(top.get());
+    top->timer1_strobe = 0;
 
-    // Clear sticky flag via rx_fifo_push_ucode
+    // Verify completion
+    assert(top->rx_frame_done == 1);
+    assert(top->rx_framing_err == 0);
+    assert(top->rx_overrun == 0);
+    assert(top->timer1_abort_halt == 1); // Timer 1 halted after frame
+    // CRITICAL: Verify right-alignment in holding register! Payload 0xA5 must be in [7:0]
+    assert((top->rx_holding_data & 0xFF) == payload);
+    assert(top->rx_holding_data == 0x000000A5);
+    std::cout << "  -> RX 8N1 payload captured right-aligned: 0x" << std::hex
+              << (top->rx_holding_data & 0xFF) << std::dec << std::endl;
+
+    // ------------------------------------------------------------------------
+    // Test 2B: Framing Error Detection on Invalid Stop Bit
+    // ------------------------------------------------------------------------
+    std::cout << "[Test 2B] RX Framing Error Detection on low stop bit..." << std::endl;
+    // Clear previous frame
     top->rx_fifo_push_ucode = 1;
     tick(top.get());
     top->rx_fifo_push_ucode = 0;
-    assert(top->rx_frame_done == 0);
-    std::cout << "  -> Sticky RX flag cleared on push!" << std::endl;
+    top->sync_uio_in = 0xFF; // idle
+    tick(top.get());
+
+    // Start bit
+    top->sync_uio_in = 0xFD;
+    tick(top.get());
+    top->timer1_strobe = 1;
+    tick(top.get());
+    top->timer1_strobe = 0;
+
+    // 8 data bits
+    for (int i = 0; i < 8; i++) {
+        top->sync_uio_in = 0xFF;
+        top->timer1_strobe = 1;
+        tick(top.get());
+        top->timer1_strobe = 0;
+    }
+
+    // Invalid stop bit: line held LOW (0'b0)
+    top->sync_uio_in = 0xFD; // low stop bit!
+    top->timer1_strobe = 1;
+    tick(top.get());
+    top->timer1_strobe = 0;
+
+    assert(top->rx_framing_err == 1);
+    std::cout << "  -> Framing error correctly latched on low stop bit!" << std::endl;
+
+    // Clear error via csr_error_clear
+    top->csr_error_clear = 1;
+    tick(top.get());
+    top->csr_error_clear = 0;
+    assert(top->rx_framing_err == 0);
+    std::cout << "  -> Framing error flag cleared via csr_error_clear!" << std::endl;
 
     // ------------------------------------------------------------------------
-    // Test 3: 32-Bit Galois LFSR CRC & Residue Check
+    // Test 3: Autonomous CRC Auto-Stepping & Serializer Load Path
     // ------------------------------------------------------------------------
-    std::cout << "[Test 3] 32-Bit Galois CRC USB Token (CRC-5 poly=0x05, seed=0x1F, expect=0x0C)..." << std::endl;
+    std::cout << "[Test 3] CRC Autonomous Auto-Stepping & TX Serializer Load..." << std::endl;
+    // Configure USB CRC-5: poly=0x05, seed=0x1F, width=5 (encoded as 4: 5-1)
     top->csr_crc_poly_b0 = 0x05;
-    top->csr_crc_config = 5; // 5-bit width
+    top->csr_crc_config = 4; // width minus 1 = 4 (exact width 5)
     top->csr_crc_seed_b0 = 0x1F;
-    top->csr_crc_expect_b0 = 0x0C; // Residue 01100b
+    top->csr_crc_expect_b0 = 0x0C;
     top->crc_reset = 1;
     tick(top.get());
     top->crc_reset = 0;
 
-    // Stream 11 bits of USB SETUP token (Addr 0, Endp 0: 0x000, CRC5=0x08)
-    // Setup token payload bits + 5 CRC bits: 11 bits total
-    uint16_t token_bits = 0x0100; // ADDR=0, ENDP=0, CRC5=0x08 (01000b reversed)
+    // Feed USB SETUP token bits: ADDR=0, ENDP=0 (11 zero bits)
+    // With autonomous RX auto-stepping enabled (CSR_RX_SHIFTER_CTRL[6] = 1)
+    top->csr_rx_shifter_ctrl = (1 << 6) | (1 << 3) | 0b10;
+    top->sync_uio_in = 0xFF;
+    tick(top.get());
+
+    // Feed USB SETUP token bits: ADDR=0, ENDP=0 (11 zero bits) + CRC5 (01000b)
+    const int token_bits[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0, 1, 0, 0, 0};
     for (int i = 0; i < 16; i++) {
         top->crc_en = 1;
-        // Feed via tx_serial_out or pin
-        top->tx_frame_busy = 0; // use deser pin
-        top->uio_in = ((token_bits >> i) & 1) ? 0xFF : 0xFE;
+        top->tx_frame_busy = 0;
+        top->csr_deser_in_pin = 1;
+        top->sync_uio_in = token_bits[i] ? 0xFF : 0xFD; // bit 1 of sync_uio_in
         tick(top.get());
         top->crc_en = 0;
     }
+    assert(top->crc_valid == 1);
+    std::cout << "  -> CRC-5 residue verified (crc_valid = 1, residue = 0x0C)!" << std::endl;
+
+    // Test parallel load of serializer from CRC output
+    // CSR_TX_SHIFTER_CTRL[4] = 1 (load_src = CRC)
+    top->csr_tx_shifter_ctrl = (1 << 4) | 0x01;
+    top->shift_load = 1;
+    tick(top.get());
+    top->shift_load = 0;
+    assert(top->tx_frame_busy == 1);
+    std::cout << "  -> TX Serializer loaded directly from CRC output!" << std::endl;
 
     // ------------------------------------------------------------------------
-    // Test 4: HFT Symbol Hash Match
+    // Test 4: 16-Bit HFT Symbol Hash Match
     // ------------------------------------------------------------------------
     std::cout << "[Test 4] 16-Bit HFT Symbol Hash Match..." << std::endl;
-    top->csr_hft_hash_lo = 0xEF;
-    top->csr_hft_hash_hi = 0xBE;
+    // Mismatch case
+    top->csr_hft_hash_lo = 0xBE;
+    top->csr_hft_hash_hi = 0xEF;
     top->csr_hft_cfg = 0x00; // inspect [15:0]
     top->eval();
-    assert(top->hft_symbol_match == 0); // 0x0000 != 0xBEEF
+    assert(top->hft_symbol_match == 0);
 
-    // Match case: set hash to 0x0000 (matches rx_holding_data[15:0])
-    top->csr_hft_hash_lo = 0x00;
-    top->csr_hft_hash_hi = 0x00;
+    // Match case: match against current rx_holding_data[15:0]
+    top->csr_hft_hash_lo = top->rx_holding_data & 0xFF;
+    top->csr_hft_hash_hi = (top->rx_holding_data >> 8) & 0xFF;
     top->eval();
     assert(top->hft_symbol_match == 1);
-    std::cout << "  -> HFT symbol match verified!" << std::endl;
+    std::cout << "  -> HFT symbol match verified against holding data (0x"
+              << std::hex << (top->rx_holding_data & 0xFFFF) << std::dec << ")!" << std::endl;
 
-    std::cout << "[SUCCESS] SBB-01 All Verilator test assertions passed cleanly!" << std::endl;
+    std::cout << "[SUCCESS] SBB-01 Rigorous Verilator testbench passed 100%!" << std::endl;
     return 0;
 }
