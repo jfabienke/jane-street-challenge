@@ -14,12 +14,19 @@ SBB01="$RTL/sbb01_shift/sbb01_tx_serializer.sv $RTL/sbb01_shift/sbb01_rx_deseria
 SBB03="$RTL/sbb03_seq/sbb03_cond_eval.sv $RTL/sbb03_seq/sbb03_loop_engine.sv $RTL/sbb03_seq/sbb03_pc_gen.sv $RTL/sbb03_seq/sbb03_seq.sv"
 mkdir -p obj_dir/regress
 fail=0
+if [ "$(uname -s)" = "Darwin" ]; then
+  export SDKROOT="${SDKROOT:-/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk}"
+fi
+IVL_FLAGS=""
+if [ -d /opt/zb/lib/ivl ]; then
+  IVL_FLAGS="-B /opt/zb/lib/ivl"
+fi
 run_one() {
   local name=$1; shift
   local srcs="$*"
   local log=obj_dir/regress/$name.log
   if [ -z "${REGRESS_SIM:-}" ] && command -v iverilog >/dev/null 2>&1 || [ "${REGRESS_SIM:-}" = "iverilog" ]; then
-    iverilog -g2012 $INC -o obj_dir/regress/$name.vvp $PKG $srcs regress/$name.sv >"$log" 2>&1 \
+    iverilog $IVL_FLAGS -g2012 $INC -o obj_dir/regress/$name.vvp $PKG $srcs regress/$name.sv >"$log" 2>&1 \
       && vvp -N obj_dir/regress/$name.vvp >>"$log" 2>&1
   else
     verilator --binary --timing -Wno-fatal -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-IMPORTSTAR \

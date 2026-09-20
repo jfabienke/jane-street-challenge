@@ -84,16 +84,16 @@ The silicon architecture is partitioned across the 24-tile layout (6 columns × 
 
 | SBB Module | Engine-Let Description | Tiles | Est. Cells | Core Hardware Capabilities |
 |---|---|---|---|---|
-| **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~2,140 | 32-bit TX serializer + barrel shifter, 32-bit RX deserializer, start-edge detector, 32-bit Galois LFSR CRC (`CSR_CRC_SEED`/`EXPECT`), 16-bit HFT symbol hash match. (Synthesized: 2,137 cells, 26,882 µm²)|
+| **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~2,270 | 32-bit TX serializer + barrel shifter, 32-bit RX deserializer, start-edge detector, 32-bit Galois LFSR CRC (`CSR_CRC_SEED`/`EXPECT`), 16-bit HFT symbol hash match. (Synthesized: 2,265 cells, 28,848 µm²)|
 | **[SBB-02](SBB-02.md)** | Line Coding & Parameterized Stuffer | 1 | ~300 | NRZ, NRZI, Manchester (IEEE 802.3 polarity: 1=Low-to-High); parameterized run-length stuffer (1–15 bits; USB 6-bit stuff; CAN NRZ). |
-| **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~780 | 8-bit PC, 1-cycle branch delay slot engine, 16-condition evaluator matrix, zero-overhead hardware loop counter (`LOOP_CTRL` priority). (Synthesized: 776 cells, 10,810 µm²)|
+| **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~740 | 8-bit PC, 1-cycle branch delay slot engine, 16-condition evaluator matrix, zero-overhead hardware loop counter (`LOOP_CTRL` priority). (Synthesized: 735 cells, 10,381 µm²)|
 | **[SBB-04](SBB-04.md)** | I/O Conditioning & Crossbar Matrix | 1 | ~450 | 8-channel DFF synchronizers, 2/4/8-cycle digital glitch filters, 4-channel crossbar with `CSR_CHx_OUT_SRC` (5 options) and `CSR_CHx_OE_SRC` (4 options), latency-matched CAN arb comparator. |
 | **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 2 | ~650 | Dual 16-bit down-counters, additive Fractional-N baud accumulator ($N + F/256$, $1/N$ jitter), dual-mode Timer 1 RX pacer/watchdog, 32-bit timestamp counter, 20 ns glitch generator. |
 | **[SBB-06](SBB-06.md)** | Split TX/RX Staging FIFOs | 2 | ~900 | Dedicated 2-entry 32-bit TX FIFO and 2-entry 32-bit RX FIFO with independent watermark flags. |
 | **[SBB-07](SBB-07.md)** | DPU Bridge & CSR Subsystem | 2 | ~680 | Byte-serial host bus protocol (≥4-cycle beats, registered read data) with dedicated `HOST_DREQ` on `uo_out[6]`, SRAM macro bootloader (`CSR_CORE_CTRL.run = 0`), flat 128-byte CSR map. |
 | **SRAM Macro** | 256×64 Single-Port SRAM Memory | 4 | Macro | Tiny Tapeout IHP 256×64 SRAM macro (4×1 tile footprint) providing 256 64-bit microcode instruction slots. |
 | **Routing / CTS** | Clock Tree & Placement Margins | 8 | Glue | Global routing channels, CTS distribution buffers, and pad-ring I/O level-shifter glue logic. |
-| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~5,900** | **~295 cells/tile active density across 20 logic tiles (~30–35% core placement density, leaving standard 40–50% OpenLane placement margin and ample routing tracks).** |
+| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~5,980** | **~299 cells/tile active density across 20 logic tiles (~30–35% core placement density, leaving standard 40–50% OpenLane placement margin and ample routing tracks).** |
 
 ### 4.1 On-Chip SRAM Macro Integration & Bootloading
 - **Memory Macro:** Utilizes the Tiny Tapeout IHP **`256x64` single-port SRAM macro** (4×1 tiles). This provides 256 full 64-bit instruction words fetched in a single clock cycle, eliminating multi-cycle fetch penalties.

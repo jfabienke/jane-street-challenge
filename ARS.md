@@ -243,16 +243,16 @@ Requirement priority levels follow RFC 2119 keywords:
 #### Table 6.1: Silicon Budget & Area Allocation Matrix
 | SBB Module | Functional Name | Assigned Tiles | Cell Budget | Placement Density Target |
 |---|---|---|---|---|
-| **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~2,140 (2,137 synth) | ~46% ($26,882\,\mu\text{m}^2$) |
+| **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~2,270 (2,265 synth) | ~49% ($28,848\,\mu\text{m}^2$) |
 | **[SBB-02](SBB-02.md)** | Line Coding & Parameterized Stuffer | 1 | ~300 | ~30% |
-| **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~780 (776 synth) | ~19% ($10,810\,\mu\text{m}^2$) |
+| **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~740 (735 synth) | ~18% ($10,381\,\mu\text{m}^2$) |
 | **[SBB-04](SBB-04.md)** | I/O Conditioning & Crossbar Matrix | 1 | ~450 | ~45% |
 | **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 2 | ~650 | ~33% |
 | **[SBB-06](SBB-06.md)** | Split TX/RX Staging FIFOs | 2 | ~900 | ~45% |
 | **[SBB-07](SBB-07.md)** | DPU Bridge & CSR Subsystem | 2 | ~680 | ~34% |
 | **SRAM Macro** | 256×64 Single-Port SRAM Memory | 4 | Macro | 4×1 Tile Macro Footprint |
 | **Routing / CTS** | Clock Tree Synthesis & Routing Relief | 8 | Glue | Global Routing Channels & Pad Glue |
-| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~5,900** | **~295 cells/tile active density across 20 logic tiles (~30–35% average core density, leaving standard 40–50% OpenLane placement margin)** |
+| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~5,980** | **~299 cells/tile active density across 20 logic tiles (~30–35% average core density, leaving standard 40–50% OpenLane placement margin)** |
 
 ---
 
