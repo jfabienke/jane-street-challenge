@@ -1,0 +1,63 @@
+// ============================================================================
+// File: rtl/sbb05_time/sbb05_timestamp.sv
+// Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
+// SBB Block: SBB-05 (Timing, Pacing & Fractional-N Baud Engine-Let)
+// Description: 32-bit freerunning hardware timestamp counter with single-cycle
+//              trigger capture into shadow registers.
+// ============================================================================
+
+`default_nettype none
+
+import proto_pkg::*;
+module sbb05_timestamp (
+    input  wire        clk,
+    input  wire        rst_n,
+
+    // Trigger sources
+    input  wire        pin_edge_trig,     // 00: Selected pin edge
+    input  wire        hft_match_trig,    // 01: HFT symbol match from SBB-01
+    input  wire        ucode_trig,        // 10: Explicit microcode trigger
+    input  wire        sfd_match_trig,    // 11: SFD / RX start edge trigger
+
+    // Configuration
+    input  wire [1:0]  timestamp_cfg,     // CSR_TIMESTAMP_CFG[1:0]
+
+    // Captured shadow register bytes
+    output reg  [7:0]  csr_timestamp_b0,  // [7:0]
+    output reg  [7:0]  csr_timestamp_b1,  // [15:8]
+    output reg  [7:0]  csr_timestamp_b2,  // [23:16]
+    output reg  [7:0]  csr_timestamp_b3,  // [31:24]
+    output reg  [31:0] freerun_cnt        // 32-bit freerunning counter
+);
+
+  reg active_trigger;
+  always_comb begin
+    case (timestamp_cfg)
+      TS_TRIG_PIN_EDGE:  active_trigger = pin_edge_trig;
+      TS_TRIG_HFT_MATCH: active_trigger = hft_match_trig;
+      TS_TRIG_UCODE:     active_trigger = ucode_trig;
+      TS_TRIG_SFD_MATCH: active_trigger = sfd_match_trig;
+    endcase
+  end
+
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      freerun_cnt      <= 32'd0;
+      csr_timestamp_b0 <= 8'd0;
+      csr_timestamp_b1 <= 8'd0;
+      csr_timestamp_b2 <= 8'd0;
+      csr_timestamp_b3 <= 8'd0;
+    end else begin
+      freerun_cnt <= freerun_cnt + 32'd1;
+
+      if (active_trigger) begin
+        csr_timestamp_b0 <= freerun_cnt[7:0];
+        csr_timestamp_b1 <= freerun_cnt[15:8];
+        csr_timestamp_b2 <= freerun_cnt[23:16];
+        csr_timestamp_b3 <= freerun_cnt[31:24];
+      end
+    end
+  end
+
+endmodule
+`default_nettype wire

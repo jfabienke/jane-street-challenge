@@ -12,8 +12,12 @@ echo "--- [1/2] Synthesizing SBB-01 (Serialization & Shift Datapath) ---"
 yosys -s synth/synth_sbb01.ys | tee synth/logs/synth_sbb01.log
 
 echo ""
-echo "--- [2/2] Synthesizing SBB-03 (Sequencer & Branch Engine) ---"
+echo "--- [2/3] Synthesizing SBB-03 (Sequencer & Branch Engine) ---"
 yosys -s synth/synth_sbb03.ys | tee synth/logs/synth_sbb03.log
+
+echo ""
+echo "--- [3/3] Synthesizing SBB-05 (Timing, Pacing & Fractional-N Baud) ---"
+yosys -s synth/synth_sbb05.ys | tee synth/logs/synth_sbb05.log
 
 echo ""
 echo "========================================================"

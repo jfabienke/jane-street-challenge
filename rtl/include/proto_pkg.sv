@@ -110,6 +110,20 @@ package proto_pkg;
   localparam int TIMER_MODE_LSB  = 14;
   localparam int PACE_WAIT_BIT   = 13;
 
+  typedef enum logic [1:0] {
+    TIMER_MODE_ONESHOT  = 2'b00,
+    TIMER_MODE_PERIODIC = 2'b01,
+    TIMER_MODE_RESERVED = 2'b10,
+    TIMER_MODE_HALT     = 2'b11
+  } timer_mode_t;
+
+  typedef enum logic [1:0] {
+    TS_TRIG_PIN_EDGE    = 2'b00,
+    TS_TRIG_HFT_MATCH   = 2'b01,
+    TS_TRIG_UCODE       = 2'b10,
+    TS_TRIG_SFD_MATCH   = 2'b11
+  } timestamp_trig_t;
+
   // SBB-06 FIFO Bits [12:10] (3 bits)
   localparam int TX_FIFO_POP_BIT  = 12;
   localparam int RX_FIFO_PUSH_BIT = 11;

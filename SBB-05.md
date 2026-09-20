@@ -1,7 +1,7 @@
 # SBB-05: Timing, Pacing & Fractional-N Baud Engine-Let
 
 > **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
-> **Assigned Tile Footprint:** 1–2 Tiles (~650 equivalent standard cells)  
+> **Assigned Tile Footprint:** 2 Tiles (~900 equivalent standard cells; synthesized: 901 cells, 13,863 µm²)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-04.md](SBB-04.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [SBB-09.md](SBB-09.md)  
 
@@ -66,15 +66,15 @@ Timing controls are driven by bits [17:13] of the 64-bit microcode word ([SBB-08
 ---
 
 ## 3. Physical Area & Gate Count Breakdown
-
+ 
 | Sub-Component | Standard Cells | Implementation Notes |
 |---|---|---|
-| **Dual 16-Bit Synchronous Down-Counters** | ~200 cells | Loadable decrementers and terminal zero comparators. |
-| **Additive Fractional-N Phase Accumulator**| ~80 cells | 8-bit adder, phase accumulator register, stretch gate. |
-| **32-Bit Freerunning Timestamp Counter** | ~220 cells | 32-bit ripple/carry counter and shadow capture registers. |
-| **Cycle-Exact Glitch Pulse Generator** | ~80 cells | 8-bit fast counter, trigger SR latch, output gate. |
-| **Sample-Point Strobe Comparator** | ~70 cells | Down-counter threshold comparator for CAN sample point. |
-| **TOTAL FOR SBB-05** | **~650 cells** | **Occupies 1–2 Tiny Tapeout tiles (~33% density per tile).** |
+| **Dual 16-Bit Synchronous Down-Counters** | ~280 cells | 32 DFFs, loadable decrementers, terminal zero comparators, RX half-bit arming. |
+| **Additive Fractional-N Phase Accumulator**| ~90 cells | 8-bit adder, phase accumulator register (9 DFFs), combinational stretch gate. |
+| **32-Bit Freerunning Timestamp Counter** | ~370 cells | 32-bit counter, 32-bit shadow capture registers (64 DFFs), 4-way trigger selector. |
+| **Cycle-Exact Glitch Pulse Generator** | ~90 cells | 8-bit fast counter, trigger SR latch (10 DFFs), pulse output gate. |
+| **Sample-Point Strobe & Prescaler** | ~70 cells | Down-counter threshold comparator for CAN sample point, 7-bit divider counter. |
+| **TOTAL FOR SBB-05** | **901 cells (13,863 µm²)** | **Occupies 2 Tiny Tapeout tiles (~24% placement density across 2 tiles).** |
 
 ---
 
