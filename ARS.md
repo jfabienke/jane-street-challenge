@@ -43,7 +43,7 @@ In accordance with [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md), the arc
 |                    | PIO DMA Stream    | <=== uo_out[7]: IRQ_LINE (Interrupt Strobe)    |
 |                    v                   |      uo_out[6]: HOST_DREQ (Dedicated DREQ)     |
 |  +-------------------------------------+      uo_out[5:0]: ASIC_DATA_OUT[5:0]           |
-|  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, ~5,900 Logic Standard Cells)      |
+|  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, ~5,980 Logic Standard Cells)      |
 |  |                                                                                      |
 |  |  [SBB-07] Host Bus Bridge & 128-CSR <---> [SBB-06] Split TX/RX FIFOs (2x32 each)     |
 |  |  [SBB-05] Dual Timers & Frac-N Baud <---> [SBB-03] Sequencer & Delay Slot Engine     |
@@ -125,7 +125,7 @@ Requirement priority levels follow RFC 2119 keywords:
 |---|---|---|---|
 | **CST-PHY-01** | **Process Node** | IHP 130nm BiCMOS/CMOS5L (SG13G2 open PDK) | DRC/LVS via KLayout & Magic |
 | **CST-PHY-02** | **Tile Budget** | 6 columns × 4 rows = 24 Tiny Tapeout tiles (~0.7 mm² active area) | Tiny Tapeout pad frame template |
-| **CST-PHY-03** | **Standard Cell Limit** | Total active standard cells $\le 6,500$ cells (Nominal design: ~5,900 cells post-synthesis across 20 standard-cell tiles) | Yosys cell count synthesis check |
+| **CST-PHY-03** | **Standard Cell Limit** | Total active standard cells $\le 6,500$ cells (Nominal design: ~5,980 cells post-synthesis across 20 standard-cell tiles) | Yosys cell count synthesis check |
 | **CST-PHY-04** | **Placement Density** | Maximum cell placement density $\le 45\%$ per tile (~30–35% average core placement density across 20 logic tiles, well within standard OpenLane 40–50% target density) | OpenLane detailed placement check |
 | **CST-PHY-05** | **Supply Voltages** | Core $V_{\text{DD}} = 1.2\text{ V} \pm 10\%$, I/O $V_{\text{DDIO}} = 3.3\text{ V} \pm 10\%$ | Tiny Tapeout carrier board regulation |
 
@@ -236,7 +236,7 @@ Requirement priority levels follow RFC 2119 keywords:
 
 ### 6.2 Area, Density & Silicon Budget
 * **REQ-NFR-AREA-01 (Tile Allocation):** Total active logic footprint SHALL be strictly contained within 24 Tiny Tapeout tiles ($6 \times 4$ array, $\approx 0.7\text{ mm}^2$ active silicon).
-* **REQ-NFR-AREA-02 (Standard Cell Limit):** Synthesized standard cell count SHALL NOT exceed 6,500 equivalent logic gates (~5,900 cells nominal design post-synthesis), with target allocation per SBB as specified in Table 6.1.
+* **REQ-NFR-AREA-02 (Standard Cell Limit):** Synthesized standard cell count SHALL NOT exceed 6,500 equivalent logic gates (~5,980 cells nominal design post-synthesis), with target allocation per SBB as specified in Table 6.1.
 * **REQ-NFR-AREA-03 (Placement Density Margin):** Post-placement cell density SHALL NOT exceed 45% in standard-cell tiles, allowing standard OpenLane placement density targets (~40–50%) while reserving ample routing relief tracks for CTS and global interconnect.
 * **REQ-NFR-AREA-04 (Routing DRC/LVS):** The final layout SHALL achieve zero Design Rule Check (DRC) violations and zero Layout-Versus-Schematic (LVS) mismatches under Magic and KLayout.
 
@@ -389,7 +389,7 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-NFR-PERF-02**| Zero cycle jitter & execution determinism| `SBB-03`, `SBB-05` | §6.1, ADD | Cycle-accurate trace comparison |
 | **REQ-NFR-PERF-03**| Global clock tree skew $\le 400\text{ ps}$| Clock Tree | §6.1, ADD | OpenLane CTS post-synthesis report |
 | **REQ-NFR-AREA-01**| 24 Tiny Tapeout tiles ($6 \times 4$ array)| All SBBs | §4, ADD | Tiny Tapeout layout configuration |
-| **REQ-NFR-AREA-02**| Standard cell count $\le 6,500$ cells | All SBBs | §4, ADD | Yosys synthesis cell count (~5,900)|
+| **REQ-NFR-AREA-02**| Standard cell count $\le 6,500$ cells | All SBBs | §4, ADD | Yosys synthesis cell count (~5,980)|
 | **REQ-NFR-AREA-03**| Placement cell density $\le 45\%$ per tile | All SBBs | §4, ADD | OpenLane detailed placement check |
 | **REQ-NFR-AREA-04**| Zero DRC and zero LVS violations | All SBBs | §4, ADD | Magic & KLayout signoff scripts |
 | **REQ-PROT-UART-01**| UART 8N1/8E1/8O1 up to 3.125 Mbaud | `SBB-01`, `SBB-05` | §4, SBB-01 | `uart_golden.json` / Verilator UART TB |

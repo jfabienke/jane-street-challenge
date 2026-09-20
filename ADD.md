@@ -35,7 +35,7 @@ The architecture employs a modern **Data Processing Unit (DPU) co-design pattern
 |                    | PIO DMA Stream    | <=== uo_out[7]: IRQ_LINE (Interrupt Strobe)    |
 |                    v                   |      uo_out[6]: HOST_DREQ (Dedicated DREQ)     |
 |  +-------------------------------------+      uo_out[5:0]: ASIC_DATA_OUT[5:0]           |
-|  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, ~5,900 Logic Standard Cells)      |
+|  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, ~5,980 Logic Standard Cells)      |
 |  |                                                                                      |
 |  |  [SBB-07] Host Bus Bridge & 128-CSR <---> [SBB-06] Split TX/RX FIFOs (2x32 each)     |
 |  |  [SBB-05] Dual Timers & Frac-N Baud <---> [SBB-03] Sequencer & Delay Slot Engine     |
@@ -63,7 +63,7 @@ The architecture employs a modern **Data Processing Unit (DPU) co-design pattern
 ### 2.2 Goals & Key Objectives
 1. **Universal Protocol Reconfigurability:** Any serial protocol bounded by pin bandwidth can be emulated purely via microcode and CSR updates post-fabrication.
 2. **Cycle Determinism:** Elimination of pipeline bubbles, branch prediction jitter, and cache misses. All operations execute with mathematical cycle determinism.
-3. **Silicon Feasibility:** Grounded standard-cell gate budget (~5,900 cells post-synthesis), fitting comfortably within 20 standard-cell tiles alongside a 4×1 tile SRAM macro with standard OpenLane placement targets (~30–40%).
+3. **Silicon Feasibility:** Grounded standard-cell gate budget (~5,980 cells post-synthesis), fitting comfortably within 20 standard-cell tiles alongside a 4×1 tile SRAM macro with standard OpenLane placement targets (~30–40%).
 4. **Developer Experience:** Expressive OCaml-inspired DSL compiled via a modern Rust toolchain with rich `miette` source diagnostics and automated test vector generation.
 
 ---
@@ -167,7 +167,7 @@ To directly address the competition prompt ("rethink the PIO / PRU paradigm"), t
 | **CRC Calculation** | Handled by host CPU in software | Software LFSR loop (dozens of instructions per byte) | **Programmable 32-bit Galois LFSR (SBB-01: concurrent with shifting)** |
 | **Instruction Budget (UART TX 8N1)**| ~6 PIO instructions | ~15 RISC instructions | **4 microcode words (with embedded immediate & autonomous hardware shifting)** |
 | **Instruction Budget (USB Low-Speed)**| Requires significant host CPU assistance for bit-stuffing, NRZI, and CRC calculation (e.g. pico-pio-usb offloads CRC and stuffing to ARM core) | ~40–50 RISC instructions (complex NRZI/stuff loops)| **12 microcode words (all modulation & stuffing offloaded to silicon)** |
-| **Silicon Area per Channel** | ~10k gates per PIO block | ~40k–60k gates per PRU core | **~5,900 logic cells total across all 7 engine-lets** |
+| **Silicon Area per Channel** | ~10k gates per PIO block | ~40k–60k gates per PRU core | **~5,980 logic cells total across all 7 engine-lets** |
 
 ---
 

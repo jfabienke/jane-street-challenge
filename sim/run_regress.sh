@@ -18,8 +18,13 @@ if [ "$(uname -s)" = "Darwin" ]; then
   export SDKROOT="${SDKROOT:-/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX.sdk}"
 fi
 IVL_FLAGS=""
-if [ -d /opt/zb/lib/ivl ]; then
-  IVL_FLAGS="-B /opt/zb/lib/ivl"
+if command -v iverilog >/dev/null 2>&1; then
+  _IVL_CANDIDATE="$(dirname "$(command -v iverilog)")/../lib/ivl"
+  if [ -d "$_IVL_CANDIDATE" ]; then
+    IVL_FLAGS="-B $_IVL_CANDIDATE"
+  elif [ -d "/opt/zb/lib/ivl" ]; then
+    IVL_FLAGS="-B /opt/zb/lib/ivl"
+  fi
 fi
 run_one() {
   local name=$1; shift
