@@ -1,7 +1,7 @@
 # SBB-07: DPU Bridge, Host Interface & CSR Subsystem
 
 > **Document Status:** Technical Architecture Baseline (Release 2.4 — Implementation Complete)  
-> **Assigned Tile Footprint:** 3–4 Tiles (~2,700 equivalent standard cells, 45,968 µm²)  
+> **Assigned Tile Footprint:** 3–4 Tiles (~3,200 equivalent standard cells, 49,132 µm²)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-04.md](SBB-04.md), [SBB-05.md](SBB-05.md), [SBB-06.md](SBB-06.md), [SBB-08.md](SBB-08.md)  
 
@@ -47,50 +47,74 @@ All data transfers across the 6-bit ingress/egress channels (`HOST_PAYLOAD[5:0]`
 - `PAYLOAD[5:4]`: Nibble index tag: `00` = Low Nibble [3:0], `01` = High Nibble [7:4].
 - **Byte Transfer (2 Beats):**
   - Beat 1: Low nibble [3:0] with tag `00`.
-  - Beat 2: High nibble [7:4] with tag `01`.
+### 2.1 Pad Pinout & Tagged Nibble Protocol
+To fit within Tiny Tapeout pad constraints while guaranteeing glitch-free, deterministic execution, the host interface uses a tagged 4-bit nibble channel:
+- **`ui_in[7]` (`HOST_STROBE`):** Host transaction clock. Driven by companion MCU PIO or SPI shim.
+- **`ui_in[6]` (`HOST_CMD_DATA_N`):** Framing type indicator (`1` = Command / Address Phase, `0` = Data Phase).
+- **`ui_in[5:0]` (`HOST_PAYLOAD[5:0]`):** Tagged payload nibble:
+  - `ui_in[5:4]`: 2-bit tag. Beat 1 must carry tag `00` (low nibble [3:0]), Beat 2 must carry tag `01` (high nibble [7:4]).
+  - `ui_in[3:0]`: 4-bit data nibble.
+- **`uo_out[5:0]` (`ASIC_DATA_OUT[5:0]`):** Tagged read egress nibble matching input tagging.
+- **`uo_out[6]` (`HOST_DREQ`):** Dedicated registered DMA request handshake line (2 DFFs to pad).
+- **`uo_out[7]` (`IRQ_LINE`):** Dedicated registered edge-triggered hardware interrupt line (2 DFFs to pad).
+
+**Resynchronization & Tag Validation Rule:**
+- The two tagged address beats are **mandatory** (tag `00` for low nibble, tag `01` for high nibble).
+- All data write beats must match expected tag sequence (`00` $\to$ `01` $\to$ `00` $\to$ `01`); any tag mismatch immediately aborts the transaction, returns the framer to `ST_IDLE`, and latches a bus error status bit.
+- Presenting a valid Command Header (`HOST_CMD_DATA_N = 1` with a valid cmd opcode) in **any state** unconditionally aborts any in-flight transaction and restarts framing, providing a reliable single-beat resynchronization mechanism.
 
 ### 2.2 Host Command Header Format (`HOST_CMD_DATA_N = 1`)
 When `HOST_CMD_DATA_N = 1`, the first byte transferred defines the operation:
 - `ui_in[5]`: `RNW` (`0` = Host Write to ASIC, `1` = Host Read from ASIC).
 - `ui_in[4:0]`: Command Type:
-  - `00000`: CSR Register Access (`TARGET = CSR_ADDR[6:0]` transferred in beat 2).
-  - `00001`: SRAM Microcode Access (`TARGET = PC[7:0]` transferred in beat 2).
+  - `00000`: CSR Register Access (`TARGET = CSR_ADDR[6:0]` transferred in 2 tagged beats).
+  - `00001`: SRAM Microcode Access (`TARGET = PC[7:0]` transferred in 2 tagged beats).
   - `00010`: TX FIFO Stream Burst (Host Write only).
   - `00011`: RX FIFO Stream Burst (Host Read only).
 
-### 2.3 Host Read Path & FIFO Advancement
-1. **Initiating a Read:** Host asserts `HOST_CMD_DATA_N = 1` with `RNW = 1` and selects CSR address or RX FIFO.
-2. **Data Streaming:** Host strobes `ui_in[7]` (`HOST_STROBE`) with `HOST_CMD_DATA_N = 0`. The ASIC output is **registered**: the tagged nibble for a strobe accepted on host-bus edge $k$ is valid on `uo_out[5:0]` from host-bus edge $k+1$ until the next accepted strobe. The PIO program samples with that one-beat offset.
-3. **Automatic FIFO Advancement:** When streaming 32-bit words from the RX FIFO (8 nibble beats total), the RX FIFO read pointer advances automatically upon completion of the 8th beat (high nibble of byte 3).
+### 2.3 Host Read Path & Registered Egress
+1. **Initiating a Read:** Host asserts `HOST_CMD_DATA_N = 1` with `RNW = 1` and provides the 2 tagged address beats.
+2. **Cycle-Exact Read Timing Contract:**
+   - Egress data on `uo_out[5:0]` is registered: **nibble $k$ is valid from 3 core clock cycles after the ASIC observes the falling edge of strobe beat $k-1$ until 3 core clock cycles after the falling edge of strobe beat $k$**.
+   - **Host/PIO Sampling Rule:** The host PIO state machine must sample `uo_out[5:0]` **immediately before de-asserting strobe beat $k$** (or precisely at the strobe fall edge), which is valid for all beat lengths $\ge 4$ cycles.
+   - **Setup & Hold Margins:**
+     $$\text{Hold Margin} \approx 3\text{ core cycles} - T_{\text{insertion}} - T_{\text{pad\_delay}}$$
+     $$\text{Setup Margin} \approx T_{\text{beat}} - 3\text{ core cycles}$$
+     At 4-cycle beats (2 cycles high, 2 cycles low), the setup margin is $\approx 1$ core clock cycle. At 8-cycle beats (4 high, 4 low), the setup margin is 5 core clock cycles.
+   - **Recommended Default:** The companion MCU PIO state machine defaults to an **8-cycle beat divider** (4 cycles high, 4 cycles low = 6.25 MHz bus clock at 50 MHz core, 3.375 MHz at 27 MHz), treating 4-cycle beats as an aggressive high-speed mode.
+3. **Atomic Status Snapshots:** During CSR read address phase (`ST_ADDR_HI`), an 8-bit snapshot register (`csr_read_snapshot`) captures the target CSR value atomically. Both low and high read nibbles are served from this snapshot, eliminating status tearing across nibble beats on dynamic registers (`CSR_CORE_STATUS`, `CSR_DMA_STATUS`).
+4. **Automatic FIFO Advancement:** When streaming 32-bit words from the RX FIFO (8 nibble beats total), the RX FIFO read pointer advances automatically upon completion of the 8th beat (high nibble of byte 3).
+5. **Multi-Word SRAM Readback Auto-Increment:** During `CMD_SRAM` readback bursts, on the 16th read beat (`beat_cnt == 15` on strobe fall), the SRAM readback address auto-increments, allowing consecutive 64-bit microcode words to be streamed and verified across continuous 16-beat intervals.
 
-### 2.4 Host Bus Timing (Divided Strobe Rate)
-The RP2040 and the ASIC share `clk`, but the Tiny Tapeout pad ring adds up to ~10 ns of clock insertion delay plus pad delays in each direction, so a same-cycle handshake cannot close at 40–60 MHz. The host bus therefore runs at a **divided beat rate**:
-- `HOST_STROBE` is held for at least **4 core clock cycles** per beat and is edge-detected inside the ASIC after the 2-stage input synchronizer; payload and command bits must be stable for the whole beat.
-- Registered read data on `uo_out[5:0]` is held for the whole following beat.
-- At 50 MHz this yields 12.5 M beats/s × 4 data bits = **50 Mbit/s** of host bandwidth in each direction, exceeding every Phase 1–3 protocol's line rate. The divide ratio is a PIO-side parameter and can be reduced once the FPGA + Pico prototype demonstrates margin.
+### 2.4 Payload/Strobe Skew Protection
+To protect against pad-to-pad skew between `ui_in[7]` (`HOST_STROBE`) and `ui_in[5:0]` (`HOST_PAYLOAD` / `HOST_CMD_DATA_N`), the framer samples payload inputs **1 core clock cycle after the detected rising edge of strobe** (`strobe_rise_d`). With beats $\ge 4$ cycles, inputs are guaranteed stable across the sampling instant.
 
 ### 2.5 DMA Flow Control & `HOST_DREQ` Semantics
-`uo_out[6]` is a **dedicated flow-control line (`HOST_DREQ`)** sampled by the companion MCU PIO state machine. Its semantics are governed strictly by `CSR_DMA_CTRL` (`0x02`):
+`uo_out[6]` is a **dedicated registered flow-control line (`HOST_DREQ`)** sampled by the companion MCU PIO state machine. Its semantics are governed strictly by `CSR_DMA_CTRL` (`0x02`):
 - **`CSR_DMA_CTRL.DMA_DIR = 0` (Host-to-ASIC / TX Streaming):**
   - `HOST_DREQ` asserts high when the TX FIFO has available space (`!TX_FIFO_FULL` or below programmed watermark).
   - PIO streams words into `ui_in[5:0]` until `HOST_DREQ` deasserts.
 - **`CSR_DMA_CTRL.DMA_DIR = 1` (ASIC-to-Host / RX Streaming):**
   - `HOST_DREQ` asserts high when the RX FIFO contains received data (`!RX_FIFO_EMPTY` or at/above programmed watermark).
   - PIO clocks out data from `uo_out[5:0]` until `HOST_DREQ` deasserts.
+- **Microcode `DMA_REQ_TRIG` Support:** When microcode bit 9 asserts, a sticky DMA request flag latches high until the host begins a streaming transaction.
 
 ---
 
-## 3. Microcode Bootloader Protocol (Halt Mode)
+## 3. Microcode Bootloader Protocol & Single-Step Arbitration
 
-Bootloading operates cleanly within standard reset semantics without requiring non-standard reset-hold tricks:
-1. **Power-On Reset:** System reset is asserted (`rst_n = 0`), resetting all sequential logic.
+Bootloading operates cleanly within standard reset semantics:
+1. **Power-On Reset:** System reset is asserted (`rst_n = 0`), resetting all sequential logic synchronously.
 2. **Release Reset into Halt Mode:** `rst_n` transitions to `1`. The core enters Halt Mode (`CSR_CORE_CTRL.run = 0`, PC = 0).
 3. **SRAM Loading:**
-   - Host presents SRAM write command: `HOST_CMD_DATA_N = 1, RNW = 0, TYPE = 00001`, followed by `TARGET_PC[7:0]`.
+   - Host presents SRAM write command: `HOST_CMD_DATA_N = 1, RNW = 0, TYPE = 00001`, followed by `TARGET_PC[7:0]` in 2 tagged beats.
    - Host streams 16 nibble beats (8 bytes / 64 bits total) into `ui_in[5:0]`.
-   - `SBB-07` asserts SRAM macro write enable (`WE = 1`), latching the 64-bit word into the `256x64` macro.
-4. **CSR Initialization:** Host writes initial static configuration table (`0x00`–`0x7F`) into CSR space.
-5. **Execution Start:** When loading completes, the host writes `1` to `CSR_CORE_CTRL.run`, releasing the sequencer to begin autonomous execution from PC = 0.
+   - `SBB-07` asserts SRAM macro write enable (`WE = 1`), latching the 64-bit word into the `256x64` macro, and auto-increments the target PC.
+4. **Single-Step SRAM Port Arbitration:**
+   - The bootloader owns the SRAM memory port **only during active `CMD_SRAM` transactions** (`sram_boot_active`).
+   - When no `CMD_SRAM` transaction is active, the SRAM port is released to the sequencer, enabling single-step execution (`CSR_CORE_CTRL.step = 1`) to fetch instructions even while `core_run == 0`.
+5. **CSR Initialization:** Host writes initial static configuration table (`0x00`–`0x7F`) into CSR space.
+6. **Execution Start:** When loading completes, the host writes `1` to `CSR_CORE_CTRL.run`, releasing the sequencer to begin autonomous execution from PC = 0.
 
 ---
 
@@ -171,10 +195,11 @@ Synthesized against IHP SG13G2 130nm (`sg13g2_stdcell_typ_1p20V_25C.lib`) via Yo
 
 | Sub-Component | Standard Cells | DFF Count | Cell Area | Implementation Notes |
 |---|---|---|---|---|
-| **Flat 128-Byte CSR Bank (`sbb07_csr_bank`)** | ~1,980 cells | 368 DFFs | ~34,100 µm² | Flat 128-byte address space, 40+ config/status registers, 128:1 read multiplexer tree, W1C IRQ clear logic, W1P pulse generators. |
-| **Host Framer & Streaming (`sbb07_framer`)** | ~680 cells | 122 DFFs | ~11,350 µm² | 2-stage input synchronizers (`ui_in[7:0]`), strobe edge detectors, 64-bit microcode word & 32-bit TX FIFO stream assembly buffers, registered read egress multiplexer. |
-| **SRAM Bootloader (`sbb07_sram_boot`)** | ~36 cells | 8 DFFs | ~518 µm² | Halt-mode lockout gate, 8-bit auto-increment PC register, synchronous SRAM write enable strobe. |
-| **TOTAL FOR SBB-07** | **2,696 cells** | **498 DFFs** | **45,968 µm²** | **Occupies 3–4 Tiny Tapeout tiles (~39% placement density across 3 tiles; 100% timing closure at 50 MHz).** |
+| **Flat 128-Byte CSR Bank (`sbb07_csr_bank`)** | ~2,010 cells | 328 DFFs | ~32,000 µm² | Flat 128-byte address space, 40+ config/status registers, 128:1 read multiplexer tree, edge re-arming on W1C, true W1P pulse generator. |
+| **Host Framer & Streaming (`sbb07_framer`)** | ~1,008 cells | 170 DFFs | ~16,000 µm² | 2-stage input synchronizers (`ui_in[7:0]`), symmetric strobe edge delays, atomic CSR snapshotting, tag sequence validator, 64-bit microcode word & 32-bit TX FIFO stream assembly buffers. |
+| **SRAM Bootloader (`sbb07_sram_boot`)** | ~35 cells | 8 DFFs | ~518 µm² | Halt-mode lockout gate, 8-bit auto-increment PC register, burst read advancement, synchronous SRAM write enable strobe. |
+| **Top Glue & Registered Pads (`sbb07_host`)** | ~42 cells | 3 DFFs | ~614 µm² | Registered `HOST_DREQ` and `IRQ_LINE` output flip-flops, sticky microcode DREQ latch. |
+| **TOTAL FOR SBB-07** | **3,178 cells** | **509 DFFs** | **49,132 µm²** | **Occupies 3–4 Tiny Tapeout tiles (~42% placement density across 3.5 tiles; 100% timing closure at 50 MHz).** |
 
 ---
 

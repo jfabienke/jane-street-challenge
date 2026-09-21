@@ -4,10 +4,10 @@
 // Execution Control & Status
 pub const CSR_CORE_CTRL: u8          = 0x00;
 pub const CSR_CORE_STATUS: u8        = 0x01;
-pub const CSR_EXEC_PC: u8            = 0x02;
-pub const CSR_IRQ_STATUS: u8         = 0x03;
+pub const CSR_DMA_CTRL: u8           = 0x02;
+pub const CSR_DMA_STATUS: u8         = 0x03;
 pub const CSR_IRQ_MASK: u8           = 0x04;
-pub const CSR_DMA_CTRL: u8           = 0x05;
+pub const CSR_IRQ_STATUS: u8         = 0x05;
 pub const CSR_TRAP_VECTOR: u8        = 0x06;
 pub const CSR_COND_PIN_SEL: u8       = 0x07;
 
@@ -82,6 +82,8 @@ pub const CSR_HFT_HASH_LO: u8        = 0x48;
 pub const CSR_HFT_HASH_HI: u8        = 0x49;
 pub const CSR_HFT_CFG: u8            = 0x4A;
 
+pub const CSR_CHIP_ID_REV: u8       = 0x7F;
+
 /// CSR_CORE_CTRL (0x00) Bit definitions
 pub struct CoreCtrl;
 impl CoreCtrl {
@@ -103,11 +105,12 @@ impl CoreStatus {
     pub const ERROR_STICKY: u8 = 1 << 7;
 }
 
-/// CSR_IRQ_STATUS (0x03) & CSR_IRQ_MASK (0x04) Bit definitions
+/// CSR_IRQ_STATUS (0x05) & CSR_IRQ_MASK (0x04) Bit definitions
 pub struct IrqFlags;
 impl IrqFlags {
-    pub const TX_DONE: u8   = 1 << 0;
-    pub const RX_DONE: u8   = 1 << 1;
-    pub const TIMER_ZERO: u8= 1 << 2;
-    pub const TRAP_ACK: u8  = 1 << 3;
+    pub const TX_EMPTY: u8   = 1 << 0;
+    pub const RX_READY: u8   = 1 << 1;
+    pub const FRAME_DONE: u8 = 1 << 2;
+    pub const TRAP_ACK: u8   = 1 << 3;
+    pub const UCODE_IRQ: u8  = 1 << 4;
 }

@@ -21,6 +21,8 @@ module sbb07_sram_boot (
     input  wire        boot_set_addr,      // Strobe to latch initial PC
     input  wire [7:0]  boot_target_pc,     // Address from command header
     input  wire        boot_word_valid,    // 1-cycle strobe when 64-bit word assembled
+    input  wire        boot_read_next,     // 1-cycle strobe when 16-beat read completes
+    input  wire        sram_boot_active,   // 1 during active CMD_SRAM transaction
     input  wire [63:0] boot_wdata_in,      // 64-bit assembled microcode word
 
     // SRAM macro interface
@@ -36,22 +38,23 @@ module sbb07_sram_boot (
 
   reg [7:0] current_pc;
 
-  always_ff @(posedge clk or negedge rst_n) begin
+  // Synchronous reset
+  always_ff @(posedge clk) begin
     if (!rst_n) begin
       current_pc <= 8'h00;
     end else begin
       if (boot_set_addr) begin
         current_pc <= boot_target_pc;
-      end else if (!core_run && boot_word_valid) begin
-        current_pc <= current_pc + 8'd1; // Auto-increment after write
+      end else if (!core_run && (boot_word_valid || boot_read_next)) begin
+        current_pc <= current_pc + 8'd1; // Auto-increment after write or read
       end
     end
   end
 
   assign sram_read_word = sram_boot_rdata;
 
-  // Bootloader only writes while core is halted
-  assign sram_boot_en    = ~core_run;
+  // Bootloader only claims SRAM port while core is halted AND CMD_SRAM is active
+  assign sram_boot_en    = ~core_run & sram_boot_active;
   assign sram_boot_we    = ~core_run & boot_word_valid;
   assign sram_boot_addr  = current_pc;
   assign sram_boot_wdata = boot_wdata_in;

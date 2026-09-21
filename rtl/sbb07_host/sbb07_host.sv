@@ -146,55 +146,61 @@ module sbb07_host (
   wire        boot_set_addr;
   wire [7:0]  boot_target_pc;
   wire        boot_word_valid;
+  wire        boot_read_next;
+  wire        sram_boot_active;
   wire [63:0] boot_wdata;
   wire [63:0] sram_read_word;
 
   wire [5:0]  uo_data_out;
   wire [3:0]  csr_dma_ctrl;
-  wire [3:0]  csr_irq_mask;
-  wire [3:0]  csr_irq_status;
+  wire [4:0]  csr_irq_mask;
+  wire [4:0]  csr_irq_status;
 
   // --------------------------------------------------------------------------
   // Sub-Module: Host Bus Framer & Nibble Unpacker/Packer
   // --------------------------------------------------------------------------
   sbb07_framer u_framer (
-      .clk             (clk),
-      .rst_n           (rst_n),
-      .ui_in           (ui_in),
-      .uo_data_out     (uo_data_out),
-      .host_csr_we     (host_csr_we),
-      .host_csr_addr   (host_csr_addr),
-      .host_csr_wdata  (host_csr_wdata),
-      .host_csr_raddr  (host_csr_raddr),
-      .host_csr_rdata  (host_csr_rdata),
-      .boot_set_addr   (boot_set_addr),
-      .boot_target_pc  (boot_target_pc),
-      .boot_word_valid (boot_word_valid),
-      .boot_wdata      (boot_wdata),
-      .sram_read_word  (sram_read_word),
-      .tx_fifo_push    (tx_fifo_push),
-      .tx_fifo_wdata   (tx_fifo_wdata),
-      .rx_fifo_pop     (rx_fifo_pop),
-      .rx_fifo_rdata   (rx_fifo_rdata)
+      .clk              (clk),
+      .rst_n            (rst_n),
+      .ui_in            (ui_in),
+      .uo_data_out      (uo_data_out),
+      .host_csr_we      (host_csr_we),
+      .host_csr_addr    (host_csr_addr),
+      .host_csr_wdata   (host_csr_wdata),
+      .host_csr_raddr   (host_csr_raddr),
+      .host_csr_rdata   (host_csr_rdata),
+      .boot_set_addr    (boot_set_addr),
+      .boot_target_pc   (boot_target_pc),
+      .boot_word_valid  (boot_word_valid),
+      .boot_read_next   (boot_read_next),
+      .sram_boot_active (sram_boot_active),
+      .boot_wdata       (boot_wdata),
+      .sram_read_word   (sram_read_word),
+      .tx_fifo_push     (tx_fifo_push),
+      .tx_fifo_wdata    (tx_fifo_wdata),
+      .rx_fifo_pop      (rx_fifo_pop),
+      .rx_fifo_rdata    (rx_fifo_rdata)
   );
 
   // --------------------------------------------------------------------------
   // Sub-Module: On-Chip SRAM Bootloader Controller (Halt Mode)
   // --------------------------------------------------------------------------
   sbb07_sram_boot u_sram_boot (
-      .clk             (clk),
-      .rst_n           (rst_n),
-      .core_run        (core_run),
-      .boot_set_addr   (boot_set_addr),
-      .boot_target_pc  (boot_target_pc),
-      .boot_word_valid (boot_word_valid),
-      .boot_wdata_in   (boot_wdata),
-      .sram_boot_en    (sram_boot_en),
-      .sram_boot_we    (sram_boot_we),
-      .sram_boot_addr  (sram_boot_addr),
-      .sram_boot_wdata (sram_boot_wdata),
-      .sram_boot_rdata (sram_boot_rdata),
-      .sram_read_word  (sram_read_word)
+      .clk              (clk),
+      .rst_n            (rst_n),
+      .core_run         (core_run),
+      .boot_set_addr    (boot_set_addr),
+      .boot_target_pc   (boot_target_pc),
+      .boot_word_valid  (boot_word_valid),
+      .boot_read_next   (boot_read_next),
+      .sram_boot_active (sram_boot_active),
+      .boot_wdata_in    (boot_wdata),
+      .sram_boot_en     (sram_boot_en),
+      .sram_boot_we     (sram_boot_we),
+      .sram_boot_addr   (sram_boot_addr),
+      .sram_boot_wdata  (sram_boot_wdata),
+      .sram_boot_rdata  (sram_boot_rdata),
+      .sram_read_word   (sram_read_word)
   );
 
   // --------------------------------------------------------------------------
@@ -212,6 +218,7 @@ module sbb07_host (
       .ucode_csr_addr       (ucode_csr_addr),
       .ucode_imm            (ucode_imm),
       .ucode_imm_dest       (ucode_imm_dest),
+      .ucode_irq_assert     (ucode_irq_assert),
       .core_run             (core_run),
       .core_step            (core_step),
       .core_reset           (core_reset),
@@ -303,19 +310,48 @@ module sbb07_host (
   wire rx_ready = (dma_wm == 2'b10) ? rx_fifo_full :
                   (dma_wm == 2'b01) ? (rx_fifo_occ >= 2'd1) : ~rx_fifo_empty;
 
-  wire host_dreq = (dma_en & (dma_dir ? rx_ready : tx_ready)) | ucode_dma_req_trig;
+  // Latch microcode DMA trigger until host stream transfer occurs (Defect 5)
+  reg  ucode_dma_sticky;
+  wire stream_xfer = tx_fifo_push | rx_fifo_pop;
+
+  always_ff @(posedge clk) begin
+    if (!rst_n) begin
+      ucode_dma_sticky <= 1'b0;
+    end else begin
+      if (ucode_dma_req_trig) begin
+        ucode_dma_sticky <= 1'b1;
+      end else if (stream_xfer || (host_csr_we && host_csr_addr == CSR_DMA_CTRL && !host_csr_wdata[0])) begin
+        ucode_dma_sticky <= 1'b0;
+      end
+    end
+  end
+
+  wire host_dreq = (dma_en & (dma_dir ? rx_ready : tx_ready)) | ucode_dma_sticky;
 
   // --------------------------------------------------------------------------
   // Edge-Triggered Interrupt Line (IRQ_LINE, uo_out[7]) - SBB-07 §1 & §4
   // --------------------------------------------------------------------------
-  wire irq_active = (|(csr_irq_status & csr_irq_mask)) | ucode_irq_assert;
+  wire irq_active = |(csr_irq_status & csr_irq_mask);
 
   // --------------------------------------------------------------------------
-  // Pad Frame Output Mapping
+  // Pad Frame Output Mapping (Registered for pad skew & glitch protection, Defect 6)
   // --------------------------------------------------------------------------
+  reg host_dreq_reg;
+  reg irq_line_reg;
+
+  always_ff @(posedge clk) begin
+    if (!rst_n) begin
+      host_dreq_reg <= 1'b0;
+      irq_line_reg  <= 1'b0;
+    end else begin
+      host_dreq_reg <= host_dreq;
+      irq_line_reg  <= irq_active;
+    end
+  end
+
   assign uo_out[5:0] = uo_data_out;
-  assign uo_out[6]   = host_dreq;
-  assign uo_out[7]   = irq_active;
+  assign uo_out[6]   = host_dreq_reg;
+  assign uo_out[7]   = irq_line_reg;
 
   // --------------------------------------------------------------------------
   // Formal Verification Invariants (SBB-07 §6)
@@ -324,10 +360,10 @@ module sbb07_host (
   /* verilator lint_off SYNCASYNCNET */
   // HOST_DREQ assertion strictly obeys CSR_DMA_CTRL direction (default watermark=0):
   assert property (@(posedge clk) disable iff (!rst_n)
-      (dma_en && (dma_dir == 1'b0) && (dma_wm == 2'b00) && !ucode_dma_req_trig) |-> (host_dreq == !tx_fifo_full));
+      (dma_en && (dma_dir == 1'b0) && (dma_wm == 2'b00) && !ucode_dma_sticky) |-> (host_dreq == !tx_fifo_full));
 
   assert property (@(posedge clk) disable iff (!rst_n)
-      (dma_en && (dma_dir == 1'b1) && (dma_wm == 2'b00) && !ucode_dma_req_trig) |-> (host_dreq == !rx_fifo_empty));
+      (dma_en && (dma_dir == 1'b1) && (dma_wm == 2'b00) && !ucode_dma_sticky) |-> (host_dreq == !rx_fifo_empty));
   /* verilator lint_on SYNCASYNCNET */
 `endif
 

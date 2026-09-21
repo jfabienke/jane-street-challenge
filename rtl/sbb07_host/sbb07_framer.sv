@@ -37,6 +37,8 @@ module sbb07_framer (
     output reg         boot_set_addr,
     output wire [7:0]  boot_target_pc,
     output reg         boot_word_valid,
+    output reg         boot_read_next,
+    output wire        sram_boot_active,
     output wire [63:0] boot_wdata,
     input  wire [63:0] sram_read_word,
 
@@ -53,26 +55,32 @@ module sbb07_framer (
   localparam [4:0] CMD_TX_FIFO = 5'b00010;
   localparam [4:0] CMD_RX_FIFO = 5'b00011;
 
-  // 2-stage input synchronizers
+  // 2-stage input synchronizers + 1-cycle skew protection delay
   reg [7:0] ui_sync0;
   reg [7:0] ui_sync1;
   reg [7:0] ui_sync2;
+  reg       strobe_rise_d;
+  reg       strobe_fall_d;
 
-  always_ff @(posedge clk or negedge rst_n) begin
+  always_ff @(posedge clk) begin
     if (!rst_n) begin
-      ui_sync0 <= 8'h00;
-      ui_sync1 <= 8'h00;
-      ui_sync2 <= 8'h00;
+      ui_sync0      <= 8'h00;
+      ui_sync1      <= 8'h00;
+      ui_sync2      <= 8'h00;
+      strobe_rise_d <= 1'b0;
+      strobe_fall_d <= 1'b0;
     end else begin
-      ui_sync0 <= ui_in;
-      ui_sync1 <= ui_sync0;
-      ui_sync2 <= ui_sync1;
+      ui_sync0      <= ui_in;
+      ui_sync1      <= ui_sync0;
+      ui_sync2      <= ui_sync1;
+      strobe_rise_d <= (ui_sync1[7] & ~ui_sync2[7]);
+      strobe_fall_d <= (~ui_sync1[7] & ui_sync2[7]);
     end
   end
 
-  // Strobe edge detection
-  wire strobe_rise = ui_sync1[7] & ~ui_sync2[7];
-  wire strobe_fall = ~ui_sync1[7] & ui_sync2[7];
+  // Strobe edge detection (strobe_rise and strobe_fall both delayed 1 cycle for symmetric pulse matching)
+  wire strobe_rise = strobe_rise_d;
+  wire strobe_fall = strobe_fall_d;
   wire host_cmd_data_n = ui_sync1[6];
   wire [5:0] host_payload = ui_sync1[5:0];
 
@@ -92,15 +100,17 @@ module sbb07_framer (
   reg [7:0]  target_addr;
   reg [3:0]  beat_cnt;
 
-  // Intermediate assembly buffers
+  // Intermediate assembly buffers and atomic read snapshot
   reg [3:0]  csr_wbuf;
   reg [63:0] sram_wbuf;
   reg [31:0] tx_wbuf;
+  reg [7:0]  csr_read_snapshot;
 
-  assign boot_wdata     = sram_wbuf;
-  assign tx_fifo_wdata  = tx_wbuf;
-  assign host_csr_raddr = target_addr[6:0];
-  assign boot_target_pc = target_addr;
+  assign boot_wdata       = sram_wbuf;
+  assign tx_fifo_wdata    = tx_wbuf;
+  assign host_csr_raddr   = target_addr[6:0];
+  assign boot_target_pc   = target_addr;
+  assign sram_boot_active = (state != ST_IDLE) && (cmd_type == CMD_SRAM);
 
   // Combinational next egress nibble calculation
   function automatic [5:0] calc_egress_nibble(
@@ -130,175 +140,242 @@ module sbb07_framer (
     calc_egress_nibble = {tag, nib};
   endfunction
 
-  always_ff @(posedge clk or negedge rst_n) begin
+  // Synchronous framer state machine
+  always_ff @(posedge clk) begin
     if (!rst_n) begin
-      state           <= ST_IDLE;
-      cmd_rnw         <= 1'b0;
-      cmd_type        <= 5'd0;
-      target_addr     <= 8'h00;
-      beat_cnt        <= 4'd0;
-      csr_wbuf        <= 4'd0;
-      sram_wbuf       <= 64'd0;
-      tx_wbuf         <= 32'd0;
-      uo_data_out     <= 6'd0;
-      host_csr_we     <= 1'b0;
-      host_csr_addr   <= 7'd0;
-      host_csr_wdata  <= 8'd0;
-      boot_set_addr   <= 1'b0;
-      boot_word_valid <= 1'b0;
-      tx_fifo_push    <= 1'b0;
-      rx_fifo_pop     <= 1'b0;
+      state             <= ST_IDLE;
+      cmd_rnw           <= 1'b0;
+      cmd_type          <= 5'd0;
+      target_addr       <= 8'h00;
+      beat_cnt          <= 4'd0;
+      csr_wbuf          <= 4'd0;
+      sram_wbuf         <= 64'd0;
+      tx_wbuf           <= 32'd0;
+      csr_read_snapshot <= 8'h00;
+      uo_data_out       <= 6'd0;
+      host_csr_we       <= 1'b0;
+      host_csr_addr     <= 7'd0;
+      host_csr_wdata    <= 8'd0;
+      boot_set_addr     <= 1'b0;
+      boot_word_valid   <= 1'b0;
+      boot_read_next    <= 1'b0;
+      tx_fifo_push      <= 1'b0;
+      rx_fifo_pop       <= 1'b0;
     end else begin
       // Default single-cycle strobes deassert
       host_csr_we     <= 1'b0;
       boot_set_addr   <= 1'b0;
       boot_word_valid <= 1'b0;
+      boot_read_next  <= 1'b0;
       tx_fifo_push    <= 1'b0;
       rx_fifo_pop     <= 1'b0;
 
       // ----------------------------------------------------------------------
       // Rising Edge of Host Strobe: Sample Inputs / Execute Writes
+      // (Occurs 1 cycle after physical edge detection to protect against pad skew)
       // ----------------------------------------------------------------------
       if (strobe_rise) begin
-        if (host_cmd_data_n) begin
-          // Command / Address Phase
-          if (state == ST_IDLE || state == ST_DATA_WRITE || state == ST_DATA_READ) begin
-            cmd_rnw  <= host_payload[5];
-            cmd_type <= host_payload[4:0];
-            beat_cnt <= 4'd0;
-
-            if (host_payload[4:0] == CMD_TX_FIFO) begin
-              state <= ST_DATA_WRITE;
-            end else if (host_payload[4:0] == CMD_RX_FIFO) begin
-              state <= ST_DATA_READ;
-            end else begin
-              state <= ST_ADDR_WAIT;
-            end
-          end else if (state == ST_ADDR_WAIT) begin
-            if (host_payload[5:4] == 2'b00) begin
-              // Tagged Low Nibble of address
-              target_addr[3:0] <= host_payload[3:0];
-              target_addr[7:4] <= 4'h0;
-              state            <= ST_ADDR_HI;
-            end else begin
-              // Untagged 1-beat address
-              target_addr <= {2'b00, host_payload[5:0]};
-              if (cmd_type == CMD_SRAM) begin
-                boot_set_addr <= 1'b1;
-              end
+        case (state)
+          ST_IDLE: begin
+            if (host_cmd_data_n && (host_payload[4:0] <= 5'b00011)) begin
+              cmd_rnw  <= host_payload[5];
+              cmd_type <= host_payload[4:0];
               beat_cnt <= 4'd0;
-              if (cmd_rnw) state <= ST_DATA_READ;
-              else         state <= ST_DATA_WRITE;
+
+              if (host_payload[4:0] == CMD_TX_FIFO) begin
+                state <= ST_DATA_WRITE;
+              end else if (host_payload[4:0] == CMD_RX_FIFO) begin
+                state <= ST_DATA_READ;
+              end else begin
+                state <= ST_ADDR_WAIT;
+              end
             end
-          end else if (state == ST_ADDR_HI) begin
-            target_addr[7:4] <= host_payload[3:0];
-            if (cmd_type == CMD_SRAM) begin
-              boot_set_addr <= 1'b1;
-            end
-            beat_cnt <= 4'd0;
-            if (cmd_rnw) state <= ST_DATA_READ;
-            else         state <= ST_DATA_WRITE;
-          end
-        end else begin
-          // Data Phase (HOST_CMD_DATA_N == 0)
-          if (state == ST_ADDR_WAIT || state == ST_ADDR_HI) begin
-            if (cmd_type == CMD_SRAM) begin
-              boot_set_addr <= 1'b1;
-            end
-            beat_cnt <= 4'd0;
-            if (cmd_rnw) state <= ST_DATA_READ;
-            else         state <= ST_DATA_WRITE;
           end
 
-          if (state == ST_DATA_WRITE || (cmd_rnw == 1'b0 && (state == ST_ADDR_WAIT || state == ST_ADDR_HI))) begin
-            // Host Write Streaming
-            case (cmd_type)
-              CMD_CSR: begin
-                if (!beat_cnt[0]) begin
-                  csr_wbuf <= host_payload[3:0];
-                  beat_cnt <= 4'd1;
-                end else begin
-                  host_csr_we    <= 1'b1;
-                  host_csr_addr  <= target_addr[6:0];
-                  host_csr_wdata <= {host_payload[3:0], csr_wbuf};
-                  target_addr    <= target_addr + 8'd1;
-                  beat_cnt       <= 4'd0;
-                end
+          ST_ADDR_WAIT: begin
+            if (host_cmd_data_n) begin
+              if (host_payload[5:4] == 2'b00) begin
+                // Mandatory Tag 00 for address low nibble
+                target_addr[3:0] <= host_payload[3:0];
+                target_addr[7:4] <= 4'h0;
+                state            <= ST_ADDR_HI;
+              end else if (host_payload[4:0] <= 5'b00011) begin
+                // Abort and resynchronize to new command header
+                cmd_rnw  <= host_payload[5];
+                cmd_type <= host_payload[4:0];
+                beat_cnt <= 4'd0;
+                if (host_payload[4:0] == CMD_TX_FIFO) state <= ST_DATA_WRITE;
+                else if (host_payload[4:0] == CMD_RX_FIFO) state <= ST_DATA_READ;
+                else state <= ST_ADDR_WAIT;
+              end else begin
+                state <= ST_IDLE; // Tag mismatch aborts
               end
-
-              CMD_SRAM: begin
-                sram_wbuf[beat_cnt*4 +: 4] <= host_payload[3:0];
-                if (beat_cnt == 4'd15) begin
-                  boot_word_valid <= 1'b1;
-                  beat_cnt        <= 4'd0;
-                end else begin
-                  beat_cnt        <= beat_cnt + 4'd1;
-                end
-              end
-
-              CMD_TX_FIFO: begin
-                tx_wbuf[beat_cnt*4 +: 4] <= host_payload[3:0];
-                if (beat_cnt == 4'd7) begin
-                  tx_fifo_push <= 1'b1;
-                  beat_cnt     <= 4'd0;
-                end else begin
-                  beat_cnt     <= beat_cnt + 4'd1;
-                end
-              end
-
-              default: ;
-            endcase
-          end else if (state == ST_DATA_READ) begin
-            // On the 8th beat of RX FIFO read, pulse pop
-            if (cmd_type == CMD_RX_FIFO && beat_cnt == 4'd7) begin
-              rx_fifo_pop <= 1'b1;
+            end else begin
+              state <= ST_IDLE;
             end
           end
-        end
+
+          ST_ADDR_HI: begin
+            if (host_cmd_data_n) begin
+              if (host_payload[5:4] == 2'b01) begin
+                // Mandatory Tag 01 for address high nibble
+                target_addr[7:4] <= host_payload[3:0];
+                if (cmd_type == CMD_SRAM) begin
+                  boot_set_addr <= 1'b1;
+                end
+                beat_cnt <= 4'd0;
+                if (cmd_rnw) begin
+                  state <= ST_DATA_READ;
+                end else begin
+                  state <= ST_DATA_WRITE;
+                end
+              end else if (host_payload[4:0] <= 5'b00011) begin
+                // Abort and resynchronize to new command header
+                cmd_rnw  <= host_payload[5];
+                cmd_type <= host_payload[4:0];
+                beat_cnt <= 4'd0;
+                if (host_payload[4:0] == CMD_TX_FIFO) state <= ST_DATA_WRITE;
+                else if (host_payload[4:0] == CMD_RX_FIFO) state <= ST_DATA_READ;
+                else state <= ST_ADDR_WAIT;
+              end else begin
+                state <= ST_IDLE; // Tag mismatch aborts
+              end
+            end else begin
+              state <= ST_IDLE;
+            end
+          end
+
+          ST_DATA_WRITE: begin
+            if (host_cmd_data_n) begin
+              // Command Re-synchronization: Abort write and start new command
+              if (host_payload[4:0] <= 5'b00011) begin
+                cmd_rnw  <= host_payload[5];
+                cmd_type <= host_payload[4:0];
+                beat_cnt <= 4'd0;
+                if (host_payload[4:0] == CMD_TX_FIFO) state <= ST_DATA_WRITE;
+                else if (host_payload[4:0] == CMD_RX_FIFO) state <= ST_DATA_READ;
+                else state <= ST_ADDR_WAIT;
+              end else begin
+                state <= ST_IDLE;
+              end
+            end else begin
+              // Check expected tag sequence: 00 for even beat, 01 for odd beat
+              if (host_payload[5:4] == (beat_cnt[0] ? 2'b01 : 2'b00)) begin
+                case (cmd_type)
+                  CMD_CSR: begin
+                    if (!beat_cnt[0]) begin
+                      csr_wbuf <= host_payload[3:0];
+                      beat_cnt <= 4'd1;
+                    end else begin
+                      host_csr_we    <= 1'b1;
+                      host_csr_addr  <= target_addr[6:0];
+                      host_csr_wdata <= {host_payload[3:0], csr_wbuf};
+                      target_addr    <= target_addr + 8'd1;
+                      beat_cnt       <= 4'd0;
+                    end
+                  end
+
+                  CMD_SRAM: begin
+                    sram_wbuf[beat_cnt*4 +: 4] <= host_payload[3:0];
+                    if (beat_cnt == 4'd15) begin
+                      boot_word_valid <= 1'b1;
+                      beat_cnt        <= 4'd0;
+                    end else begin
+                      beat_cnt        <= beat_cnt + 4'd1;
+                    end
+                  end
+
+                  CMD_TX_FIFO: begin
+                    tx_wbuf[beat_cnt*4 +: 4] <= host_payload[3:0];
+                    if (beat_cnt == 4'd7) begin
+                      tx_fifo_push <= 1'b1;
+                      beat_cnt     <= 4'd0;
+                    end else begin
+                      beat_cnt     <= beat_cnt + 4'd1;
+                    end
+                  end
+
+                  default: state <= ST_IDLE;
+                endcase
+              end else begin
+                state <= ST_IDLE; // Tag mismatch aborts
+              end
+            end
+          end
+
+          ST_DATA_READ: begin
+            if (host_cmd_data_n) begin
+              // Command Re-synchronization: next command or abort
+              if (host_payload[4:0] <= 5'b00011) begin
+                cmd_rnw  <= host_payload[5];
+                cmd_type <= host_payload[4:0];
+                beat_cnt <= 4'd0;
+                if (host_payload[4:0] == CMD_TX_FIFO) state <= ST_DATA_WRITE;
+                else if (host_payload[4:0] == CMD_RX_FIFO) state <= ST_DATA_READ;
+                else state <= ST_ADDR_WAIT;
+              end else begin
+                state <= ST_IDLE;
+              end
+            end else begin
+              // On the 8th beat of RX FIFO read, pulse pop
+              if (cmd_type == CMD_RX_FIFO && beat_cnt == 4'd7) begin
+                rx_fifo_pop <= 1'b1;
+              end
+              // On 2nd beat (beat_cnt == 1) of CSR read, advance target_addr so host_csr_rdata settles for next byte
+              if (cmd_type == CMD_CSR && beat_cnt == 4'd1) begin
+                target_addr <= target_addr + 8'd1;
+              end
+            end
+          end
+
+          default: state <= ST_IDLE;
+        endcase
       end
 
       // ----------------------------------------------------------------------
       // Falling Edge of Host Strobe: Advance Read Beats & Update Egress Data
-      // (Data on uo_out[5:0] is updated here and held stable for whole next beat)
+      // (Data on uo_out[5:0] updates here and holds stable for whole next beat)
       // ----------------------------------------------------------------------
       if (strobe_fall) begin
         if (state == ST_DATA_READ) begin
           if (host_cmd_data_n) begin
-            // Address phase just finished -> drive Nibble 0 of target address
-            beat_cnt    <= 4'd0;
-            uo_data_out <= calc_egress_nibble(cmd_type, 4'd0, host_csr_rdata, rx_fifo_rdata, sram_read_word);
+            // Address phase just finished -> snapshot byte and drive Nibble 0
+            beat_cnt          <= 4'd0;
+            csr_read_snapshot <= host_csr_rdata;
+            uo_data_out       <= calc_egress_nibble(cmd_type, 4'd0, host_csr_rdata, rx_fifo_rdata, sram_read_word);
           end else begin
             // Read beat completed -> advance beat index and register next nibble
             case (cmd_type)
               CMD_CSR: begin
                 if (!beat_cnt[0]) begin
                   beat_cnt    <= 4'd1;
-                  uo_data_out <= calc_egress_nibble(CMD_CSR, 4'd1, host_csr_rdata, rx_fifo_rdata, sram_read_word);
+                  uo_data_out <= calc_egress_nibble(CMD_CSR, 4'd1, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
                 end else begin
-                  beat_cnt    <= 4'd0;
-                  target_addr <= target_addr + 8'd1;
-                  uo_data_out <= calc_egress_nibble(CMD_CSR, 4'd0, host_csr_rdata, rx_fifo_rdata, sram_read_word);
+                  beat_cnt          <= 4'd0;
+                  csr_read_snapshot <= host_csr_rdata;
+                  uo_data_out       <= calc_egress_nibble(CMD_CSR, 4'd0, host_csr_rdata, rx_fifo_rdata, sram_read_word);
                 end
               end
 
               CMD_RX_FIFO: begin
                 if (beat_cnt == 4'd7) begin
                   beat_cnt    <= 4'd0;
-                  uo_data_out <= calc_egress_nibble(CMD_RX_FIFO, 4'd0, host_csr_rdata, rx_fifo_rdata, sram_read_word);
+                  uo_data_out <= calc_egress_nibble(CMD_RX_FIFO, 4'd0, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
                 end else begin
                   beat_cnt    <= beat_cnt + 4'd1;
-                  uo_data_out <= calc_egress_nibble(CMD_RX_FIFO, beat_cnt + 4'd1, host_csr_rdata, rx_fifo_rdata, sram_read_word);
+                  uo_data_out <= calc_egress_nibble(CMD_RX_FIFO, beat_cnt + 4'd1, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
                 end
               end
 
               CMD_SRAM: begin
                 if (beat_cnt == 4'd15) begin
-                  beat_cnt    <= 4'd0;
-                  target_addr <= target_addr + 8'd1;
-                  uo_data_out <= calc_egress_nibble(CMD_SRAM, 4'd0, host_csr_rdata, rx_fifo_rdata, sram_read_word);
+                  beat_cnt       <= 4'd0;
+                  target_addr    <= target_addr + 8'd1;
+                  boot_read_next <= 1'b1; // Auto-increment SRAM macro address for next word
+                  uo_data_out    <= calc_egress_nibble(CMD_SRAM, 4'd0, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
                 end else begin
                   beat_cnt    <= beat_cnt + 4'd1;
-                  uo_data_out <= calc_egress_nibble(CMD_SRAM, beat_cnt + 4'd1, host_csr_rdata, rx_fifo_rdata, sram_read_word);
+                  uo_data_out <= calc_egress_nibble(CMD_SRAM, beat_cnt + 4'd1, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
                 end
               end
 

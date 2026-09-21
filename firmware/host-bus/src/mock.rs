@@ -39,7 +39,6 @@ impl HostBus for MockHostBus {
             csr::CSR_CORE_CTRL => {
                 self.csrs[idx] = val;
                 if val & csr::CoreCtrl::RESET != 0 {
-                    self.csrs[csr::CSR_EXEC_PC as usize] = 0;
                     self.csrs[csr::CSR_CORE_STATUS as usize] = csr::CoreStatus::HALTED;
                 } else if val & csr::CoreCtrl::RUN != 0 {
                     self.csrs[csr::CSR_CORE_STATUS as usize] &= !csr::CoreStatus::HALTED;

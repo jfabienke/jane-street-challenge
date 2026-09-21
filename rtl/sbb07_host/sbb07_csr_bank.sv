@@ -26,6 +26,7 @@ module sbb07_csr_bank (
     input  wire [6:0]  ucode_csr_addr,
     input  wire [7:0]  ucode_imm,
     input  wire [1:0]  ucode_imm_dest,
+    input  wire        ucode_irq_assert,
 
     // Core Sequencer Controls & Status (SBB-03)
     output reg         core_run,
@@ -52,8 +53,8 @@ module sbb07_csr_bank (
     output reg         csr_error_clear,
 
     // IRQ Mask & Status
-    output reg  [3:0]  csr_irq_mask,
-    output reg  [3:0]  csr_irq_status,
+    output reg  [4:0]  csr_irq_mask,
+    output reg  [4:0]  csr_irq_status,
 
     // SBB-05 Timers CSRs
     output reg  [7:0]  csr_timer0_reload_lo,
@@ -129,30 +130,45 @@ module sbb07_csr_bank (
   reg prev_tx_done;
   reg prev_rx_done;
   reg prev_error_trap;
+  reg prev_ucode_irq;
 
   wire tx_empty_edge   = tx_fifo_empty & ~prev_tx_empty;
   wire rx_ready_edge   = ~rx_fifo_empty & prev_rx_empty;
   wire frame_done_edge = (tx_frame_done & ~prev_tx_done) | (rx_frame_done & ~prev_rx_done);
   wire error_trap_edge = core_error & ~prev_error_trap;
+  wire ucode_irq_edge  = ucode_irq_assert & ~prev_ucode_irq;
 
-  always_ff @(posedge clk or negedge rst_n) begin
+  // Synchronous reset
+  always_ff @(posedge clk) begin
     if (!rst_n) begin
-      prev_tx_empty   <= 1'b1;
+      prev_tx_empty   <= 1'b0; // Empty at reset fires on reset release
       prev_rx_empty   <= 1'b1;
       prev_tx_done    <= 1'b0;
       prev_rx_done    <= 1'b0;
       prev_error_trap <= 1'b0;
+      prev_ucode_irq  <= 1'b0;
     end else begin
       prev_tx_empty   <= tx_fifo_empty;
       prev_rx_empty   <= rx_fifo_empty;
       prev_tx_done    <= tx_frame_done;
       prev_rx_done    <= rx_frame_done;
       prev_error_trap <= core_error;
+      prev_ucode_irq  <= ucode_irq_assert;
+
+      // Re-arm edge detectors on W1C clear if condition persists (Defect 2)
+      if (host_csr_we && host_csr_addr == CSR_IRQ_STATUS) begin
+        if (host_csr_wdata[1] && !rx_fifo_empty) begin
+          prev_rx_empty <= 1'b1; // Force next cycle to see 0 -> 1 edge
+        end
+        if (host_csr_wdata[0] && tx_fifo_empty) begin
+          prev_tx_empty <= 1'b0; // Force next cycle to see 0 -> 1 edge
+        end
+      end
     end
   end
 
   // Synchronous CSR update logic
-  always_ff @(posedge clk or negedge rst_n) begin
+  always_ff @(posedge clk) begin
     if (!rst_n) begin
       core_run             <= 1'b0; // Halt mode on reset
       core_step            <= 1'b0;
@@ -162,8 +178,8 @@ module sbb07_csr_bank (
       csr_trap_vector      <= 8'h00;
       csr_cond_pin_sel     <= 3'b000;
       csr_dma_ctrl         <= 4'h0;
-      csr_irq_mask         <= 4'h0;
-      csr_irq_status       <= 4'h0;
+      csr_irq_mask         <= 5'h00;
+      csr_irq_status       <= 5'h00;
       csr_timer0_reload_lo <= 8'h00;
       csr_timer0_reload_hi <= 8'h00;
       csr_timer0_frac      <= 8'h00;
@@ -216,16 +232,18 @@ module sbb07_csr_bank (
       csr_io_glitch_cfg    <= 2'd0;
     end else begin
       // Default single-cycle strobes deassert
-      core_step       <= 1'b0;
-      core_reset      <= 1'b0;
-      trap_ack        <= 1'b0;
-      csr_error_clear <= 1'b0;
+      core_step            <= 1'b0;
+      core_reset           <= 1'b0;
+      trap_ack             <= 1'b0;
+      csr_error_clear      <= 1'b0;
+      csr_timestamp_cfg[4] <= 1'b0; // True W1P: manual strobe bit self-clears (Defect 3)
 
       // Latch hardware interrupt events
       if (tx_empty_edge)   csr_irq_status[0] <= 1'b1;
       if (rx_ready_edge)   csr_irq_status[1] <= 1'b1;
       if (frame_done_edge) csr_irq_status[2] <= 1'b1;
       if (error_trap_edge) csr_irq_status[3] <= 1'b1;
+      if (ucode_irq_edge)  csr_irq_status[4] <= 1'b1;
 
       // Microcode write to Timer 0 reload low via IMM_DEST_TIMER0_RELOAD
       if (core_run && ucode_imm_dest == IMM_DEST_TIMER0_RELOAD) begin
@@ -241,7 +259,7 @@ module sbb07_csr_bank (
             core_reset <= ucode_imm[2];
           end
           CSR_DMA_CTRL:         csr_dma_ctrl         <= ucode_imm[3:0];
-          CSR_IRQ_MASK:         csr_irq_mask         <= ucode_imm[3:0];
+          CSR_IRQ_MASK:         csr_irq_mask         <= ucode_imm[4:0];
           CSR_TRAP_VECTOR:      csr_trap_vector      <= ucode_imm;
           CSR_COND_PIN_SEL:     csr_cond_pin_sel     <= ucode_imm[2:0];
           CSR_TIMER0_RELOAD_LO: csr_timer0_reload_lo <= ucode_imm;
@@ -306,11 +324,11 @@ module sbb07_csr_bank (
             core_reset <= host_csr_wdata[2];
           end
           CSR_DMA_CTRL:         csr_dma_ctrl         <= host_csr_wdata[3:0];
-          CSR_IRQ_MASK:         csr_irq_mask         <= host_csr_wdata[3:0];
+          CSR_IRQ_MASK:         csr_irq_mask         <= host_csr_wdata[4:0];
           CSR_IRQ_STATUS: begin
             // W1C: writing 1 clears corresponding status bit, but new edge events arriving concurrently are preserved
-            csr_irq_status <= (csr_irq_status & ~host_csr_wdata[3:0]) |
-                              {error_trap_edge, frame_done_edge, rx_ready_edge, tx_empty_edge};
+            csr_irq_status <= (csr_irq_status & ~host_csr_wdata[4:0]) |
+                              {ucode_irq_edge, error_trap_edge, frame_done_edge, rx_ready_edge, tx_empty_edge};
             // Bit 3 is single error/trap acknowledge
             if (host_csr_wdata[3]) begin
               trap_ack        <= 1'b1;
@@ -381,8 +399,8 @@ module sbb07_csr_bank (
       CSR_CORE_STATUS:       host_csr_rdata = core_status_wire;
       CSR_DMA_CTRL:          host_csr_rdata = {4'h0, csr_dma_ctrl};
       CSR_DMA_STATUS:        host_csr_rdata = dma_status_wire;
-      CSR_IRQ_MASK:          host_csr_rdata = {4'h0, csr_irq_mask};
-      CSR_IRQ_STATUS:        host_csr_rdata = {4'h0, csr_irq_status};
+      CSR_IRQ_MASK:          host_csr_rdata = {3'b000, csr_irq_mask};
+      CSR_IRQ_STATUS:        host_csr_rdata = {3'b000, csr_irq_status};
       CSR_TRAP_VECTOR:       host_csr_rdata = csr_trap_vector;
       CSR_COND_PIN_SEL:      host_csr_rdata = {5'b00000, csr_cond_pin_sel};
       CSR_TIMER0_RELOAD_LO:  host_csr_rdata = csr_timer0_reload_lo;

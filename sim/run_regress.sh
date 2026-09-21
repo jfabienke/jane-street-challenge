@@ -52,4 +52,5 @@ run_one tb_sbb03_pace_trap $SBB03
 run_one tb_sbb05_time      $SBB05
 run_one tb_sbb05_modes     $SBB05
 run_one tb_sbb07_host      $SBB07
+run_one tb_sbb07_bus       $SBB07
 exit $fail

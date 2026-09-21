@@ -87,10 +87,11 @@ pub trait HostBus {
         }
     }
 
-    /// Read current execution program counter from `CSR_EXEC_PC`.
+    /// Read current execution program counter from active ucode field in `CSR_CORE_STATUS`.
     fn read_exec_pc(&mut self) -> impl core::future::Future<Output = Result<u8, Self::Error>> {
         async move {
-            self.read_csr(csr::CSR_EXEC_PC).await
+            let status = self.read_csr(csr::CSR_CORE_STATUS).await?;
+            Ok((status >> 3) & 0x1F)
         }
     }
 

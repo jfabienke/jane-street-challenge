@@ -197,7 +197,6 @@ Requirement priority levels follow RFC 2119 keywords:
 ### 5.7 SBB-07: DPU Bridge & Host Interface Subsystem
 * **REQ-FR-BRG-01 (Framed Host Protocol with Dedicated DREQ):** The bridge SHALL communicate across `ui_in[7:0]` using a framed byte-serial protocol (`HOST_STROBE`, `HOST_CMD_DATA_N`, 6-bit payload) and drive a dedicated, non-colliding `HOST_DREQ` flow-control signal on `uo_out[6]` whose transfer direction semantics are configured via `CSR_DMA_CTRL.DMA_DIR` (0: TX FIFO space available; 1: RX FIFO data available).
 * **REQ-FR-BRG-06 (Host Bus Timing):** Host-bus beats SHALL be at least 4 core clock cycles long, with `HOST_STROBE` edge-detected after the input synchronizer and read data registered and held for the following beat, so that the handshake closes across the Tiny Tapeout pad-ring insertion delay (up to ~10 ns) at all supported core clocks. The beat divider SHALL be a firmware (PIO) parameter.
-* **REQ-FR-BRG-06 (Host Bus Timing):** Host-bus beats SHALL be at least 4 core clock cycles long, with `HOST_STROBE` edge-detected after the input synchronizer and read data registered and held for the following beat, so that the handshake closes across the Tiny Tapeout pad-ring insertion delay (up to ~10 ns) at all supported core clocks. The beat divider SHALL be a firmware (PIO) parameter.
 * **REQ-FR-BRG-02 (SRAM Macro Bootloader & Halt Mode):** When `rst_n = 0` or in Halt mode (`CSR_CORE_CTRL.run = 0`), `SBB-07` SHALL enter bootloader mode, receiving microcode address and 64-bit instruction words over `ui_in` and initializing the 128-byte CSR memory space prior to releasing the core.
 * **REQ-FR-BRG-03 (Flat 128-Byte CSR Map):** The bridge SHALL expose an internal flat 128-byte Control & Status Register map (`0x00`–`0x7F`) configuring timers, prescalers, CRC polynomials, stuffer thresholds, crossbars, frame lengths, and interrupt masks without register banking hacks.
 * **REQ-FR-BRG-04 (Hardware Interrupt Signaling):** The bridge SHALL drive `uo_out[7]` as an active-high edge-triggered `IRQ_LINE` to wake companion MCU Embassy async tasks upon frame completion, CRC validation, or error traps.
@@ -249,10 +248,10 @@ Requirement priority levels follow RFC 2119 keywords:
 | **[SBB-04](SBB-04.md)** | I/O Conditioning & Crossbar Matrix | 1 | ~450 | ~45% |
 | **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 2 | ~1,150 (1,133 synth) | ~28% ($16,361\,\mu\text{m}^2$) |
 | **[SBB-06](SBB-06.md)** | Split TX/RX Staging FIFOs | 2 | ~900 | ~45% |
-| **[SBB-07](SBB-07.md)** | DPU Bridge & CSR Subsystem | 3 | ~2,700 (2,696 synth) | ~39% ($45,968\,\mu\text{m}^2$) |
+| **[SBB-07](SBB-07.md)** | DPU Bridge & CSR Subsystem | 3–4 | ~3,200 (3,178 synth) | ~42% ($49,132\,\mu\text{m}^2$) |
 | **SRAM Macro** | 256×64 Single-Port SRAM Memory | 4 | Macro | 4×1 Tile Macro Footprint |
-| **Routing / CTS** | Clock Tree Synthesis & Routing Relief | 7 | Glue | Global Routing Channels & Pad Glue |
-| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~8,490** | **~424 cells/tile active density across 20 logic tiles (~36% average core density, leaving standard 40–50% OpenLane placement margin and ~1,510 cells headroom to 10k ceiling)** |
+| **Routing / CTS** | Clock Tree Synthesis & Routing Relief | 6–7 | Glue | Global Routing Channels & Pad Glue |
+| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~8,970** | **~448 cells/tile active density across 20 logic tiles (~37% average core density, leaving standard 40–50% OpenLane placement margin and ~1,030 cells headroom to 10k ceiling)** |
 
 ---
 
