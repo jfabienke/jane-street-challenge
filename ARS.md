@@ -108,10 +108,10 @@ Requirement priority levels follow RFC 2119 keywords:
 |                                                                               |
 |  +------------------------+------------------------+-----------------------+  |
 |  | SBB-01: Shift & CRC    | SBB-02: Line Coding    | SBB-03: Sequencer     |  |
-|  | (2 Tiles / ~2,140 cells)| (1 Tile / ~300 cells)  | (2 Tiles / ~780 cells)|  |
+|  | (2 Tiles / 2,265 synth)| (1 Tile / ~300 cells)  | (2 Tiles / 735 synth) |  |
 |  +------------------------+------------------------+-----------------------+  |
 |  | SBB-04: I/O Matrix     | SBB-05: Timing Engine  | SBB-06: Split FIFOs   |  |
-|  | (1 Tile / ~450 cells)  | (2 Tiles / ~650 cells) | (2 Tiles / ~900 cells)|  |
+|  | (1 Tile / ~450 cells)  | (2 Tiles / 1,080 synth)| (2 Tiles / ~900 cells)|  |
 |  +------------------------+------------------------+-----------------------+  |
 |  | SBB-07: Host Bridge    | Tiny Tapeout IHP       | Global Routing Margins|  |
 |  | (2 Tiles / ~680 cells) | 256x64 SRAM Macro      | & Clock Tree Buffers  |  |
