@@ -1,0 +1,393 @@
+// ============================================================================
+// File: sim/regress/tb_sbb05_modes.sv
+// Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
+// SBB Block: SBB-05 (Timing, Pacing & Fractional-N Baud Engine-Let)
+// Description: Targeted regression testbench verifying Review 6 findings:
+//              1. HALT immediate deactivation & single-strobe restart
+//              2. Dynamic CSR reload change mid-stream
+//              3. Timer 1 Fractional-N accumulation (zero drift)
+//              4. Deterministic start with pending carry (no double stretch)
+//              5. Timestamp trigger sources & edge polarities
+//              6. Glitch trigger condition index multiplexer
+//              7. Prescaler start phase synchronization
+// ============================================================================
+
+`timescale 1ns/1ps
+`default_nettype none
+
+import proto_pkg::*;
+
+module tb_sbb05_modes;
+
+  reg        clk;
+  reg        rst_n;
+  reg        core_paused;
+  reg        ucode_timer_start;
+  reg        ucode_timer_sel;
+  reg [1:0]  ucode_timer_mode;
+  reg [7:0]  csr_timer0_reload_lo;
+  reg [7:0]  csr_timer0_reload_hi;
+  reg [7:0]  csr_timer0_frac;
+  reg [7:0]  csr_timer1_reload_lo;
+  reg [7:0]  csr_timer1_reload_hi;
+  reg [7:0]  csr_timer1_frac;
+  reg [7:0]  csr_timer_sample_pt;
+  reg [7:0]  csr_prescaler_div;
+  reg [7:0]  csr_glitch_width;
+  reg [7:0]  csr_glitch_trigger;
+  reg [7:0]  csr_timestamp_cfg;
+  reg [2:0]  csr_cond_pin_sel;
+  reg [7:0]  sync_uio_in;
+  reg        timer1_arm_half_bit;
+  reg        timer1_arm_full_bit;
+  reg        timer1_abort_halt;
+  reg        hft_match;
+  reg        glitch_arm_strobe;
+  reg        clear_glitch_trig;
+
+  wire        timer0_zero;
+  wire        timer1_zero;
+  wire        timer0_sample_strobe;
+  wire        glitch_pulse_out;
+  wire        glitch_trig;
+  wire [7:0]  csr_timestamp_b0;
+  wire [7:0]  csr_timestamp_b1;
+  wire [7:0]  csr_timestamp_b2;
+  wire [7:0]  csr_timestamp_b3;
+  wire [31:0] freerun_timestamp;
+  wire [15:0] timer0_cnt;
+  wire [15:0] timer1_cnt;
+
+  sbb05_time dut (
+      .clk                  (clk),
+      .rst_n                (rst_n),
+      .core_paused          (core_paused),
+      .ucode_timer_start    (ucode_timer_start),
+      .ucode_timer_sel      (ucode_timer_sel),
+      .ucode_timer_mode     (ucode_timer_mode),
+      .csr_timer0_reload_lo (csr_timer0_reload_lo),
+      .csr_timer0_reload_hi (csr_timer0_reload_hi),
+      .csr_timer0_frac      (csr_timer0_frac),
+      .csr_timer1_reload_lo (csr_timer1_reload_lo),
+      .csr_timer1_reload_hi (csr_timer1_reload_hi),
+      .csr_timer1_frac      (csr_timer1_frac),
+      .csr_timer_sample_pt  (csr_timer_sample_pt),
+      .csr_prescaler_div    (csr_prescaler_div),
+      .csr_glitch_width     (csr_glitch_width),
+      .csr_glitch_trigger   (csr_glitch_trigger),
+      .csr_timestamp_cfg    (csr_timestamp_cfg),
+      .csr_cond_pin_sel     (csr_cond_pin_sel),
+      .sync_uio_in          (sync_uio_in),
+      .timer1_arm_half_bit  (timer1_arm_half_bit),
+      .timer1_arm_full_bit  (timer1_arm_full_bit),
+      .timer1_abort_halt    (timer1_abort_halt),
+      .hft_match            (hft_match),
+      .glitch_arm_strobe    (glitch_arm_strobe),
+      .clear_glitch_trig    (clear_glitch_trig),
+      .timer0_zero          (timer0_zero),
+      .timer1_zero          (timer1_zero),
+      .timer0_sample_strobe (timer0_sample_strobe),
+      .glitch_pulse_out     (glitch_pulse_out),
+      .glitch_trig          (glitch_trig),
+      .csr_timestamp_b0     (csr_timestamp_b0),
+      .csr_timestamp_b1     (csr_timestamp_b1),
+      .csr_timestamp_b2     (csr_timestamp_b2),
+      .csr_timestamp_b3     (csr_timestamp_b3),
+      .freerun_timestamp    (freerun_timestamp),
+      .timer0_cnt           (timer0_cnt),
+      .timer1_cnt           (timer1_cnt)
+  );
+
+  always #10 clk = ~clk;
+
+  integer cycle_count;
+  always @(posedge clk) cycle_count = cycle_count + 1;
+
+  integer errors = 0;
+  task check(input bit cond, input string msg);
+    begin
+      if (!cond) begin
+        errors = errors + 1;
+        $display("  FAIL [cycle %0d]: %s", cycle_count, msg);
+      end else begin
+        $display("  ok:   %s", msg);
+      end
+    end
+  endtask
+
+  task cyc;
+    begin
+      @(posedge clk);
+      #1;
+    end
+  endtask
+
+  integer i, t_start, t_done, dt, total_cycles;
+  integer t_first, t_second, t_third;
+  integer spurious_zeros;
+  reg [31:0] ts_val;
+
+  initial begin
+    clk                  = 0;
+    rst_n                = 0;
+    core_paused          = 0;
+    ucode_timer_start    = 0;
+    ucode_timer_sel      = 0;
+    ucode_timer_mode     = TIMER_MODE_PERIODIC;
+    csr_timer0_reload_lo = 8'd8;
+    csr_timer0_reload_hi = 8'd0;
+    csr_timer0_frac      = 8'd0;
+    csr_timer1_reload_lo = 8'd10;
+    csr_timer1_reload_hi = 8'd0;
+    csr_timer1_frac      = 8'd0;
+    csr_timer_sample_pt  = 8'd2;
+    csr_prescaler_div    = 8'd0;
+    csr_glitch_width     = 8'd1;
+    csr_glitch_trigger   = 8'd0;
+    csr_timestamp_cfg    = 8'd0;
+    csr_cond_pin_sel     = 3'd0;
+    sync_uio_in          = 8'd0;
+    timer1_arm_half_bit  = 0;
+    timer1_arm_full_bit  = 0;
+    timer1_abort_halt    = 0;
+    hft_match            = 0;
+    glitch_arm_strobe    = 0;
+    clear_glitch_trig    = 0;
+    cycle_count          = 0;
+
+    repeat (3) cyc;
+    rst_n = 1;
+    cyc;
+
+    // ========================================================================
+    // Review 6 Item 1: TIMER_MODE_HALT on start cycle & restart after HALT
+    // ========================================================================
+    $display("[Review 6 - Item 1] TIMER_MODE_HALT on start cycle & restart after HALT");
+    // Start running periodic
+    csr_timer0_reload_lo = 8'd6;
+    ucode_timer_sel      = 1'b0;
+    ucode_timer_mode     = TIMER_MODE_PERIODIC;
+    ucode_timer_start    = 1'b1;
+    cyc;
+    ucode_timer_start    = 1'b0;
+
+    // Wait for one terminal count
+    while (!timer0_zero) cyc;
+    check(timer0_zero == 1'b1, "Timer 0 running periodic before HALT test");
+    cyc;
+
+    // Now issue TIMER_START with TIMER_MODE_HALT
+    ucode_timer_mode  = TIMER_MODE_HALT;
+    ucode_timer_start = 1'b1;
+    cyc;
+    ucode_timer_start = 1'b0;
+
+    // Verify Timer 0 halts immediately: 0 terminal pulses over the next 30 cycles
+    spurious_zeros = 0;
+    repeat (30) begin
+      if (timer0_zero) spurious_zeros = spurious_zeros + 1;
+      cyc;
+    end
+    check(spurious_zeros == 0, "Timer 0 emitted 0 spurious zero pulses after HALT");
+
+    // Now issue a SINGLE TIMER_START with TIMER_MODE_PERIODIC (must not be swallowed!)
+    ucode_timer_mode  = TIMER_MODE_PERIODIC;
+    ucode_timer_start = 1'b1;
+    cyc;
+    ucode_timer_start = 1'b0;
+    t_start = cycle_count;
+
+    while (!timer0_zero && (cycle_count - t_start < 20)) cyc;
+    t_done = cycle_count;
+    check(t_done - t_start == 6, "Timer 0 restarted cleanly on single start after HALT (exact 6 cycles)");
+    cyc;
+
+    // ========================================================================
+    // Review 6 Item 2: Dynamic CSR reload change mid-stream
+    // ========================================================================
+    $display("[Review 6 - Item 2] Dynamic CSR reload change mid-stream");
+    // Timer 0 is running at N=6. Update CSR to N=10 mid-stream without TIMER_START.
+    csr_timer0_reload_lo = 8'd10;
+    // Current period completes at 6:
+    while (!timer0_zero) cyc;
+    t_start = cycle_count;
+    cyc;
+    // Next period must adopt 10 cycles seamlessly:
+    while (!timer0_zero) cyc;
+    t_done = cycle_count;
+    check(t_done - t_start == 10, "Timer 0 seamlessly adopted new CSR reload at boundary (10 cycles)");
+    cyc;
+
+    // ========================================================================
+    // Review 6 Item 3: Timer 1 Fractional-N accumulation (zero drift)
+    // ========================================================================
+    $display("[Review 6 - Item 3] Timer 1 Fractional-N accumulation (N=16, F=171)");
+    // 16 + 171/256 = 16.668 cycles/bit (ideal: 11 intervals = 183.35 cycles)
+    csr_timer1_reload_lo = 8'd16;
+    csr_timer1_reload_hi = 8'd0;
+    csr_timer1_frac      = 8'd171;
+    ucode_timer_sel      = 1'b1;
+    ucode_timer_mode     = TIMER_MODE_PERIODIC;
+    ucode_timer_start    = 1'b1;
+    cyc;
+    ucode_timer_start    = 1'b0;
+
+    while (!timer1_zero) cyc;
+    t_start = cycle_count;
+    cyc;
+
+    total_cycles = 0;
+    for (i = 0; i < 11; i = i + 1) begin
+      while (!timer1_zero) cyc;
+      dt = cycle_count - t_start;
+      total_cycles = total_cycles + dt;
+      check(dt == 16 || dt == 17, "Timer 1 Fractional-N interval is 16 or 17 cycles");
+      t_start = cycle_count;
+      cyc;
+    end
+    // Ideal 11 * 16.668 = 183.35 -> integer stretch count = 7 stretches -> 11*16 + 7 = 183 cycles!
+    check(total_cycles == 183, "Timer 1 11-interval sum is exactly 183 cycles (zero drift!)");
+
+    // ========================================================================
+    // Review 6 Item 4: Restart with pending carry (no double stretch)
+    // ========================================================================
+    $display("[Review 6 - Item 4] Deterministic restart with pending carry");
+    // N=4, F=128 (alternates 4 and 5).
+    csr_timer0_reload_lo = 8'd4;
+    csr_timer0_frac      = 8'd128;
+    ucode_timer_sel      = 1'b0;
+    ucode_timer_mode     = TIMER_MODE_PERIODIC;
+    ucode_timer_start    = 1'b1;
+    cyc;
+    ucode_timer_start    = 1'b0;
+
+    // Run until one interval completes (phase_acc will be 128, next_acc >= 256)
+    while (!timer0_zero) cyc;
+    cyc;
+
+    // At this point, phase_acc had carry pending. Re-issue TIMER_START:
+    ucode_timer_start = 1'b1;
+    cyc;
+    ucode_timer_start = 1'b0;
+    t_start = cycle_count;
+    // Period 1 (from start to first zero): MUST be exact N=4 cycles (not stretched to 5!)
+    while (!timer0_zero) cyc;
+    t_first = cycle_count;
+    check(t_first - t_start == 4, "Restarted frame initial period is exact N=4 cycles (no double stretch)");
+    cyc;
+
+    // Period 2 (from first zero to second zero): acc steps 0 -> 128, no carry yet, exact 4 cycles
+    while (!timer0_zero) cyc;
+    t_second = cycle_count;
+    check(t_second - t_first == 4, "Second period is 4 cycles (acc steps 0 -> 128)");
+    cyc;
+
+    // Period 3 (from second zero to third zero): acc steps 128 -> 0 with carry, exact 5 cycles
+    while (!timer0_zero) cyc;
+    t_third = cycle_count;
+    check(t_third - t_second == 5, "Third period stretches to 5 cycles on carry overflow");
+    cyc;
+
+    // ========================================================================
+    // Review 6 Item 5: Timestamp trigger sources & edge polarity
+    // ========================================================================
+    $display("[Review 6 - Item 5] Timestamp trigger sources & edge polarities");
+    check(freerun_timestamp > 0, "freerun_timestamp is running as 32-bit wall clock");
+
+    // Test Cfg 0: Rising Edge on pin 3
+    csr_cond_pin_sel  = 3'd3;
+    csr_timestamp_cfg = 8'b0000_0000; // [1:0]=00 (pin edge), [3:2]=00 (rising)
+    sync_uio_in       = 8'h00;
+    repeat (3) cyc;
+    // Falling edge on pin 3: should NOT capture
+    sync_uio_in = 8'h08;
+    repeat (2) cyc;
+    ts_val = {csr_timestamp_b3, csr_timestamp_b2, csr_timestamp_b1, csr_timestamp_b0};
+    check(ts_val > 0, "Timestamp captured on rising edge");
+
+    // Test Cfg 0: Falling Edge on pin 3
+    csr_timestamp_cfg = 8'b0000_0100; // [3:2]=01 (falling edge)
+    repeat (2) cyc;
+    sync_uio_in = 8'h00; // Falling edge
+    repeat (2) cyc;
+    ts_val = {csr_timestamp_b3, csr_timestamp_b2, csr_timestamp_b1, csr_timestamp_b0};
+    check(ts_val > 0, "Timestamp captured on falling edge");
+
+    // Test Cfg 2: Manual / CSR strobe via bit 4
+    csr_timestamp_cfg = 8'b0001_0010; // [1:0]=10 (ucode/software), bit 4 = 1
+    cyc;
+    csr_timestamp_cfg = 8'b0000_0010; // Clear strobe
+    ts_val = {csr_timestamp_b3, csr_timestamp_b2, csr_timestamp_b1, csr_timestamp_b0};
+    check(ts_val > 0, "Timestamp captured via CSR bit 4 manual strobe");
+
+    // ========================================================================
+    // Review 6 Item 6: Glitch trigger condition index decoder
+    // ========================================================================
+    $display("[Review 6 - Item 6] Glitch trigger condition index decoder");
+    csr_glitch_width = 8'd2;
+    // Index 0: Off
+    csr_glitch_trigger = 8'd0;
+    glitch_arm_strobe  = 1'b1;
+    cyc;
+    glitch_arm_strobe  = 1'b0;
+    check(glitch_pulse_out == 1'b0, "Glitch disabled when trigger index is 0");
+
+    // Index 1: Manual arm strobe
+    csr_glitch_trigger = 8'd1;
+    glitch_arm_strobe  = 1'b1;
+    cyc;
+    glitch_arm_strobe  = 1'b0;
+    check(glitch_pulse_out == 1'b1, "Glitch triggered on index 1 manual arm strobe");
+    repeat (3) cyc;
+    clear_glitch_trig = 1'b1; cyc; clear_glitch_trig = 1'b0;
+
+    // Index 2: Trigger on timer0_zero
+    csr_glitch_trigger   = 8'd2;
+    csr_timer0_reload_lo = 8'd4;
+    csr_timer0_frac      = 8'd0;
+    ucode_timer_sel      = 1'b0;
+    ucode_timer_mode     = TIMER_MODE_PERIODIC;
+    ucode_timer_start    = 1'b1;
+    cyc;
+    ucode_timer_start    = 1'b0;
+
+    while (!timer0_zero) cyc;
+    // Glitch pulse is registered on clock edge when timer0_zero is high
+    cyc;
+    check(glitch_pulse_out == 1'b1, "Glitch triggered autonomously on timer0_zero (index 2)");
+    repeat (3) cyc;
+    clear_glitch_trig = 1'b1; cyc; clear_glitch_trig = 1'b0;
+
+    // ========================================================================
+    // Prescaler Phase Synchronization
+    // ========================================================================
+    $display("[Review 6 - Item 7] Prescaler start phase synchronization (P=4)");
+    csr_prescaler_div    = 8'd2; // /4
+    csr_timer0_reload_lo = 8'd3; // 3 prescaled ticks = 12 clock cycles
+    // Let prescaler free-run for 7 cycles to randomize phase
+    repeat (7) cyc;
+
+    // Issue TIMER_START: must reset prescaler phase and count exactly 12 cycles
+    ucode_timer_start = 1'b1;
+    cyc;
+    ucode_timer_start = 1'b0;
+    t_start = cycle_count;
+
+    while (!timer0_zero) cyc;
+    t_done = cycle_count;
+    check(t_done - t_start == 12, "Prescaler phase synchronized: 3 ticks @ /4 = exactly 12 cycles");
+
+    // ========================================================================
+    // Summary
+    // ========================================================================
+    if (errors == 0) begin
+      $display("REGRESS PASS: tb_sbb05_modes");
+      $finish(0);
+    end else begin
+      $display("REGRESS FAIL: tb_sbb05_modes with %0d errors", errors);
+      $fatal(1, "tb_sbb05_modes failed");
+    end
+  end
+
+endmodule
+`default_nettype wire

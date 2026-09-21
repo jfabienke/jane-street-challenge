@@ -44,7 +44,7 @@ module sbb05_down_counter (
       counter_val <= 16'd0;
       timer_zero  <= 1'b0;
       active      <= 1'b0;
-    end else if (abort_halt || (timer_mode == TIMER_MODE_HALT && start_strobe)) begin
+    end else if (abort_halt) begin
       timer_zero  <= 1'b0;
       active      <= 1'b0;
     end else if (!core_paused) begin
@@ -55,9 +55,15 @@ module sbb05_down_counter (
         counter_val <= eff_half_bit;
         active      <= 1'b1;
       end else if (start_strobe) begin
-        // Explicit microcode or CSR reload
-        counter_val <= reload_with_stretch;
-        active      <= (timer_mode != TIMER_MODE_HALT);
+        if (timer_mode == TIMER_MODE_HALT) begin
+          // Immediate halt on start cycle
+          active      <= 1'b0;
+          timer_zero  <= 1'b0;
+        end else begin
+          // Explicit microcode start: start with clean un-stretched period N
+          counter_val <= eff_reload;
+          active      <= 1'b1;
+        end
       end else if (active && prescaler_tick) begin
         if (counter_val > 16'd0) begin
           counter_val <= counter_val - 16'd1;

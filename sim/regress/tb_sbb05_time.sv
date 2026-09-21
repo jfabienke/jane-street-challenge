@@ -54,6 +54,7 @@ module tb_sbb05_time;
   wire [7:0]  csr_timestamp_b1;
   wire [7:0]  csr_timestamp_b2;
   wire [7:0]  csr_timestamp_b3;
+  wire [31:0] freerun_timestamp;
   wire [15:0] timer0_cnt;
   wire [15:0] timer1_cnt;
 
@@ -64,8 +65,6 @@ module tb_sbb05_time;
       .ucode_timer_start    (ucode_timer_start),
       .ucode_timer_sel      (ucode_timer_sel),
       .ucode_timer_mode     (ucode_timer_mode),
-      .imm_dest             (imm_dest),
-      .imm_val              (imm_val),
       .csr_timer0_reload_lo (csr_timer0_reload_lo),
       .csr_timer0_reload_hi (csr_timer0_reload_hi),
       .csr_timer0_frac      (csr_timer0_frac),
@@ -94,6 +93,7 @@ module tb_sbb05_time;
       .csr_timestamp_b1     (csr_timestamp_b1),
       .csr_timestamp_b2     (csr_timestamp_b2),
       .csr_timestamp_b3     (csr_timestamp_b3),
+      .freerun_timestamp    (freerun_timestamp),
       .timer0_cnt           (timer0_cnt),
       .timer1_cnt           (timer1_cnt)
   );
@@ -268,8 +268,9 @@ module tb_sbb05_time;
     // Test 5: 20 ns Cycle-Exact Glitch Pulse Generator (1 cycle & 3 cycles)
     // ========================================================================
     $display("[Test 5] Cycle-Exact Glitch Pulse Generation");
-    csr_glitch_width  = 8'd1; // 1 clock cycle (20 ns)
-    glitch_arm_strobe = 1'b1;
+    csr_glitch_width   = 8'd1; // 1 clock cycle (20 ns)
+    csr_glitch_trigger = 8'd1; // 1 = Manual arm strobe
+    glitch_arm_strobe  = 1'b1;
     cyc;
     glitch_arm_strobe = 1'b0;
 

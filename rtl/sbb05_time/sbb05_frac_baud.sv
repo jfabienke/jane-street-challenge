@@ -14,8 +14,9 @@ module sbb05_frac_baud (
     input  wire       clk,
     input  wire       rst_n,
     input  wire       core_paused,
-    input  wire       timer_zero,      // Terminal count pulse from Timer 0
-    input  wire [7:0] frac_step,       // CSR_TIMER0_FRAC (F)
+    input  wire       clear_acc,       // 1 = clear phase accumulator on timer start
+    input  wire       timer_zero,      // Terminal count pulse from timer
+    input  wire [7:0] frac_step,       // CSR_TIMERx_FRAC (F)
     output wire       carry_stretch,   // Asserted to reload N+1 cycles
     output reg  [7:0] phase_acc        // Current 8-bit accumulator value
 );
@@ -31,7 +32,9 @@ module sbb05_frac_baud (
     if (!rst_n) begin
       phase_acc <= 8'd0;
     end else if (!core_paused) begin
-      if (timer_zero && (frac_step != 8'd0)) begin
+      if (clear_acc) begin
+        phase_acc <= 8'd0;
+      end else if (timer_zero && (frac_step != 8'd0)) begin
         phase_acc <= next_acc[7:0];
       end
     end

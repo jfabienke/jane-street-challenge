@@ -33,8 +33,6 @@ int main(int argc, char** argv) {
     top->ucode_timer_start = 0;
     top->ucode_timer_sel = 0;
     top->ucode_timer_mode = 1; // Periodic
-    top->imm_dest = 0;
-    top->imm_val = 0;
     top->csr_timer0_reload_lo = 8;
     top->csr_timer0_reload_hi = 0;
     top->csr_timer0_frac = 0;
@@ -173,6 +171,7 @@ int main(int argc, char** argv) {
     // ------------------------------------------------------------------------
     std::cout << "[Test 5] Cycle-Exact Glitch Pulse Generation..." << std::endl;
     top->csr_glitch_width = 1; // 1 clock cycle = 20 ns at 50 MHz
+    top->csr_glitch_trigger = 1; // 1 = Manual arm strobe
     top->glitch_arm_strobe = 1;
     tick(top.get(), cycle);
     top->glitch_arm_strobe = 0;
@@ -187,7 +186,7 @@ int main(int argc, char** argv) {
     // Test 6: 32-Bit Hardware Timestamp Capture
     // ------------------------------------------------------------------------
     std::cout << "[Test 6] 32-Bit Hardware Timestamp Capture..." << std::endl;
-    top->csr_timestamp_cfg = 0; // Pin edge
+    top->csr_timestamp_cfg = 0; // Pin edge: rising edge on pin 2
     top->csr_cond_pin_sel = 2;
     top->sync_uio_in = 0x00;
     tick(top.get(), cycle);
@@ -198,6 +197,7 @@ int main(int argc, char** argv) {
     uint32_t ts = top->csr_timestamp_b0 | (top->csr_timestamp_b1 << 8) |
                   (top->csr_timestamp_b2 << 16) | (top->csr_timestamp_b3 << 24);
     assert(ts > 0);
+    assert(top->freerun_timestamp > 0);
     std::cout << "  -> Hardware timestamp captured non-zero count: " << ts << std::endl;
 
     // ------------------------------------------------------------------------

@@ -20,7 +20,7 @@ module sbb05_timestamp (
     input  wire        sfd_match_trig,    // 11: SFD / RX start edge trigger
 
     // Configuration
-    input  wire [1:0]  timestamp_cfg,     // CSR_TIMESTAMP_CFG[1:0]
+    input  wire [7:0]  timestamp_cfg,     // CSR_TIMESTAMP_CFG[7:0]
 
     // Captured shadow register bytes
     output reg  [7:0]  csr_timestamp_b0,  // [7:0]
@@ -30,12 +30,15 @@ module sbb05_timestamp (
     output reg  [31:0] freerun_cnt        // 32-bit freerunning counter
 );
 
+  wire [1:0] trig_src_sel = timestamp_cfg[1:0];
+  wire       manual_strobe = timestamp_cfg[4];
+
   reg active_trigger;
   always_comb begin
-    case (timestamp_cfg)
+    case (trig_src_sel)
       TS_TRIG_PIN_EDGE:  active_trigger = pin_edge_trig;
       TS_TRIG_HFT_MATCH: active_trigger = hft_match_trig;
-      TS_TRIG_UCODE:     active_trigger = ucode_trig;
+      TS_TRIG_UCODE:     active_trigger = ucode_trig || manual_strobe;
       TS_TRIG_SFD_MATCH: active_trigger = sfd_match_trig;
     endcase
   end
