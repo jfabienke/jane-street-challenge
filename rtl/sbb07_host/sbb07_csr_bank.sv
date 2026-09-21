@@ -308,8 +308,9 @@ module sbb07_csr_bank (
           CSR_DMA_CTRL:         csr_dma_ctrl         <= host_csr_wdata[3:0];
           CSR_IRQ_MASK:         csr_irq_mask         <= host_csr_wdata[3:0];
           CSR_IRQ_STATUS: begin
-            // W1C: writing 1 clears corresponding status bit
-            csr_irq_status <= csr_irq_status & ~host_csr_wdata[3:0];
+            // W1C: writing 1 clears corresponding status bit, but new edge events arriving concurrently are preserved
+            csr_irq_status <= (csr_irq_status & ~host_csr_wdata[3:0]) |
+                              {error_trap_edge, frame_done_edge, rx_ready_edge, tx_empty_edge};
             // Bit 3 is single error/trap acknowledge
             if (host_csr_wdata[3]) begin
               trap_ack        <= 1'b1;

@@ -69,7 +69,7 @@ Each requirement in this specification is assigned a unique identifier:
 * **`REQ-PROT-...`**: Protocol Baseline & Candidate Requirements (UART, SPI, I2C, CAN, SWD/JTAG)
 * **`REQ-STR-...`**: High-Performance Stretch Target Requirements (USB, 10BASE-T, Glitcher, HFT, CAN-FD)
 * **`REQ-INT-...`**: Interface & Integration Requirements (Harness Pinout, DMA, Register Map, SRAM)
-* **`REQ-VER-...`**: Verification & Validation Requirements (Rust Simulator, Verilator, Targeted SVA, STA)
+* **`REQ-VER-...`**: Verification & Validation Requirements (Rust Simulator, Verilator, Targeted SVA, TLA+ Protocols, STA)
 
 Requirement priority levels follow RFC 2119 keywords:
 - **MUST / SHALL**: Mandatory for tapeout qualification.
@@ -323,14 +323,22 @@ Requirement priority levels follow RFC 2119 keywords:
 
 ### 10.3 Tier 3: Targeted RTL Formal Verification (SymbiYosys / SVA)
 * **REQ-VER-SVA-01 (Embedded SystemVerilog Assertions):** All SBB RTL modules SHALL embed SVAs expressing hardware invariants directly in silicon.
-* **REQ-VER-SVA-02 (Targeted Formal Proofs):** SymbiYosys formal model checking SHALL prove that:
+* **REQ-VER-SVA-02 (Per-Block Formal Invariants):** SymbiYosys formal model checking SHALL prove localized per-block invariants:
   - SBB-02 bit-stuffer inserts an inverted bit exactly on threshold $N$ and never overflows.
   - SBB-04 bidirectional pins guarantee output enable (`OE`) mutual exclusion (no internal bus fights).
   - SBB-06 split FIFO occupancy strictly satisfies $0 \le \text{occupancy} \le 2$ with zero overruns.
   - SBB-05 auto-reload down-counters reload terminal counts deterministically.
 * **REQ-VER-SVA-03 (Host DMA Handshake Assumptions):** Handshakes dependent on external host MCU responses SHALL be modeled as `assume property` on the ASIC interface.
 
-### 10.4 Physical Tapeout Signoff Requirements
+### 10.4 Tier 4: Cross-Agent Concurrent Protocol Verification (TLA+ / TLC)
+* **REQ-VER-TLA-01 (Host Bus Protocol & Pacing):** A formal TLA+ / PlusCal specification SHALL model the concurrent interaction between the Host PIO driver, the SBB-07 DPU bridge / CSR bank, and the FIFO/interrupt environment, proving:
+  - No FIFO overflow or underflow occurs when the host obeys `HOST_DREQ`.
+  - Every 32-bit RX word is delivered exactly once, in order, and atomically with respect to FIFO advance.
+  - Zero IRQ or trap events are lost when hardware events coincide with host W1C clearing writes.
+  - Absence of protocol deadlocks under weak fairness.
+* **REQ-VER-TLA-02 (Credit-Based Flow Control & Retransmission):** A formal TLA+ specification SHALL verify the companion transport protocol, proving exactly-once, in-order, bounded-buffer delivery under arbitrary frame loss and CRC error corruptions.
+
+### 10.5 Physical Tapeout Signoff Requirements
 * **REQ-VER-STA-01 (Static Timing Signoff):** OpenSTA SHALL verify setup and hold timing closure at target clock frequencies with positive worst negative slack ($WNS \ge 0.0\text{ ns}$) across all PVT corners.
 * **REQ-VER-DRC-01 (Zero DRC / LVS Violations):** Magic and KLayout scripts SHALL report zero DRC errors, zero antenna rule violations, and zero LVS discrepancies prior to GDSII freeze.
 
@@ -419,8 +427,10 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-VER-SIM-03** | CRC residual verification (15, 5, 16, 32)| `tests/oracles/` | §6, ADD | `verify_oracles.py` test suite |
 | **REQ-VER-VERIL-01**| Verilator differential co-simulation | All RTL modules | §6, ADD | Gate-level Verilator regression run |
 | **REQ-VER-VERIL-02**| Verilator coverage $>95\%$ threshold | All RTL modules | §6, ADD | Verilator coverage reports |
-| **REQ-VER-SVA-01** | Embedded SystemVerilog Assertions | All RTL modules | §6, ADD | SVA syntax & synthesis check |
-| **REQ-VER-SVA-02** | Targeted SymbiYosys formal proofs | All RTL modules | §6, ADD | SymbiYosys BMC proof logs |
-| **REQ-VER-SVA-03** | External host handshake modeled as ASSUME| `SBB-07` | §6, ADD | SVA assumption check |
+| **REQ-VER-SVA-01** | Embedded SystemVerilog Assertions | All RTL modules | §10.3, ADD | SVA syntax & synthesis check |
+| **REQ-VER-SVA-02** | Per-block SymbiYosys formal proofs | SBB-02/04/05/06 | §10.3, ADD | SymbiYosys BMC proof logs |
+| **REQ-VER-SVA-03** | External host handshake modeled as ASSUME| `SBB-07` | §10.3, ADD | SVA assumption check |
+| **REQ-VER-TLA-01** | Cross-agent Host Bus & DREQ/IRQ formal model | `SBB-07`, Host PIO | §10.4 | TLC model checker exhaustive run |
+| **REQ-VER-TLA-02** | Credit-based flow control & retransmit model | SPI Transport | §10.4 | TLC model checker exhaustive run |
 | **REQ-VER-STA-01** | Static timing closure ($WNS \ge 0$) | P&R Netlist | §6.1, ADD | OpenSTA multi-frequency timing reports |
 | **REQ-VER-DRC-01** | Zero DRC / LVS physical signoff | Layout GDSII | §6.2, ADD | Magic & KLayout signoff logs |
