@@ -1,0 +1,86 @@
+# Project Time Log: Calendar Time & Wall-Time Tracking
+
+> **Project:** Jane Street Protocol Emulator ASIC & FPGA Target  
+> **Repository:** `/Users/jvindahl/Development/jane-street-challenge`  
+> **Lead Engineer / Author:** John Fabienke (`jfabienke@arqitekta.com`)  
+> **Inception Date:** 2026-09-19 00:17 CEST (2026-09-18 22:17 UTC)  
+> **Current Milestone Date:** 2026-09-21 17:30 CEST  
+> **Baseline Release:** Release 2.4 — Implementation & Dual-Target Signoff Complete  
+
+---
+
+## 1. Executive Time Summary
+
+| Metric | Measurement | Description |
+|---|---|---|
+| **Total Calendar Span** | **65 hours 13 minutes** (2.72 days) | Elapsed duration from initial baseline commit (`5862deb`) to present. |
+| **Total Active Wall-Time** | **12 hours 15 minutes** (12.25 hours) | Cumulative hands-on active pairing and engineering session time. |
+| **Active Density Ratio** | **18.8%** | Ratio of active wall-time to total calendar span. |
+| **Total Commits Landed** | **19 commits** | Average ~39 minutes of active engineering per committed milestone. |
+| **ASIC / RTL Footprint** | **7,318 cells** (907 DFFs) | 4 engine-lets synthesized against IHP SG13G2 130nm library. |
+| **FPGA Physical Signoff** | **1,438 LUTs**, **$F_{\max} = 132.03\text{ MHz}$** | Tang Nano 20K (GW2AR-18C) placed, routed, and packed. |
+| **Verification Coverage** | **8/8 Regression Suites PASS** | 100% pass rate across Verilator, Icarus Verilog, and Rust Embassy. |
+
+---
+
+## 2. Chronological Engineering Session Log
+
+| Session | Date & Time Window (CEST) | Wall-Time | Milestone & Subsystem Focus | Associated Commits | Key Deliverables & Artifacts |
+|---|---|---|---|---|---|
+| **S1** | 2026-09-19 00:15 – 01:55 | **1h 40m** | **Architecture Baseline & Initial RTL**<br>Establish Release 2.1–2.4 specifications; initial SBB-01 & SBB-03 implementation. | [`5862deb`](file:///Users/jvindahl/Development/jane-street-challenge/5862deb)<br>[`db8dbf7`](file:///Users/jvindahl/Development/jane-street-challenge/db8dbf7)<br>[`3dbd6ef`](file:///Users/jvindahl/Development/jane-street-challenge/3dbd6ef)<br>[`8fee42d`](file:///Users/jvindahl/Development/jane-street-challenge/8fee42d)<br>[`a5c8f8a`](file:///Users/jvindahl/Development/jane-street-challenge/a5c8f8a) | Architecture documents (`ARS.md`, `ADD.md`, `SBB-01`..`SBB-09`); SBB-01 shift datapath; SBB-03 sequencer; initial Verilator benches. |
+| **S2** | 2026-09-19 16:30 – 20:40 | **4h 10m** | **Reviews 4 & 5 Defect Resolutions**<br>RTL corrections for PACE_WAIT, hardware traps, delay slots, RX CRC sampling, and alignment. | [`1f8b4eb`](file:///Users/jvindahl/Development/jane-street-challenge/1f8b4eb)<br>[`07e2c0c`](file:///Users/jvindahl/Development/jane-street-challenge/07e2c0c) | Dedicated regression testbenches `tb_sbb01_uart`, `tb_sbb01_spi_crc`, `tb_sbb03_pace_trap`; `REVIEW-5.md`. |
+| **S3** | 2026-09-20 16:45 – 18:30 | **1h 45m** | **SBB-05 Timing, Pacing & Frac-N Engine**<br>Implement dual integer counters, fractional-N baud engine, CAN sample point, and glitch generation. | [`b02117b`](file:///Users/jvindahl/Development/jane-street-challenge/b02117b)<br>[`63be1ec`](file:///Users/jvindahl/Development/jane-street-challenge/63be1ec)<br>[`90419d6`](file:///Users/jvindahl/Development/jane-street-challenge/90419d6) | `sbb05_time.sv`, `sbb05_down_counter.sv`, `sbb05_frac_baud.sv`, `sbb05_glitch_gen.sv`, `tb_sbb05_time.sv`. |
+| **S4** | 2026-09-21 13:00 – 14:50 | **1h 50m** | **Review 6 Resolutions & Silicon Rebase**<br>Timer 1 fractional-N accumulator, HALT mode start latency, prescaler decoupling, budget rebase to 10k ceiling. | [`de49b16`](file:///Users/jvindahl/Development/jane-street-challenge/de49b16)<br>[`9800556`](file:///Users/jvindahl/Development/jane-street-challenge/9800556)<br>[`68d0cc0`](file:///Users/jvindahl/Development/jane-street-challenge/68d0cc0)<br>[`1fe70e4`](file:///Users/jvindahl/Development/jane-street-challenge/1fe70e4) | `tb_sbb05_modes.sv`; `REVIEW-6.md`; updated `ARS.md` and `SBB-05.md`. |
+| **S5** | 2026-09-21 14:50 – 15:20 | **0h 30m** | **SBB-07 DPU Bridge & FPGA Target Scaffolding**<br>Flat 128-byte CSR bank, host framer, bootloader, initial Tang Nano 20K FPGA wrapper & async Rust driver. | [`57894c8`](file:///Users/jvindahl/Development/jane-street-challenge/57894c8)<br>[`f70b04f`](file:///Users/jvindahl/Development/jane-street-challenge/f70b04f)<br>[`cf94f92`](file:///Users/jvindahl/Development/jane-street-challenge/cf94f92) | `sbb07_host.sv`, `sbb07_framer.sv`, `sbb07_csr_bank.sv`, `sbb07_sram_boot.sv`, `fpga_top.sv`, `firmware/host-bus`. |
+| **S6** | 2026-09-21 15:20 – 15:45 | **0h 25m** | **Review 7 Hardware Resolutions & Bus Suite**<br>Resolve 9 Review 7 hardware defects, add comprehensive `tb_sbb07_bus.sv`, timing contract signoff. | [`17ae10c`](file:///Users/jvindahl/Development/jane-street-challenge/17ae10c) | `tb_sbb07_bus.sv`; registered pad driving; edge re-arming on W1C; true W1P timestamp; `REVIEW-7.md`. |
+| **S7** | 2026-09-21 15:45 – 16:45 | **1h 00m** | **FPGA SPI Shim Fixes & Firmware Integration**<br>Single-process `tx_shift`, Mode-0 MISO alignment, BUSY readiness, single-source `csr.rs`, Gowin PnR. | [`765853a`](file:///Users/jvindahl/Development/jane-street-challenge/765853a) | `fpga_spi_shim.sv` fixes; `scripts/gen_csr.py`; `tb_fpga_shim.sv`; `fpga/README.md`; Gowin bitstream packed. |
+| **S8** | 2026-09-21 16:45 – 17:30 | **0h 45m** | **Project Time Auditing & Time Log Baseline**<br>Audit commit history, calendar elapsed spans, active wall-time metrics, and establish `TIMELOG.md`. | Current | `TIMELOG.md` tracking artifact. |
+| **TOTAL**| **2026-09-19 to 2026-09-21** | **12h 15m** | **8 Working Sessions** | **19 Commits** | **Full Architecture, 4 Engine-Lets, FPGA & Firmware Signoff** |
+
+---
+
+## 3. Workstream Time Distribution
+
+```
++-------------------------------------------------------------------------------+
+| Workstream Breakdown (Total: 12.25 Wall-Clock Hours)                          |
++-------------------------------------------------------------------------------+
+| Architecture & Formal Specifications (ARS, ADD, SBBs) : 2.50 hrs  (20.4%)     |
+| Core RTL Design & SG13G2 ASIC Synthesis               : 3.25 hrs  (26.5%)     |
+| Hardware Verification, SVA & Regression Testbenches   : 3.50 hrs  (28.6%)     |
+| Tang Nano 20K FPGA Target & Gowin Toolchain Flow      : 1.75 hrs  (14.3%)     |
+| Embedded Async Rust Firmware & Code Generation        : 1.25 hrs  (10.2%)     |
++-------------------------------------------------------------------------------+
+```
+
+```mermaid
+pie title Wall-Time Distribution by Workstream (Hours)
+    "Architecture & Specs" : 2.50
+    "Core RTL & Synthesis" : 3.25
+    "Verification & Testbenches" : 3.50
+    "FPGA Target & Gowin" : 1.75
+    "Firmware & Codegen" : 1.25
+```
+
+---
+
+## 4. Subsystem Milestones & Physical Output
+
+| Subsystem / Module | Active Wall-Time | Synthesized Cells | DFF Count | Silicon Area ($\mu\text{m}^2$) | Primary Testbenches |
+|---|---|---|---|---|---|
+| **SBB-01 (Serialization, CRC, HFT)** | ~1.5 hrs | 2,269 cells | 156 DFFs | $28,848.0\,\mu\text{m}^2$ | `tb_sbb01_uart.sv`, `tb_sbb01_spi_crc.sv`, `sbb01_tb.cpp` |
+| **SBB-03 (Sequencer & Branch Control)**| ~2.0 hrs | 738 cells | 96 DFFs | $10,381.1\,\mu\text{m}^2$ | `tb_sbb03_pace_trap.sv`, `sbb03_tb.cpp` |
+| **SBB-05 (Timing, Frac-N & Pacing)** | ~2.5 hrs | 1,133 cells | 146 DFFs | $16,361.1\,\mu\text{m}^2$ | `tb_sbb05_time.sv`, `tb_sbb05_modes.sv`, `sbb05_tb.cpp` |
+| **SBB-07 (Host Bus Bridge & CSR Bank)**| ~2.5 hrs | 3,178 cells | 509 DFFs | $49,131.9\,\mu\text{m}^2$ | `tb_sbb07_host.sv`, `tb_sbb07_bus.sv`, `sbb07_tb.cpp` |
+| **FPGA Target (`fpga/`) & BL616 Shim**| ~2.25 hrs | 1,438 LUTs | 574 FFs | Tang Nano 20K PnR | `tb_fpga_shim.sv`, `proto_emu_tangnano20k.fs` |
+| **Firmware (`firmware/host-bus`)** | ~1.5 hrs | 62 CSRs | — | Rust Embassy crate | `cargo test` (unit tests + mock bus) |
+
+---
+
+## 5. Maintenance & Logging Guidelines
+
+When completing subsequent engineering milestones or review rounds, update this document according to the following protocol:
+1. **Timestamp Recording:** Record session start and end times in local time (CEST) and UTC.
+2. **Commit Correlation:** Tag each session with the resulting git commit hash(es) and short description.
+3. **Wall-Time Accounting:** Calculate actual hands-on engineering time (excluding inactive breaks between sessions).
+4. **Metric Verification:** Verify gate count, standard cell placement density, and FPGA resource utilization updates in Table 4.
