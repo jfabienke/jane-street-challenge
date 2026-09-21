@@ -1,0 +1,15 @@
+[package]
+name = "host-bus"
+version = "0.1.0"
+edition = "2024"
+authors = ["Jane Street Challenge Team"]
+description = "Async HostBus trait and SPI/parallel drivers for the Jane Street Protocol Emulator ASIC/FPGA"
+
+[features]
+default = ["std"]
+std = []
+
+[dependencies]
+
+[dev-dependencies]
+futures-lite = "2.3"
