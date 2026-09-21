@@ -31,14 +31,20 @@ module sbb05_timestamp (
 );
 
   wire [1:0] trig_src_sel = timestamp_cfg[1:0];
-  wire       manual_strobe = timestamp_cfg[4];
+
+  reg manual_strobe_d;
+  always @(posedge clk) begin
+    if (!rst_n) manual_strobe_d <= 1'b0;
+    else        manual_strobe_d <= timestamp_cfg[4];
+  end
+  wire manual_pulse = timestamp_cfg[4] && !manual_strobe_d;
 
   reg active_trigger;
   always_comb begin
     case (trig_src_sel)
       TS_TRIG_PIN_EDGE:  active_trigger = pin_edge_trig;
       TS_TRIG_HFT_MATCH: active_trigger = hft_match_trig;
-      TS_TRIG_UCODE:     active_trigger = ucode_trig || manual_strobe;
+      TS_TRIG_UCODE:     active_trigger = ucode_trig || manual_pulse;
       TS_TRIG_SFD_MATCH: active_trigger = sfd_match_trig;
     endcase
   end

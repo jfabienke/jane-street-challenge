@@ -1,7 +1,7 @@
 # SBB-05: Timing, Pacing & Fractional-N Baud Engine-Let
 
 > **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
-> **Assigned Tile Footprint:** 2 Tiles (~900–1,100 equivalent standard cells; synthesized: 1,080 cells, 15,643 µm²)  
+> **Assigned Tile Footprint:** 2 Tiles (~900–1,100 equivalent standard cells; synthesized: 1,127 cells, 16,332 µm²)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-04.md](SBB-04.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [SBB-09.md](SBB-09.md)  
 
@@ -20,8 +20,9 @@
   - Reloaded from `CSR_TIMER1_RELOAD_LO/HI` (`0x0B`/`0x0C`).
   - **Mode A (Asynchronous RX Bit Clock):** When armed by the SBB-01 start-edge detector on a falling RX edge, Timer 1 initializes with a half-bit delay:
     $$T_{1/2} = \left\lfloor \frac{N}{2} \right\rfloor$$
-    Upon reaching zero at mid-bit, it clocks the RX deserializer, verifies the start bit, and reloads with the full-bit period $N$. It continues clocking data bits at mid-cell until the frame completes.
+    Upon reaching zero at mid-bit, it clocks the RX deserializer, verifies the start bit, and reloads with the full-bit period $N$. It continues clocking data bits at mid-cell until the frame completes. When armed by hardware (`timer1_arm_half_bit` or `timer1_arm_full_bit`), the effective mode is immediately forced to Periodic, preventing swallowed starts if previously in microcode HALT.
   - **Mode B (Frame Watchdog & Timeout):** When RX clocking is external or disabled, Timer 1 runs as a general-purpose countdown timer to detect bus timeouts, missing ACKs, or deadlocks.
+- **Decoupled Prescalers:** Independent 7-bit prescaler counters (`prescaler0_cnt` and `prescaler1_cnt`) are clocked by the reference clock and shared `CSR_PRESCALER_DIV` divisor, each reset exclusively by its own timer start to ensure zero cross-timer stretch or phase disturbance when $P > 1$.
 
 ### 1.2 Additive Fractional-N Baud Generator (~170 cells)
 Dual 8-bit accumulators supplement the 16-bit integer counters to synthesize exact non-integer baud rates for both TX and RX:
@@ -29,7 +30,7 @@ $$\text{Average Bit Period } T = N + \frac{F}{256}\text{ clock cycles}$$
 - **Integer Reload ($N$):** Programmed into `CSR_TIMER0_RELOAD_LO/HI` (Timer 0) or `CSR_TIMER1_RELOAD_LO/HI` (Timer 1).
 - **Fractional Step ($F$):** Programmed into `CSR_TIMER0_FRAC` (`0x0A`, Timer 0) and `CSR_TIMER1_FRAC` (`0x0D`, Timer 1).
 - **Cycle-Stretch Logic:** On every timer expiration, the respective 8-bit phase accumulator adds $F$. Whenever the accumulator overflows ($\ge 256$), the down-counter reload value is incremented by $+1$ for that single cycle ($N+1$).
-- **Deterministic Restart:** On a timer start strobe (`ucode_timer_start` or RX auto-arm), `phase_acc` is synchronously cleared to 0 and the un-stretched reload value is loaded, guaranteeing zero cross-frame phase inheritance and preventing double-stretch on start.
+- **Deterministic Restart & Stretch Sequence:** On a timer start strobe (`ucode_timer_start` or RX auto-arm), `phase_acc` is synchronously cleared to 0 and the un-stretched reload value ($N-1$) is loaded. Therefore, Period 1 is always exactly $N$ clock cycles, and fractional phase accumulation begins at the first terminal count (e.g. for $N=4, F=128$, the period sequence is $4, 4, 5, 4, 5, 4, 5\dots$). SBB-09's phase solver and golden oracles model this exact start-phase sequence.
 - **Bounded Phase Jitter:** Jitter is strictly bounded to $\pm 1$ clock cycle ($1/N$ relative phase error, e.g. $0.23\%$ for 115.2 kbaud at 50 MHz; $1.8\%$ for 8× oversampled UART; $10\%$ for CAN-FD 5.0 Mbit/s) with zero long-term cumulative phase drift across both TX and RX.
 
 ### 1.3 32-Bit Freerunning Hardware Timestamp Counter (~390 cells)
@@ -40,8 +41,8 @@ $$\text{Average Bit Period } T = N + \frac{F}{256}\text{ clock cycles}$$
   - `01`: HFT symbol hash match from SBB-01
   - `10`: Microcode explicit strobe
   - `11`: Start-of-Frame Delimiter (SFD) pattern match
-- **Edge Polarity Configuration (`CSR_TIMESTAMP_CFG[3:2]`):** `00` = Disabled, `01` = Rising edge, `10` = Falling edge, `11` = Both edges.
-- **Manual Capture Strobe (`CSR_TIMESTAMP_CFG[4]`):** Writing `1` immediately latches the freerunning timestamp into the shadow registers.
+- **Edge Polarity Configuration (`CSR_TIMESTAMP_CFG[3:2]`):** `00` = Disabled (reset default; pin capture off), `01` = Rising edge, `10` = Falling edge, `11` = Both edges.
+- **Manual Capture Strobe (`CSR_TIMESTAMP_CFG[4]`):** Edge-detected inside SBB-05 on a $0 \to 1$ transition, emitting a single-cycle capture strobe. While bit 4 remains high, the shadow register does not re-latch, preventing byte-tearing across sequential reads of `B0..B3`. Software clears bit 4 to 0 to re-arm.
 - **Exported Wall Clock:** The continuous 32-bit count is exported as `freerun_timestamp[31:0]` for cross-block observability.
 
 ### 1.4 Cycle-Exact (20 ns) Hardware Glitch Pulse Generator (~130 cells)
@@ -51,7 +52,7 @@ $$\text{Average Bit Period } T = N + \frac{F}{256}\text{ clock cycles}$$
   - `1`: Manual software trigger (`CSR_GLITCH_TRIGGER[0] = 1`)
   - `2`: Timer 0 terminal count (`timer0_zero`)
   - `3`: Timer 1 terminal count (`timer1_zero`)
-  - `4`: Physical pin edge on `CSR_COND_PIN_SEL`
+  - `4`: Physical pin edge on `CSR_COND_PIN_SEL` (inherits `CSR_TIMESTAMP_CFG[3:2]` edge polarity filter)
   - `5`: CAN sample point strobe (`timer0_sample_strobe`)
   - `6`: HFT symbol hash match (`hft_match`)
   - `7`: Reserved
@@ -84,10 +85,10 @@ Timing controls are driven by bits [17:13] of the 64-bit microcode word ([SBB-08
 |---|---|---|
 | **Dual 16-Bit Synchronous Down-Counters** | ~300 cells | 32 DFFs, loadable decrementers, terminal zero comparators, RX half-bit arming, immediate start from HALT. |
 | **Dual Additive Fractional-N Accumulators**| ~170 cells | Dual 8-bit adders, phase accumulator registers (18 DFFs), synchronous clear on start, combinational cycle stretch. |
-| **32-Bit Freerunning Timestamp Counter** | ~390 cells | 32-bit counter, 32-bit shadow capture registers (64 DFFs), 4-way trigger selector, edge polarity filter, manual strobe. |
+| **32-Bit Freerunning Timestamp Counter** | ~395 cells | 32-bit counter, 32-bit shadow capture registers, edge-detected manual strobe (65 DFFs), 4-way trigger selector. |
 | **Cycle-Exact Glitch Pulse Generator** | ~130 cells | 8-bit fast counter, trigger SR latch (10 DFFs), 7-way condition multiplexer, pulse output gate. |
-| **Sample-Point Strobe & Prescaler** | ~90 cells | Down-counter threshold comparator for CAN sample point, 7-bit divider counter with synchronous phase reset. |
-| **TOTAL FOR SBB-05** | **1,080 cells (15,643 µm²)** | **Occupies 2 Tiny Tapeout tiles (~27% placement density across 2 tiles).** |
+| **Sample-Point Strobe & Decoupled Prescalers**| ~130 cells | Threshold comparator, dual independent 7-bit divider counters with synchronous phase reset (14 DFFs). |
+| **TOTAL FOR SBB-05** | **1,127 cells (16,332 µm²)** | **Occupies 2 Tiny Tapeout tiles (~28% placement density across 2 tiles, 146 DFFs).** |
 
 ---
 

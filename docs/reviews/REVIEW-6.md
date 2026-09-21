@@ -47,4 +47,19 @@ Synthesized using Yosys 0.69 against the target IHP SG13G2 130nm standard-cell l
 | **ASIC Total Active Logic** | ~6,230 cells | ~6,410 cells | +180 cells | $\le 6,500$ cells (**REQ-NFR-AREA-02**, **CST-PHY-03**) |
 | **Average Core Placement Density** | ~31.2% | ~32.0% | +0.8% | $\le 45\%$ ceiling (**REQ-NFR-AREA-03**) |
 
-The addition of the second fractional accumulator (Timer 1), condition multiplexers, edge detectors, and prescaler sync logic adds 179 cells, keeping the total ASIC logic well within the 6,500 standard cell ceiling with ~32% core placement density across 20 logic tiles.
+The addition of the second fractional accumulator (Timer 1), condition multiplexers, edge detectors, and prescaler sync logic adds 179 cells, keeping the total ASIC logic well within the standard cell ceiling with ~32% core placement density across 20 logic tiles.
+
+---
+
+## 4. Follow-Up Resolutions & Silicon Budget Rebasing
+
+Following probe testing of commit `de49b16`, five follow-up items were identified, resolved, and verified:
+
+| ID | Finding | Resolution | Modules |
+|---|---|---|---|
+| **REV6-F1** | Edge-polarity encoding in RTL was inverted vs contract (`00` enabled rising edge). | Aligned RTL and testbenches to contract: `00`=Disabled (reset default), `01`=Rising, `10`=Falling, `11`=Both. Glitch trigger index 4 inherits this filter. | `sbb05_time.sv`, `tb_sbb05_modes.sv`, `tb_sbb05_time.sv`, `sbb05_tb.cpp` |
+| **REV6-F2** | Manual capture strobe was a level causing continuous re-latching. | Edge-detected `timestamp_cfg[4]` in `sbb05_timestamp.sv` (`manual_pulse = timestamp_cfg[4] && !manual_strobe_d`), producing a single-cycle capture strobe and eliminating byte-tearing across `B0..B3`. | `sbb05_timestamp.sv` |
+| **REV6-F3** | Shared prescaler reset coupled Timer 0 and Timer 1 for $P > 1$. | Implemented independent 7-bit prescaler counters (`prescaler0_cnt` and `prescaler1_cnt`, +7 DFFs) each reset only by its own start strobe, sharing `csr_prescaler_div`. Verified mid-flight start decoupling at $P=4$. | `sbb05_time.sv` |
+| **REV6-F4** | Timer 1 arming after microcode HALT swallowed first start. | `timer1_eff_mode` forces `TIMER_MODE_PERIODIC` when `(timer1_arm_half_bit || timer1_arm_full_bit)` is asserted, immediately overriding stale `timer1_mode_reg == HALT`. | `sbb05_time.sv` |
+| **REV6-F5** | Stretch sequence definition for compiler/oracles. | Formally documented in SBB-05 §1.2 that starting with `phase_acc=0` produces Period 1 = $N$ cycles, and phase accumulation begins at terminal count 1 (giving $4, 4, 5, 4, 5\dots$ for $N=4, F=128$). | `SBB-05.md` |
+| **REV6-F6** | Re-basing CST-PHY-03 / REQ-NFR-AREA-02 to realistic physical capacity. | Standard cell ceiling re-based from artificial $\le 6,500$ to **$\le 10,000$ cells** (physically grounded: 20 logic tiles $\times$ ~500 cells/tile at ~35–45% density). Current synthesized baseline is 1,127 cells in SBB-05 (146 DFFs, $16,332\,\mu\text{m}^2$), total ASIC logic ~6,460 cells, leaving ~3,540 cells of healthy headroom. | `ARS.md`, `ADD.md`, `SBB-05.md` |

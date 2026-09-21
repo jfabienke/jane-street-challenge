@@ -157,7 +157,7 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 | `0x43` | `CSR_TIMESTAMP_B1` | RO | 8 bits | Captured timestamp bits [15:8]. |
 | `0x44` | `CSR_TIMESTAMP_B2` | RO | 8 bits | Captured timestamp bits [23:16]. |
 | `0x45` | `CSR_TIMESTAMP_B3` | RO | 8 bits | Captured timestamp bits [31:24]. |
-| `0x46` | `CSR_TIMESTAMP_CFG` | R/W | 8 bits | `[1:0]`: Trigger source (0=Pin Edge, 1=Symbol Match, 2=Microcode Strobe, 3=SFD Match), `[3:2]`: Edge polarity for pin trigger (00=Disabled, 01=Rising, 10=Falling, 11=Both), `[4]`: Manual capture strobe (writing 1 immediately latches timestamp). |
+| `0x46` | `CSR_TIMESTAMP_CFG` | R/W | 8 bits | `[1:0]`: Trigger source (0=Pin Edge, 1=Symbol Match, 2=Microcode Strobe, 3=SFD Match), `[3:2]`: Edge polarity for pin trigger (00=Disabled/Reset Default, 01=Rising, 10=Falling, 11=Both), `[4]`: Manual capture strobe (edge-detected in SBB-05 on $0 \to 1$ transition; toggle to re-arm). |
 | `0x48` | `CSR_HFT_HASH_LO` | R/W | 8 bits | 16-bit HFT symbol hash match target bits [7:0]. |
 | `0x49` | `CSR_HFT_HASH_HI` | R/W | 8 bits | 16-bit HFT symbol hash match target bits [15:8]. |
 | `0x4A` | `CSR_HFT_CFG` | R/W | 8 bits | `[0]`: Register slice compared (`0`=RX deserializer [15:0], `1`=[31:16]). |

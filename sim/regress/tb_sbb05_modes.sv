@@ -126,6 +126,7 @@ module tb_sbb05_modes;
   integer t_first, t_second, t_third;
   integer spurious_zeros;
   reg [31:0] ts_val;
+  reg [31:0] ts_val1, ts_val2, ts_val3, ts_val4, ts_man1, ts_man6, ts_man_new;
 
   initial begin
     clk                  = 0;
@@ -200,6 +201,27 @@ module tb_sbb05_modes;
     while (!timer0_zero && (cycle_count - t_start < 20)) cyc;
     t_done = cycle_count;
     check(t_done - t_start == 6, "Timer 0 restarted cleanly on single start after HALT (exact 6 cycles)");
+    cyc;
+
+    // Review 6 Follow-up 4: Timer 1 arm_full_bit after microcode HALT
+    $display("[Review 6 - Follow-up 4] Timer 1 arm_full_bit after microcode HALT");
+    csr_timer1_reload_lo = 8'd8;
+    ucode_timer_sel      = 1'b1;
+    ucode_timer_mode     = TIMER_MODE_HALT;
+    ucode_timer_start    = 1'b1;
+    cyc;
+    ucode_timer_start    = 1'b0;
+    cyc;
+
+    // Assert timer1_arm_full_bit from hardware (RX start bit confirmed)
+    timer1_arm_full_bit = 1'b1;
+    cyc;
+    timer1_arm_full_bit = 1'b0;
+    t_start = cycle_count;
+
+    while (!timer1_zero && (cycle_count - t_start < 25)) cyc;
+    t_done = cycle_count;
+    check(t_done - t_start == 8, "Timer 1 armed periodic immediately after microcode HALT (8 cycles)");
     cyc;
 
     // ========================================================================
@@ -291,34 +313,70 @@ module tb_sbb05_modes;
     // ========================================================================
     // Review 6 Item 5: Timestamp trigger sources & edge polarity
     // ========================================================================
-    $display("[Review 6 - Item 5] Timestamp trigger sources & edge polarities");
+    // Review 6 Item 5 & Follow-up 1 & 2: Timestamp trigger sources & edge polarity
+    // ========================================================================
+    $display("[Review 6 - Item 5 & Follow-ups 1, 2] Timestamp trigger sources, edge polarities & non-tearing manual strobe");
     check(freerun_timestamp > 0, "freerun_timestamp is running as 32-bit wall clock");
 
-    // Test Cfg 0: Rising Edge on pin 3
+    // Test Cfg: [3:2]=00 (Disabled): pin transitions must NOT capture
     csr_cond_pin_sel  = 3'd3;
-    csr_timestamp_cfg = 8'b0000_0000; // [1:0]=00 (pin edge), [3:2]=00 (rising)
+    csr_timestamp_cfg = 8'b0000_0000; // [1:0]=00 (pin edge), [3:2]=00 (DISABLED)
     sync_uio_in       = 8'h00;
     repeat (3) cyc;
-    // Falling edge on pin 3: should NOT capture
-    sync_uio_in = 8'h08;
-    repeat (2) cyc;
+    sync_uio_in = 8'h08; // Rising edge on pin 3
+    repeat (3) cyc;
+    sync_uio_in = 8'h00; // Falling edge on pin 3
+    repeat (3) cyc;
     ts_val = {csr_timestamp_b3, csr_timestamp_b2, csr_timestamp_b1, csr_timestamp_b0};
-    check(ts_val > 0, "Timestamp captured on rising edge");
+    check(ts_val == 32'd0, "Timestamp trigger disabled when [3:2]=00 (0 captures on pin transitions)");
 
-    // Test Cfg 0: Falling Edge on pin 3
-    csr_timestamp_cfg = 8'b0000_0100; // [3:2]=01 (falling edge)
+    // Test Cfg: [3:2]=01 (Rising edge only)
+    csr_timestamp_cfg = 8'b0000_0100; // [1:0]=00 (pin edge), [3:2]=01 (RISING)
     repeat (2) cyc;
+    sync_uio_in = 8'h08; // Rising edge
+    cyc;
+    ts_val1 = {csr_timestamp_b3, csr_timestamp_b2, csr_timestamp_b1, csr_timestamp_b0};
+    check(ts_val1 > 0, "Timestamp captured on rising edge with [3:2]=01");
+
+    // Falling edge on pin 3 with [3:2]=01: must NOT capture
+    sync_uio_in = 8'h00;
+    repeat (3) cyc;
+    ts_val2 = {csr_timestamp_b3, csr_timestamp_b2, csr_timestamp_b1, csr_timestamp_b0};
+    check(ts_val2 == ts_val1, "Falling edge ignored when [3:2]=01 (no overwrite)");
+
+    // Test Cfg: [3:2]=10 (Falling edge only)
+    csr_timestamp_cfg = 8'b0000_1000; // [1:0]=00 (pin edge), [3:2]=10 (FALLING)
+    repeat (2) cyc;
+    sync_uio_in = 8'h08; // Rising edge
+    repeat (3) cyc;
+    ts_val3 = {csr_timestamp_b3, csr_timestamp_b2, csr_timestamp_b1, csr_timestamp_b0};
+    check(ts_val3 == ts_val1, "Rising edge ignored when [3:2]=10");
+
     sync_uio_in = 8'h00; // Falling edge
     repeat (2) cyc;
-    ts_val = {csr_timestamp_b3, csr_timestamp_b2, csr_timestamp_b1, csr_timestamp_b0};
-    check(ts_val > 0, "Timestamp captured on falling edge");
+    ts_val4 = {csr_timestamp_b3, csr_timestamp_b2, csr_timestamp_b1, csr_timestamp_b0};
+    check(ts_val4 > ts_val1, "Timestamp captured on falling edge with [3:2]=10");
 
-    // Test Cfg 2: Manual / CSR strobe via bit 4
+    // Test Cfg: Manual strobe held high for multiple cycles (Follow-up 2: edge-detection / non-tearing)
     csr_timestamp_cfg = 8'b0001_0010; // [1:0]=10 (ucode/software), bit 4 = 1
     cyc;
-    csr_timestamp_cfg = 8'b0000_0010; // Clear strobe
-    ts_val = {csr_timestamp_b3, csr_timestamp_b2, csr_timestamp_b1, csr_timestamp_b0};
-    check(ts_val > 0, "Timestamp captured via CSR bit 4 manual strobe");
+    ts_man1 = {csr_timestamp_b3, csr_timestamp_b2, csr_timestamp_b1, csr_timestamp_b0};
+    check(ts_man1 > 0, "Timestamp captured on manual strobe rising edge");
+
+    // Hold bit 4 = 1 for 6 consecutive cycles: shadow register must NOT re-latch
+    repeat (6) cyc;
+    ts_man6 = {csr_timestamp_b3, csr_timestamp_b2, csr_timestamp_b1, csr_timestamp_b0};
+    check(ts_man6 == ts_man1, "Manual strobe does NOT re-latch while bit 4 remains high (no byte tearing)");
+
+    // Clear bit 4, wait 5 cycles, then re-strobe bit 4 = 1: must capture new timestamp
+    csr_timestamp_cfg = 8'b0000_0010;
+    repeat (5) cyc;
+    csr_timestamp_cfg = 8'b0001_0010;
+    cyc;
+    ts_man_new = {csr_timestamp_b3, csr_timestamp_b2, csr_timestamp_b1, csr_timestamp_b0};
+    check(ts_man_new > ts_man1, "Manual strobe re-latches cleanly on subsequent rising edge");
+    csr_timestamp_cfg = 8'b0000_0000;
+    cyc;
 
     // ========================================================================
     // Review 6 Item 6: Glitch trigger condition index decoder
@@ -359,15 +417,16 @@ module tb_sbb05_modes;
     clear_glitch_trig = 1'b1; cyc; clear_glitch_trig = 1'b0;
 
     // ========================================================================
-    // Prescaler Phase Synchronization
+    // Prescaler Phase Synchronization & Timer Decoupling (Follow-up 3)
     // ========================================================================
-    $display("[Review 6 - Item 7] Prescaler start phase synchronization (P=4)");
+    $display("[Review 6 - Item 7 & Follow-up 3] Prescaler sync & timer decoupling (P=4)");
     csr_prescaler_div    = 8'd2; // /4
     csr_timer0_reload_lo = 8'd3; // 3 prescaled ticks = 12 clock cycles
     // Let prescaler free-run for 7 cycles to randomize phase
     repeat (7) cyc;
 
     // Issue TIMER_START: must reset prescaler phase and count exactly 12 cycles
+    ucode_timer_sel   = 1'b0;
     ucode_timer_start = 1'b1;
     cyc;
     ucode_timer_start = 1'b0;
@@ -376,6 +435,29 @@ module tb_sbb05_modes;
     while (!timer0_zero) cyc;
     t_done = cycle_count;
     check(t_done - t_start == 12, "Prescaler phase synchronized: 3 ticks @ /4 = exactly 12 cycles");
+
+    // Test Timer Decoupling: Timer 0 running at 4 ticks (16 cycles); Timer 1 starts at cycle 5
+    csr_timer0_reload_lo = 8'd4; // 4 ticks = 16 clock cycles
+    csr_timer1_reload_lo = 8'd2; // 2 ticks = 8 clock cycles
+    ucode_timer_sel      = 1'b0;
+    ucode_timer_mode     = TIMER_MODE_PERIODIC;
+    ucode_timer_start    = 1'b1;
+    cyc;
+    ucode_timer_start    = 1'b0;
+    t_start = cycle_count;
+
+    // Wait 5 clock cycles into Timer 0's countdown, then start Timer 1
+    repeat (4) cyc;
+    ucode_timer_sel   = 1'b1; // Timer 1
+    ucode_timer_mode  = TIMER_MODE_PERIODIC;
+    ucode_timer_start = 1'b1;
+    cyc;
+    ucode_timer_start = 1'b0;
+
+    // Timer 0 must NOT be stretched by Timer 1's prescaler reset!
+    while (!timer0_zero) cyc;
+    t_done = cycle_count;
+    check(t_done - t_start == 16, "Prescaler decoupling verified: Timer 0 period exact 16 cycles despite mid-flight Timer 1 start");
 
     // ========================================================================
     // Summary

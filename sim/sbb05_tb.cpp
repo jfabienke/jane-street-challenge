@@ -186,7 +186,7 @@ int main(int argc, char** argv) {
     // Test 6: 32-Bit Hardware Timestamp Capture
     // ------------------------------------------------------------------------
     std::cout << "[Test 6] 32-Bit Hardware Timestamp Capture..." << std::endl;
-    top->csr_timestamp_cfg = 0; // Pin edge: rising edge on pin 2
+    top->csr_timestamp_cfg = 0x04; // Pin edge: [1:0]=00, [3:2]=01 (rising edge on pin 2)
     top->csr_cond_pin_sel = 2;
     top->sync_uio_in = 0x00;
     tick(top.get(), cycle);

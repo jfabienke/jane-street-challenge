@@ -68,32 +68,53 @@ module sbb05_time (
   wire timer1_start = timer1_ucode_start || (timer1_arm_full_bit && !timer1_active);
 
   // --------------------------------------------------------------------------
-  // Reference Clock Prescaler Divider
+  // Reference Clock Prescaler Dividers (Decoupled per Timer)
   // --------------------------------------------------------------------------
-  reg [6:0] prescaler_cnt;
+  reg [6:0] prescaler0_cnt;
+  reg [6:0] prescaler1_cnt;
 
   always @(posedge clk) begin
     if (!rst_n) begin
-      prescaler_cnt <= 7'd0;
+      prescaler0_cnt <= 7'd0;
     end else if (!core_paused) begin
-      if (timer0_start || timer1_start) begin
-        // Synchronize prescaler phase on timer start to eliminate sub-cycle jitter
-        prescaler_cnt <= 7'd0;
+      if (timer0_start) begin
+        prescaler0_cnt <= 7'd0;
       end else begin
-        prescaler_cnt <= prescaler_cnt + 7'd1;
+        prescaler0_cnt <= prescaler0_cnt + 7'd1;
       end
     end
   end
 
-  // Combinational prescaler tick: pulses on cycle P, 2P, 3P... after start
-  wire prescaler_tick = (csr_prescaler_div[2:0] == 3'b000) ? 1'b1 :
-                        (csr_prescaler_div[2:0] == 3'b001) ? (prescaler_cnt[0]   == 1'b1) :
-                        (csr_prescaler_div[2:0] == 3'b010) ? (prescaler_cnt[1:0] == 2'b11) :
-                        (csr_prescaler_div[2:0] == 3'b011) ? (prescaler_cnt[2:0] == 3'b111) :
-                        (csr_prescaler_div[2:0] == 3'b100) ? (prescaler_cnt[3:0] == 4'b1111) :
-                        (csr_prescaler_div[2:0] == 3'b101) ? (prescaler_cnt[4:0] == 5'b11111) :
-                        (csr_prescaler_div[2:0] == 3'b110) ? (prescaler_cnt[5:0] == 6'b111111) :
-                                                             (prescaler_cnt[6:0] == 7'b1111111);
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      prescaler1_cnt <= 7'd0;
+    end else if (!core_paused) begin
+      if (timer1_start) begin
+        prescaler1_cnt <= 7'd0;
+      end else begin
+        prescaler1_cnt <= prescaler1_cnt + 7'd1;
+      end
+    end
+  end
+
+  // Combinational prescaler ticks: pulse on cycle P, 2P, 3P... after respective start
+  wire prescaler0_tick = (csr_prescaler_div[2:0] == 3'b000) ? 1'b1 :
+                         (csr_prescaler_div[2:0] == 3'b001) ? (prescaler0_cnt[0]   == 1'b1) :
+                         (csr_prescaler_div[2:0] == 3'b010) ? (prescaler0_cnt[1:0] == 2'b11) :
+                         (csr_prescaler_div[2:0] == 3'b011) ? (prescaler0_cnt[2:0] == 3'b111) :
+                         (csr_prescaler_div[2:0] == 3'b100) ? (prescaler0_cnt[3:0] == 4'b1111) :
+                         (csr_prescaler_div[2:0] == 3'b101) ? (prescaler0_cnt[4:0] == 5'b11111) :
+                         (csr_prescaler_div[2:0] == 3'b110) ? (prescaler0_cnt[5:0] == 6'b111111) :
+                                                              (prescaler0_cnt[6:0] == 7'b1111111);
+
+  wire prescaler1_tick = (csr_prescaler_div[2:0] == 3'b000) ? 1'b1 :
+                         (csr_prescaler_div[2:0] == 3'b001) ? (prescaler1_cnt[0]   == 1'b1) :
+                         (csr_prescaler_div[2:0] == 3'b010) ? (prescaler1_cnt[1:0] == 2'b11) :
+                         (csr_prescaler_div[2:0] == 3'b011) ? (prescaler1_cnt[2:0] == 3'b111) :
+                         (csr_prescaler_div[2:0] == 3'b100) ? (prescaler1_cnt[3:0] == 4'b1111) :
+                         (csr_prescaler_div[2:0] == 3'b101) ? (prescaler1_cnt[4:0] == 5'b11111) :
+                         (csr_prescaler_div[2:0] == 3'b110) ? (prescaler1_cnt[5:0] == 6'b111111) :
+                                                              (prescaler1_cnt[6:0] == 7'b1111111);
 
   // --------------------------------------------------------------------------
   // Timer 0: TX Bit-Rate Pacing Down-Counter & Additive Fractional-N Accumulator
@@ -132,7 +153,7 @@ module sbb05_time (
       .core_paused    (core_paused),
       .start_strobe   (timer0_start),
       .timer_mode     (timer0_eff_mode),
-      .prescaler_tick (prescaler_tick),
+      .prescaler_tick (prescaler0_tick),
       .carry_stretch  (timer0_carry_stretch),
       .reload_val     (timer0_reload),
       .half_bit_arm   (1'b0),
@@ -144,7 +165,7 @@ module sbb05_time (
   );
 
   // CAN Arbitration Sample-Point Strobe
-  assign timer0_sample_strobe = (timer0_cnt == {8'h00, csr_timer_sample_pt}) && timer0_active && prescaler_tick;
+  assign timer0_sample_strobe = (timer0_cnt == {8'h00, csr_timer_sample_pt}) && timer0_active && prescaler0_tick;
 
   // --------------------------------------------------------------------------
   // Timer 1: Dual-Mode RX Bit Clock / Watchdog Counter with Fractional-N
@@ -153,7 +174,8 @@ module sbb05_time (
   wire [15:0] timer1_half_bit = {1'b0, timer1_reload[15:1]}; // Floor(N/2)
 
   reg [1:0] timer1_mode_reg;
-  wire [1:0] timer1_eff_mode = timer1_ucode_start ? ucode_timer_mode : timer1_mode_reg;
+  wire [1:0] timer1_eff_mode = (timer1_arm_half_bit || timer1_arm_full_bit) ? TIMER_MODE_PERIODIC :
+                               timer1_ucode_start ? ucode_timer_mode : timer1_mode_reg;
 
   always @(posedge clk) begin
     if (!rst_n) begin
@@ -185,7 +207,7 @@ module sbb05_time (
       .core_paused    (core_paused),
       .start_strobe   (timer1_start),
       .timer_mode     (timer1_eff_mode),
-      .prescaler_tick (prescaler_tick),
+      .prescaler_tick (prescaler1_tick),
       .carry_stretch  (timer1_carry_stretch),
       .reload_val     (timer1_reload),
       .half_bit_arm   (timer1_arm_half_bit),
@@ -210,8 +232,9 @@ module sbb05_time (
   wire pin_falling = (selected_pin_d == 1'b1) && (selected_pin == 1'b0);
   wire pin_toggle  = selected_pin ^ selected_pin_d;
 
-  wire pin_edge_trig = (csr_timestamp_cfg[3:2] == 2'b00) ? pin_rising :
-                       (csr_timestamp_cfg[3:2] == 2'b01) ? pin_falling : pin_toggle;
+  wire pin_edge_trig = (csr_timestamp_cfg[3:2] == 2'b01) ? pin_rising  :
+                       (csr_timestamp_cfg[3:2] == 2'b10) ? pin_falling :
+                       (csr_timestamp_cfg[3:2] == 2'b11) ? pin_toggle  : 1'b0;
 
   // --------------------------------------------------------------------------
   // 20 ns Cycle-Exact Hardware Glitch Pulse Generator & Condition Decoder

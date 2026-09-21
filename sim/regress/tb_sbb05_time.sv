@@ -302,7 +302,7 @@ module tb_sbb05_time;
     // Test 6: 32-Bit Hardware Timestamp Capture
     // ========================================================================
     $display("[Test 6] 32-Bit Hardware Timestamp Capture");
-    csr_timestamp_cfg = 8'd0; // Pin edge trigger
+    csr_timestamp_cfg = 8'b0000_0100; // [1:0]=00 (pin edge), [3:2]=01 (rising edge)
     csr_cond_pin_sel  = 3'd1;
     sync_uio_in       = 8'h00;
     repeat (5) cyc;
