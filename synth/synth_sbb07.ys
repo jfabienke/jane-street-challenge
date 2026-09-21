@@ -1,0 +1,30 @@
+# ============================================================================
+# File: synth/synth_sbb07.ys
+# Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
+# Description: Yosys synthesis script mapping SBB-07 to IHP SG13G2 standard cells.
+# ============================================================================
+
+# Read RTL files
+read_verilog -sv -Irtl/include rtl/include/proto_pkg.sv \
+    rtl/sbb07_host/sbb07_csr_bank.sv \
+    rtl/sbb07_host/sbb07_framer.sv \
+    rtl/sbb07_host/sbb07_sram_boot.sv \
+    rtl/sbb07_host/sbb07_host.sv
+
+# Elaborate and synthesize logic
+synth -top sbb07_host -flatten
+
+# Sequential element mapping (DFFs)
+dfflibmap -liberty tech/ihp-sg13g2/sg13g2_stdcell_typ_1p20V_25C.lib
+
+# Combinational logic mapping (ABC)
+abc -liberty tech/ihp-sg13g2/sg13g2_stdcell_typ_1p20V_25C.lib
+
+# Clean unreferenced wires and cells
+clean
+
+# Detailed cell count statistics
+stat -liberty tech/ihp-sg13g2/sg13g2_stdcell_typ_1p20V_25C.lib
+
+# Write gate-level netlist
+write_verilog -noattr synth/sbb07_host_gate.v

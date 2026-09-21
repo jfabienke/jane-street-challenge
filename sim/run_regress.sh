@@ -13,6 +13,7 @@ PKG=$RTL/include/proto_pkg.sv
 SBB01="$RTL/sbb01_shift/sbb01_tx_serializer.sv $RTL/sbb01_shift/sbb01_rx_deserializer.sv $RTL/sbb01_shift/sbb01_galois_crc.sv $RTL/sbb01_shift/sbb01_hft_filter.sv $RTL/sbb01_shift/sbb01_shift.sv"
 SBB03="$RTL/sbb03_seq/sbb03_cond_eval.sv $RTL/sbb03_seq/sbb03_loop_engine.sv $RTL/sbb03_seq/sbb03_pc_gen.sv $RTL/sbb03_seq/sbb03_seq.sv"
 SBB05="$RTL/sbb05_time/sbb05_down_counter.sv $RTL/sbb05_time/sbb05_frac_baud.sv $RTL/sbb05_time/sbb05_glitch_gen.sv $RTL/sbb05_time/sbb05_timestamp.sv $RTL/sbb05_time/sbb05_time.sv"
+SBB07="$RTL/sbb07_host/sbb07_csr_bank.sv $RTL/sbb07_host/sbb07_framer.sv $RTL/sbb07_host/sbb07_sram_boot.sv $RTL/sbb07_host/sbb07_host.sv"
 mkdir -p obj_dir/regress
 fail=0
 if [ "$(uname -s)" = "Darwin" ]; then
@@ -50,4 +51,5 @@ run_one tb_sbb01_spi_crc  $SBB01
 run_one tb_sbb03_pace_trap $SBB03
 run_one tb_sbb05_time      $SBB05
 run_one tb_sbb05_modes     $SBB05
+run_one tb_sbb07_host      $SBB07
 exit $fail

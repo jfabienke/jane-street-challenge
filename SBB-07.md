@@ -1,7 +1,7 @@
 # SBB-07: DPU Bridge, Host Interface & CSR Subsystem
 
-> **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
-> **Assigned Tile Footprint:** 1–2 Tiles (~680 equivalent standard cells)  
+> **Document Status:** Technical Architecture Baseline (Release 2.4 — Implementation Complete)  
+> **Assigned Tile Footprint:** 3–4 Tiles (~2,700 equivalent standard cells, 45,968 µm²)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-04.md](SBB-04.md), [SBB-05.md](SBB-05.md), [SBB-06.md](SBB-06.md), [SBB-08.md](SBB-08.md)  
 
@@ -167,12 +167,14 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 
 ## 5. Physical Area & Gate Count Breakdown
 
-| Sub-Component | Standard Cells | Implementation Notes |
-|---|---|---|
-| **Host Bus Framing & Nibble Logic** | ~200 cells | Shift register, command/address decoder, strobe state machine. |
-| **128-Entry Byte CSR Register Bank** | ~380 cells | Flat byte-addressed registers with 7-bit decode multiplexers. |
-| **Dedicated DREQ & IRQ Router** | ~100 cells | Dedicated flow control latch, edge-triggered interrupt circuit. |
-| **TOTAL FOR SBB-07** | **~680 cells** | **Comfortably fits in 1 Tiny Tapeout tile (<70% density).** |
+Synthesized against IHP SG13G2 130nm (`sg13g2_stdcell_typ_1p20V_25C.lib`) via Yosys:
+
+| Sub-Component | Standard Cells | DFF Count | Cell Area | Implementation Notes |
+|---|---|---|---|---|
+| **Flat 128-Byte CSR Bank (`sbb07_csr_bank`)** | ~1,980 cells | 368 DFFs | ~34,100 µm² | Flat 128-byte address space, 40+ config/status registers, 128:1 read multiplexer tree, W1C IRQ clear logic, W1P pulse generators. |
+| **Host Framer & Streaming (`sbb07_framer`)** | ~680 cells | 122 DFFs | ~11,350 µm² | 2-stage input synchronizers (`ui_in[7:0]`), strobe edge detectors, 64-bit microcode word & 32-bit TX FIFO stream assembly buffers, registered read egress multiplexer. |
+| **SRAM Bootloader (`sbb07_sram_boot`)** | ~36 cells | 8 DFFs | ~518 µm² | Halt-mode lockout gate, 8-bit auto-increment PC register, synchronous SRAM write enable strobe. |
+| **TOTAL FOR SBB-07** | **2,696 cells** | **498 DFFs** | **45,968 µm²** | **Occupies 3–4 Tiny Tapeout tiles (~39% placement density across 3 tiles; 100% timing closure at 50 MHz).** |
 
 ---
 

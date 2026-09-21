@@ -13,9 +13,9 @@ VERILATOR = verilator
 VERILATOR_FLAGS = -Wall -Wno-DECLFILENAME -Wno-UNUSEDPARAM -Wno-UNUSEDSIGNAL -Wno-IMPORTSTAR \
                   -I../rtl/include --cc --exe --build
 
-.PHONY: all clean run_sbb01 run_sbb03 run_sbb05 regress
+.PHONY: all clean run_sbb01 run_sbb03 run_sbb05 run_sbb07 regress
 
-all: run_sbb01 run_sbb03 run_sbb05 regress
+all: run_sbb01 run_sbb03 run_sbb05 run_sbb07 regress
 
 # Self-checking SystemVerilog regression benches (sim/regress/*.sv).
 # Uses Icarus Verilog if installed, otherwise Verilator --binary --timing.
@@ -49,6 +49,15 @@ obj_dir/Vsbb05_time: ../rtl/include/proto_pkg.sv ../rtl/sbb05_time/*.sv sbb05_tb
 		--top-module sbb05_time \
 		../rtl/include/proto_pkg.sv ../rtl/sbb05_time/*.sv \
 		sbb05_tb.cpp
+
+run_sbb07: obj_dir/Vsbb07_host
+	./obj_dir/Vsbb07_host
+
+obj_dir/Vsbb07_host: ../rtl/include/proto_pkg.sv ../rtl/sbb07_host/*.sv sbb07_tb.cpp
+	$(VERILATOR) $(VERILATOR_FLAGS) \
+		--top-module sbb07_host \
+		../rtl/include/proto_pkg.sv ../rtl/sbb07_host/*.sv \
+		sbb07_tb.cpp
 
 clean:
 	rm -rf obj_dir

@@ -125,7 +125,7 @@ Requirement priority levels follow RFC 2119 keywords:
 |---|---|---|---|
 | **CST-PHY-01** | **Process Node** | IHP 130nm BiCMOS/CMOS5L (SG13G2 open PDK) | DRC/LVS via KLayout & Magic |
 | **CST-PHY-02** | **Tile Budget** | 6 columns × 4 rows = 24 Tiny Tapeout tiles (~0.7 mm² active area) | Tiny Tapeout pad frame template |
-| **CST-PHY-03** | **Standard Cell Limit** | Total active standard cells $\le 10,000$ cells (Physical silicon capacity across 20 standard-cell logic tiles at 35–45% placement density; current active design: ~6,460 cells post-synthesis) | Yosys cell count synthesis check |
+| **CST-PHY-03** | **Standard Cell Limit** | Total active standard cells $\le 10,000$ cells (Physical silicon capacity across 20 standard-cell logic tiles at 35–45% placement density; current active design: 6,836 cells implemented across SBB-01/03/05/07, ~8,490 cells projected total) | Yosys cell count synthesis check |
 | **CST-PHY-04** | **Placement Density** | Maximum cell placement density $\le 45\%$ per tile (~30–35% average core placement density across 20 logic tiles, well within standard OpenLane 40–50% target density) | OpenLane detailed placement check |
 | **CST-PHY-05** | **Supply Voltages** | Core $V_{\text{DD}} = 1.2\text{ V} \pm 10\%$, I/O $V_{\text{DDIO}} = 3.3\text{ V} \pm 10\%$ | Tiny Tapeout carrier board regulation |
 
@@ -236,23 +236,23 @@ Requirement priority levels follow RFC 2119 keywords:
 
 ### 6.2 Area, Density & Silicon Budget
 * **REQ-NFR-AREA-01 (Tile Allocation):** Total active logic footprint SHALL be strictly contained within 24 Tiny Tapeout tiles ($6 \times 4$ array, $\approx 0.7\text{ mm}^2$ active silicon).
-* **REQ-NFR-AREA-02 (Standard Cell Limit):** Synthesized standard cell count SHALL NOT exceed 10,000 equivalent logic gates (physically grounded across 20 logic tiles at ~500 cells/tile, with current active design ~6,460 cells post-synthesis), with target allocation per SBB as specified in Table 6.1.
+* **REQ-NFR-AREA-02 (Standard Cell Limit):** Synthesized standard cell count SHALL NOT exceed 10,000 equivalent logic gates (physically grounded across 20 logic tiles at ~425 cells/tile, with current active design 6,836 cells implemented and ~8,490 projected total post-synthesis), with target allocation per SBB as specified in Table 6.1.
 * **REQ-NFR-AREA-03 (Placement Density Margin):** Post-placement cell density SHALL NOT exceed 45% in standard-cell tiles, allowing standard OpenLane placement density targets (~40–50%) while reserving ample routing relief tracks for CTS and global interconnect.
 * **REQ-NFR-AREA-04 (Routing DRC/LVS):** The final layout SHALL achieve zero Design Rule Check (DRC) violations and zero Layout-Versus-Schematic (LVS) mismatches under Magic and KLayout.
 
 #### Table 6.1: Silicon Budget & Area Allocation Matrix
 | SBB Module | Functional Name | Assigned Tiles | Cell Budget | Placement Density Target |
 |---|---|---|---|---|
-| **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~2,270 (2,265 synth) | ~49% ($28,848\,\mu\text{m}^2$) |
+| **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~2,270 (2,269 synth) | ~49% ($28,848\,\mu\text{m}^2$) |
 | **[SBB-02](SBB-02.md)** | Line Coding & Parameterized Stuffer | 1 | ~300 | ~30% |
-| **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~740 (735 synth) | ~18% ($10,381\,\mu\text{m}^2$) |
+| **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~740 (738 synth) | ~18% ($10,381\,\mu\text{m}^2$) |
 | **[SBB-04](SBB-04.md)** | I/O Conditioning & Crossbar Matrix | 1 | ~450 | ~45% |
-| **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 2 | ~900–1,150 (1,127 synth) | ~28% ($16,332\,\mu\text{m}^2$) |
+| **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 2 | ~1,150 (1,133 synth) | ~28% ($16,361\,\mu\text{m}^2$) |
 | **[SBB-06](SBB-06.md)** | Split TX/RX Staging FIFOs | 2 | ~900 | ~45% |
-| **[SBB-07](SBB-07.md)** | DPU Bridge & CSR Subsystem | 2 | ~680 | ~34% |
+| **[SBB-07](SBB-07.md)** | DPU Bridge & CSR Subsystem | 3 | ~2,700 (2,696 synth) | ~39% ($45,968\,\mu\text{m}^2$) |
 | **SRAM Macro** | 256×64 Single-Port SRAM Memory | 4 | Macro | 4×1 Tile Macro Footprint |
-| **Routing / CTS** | Clock Tree Synthesis & Routing Relief | 8 | Glue | Global Routing Channels & Pad Glue |
-| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~6,460** | **~323 cells/tile active density across 20 logic tiles (~32% average core density, leaving standard 40–50% OpenLane placement margin and ~3,540 cells headroom to 10k ceiling)** |
+| **Routing / CTS** | Clock Tree Synthesis & Routing Relief | 7 | Glue | Global Routing Channels & Pad Glue |
+| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~8,490** | **~424 cells/tile active density across 20 logic tiles (~36% average core density, leaving standard 40–50% OpenLane placement margin and ~1,510 cells headroom to 10k ceiling)** |
 
 ---
 
@@ -389,7 +389,7 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-NFR-PERF-02**| Zero cycle jitter & execution determinism| `SBB-03`, `SBB-05` | §6.1, ADD | Cycle-accurate trace comparison |
 | **REQ-NFR-PERF-03**| Global clock tree skew $\le 400\text{ ps}$| Clock Tree | §6.1, ADD | OpenLane CTS post-synthesis report |
 | **REQ-NFR-AREA-01**| 24 Tiny Tapeout tiles ($6 \times 4$ array)| All SBBs | §4, ADD | Tiny Tapeout layout configuration |
-| **REQ-NFR-AREA-02**| Standard cell count $\le 10,000$ cells | All SBBs | §4, ADD | Yosys synthesis cell count (~6,460)|
+| **REQ-NFR-AREA-02**| Standard cell count $\le 10,000$ cells | All SBBs | §4, ADD | Yosys synthesis cell count (6,836 implemented, ~8,490 projected)|
 | **REQ-NFR-AREA-03**| Placement cell density $\le 45\%$ per tile | All SBBs | §4, ADD | OpenLane detailed placement check |
 | **REQ-NFR-AREA-04**| Zero DRC and zero LVS violations | All SBBs | §4, ADD | Magic & KLayout signoff scripts |
 | **REQ-PROT-UART-01**| UART 8N1/8E1/8O1 up to 3.125 Mbaud | `SBB-01`, `SBB-05` | §4, SBB-01 | `uart_golden.json` / Verilator UART TB |
