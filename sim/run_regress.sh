@@ -46,6 +46,7 @@ run_one() {
     echo "FAIL  $name  (see $log)"; grep -E "FAIL|rror" "$log" | head -20; fail=1
   fi
 }
+SHIM=../fpga/rtl/fpga_spi_shim.sv
 run_one tb_sbb01_uart     $SBB01
 run_one tb_sbb01_spi_crc  $SBB01
 run_one tb_sbb03_pace_trap $SBB03
@@ -53,4 +54,5 @@ run_one tb_sbb05_time      $SBB05
 run_one tb_sbb05_modes     $SBB05
 run_one tb_sbb07_host      $SBB07
 run_one tb_sbb07_bus       $SBB07
+run_one tb_fpga_shim      "$SBB07 $SHIM"
 exit $fail

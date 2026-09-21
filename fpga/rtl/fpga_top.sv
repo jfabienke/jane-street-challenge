@@ -251,9 +251,11 @@ module fpga_top (
   // --------------------------------------------------------------------------
   // SBB-03: Sequencer & Branch Control Logic
   // --------------------------------------------------------------------------
+  wire core_rst_n = rst_n & ~core_reset;
+
   sbb03_seq u_sbb03 (
       .clk               (clk),
-      .rst_n             (rst_n),
+      .rst_n             (core_rst_n),
       .core_run          (core_run),
       .single_step       (core_step),
       .instr_word        (core_ucode),

@@ -60,7 +60,8 @@ impl<T: SpiTransport> HostBus for SpiHostBus<T> {
             let req = [cmd::CSR_READ, addr];
             self.transport.write(&req).await?;
 
-            // Frame 2: Clock out 1 dummy byte to receive egress data from FPGA
+            // Frame 2: Clock out 1 dummy byte to receive egress data from FPGA.
+            // Host-bus beat sequencer requires ~1.7 us (45 cycles at 27 MHz).
             let mut rx = [0u8; 1];
             self.transport.transfer(&mut rx, &[0x00]).await?;
             Ok(rx[0])
@@ -77,13 +78,14 @@ impl<T: SpiTransport> HostBus for SpiHostBus<T> {
 
     fn query_status(&mut self) -> impl core::future::Future<Output = Result<HostStatus, Self::Error>> {
         async move {
-            // Frame: [0x00] -> MISO returns {6'b0, DREQ, IRQ}
+            // Frame: [0x00] -> MISO returns {BUSY, 5'b0, DREQ, IRQ}
             let mut rx = [0u8; 1];
             self.transport.transfer(&mut rx, &[cmd::STATUS_QUERY]).await?;
             let status_byte = rx[0];
             Ok(HostStatus {
-                irq: (status_byte & 0x01) != 0,
+                busy: (status_byte & 0x80) != 0,
                 dreq: (status_byte & 0x02) != 0,
+                irq:  (status_byte & 0x01) != 0,
             })
         }
     }
@@ -138,6 +140,7 @@ mod tests {
 
             // Test Query Status
             let st = bus.query_status().await.unwrap();
+            assert!(!st.busy);
             assert!(st.irq);
             assert!(st.dreq);
             assert_eq!(bus.transport_mut().written[0], vec![cmd::STATUS_QUERY]);
@@ -164,4 +167,3 @@ mod tests {
         });
     }
 }
-

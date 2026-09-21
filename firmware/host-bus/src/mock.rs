@@ -80,6 +80,7 @@ mod tests {
 
             // Initial status
             let st = host.query_status().await.unwrap();
+            assert!(!st.busy);
             assert!(!st.irq);
             assert!(!st.dreq);
 

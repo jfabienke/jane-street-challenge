@@ -1,88 +1,71 @@
 //! CSR register addresses and bitfield definitions for SBB-07.
-//! Reference: SBB-07 Specification and Architecture Requirements Specification (ARS).
+//! Automatically generated from rtl/include/proto_pkg.sv by scripts/gen_csr.py.
+//! DO NOT HAND EDIT - REQ-FR-COMP-07 single-source architecture.
 
-// Execution Control & Status
-pub const CSR_CORE_CTRL: u8          = 0x00;
-pub const CSR_CORE_STATUS: u8        = 0x01;
-pub const CSR_DMA_CTRL: u8           = 0x02;
-pub const CSR_DMA_STATUS: u8         = 0x03;
-pub const CSR_IRQ_MASK: u8           = 0x04;
-pub const CSR_IRQ_STATUS: u8         = 0x05;
-pub const CSR_TRAP_VECTOR: u8        = 0x06;
-pub const CSR_COND_PIN_SEL: u8       = 0x07;
+#![allow(dead_code)]
 
-// SBB-05 Timers
-pub const CSR_TIMER0_RELOAD_LO: u8   = 0x08;
-pub const CSR_TIMER0_RELOAD_HI: u8   = 0x09;
-pub const CSR_TIMER0_FRAC: u8        = 0x0A;
-pub const CSR_TIMER1_RELOAD_LO: u8   = 0x0B;
-pub const CSR_TIMER1_RELOAD_HI: u8   = 0x0C;
-pub const CSR_TIMER1_FRAC: u8        = 0x0D;
-pub const CSR_TIMER_SAMPLE_PT: u8    = 0x0E;
-pub const CSR_PRESCALER_DIV: u8      = 0x0F;
-
-// SBB-01 Shift & Deserializer
-pub const CSR_TX_SHIFTER_CTRL: u8    = 0x10;
-pub const CSR_TX_FRAME_LEN: u8       = 0x11;
-pub const CSR_RX_SHIFTER_CTRL: u8    = 0x12;
-pub const CSR_RX_FRAME_LEN: u8       = 0x13;
-pub const CSR_SHIFT_CLK_PIN: u8      = 0x14;
-pub const CSR_DESER_IN_PIN: u8       = 0x15;
-
-// SBB-02 Line Coding & Framing
-pub const CSR_LINE_MOD_CONFIG: u8    = 0x18;
-pub const CSR_STUFFER_CONFIG: u8     = 0x19;
-
-// SBB-01 CRC Subsystem
-pub const CSR_CRC_CONFIG: u8         = 0x20;
-pub const CSR_CRC_POLY_B0: u8        = 0x21;
-pub const CSR_CRC_POLY_B1: u8        = 0x22;
-pub const CSR_CRC_POLY_B2: u8        = 0x23;
-pub const CSR_CRC_POLY_B3: u8        = 0x24;
-pub const CSR_CRC_SEED_B0: u8        = 0x25;
-pub const CSR_CRC_SEED_B1: u8        = 0x26;
-pub const CSR_CRC_SEED_B2: u8        = 0x27;
-pub const CSR_CRC_SEED_B3: u8        = 0x28;
-pub const CSR_CRC_EXPECT_B0: u8      = 0x29;
-pub const CSR_CRC_EXPECT_B1: u8      = 0x2A;
-pub const CSR_CRC_EXPECT_B2: u8      = 0x2B;
-pub const CSR_CRC_EXPECT_B3: u8      = 0x2C;
-pub const CSR_CRC_OUT_B0: u8         = 0x2D;
-pub const CSR_CRC_OUT_B1: u8         = 0x2E;
-pub const CSR_CRC_OUT_B2: u8         = 0x2F;
-pub const CSR_CRC_OUT_B3: u8         = 0x30;
-
-// SBB-04 I/O Crossbar & Filtering
-pub const CSR_CH0_OUT_SRC: u8        = 0x30;
-pub const CSR_CH0_OE_SRC: u8         = 0x31;
-pub const CSR_CH1_OUT_SRC: u8        = 0x32;
-pub const CSR_CH1_OE_SRC: u8         = 0x33;
-pub const CSR_CH2_OUT_SRC: u8        = 0x34;
-pub const CSR_CH2_OE_SRC: u8         = 0x35;
-pub const CSR_CH3_OUT_SRC: u8        = 0x36;
-pub const CSR_CH3_OE_SRC: u8         = 0x37;
-pub const CSR_IO_CROSSBAR_CH0: u8    = 0x38;
-pub const CSR_IO_CROSSBAR_CH1: u8    = 0x39;
-pub const CSR_IO_CROSSBAR_CH2: u8    = 0x3A;
-pub const CSR_IO_CROSSBAR_CH3: u8    = 0x3B;
-pub const CSR_IO_SYNC_STAGES: u8     = 0x3C;
-pub const CSR_IO_GLITCH_CFG: u8      = 0x3D;
-
-// SBB-05 Glitch & Timestamping
-pub const CSR_GLITCH_WIDTH: u8       = 0x40;
-pub const CSR_GLITCH_TRIGGER: u8     = 0x41;
-pub const CSR_TIMESTAMP_B0: u8       = 0x42;
-pub const CSR_TIMESTAMP_B1: u8       = 0x43;
-pub const CSR_TIMESTAMP_B2: u8       = 0x44;
-pub const CSR_TIMESTAMP_B3: u8       = 0x45;
-pub const CSR_TIMESTAMP_CFG: u8      = 0x46;
-
-// SBB-01 HFT Symbol Match
-pub const CSR_HFT_HASH_LO: u8        = 0x48;
-pub const CSR_HFT_HASH_HI: u8        = 0x49;
-pub const CSR_HFT_CFG: u8            = 0x4A;
-
-pub const CSR_CHIP_ID_REV: u8       = 0x7F;
+pub const CSR_CORE_CTRL             : u8 = 0x00; // RW: [0]=run, [1]=single_step, [2]=reset
+pub const CSR_CORE_STATUS           : u8 = 0x01; // RO: [0]=halted, [1]=trapped, [2]=error
+pub const CSR_DMA_CTRL              : u8 = 0x02; // RW: [0]=dma_en, [1]=dir, [3:2]=watermark
+pub const CSR_DMA_STATUS            : u8 = 0x03; // RO: [1:0]=tx_occ, [3:2]=rx_occ, [4]=rx_overrun, [5]=tx_underrun, [6]=rx_framing_err
+pub const CSR_IRQ_MASK              : u8 = 0x04; // RW: [0]=tx_empty, [1]=rx_ready, [2]=frame_done, [3]=error_trap
+pub const CSR_IRQ_STATUS            : u8 = 0x05; // W1C: latched IRQ flags
+pub const CSR_TRAP_VECTOR           : u8 = 0x06; // RW: 8-bit PC address for hardware exceptions
+pub const CSR_COND_PIN_SEL          : u8 = 0x07; // RW: [2:0] physical pin for COND_PIN_HIGH/LOW
+pub const CSR_TIMER0_RELOAD_LO      : u8 = 0x08; // RW: Timer 0 reload [7:0]
+pub const CSR_TIMER0_RELOAD_HI      : u8 = 0x09; // RW: Timer 0 reload [15:8]
+pub const CSR_TIMER0_FRAC           : u8 = 0x0A; // RW: Timer 0 fractional-N step
+pub const CSR_TIMER1_RELOAD_LO      : u8 = 0x0B; // RW: Timer 1 reload [7:0]
+pub const CSR_TIMER1_RELOAD_HI      : u8 = 0x0C; // RW: Timer 1 reload [15:8]
+pub const CSR_TIMER1_FRAC           : u8 = 0x0D; // RW: Timer 1 fractional-N step
+pub const CSR_TIMER_SAMPLE_PT       : u8 = 0x0E; // RW: Timer 0 sample point threshold
+pub const CSR_PRESCALER_DIV         : u8 = 0x0F; // RW: prescaler divider
+pub const CSR_TX_SHIFTER_CTRL       : u8 = 0x10; // RW: [1:0]=clk_sel, [2]=dir, [3]=bit_rev, [4]=load_src, [5]=tx_crc_step
+pub const CSR_TX_FRAME_LEN          : u8 = 0x11; // RW: [4:0]=TX frame bit count (1-32)
+pub const CSR_RX_SHIFTER_CTRL       : u8 = 0x12; // RW: [1:0]=clk_sel, [2]=dir, [3]=auto_arm, [4]=auto_push, [5]=framing_check, [6]=rx_crc_step
+pub const CSR_RX_FRAME_LEN          : u8 = 0x13; // RW: [4:0]=RX frame bit count (1-32)
+pub const CSR_SHIFT_CLK_PIN         : u8 = 0x14; // RW: [2:0]=pin, [3]=edge (0=rising, 1=falling)
+pub const CSR_DESER_IN_PIN          : u8 = 0x15; // RW: [2:0]=pin select for RX deserializer
+pub const CSR_LINE_MOD_CONFIG       : u8 = 0x18; // RW: [1:0]=mod, [2]=pol
+pub const CSR_STUFFER_CONFIG        : u8 = 0x19; // RW: [3:0]=threshold, [4]=en, [5]=invert_pol
+pub const CSR_CRC_CONFIG            : u8 = 0x20; // RW: [4:0]=width-1, [5]=refin, [6]=refout, [7]=xorout
+pub const CSR_CRC_POLY_B0           : u8 = 0x21; // RW: polynomial [7:0]
+pub const CSR_CRC_POLY_B1           : u8 = 0x22; // RW: polynomial [15:8]
+pub const CSR_CRC_POLY_B2           : u8 = 0x23; // RW: polynomial [23:16]
+pub const CSR_CRC_POLY_B3           : u8 = 0x24; // RW: polynomial [31:24]
+pub const CSR_CRC_SEED_B0           : u8 = 0x25; // RW: seed [7:0]
+pub const CSR_CRC_SEED_B1           : u8 = 0x26; // RW: seed [15:8]
+pub const CSR_CRC_SEED_B2           : u8 = 0x27; // RW: seed [23:16]
+pub const CSR_CRC_SEED_B3           : u8 = 0x28; // RW: seed [31:24]
+pub const CSR_CRC_EXPECT_B0         : u8 = 0x29; // RW: expected residue [7:0]
+pub const CSR_CRC_EXPECT_B1         : u8 = 0x2A; // RW: expected residue [15:8]
+pub const CSR_CRC_EXPECT_B2         : u8 = 0x2B; // RW: expected residue [23:16]
+pub const CSR_CRC_EXPECT_B3         : u8 = 0x2C; // RW: expected residue [31:24]
+pub const CSR_CH0_OUT_SRC           : u8 = 0x30; // RW: [2:0] channel 0 out mux
+pub const CSR_CH0_OE_SRC            : u8 = 0x31; // RW: [1:0] channel 0 oe mux
+pub const CSR_CH1_OUT_SRC           : u8 = 0x32; // RW: [2:0] channel 1 out mux
+pub const CSR_CH1_OE_SRC            : u8 = 0x33; // RW: [1:0] channel 1 oe mux
+pub const CSR_CH2_OUT_SRC           : u8 = 0x34; // RW: [2:0] channel 2 out mux
+pub const CSR_CH2_OE_SRC            : u8 = 0x35; // RW: [1:0] channel 2 oe mux
+pub const CSR_CH3_OUT_SRC           : u8 = 0x36; // RW: [2:0] channel 3 out mux
+pub const CSR_CH3_OE_SRC            : u8 = 0x37; // RW: [1:0] channel 3 oe mux
+pub const CSR_IO_CROSSBAR_CH0       : u8 = 0x38; // RW: [2:0] pin for logical ch0
+pub const CSR_IO_CROSSBAR_CH1       : u8 = 0x39; // RW: [2:0] pin for logical ch1
+pub const CSR_IO_CROSSBAR_CH2       : u8 = 0x3A; // RW: [2:0] pin for logical ch2
+pub const CSR_IO_CROSSBAR_CH3       : u8 = 0x3B; // RW: [2:0] pin for logical ch3
+pub const CSR_IO_SYNC_STAGES        : u8 = 0x3C; // RW: [0]=stages (0=2-stage, 1=3-stage)
+pub const CSR_IO_GLITCH_CFG         : u8 = 0x3D; // RW: [1:0]=glitch filter depth
+pub const CSR_GLITCH_WIDTH          : u8 = 0x40; // RW: glitch pulse width in cycles
+pub const CSR_GLITCH_TRIGGER        : u8 = 0x41; // RW: glitch trigger condition
+pub const CSR_TIMESTAMP_B0          : u8 = 0x42; // RO: timestamp [7:0]
+pub const CSR_TIMESTAMP_B1          : u8 = 0x43; // RO: timestamp [15:8]
+pub const CSR_TIMESTAMP_B2          : u8 = 0x44; // RO: timestamp [23:16]
+pub const CSR_TIMESTAMP_B3          : u8 = 0x45; // RO: timestamp [31:24]
+pub const CSR_TIMESTAMP_CFG         : u8 = 0x46; // RW: timestamp capture config
+pub const CSR_HFT_HASH_LO           : u8 = 0x48; // RW: HFT hash match [7:0]
+pub const CSR_HFT_HASH_HI           : u8 = 0x49; // RW: HFT hash match [15:8]
+pub const CSR_HFT_CFG               : u8 = 0x4A; // RW: [0]=slice (0=bits[15:0], 1=bits[31:16])
+pub const CSR_CHIP_ID_REV           : u8 = 0x7F; // RO: Silicon signature 0x53 ('S')
 
 /// CSR_CORE_CTRL (0x00) Bit definitions
 pub struct CoreCtrl;
@@ -103,6 +86,23 @@ impl CoreStatus {
     pub const TX_BUSY: u8      = 1 << 5;
     pub const RX_VALID: u8     = 1 << 6;
     pub const ERROR_STICKY: u8 = 1 << 7;
+}
+
+/// CSR_DMA_CTRL (0x02) Bit definitions
+pub struct DmaCtrl;
+impl DmaCtrl {
+    pub const DMA_EN: u8 = 1 << 0;
+    pub const DIR_RX: u8 = 1 << 1; // 0 = TX, 1 = RX
+}
+
+/// CSR_DMA_STATUS (0x03) Bit definitions
+pub struct DmaStatus;
+impl DmaStatus {
+    pub const TX_OCC_MASK: u8    = 0x03;
+    pub const RX_OCC_MASK: u8    = 0x0C;
+    pub const RX_OVERRUN: u8     = 1 << 4;
+    pub const TX_UNDERRUN: u8    = 1 << 5;
+    pub const RX_FRAMING_ERR: u8 = 1 << 6;
 }
 
 /// CSR_IRQ_STATUS (0x05) & CSR_IRQ_MASK (0x04) Bit definitions

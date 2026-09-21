@@ -19,6 +19,8 @@ pub use spi_shim::{SpiHostBus, SpiTransport};
 /// Raw hardware status flags queried from the emulator.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct HostStatus {
+    /// BUSY (bit 7): Host bus / SRAM write transaction currently executing.
+    pub busy: bool,
     /// HOST_DREQ (uo_out[6]): Core is requesting DMA/data streaming.
     pub dreq: bool,
     /// IRQ_LINE (uo_out[7]): Unmasked hardware interrupt asserted.
