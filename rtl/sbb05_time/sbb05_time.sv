@@ -89,7 +89,7 @@ module sbb05_time (
     if (!rst_n) begin
       prescaler1_cnt <= 7'd0;
     end else if (!core_paused) begin
-      if (timer1_start) begin
+      if (timer1_start || timer1_arm_half_bit) begin
         prescaler1_cnt <= 7'd0;
       end else begin
         prescaler1_cnt <= prescaler1_cnt + 7'd1;

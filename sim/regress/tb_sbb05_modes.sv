@@ -459,6 +459,20 @@ module tb_sbb05_modes;
     t_done = cycle_count;
     check(t_done - t_start == 16, "Prescaler decoupling verified: Timer 0 period exact 16 cycles despite mid-flight Timer 1 start");
 
+    // Test RX Half-bit Arm Prescaler Synchronization (Residual Fix):
+    // At P=4, Timer 1 half-bit reload = floor(10/2) = 5 ticks = 20 clock cycles.
+    csr_timer1_reload_lo = 8'd10;
+    // Let prescaler free-run for 3 cycles to randomize phase:
+    repeat (3) cyc;
+    timer1_arm_half_bit = 1'b1;
+    cyc;
+    timer1_arm_half_bit = 1'b0;
+    t_start = cycle_count;
+
+    while (!timer1_zero) cyc;
+    t_done = cycle_count;
+    check(t_done - t_start == 20, "RX half-bit arm prescaler synchronized: 5 ticks @ /4 = exactly 20 cycles");
+
     // ========================================================================
     // Summary
     // ========================================================================
