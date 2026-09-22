@@ -13,12 +13,12 @@
 
 | Metric | Measurement | Description |
 |---|---|---|
-| **Total Calendar Span** | **65 hours 13 minutes** (2.72 days) | Elapsed duration from initial baseline commit (`5862deb`) to present. |
-| **Total Active Wall-Time** | **12 hours 15 minutes** (12.25 hours) | Cumulative hands-on active pairing and engineering session time. |
-| **Active Density Ratio** | **18.8%** | Ratio of active wall-time to total calendar span. |
-| **Total Commits Landed** | **19 commits** | Average ~39 minutes of active engineering per committed milestone. |
+| **Total Calendar Span** | **86 hours 23 minutes** (3.60 days) | Elapsed duration from initial baseline commit (`5862deb`) to present. |
+| **Total Active Wall-Time** | **12 hours 55 minutes** (12.92 hours) | Cumulative hands-on active pairing and engineering session time. |
+| **Active Density Ratio** | **15.0%** | Ratio of active wall-time to total calendar span. |
+| **Total Commits Landed** | **20 commits** (pending) | Average ~39 minutes of active engineering per committed milestone. |
 | **ASIC / RTL Footprint** | **7,318 cells** (907 DFFs) | 4 engine-lets synthesized against IHP SG13G2 130nm library. |
-| **FPGA Physical Signoff** | **1,438 LUTs**, **$F_{\max} = 132.03\text{ MHz}$** | Tang Nano 20K (GW2AR-18C) placed, routed, and packed. |
+| **FPGA Physical Signoff** | **1,438 LUTs**, **$F_{\max} = 133.49\text{ MHz}$** | Tang Nano 20K (GW2AR-18C) placed, routed, and packed. |
 | **Verification Coverage** | **8/8 Regression Suites PASS** | 100% pass rate across Verilator, Icarus Verilog, and Rust Embassy. |
 
 ---
@@ -34,8 +34,9 @@
 | **S5** | 2026-09-21 14:50 – 15:20 | **0h 30m** | **SBB-07 DPU Bridge & FPGA Target Scaffolding**<br>Flat 128-byte CSR bank, host framer, bootloader, initial Tang Nano 20K FPGA wrapper & async Rust driver. | [`57894c8`](file:///Users/jvindahl/Development/jane-street-challenge/57894c8)<br>[`f70b04f`](file:///Users/jvindahl/Development/jane-street-challenge/f70b04f)<br>[`cf94f92`](file:///Users/jvindahl/Development/jane-street-challenge/cf94f92) | `sbb07_host.sv`, `sbb07_framer.sv`, `sbb07_csr_bank.sv`, `sbb07_sram_boot.sv`, `fpga_top.sv`, `firmware/host-bus`. |
 | **S6** | 2026-09-21 15:20 – 15:45 | **0h 25m** | **Review 7 Hardware Resolutions & Bus Suite**<br>Resolve 9 Review 7 hardware defects, add comprehensive `tb_sbb07_bus.sv`, timing contract signoff. | [`17ae10c`](file:///Users/jvindahl/Development/jane-street-challenge/17ae10c) | `tb_sbb07_bus.sv`; registered pad driving; edge re-arming on W1C; true W1P timestamp; `REVIEW-7.md`. |
 | **S7** | 2026-09-21 15:45 – 16:45 | **1h 00m** | **FPGA SPI Shim Fixes & Firmware Integration**<br>Single-process `tx_shift`, Mode-0 MISO alignment, BUSY readiness, single-source `csr.rs`, Gowin PnR. | [`765853a`](file:///Users/jvindahl/Development/jane-street-challenge/765853a) | `fpga_spi_shim.sv` fixes; `scripts/gen_csr.py`; `tb_fpga_shim.sv`; `fpga/README.md`; Gowin bitstream packed. |
-| **S8** | 2026-09-21 16:45 – 17:30 | **0h 45m** | **Project Time Auditing & Time Log Baseline**<br>Audit commit history, calendar elapsed spans, active wall-time metrics, and establish `TIMELOG.md`. | Current | `TIMELOG.md` tracking artifact. |
-| **TOTAL**| **2026-09-19 to 2026-09-21** | **12h 15m** | **8 Working Sessions** | **19 Commits** | **Full Architecture, 4 Engine-Lets, FPGA & Firmware Signoff** |
+| **S8** | 2026-09-21 16:45 – 17:30 | **0h 45m** | **Project Time Auditing & Time Log Baseline**<br>Audit commit history, calendar elapsed spans, active wall-time metrics, and establish `TIMELOG.md`. | [`d4e9f1a`](file:///Users/jvindahl/Development/jane-street-challenge/TIMELOG.md) | `TIMELOG.md` tracking artifact. |
+| **S9** | 2026-09-22 14:00 – 14:40 | **0h 40m** | **Review 7 Follow-Up & SPI Protocol Hardening**<br>Bus contract rebase ($\ge 6$ cycles); SPI multi-byte left-shift bug fix; 2-byte read frame; beat-15 SRAM pre-inc; 5 MHz SCLK ceiling & power-up IRQ init. | Pending | `fpga_spi_shim.sv`, `sbb07_framer.sv`, `tb_sbb07_bus.sv`, `tb_fpga_shim.sv`, `firmware/host-bus`, bitstream `$F_{\max}=133.49\text{ MHz}$`. |
+| **TOTAL**| **2026-09-19 to 2026-09-22** | **12h 55m** | **9 Working Sessions** | **20 Commits** | **Full Architecture, 4 Engine-Lets, FPGA Target, Hardened SPI Shim & Firmware** |
 
 ---
 
@@ -43,23 +44,23 @@
 
 ```
 +-------------------------------------------------------------------------------+
-| Workstream Breakdown (Total: 12.25 Wall-Clock Hours)                          |
+| Workstream Breakdown (Total: 12.92 Wall-Clock Hours)                          |
 +-------------------------------------------------------------------------------+
-| Architecture & Formal Specifications (ARS, ADD, SBBs) : 2.50 hrs  (20.4%)     |
-| Core RTL Design & SG13G2 ASIC Synthesis               : 3.25 hrs  (26.5%)     |
-| Hardware Verification, SVA & Regression Testbenches   : 3.50 hrs  (28.6%)     |
-| Tang Nano 20K FPGA Target & Gowin Toolchain Flow      : 1.75 hrs  (14.3%)     |
-| Embedded Async Rust Firmware & Code Generation        : 1.25 hrs  (10.2%)     |
+| Architecture & Formal Specifications (ARS, ADD, SBBs) : 2.60 hrs  (20.1%)     |
+| Core RTL Design & SG13G2 ASIC Synthesis               : 3.35 hrs  (25.9%)     |
+| Hardware Verification, SVA & Regression Testbenches   : 3.65 hrs  (28.3%)     |
+| Tang Nano 20K FPGA Target & Gowin Toolchain Flow      : 1.95 hrs  (15.1%)     |
+| Embedded Async Rust Firmware & Code Generation        : 1.35 hrs  (10.5%)     |
 +-------------------------------------------------------------------------------+
 ```
 
 ```mermaid
 pie title Wall-Time Distribution by Workstream (Hours)
-    "Architecture & Specs" : 2.50
-    "Core RTL & Synthesis" : 3.25
-    "Verification & Testbenches" : 3.50
-    "FPGA Target & Gowin" : 1.75
-    "Firmware & Codegen" : 1.25
+    "Architecture & Specs" : 2.60
+    "Core RTL & Synthesis" : 3.35
+    "Verification & Testbenches" : 3.65
+    "FPGA Target & Gowin" : 1.95
+    "Firmware & Codegen" : 1.35
 ```
 
 ---

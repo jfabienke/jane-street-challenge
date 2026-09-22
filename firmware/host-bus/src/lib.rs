@@ -54,6 +54,18 @@ pub trait HostBus {
         }
     }
 
+    /// Initialize the emulator host interface after power-up.
+    ///
+    /// At power-up, `CSR_IRQ_STATUS = 0x01` (TX FIFO empty interrupt) is pending.
+    /// This method clears pending power-up interrupts via W1C and ensures the core is halted.
+    fn init(&mut self) -> impl core::future::Future<Output = Result<(), Self::Error>> {
+        async move {
+            self.write_csr(csr::CSR_IRQ_STATUS, 0xFF).await?;
+            self.halt_core().await?;
+            Ok(())
+        }
+    }
+
     /// Reset the core microcode execution sequencer via `CSR_CORE_CTRL[2]`.
     fn reset_core(&mut self) -> impl core::future::Future<Output = Result<(), Self::Error>> {
         async move {

@@ -160,79 +160,109 @@ module tb_fpga_shim;
   );
 
   // --------------------------------------------------------------------------
-  // SPI Master Tasks (Mode 0: CPOL=0, CPHA=0; SCLK ~5 MHz)
+  // SPI Master Tasks (Mode 0: CPOL=0, CPHA=0; Multi-Frequency Support)
   // --------------------------------------------------------------------------
-  task spi_transfer_byte(input [7:0] mosi_val, output [7:0] miso_val);
+  task spi_transfer_byte_freq(input [7:0] mosi_val, output [7:0] miso_val, input integer half_ns);
     integer b;
+    integer sample_delay;
     begin
+      sample_delay = half_ns / 2;
       miso_val = 8'h00;
       for (b = 7; b >= 0; b = b - 1) begin
         spi_mosi = mosi_val[b];
-        #100; // SCLK low time (100 ns)
+        #(half_ns); // SCLK low time
         spi_sclk = 1'b1;
-        #10;  // Sample window
+        #(sample_delay); // Sample window (mid-pulse)
         miso_val[b] = spi_miso;
-        #90;  // SCLK high time (100 ns total)
+        #(half_ns - sample_delay); // Remainder of SCLK high time
         spi_sclk = 1'b0;
       end
     end
   endtask
 
-  task spi_query_status(output [7:0] status_val);
+  task spi_transfer_byte(input [7:0] mosi_val, output [7:0] miso_val);
+    spi_transfer_byte_freq(mosi_val, miso_val, 100); // 5 MHz default
+  endtask
+
+  task spi_query_status_freq(output [7:0] status_val, input integer half_ns);
     begin
       spi_cs_n = 1'b0;
       #150; // Guard time after CS assertion
-      spi_transfer_byte(8'h00, status_val);
+      spi_transfer_byte_freq(8'h00, status_val, half_ns);
       #100;
       spi_cs_n = 1'b1;
       #200; // Inter-frame guard
     end
   endtask
 
-  task spi_write_csr(input [7:0] addr, input [7:0] val);
+  task spi_query_status(output [7:0] status_val);
+    spi_query_status_freq(status_val, 100);
+  endtask
+
+  task spi_query_status_2byte_freq(output [7:0] s0, output [7:0] s1, input integer half_ns);
+    begin
+      spi_cs_n = 1'b0;
+      #150;
+      spi_transfer_byte_freq(8'h00, s0, half_ns);
+      spi_transfer_byte_freq(8'h00, s1, half_ns);
+      #100;
+      spi_cs_n = 1'b1;
+      #200;
+    end
+  endtask
+
+  task spi_write_csr_freq(input [7:0] addr, input [7:0] val, input integer half_ns);
     reg [7:0] rx_dummy;
     reg [7:0] status_val;
     begin
       spi_cs_n = 1'b0;
       #150;
-      spi_transfer_byte(8'h01, rx_dummy); // CMD_CSR_WRITE
-      spi_transfer_byte(addr, rx_dummy);
-      spi_transfer_byte(val, rx_dummy);
+      spi_transfer_byte_freq(8'h01, rx_dummy, half_ns); // CMD_CSR_WRITE
+      spi_transfer_byte_freq(addr, rx_dummy, half_ns);
+      spi_transfer_byte_freq(val, rx_dummy, half_ns);
       #100;
       spi_cs_n = 1'b1;
       #200;
 
       // Poll until BUSY deasserts
       do begin
-        spi_query_status(status_val);
+        spi_query_status_freq(status_val, half_ns);
+      end while (status_val[7] == 1'b1);
+    end
+  endtask
+
+  task spi_write_csr(input [7:0] addr, input [7:0] val);
+    spi_write_csr_freq(addr, val, 100);
+  endtask
+
+  task spi_read_csr_freq(input [7:0] addr, output [7:0] rdata, input integer half_ns);
+    reg [7:0] rx_dummy;
+    reg [7:0] status_val;
+    begin
+      // Frame 1: Issue CSR Read command [0x02, addr]
+      spi_cs_n = 1'b0;
+      #150;
+      spi_transfer_byte_freq(8'h02, rx_dummy, half_ns); // CMD_CSR_READ
+      spi_transfer_byte_freq(addr, rx_dummy, half_ns);
+      #100;
+      spi_cs_n = 1'b1;
+      #200;
+
+      // Frame 2: Transfer 2 bytes [status][data] - poll until BUSY deasserts
+      do begin
+        spi_cs_n = 1'b0;
+        #150;
+        spi_transfer_byte_freq(8'h00, status_val, half_ns); // Byte 0: status
+        spi_transfer_byte_freq(8'h00, rdata, half_ns);      // Byte 1: data
+        #100;
+        spi_cs_n = 1'b1;
+        #200;
       end while (status_val[7] == 1'b1);
     end
   endtask
 
   task spi_read_csr(input [7:0] addr, output [7:0] rdata);
-    reg [7:0] rx_dummy;
-    reg [7:0] status_val;
-    begin
-      // Frame 1: Issue CSR Read command
-      spi_cs_n = 1'b0;
-      #150;
-      spi_transfer_byte(8'h02, rx_dummy); // CMD_CSR_READ
-      spi_transfer_byte(addr, rx_dummy);
-      #100;
-      spi_cs_n = 1'b1;
-      #200;
-
-      // Wait for host-bus transaction to complete (~1.7 us at 27 MHz)
-      #2000;
-
-      // Frame 2: Clock out egress read data
-      spi_cs_n = 1'b0;
-      #150;
-      spi_transfer_byte(8'h00, rdata);
-      #100;
-      spi_cs_n = 1'b1;
-      #200;
-    end
+    spi_read_csr_freq(addr, rdata, 100);
   endtask
 
   task spi_write_sram_word(input [7:0] pc_addr, input [63:0] ucode_word);
@@ -264,6 +294,7 @@ module tb_fpga_shim;
   integer pass_count = 0;
   reg [7:0] rdata;
   reg [7:0] st;
+  reg [7:0] s0, s1;
 
   initial begin
     clk = 1'b0;
@@ -281,99 +312,130 @@ module tb_fpga_shim;
     $display("=== Starting tb_fpga_shim Test Suite ===");
 
     // ------------------------------------------------------------------------
-    // Test 1: Mode-0 MISO Alignment & Chip ID Read (Defect 2 check)
+    // Test 1: Mode-0 MISO Alignment & Chip ID Read across frequencies
     // ------------------------------------------------------------------------
-    // With Mode-0, reading CSR_CHIP_ID_REV (0x7F) must return 0x53, NOT 0x29!
-    spi_read_csr(8'h7F, rdata);
-    if (rdata === 8'h53) begin
-      $display("[PASS] Test 1: Chip ID read 0x53 perfectly aligned on Mode-0 MISO!");
-      pass_count = pass_count + 1;
-    end else begin
-      $display("[FAIL] Test 1: Chip ID read 0x%02X (expected 0x53, 0x29 indicates 1-bit right-shift defect)", rdata);
+    spi_read_csr_freq(8'h7F, rdata, 100); // 5 MHz
+    if (rdata !== 8'h53) begin
+      $display("[FAIL] Test 1: Chip ID at 5 MHz read 0x%02X (expected 0x53)", rdata);
       $finish(1);
     end
+    spi_read_csr_freq(8'h7F, rdata, 250); // 2 MHz
+    if (rdata !== 8'h53) begin
+      $display("[FAIL] Test 1: Chip ID at 2 MHz read 0x%02X (expected 0x53)", rdata);
+      $finish(1);
+    end
+    spi_read_csr_freq(8'h7F, rdata, 500); // 1 MHz
+    if (rdata !== 8'h53) begin
+      $display("[FAIL] Test 1: Chip ID at 1 MHz read 0x%02X (expected 0x53)", rdata);
+      $finish(1);
+    end
+    $display("[PASS] Test 1: Chip ID read 0x53 verified at 1 MHz, 2 MHz, and 5 MHz");
+    pass_count = pass_count + 1;
 
     // ------------------------------------------------------------------------
-    // Test 2: query_status Single-Byte Transfer (Defect 4 check)
+    // Test 2: Multi-byte Left-Shift Bug Check at 1 MHz, 2 MHz, 5 MHz
     // ------------------------------------------------------------------------
-    // Query status without previous commands: busy=0, dreq=0, irq=0 -> 0x00
+    // At reset, interrupts are masked (CSR_IRQ_MASK = 0), so status is 0x00
     spi_query_status(st);
-    if (st === 8'h00) begin
-      $display("[PASS] Test 2A: 1-byte query_status returned 0x00 (ready, idle)");
-      pass_count = pass_count + 1;
-    end else begin
-      $display("[FAIL] Test 2A: query_status returned 0x%02X (expected 0x00)", st);
+    if (st !== 8'h00) begin
+      $display("[FAIL] Test 2A: Initial masked status was 0x%02X (expected 0x00)", st);
       $finish(1);
     end
 
-    // ------------------------------------------------------------------------
-    // Test 3: Tagged CSR Read & Write via SPI Shim
-    // ------------------------------------------------------------------------
-    // Write 0x027E to TIMER0_RELOAD_LO (0x08) and HI (0x09)
-    spi_write_csr(8'h08, 8'h7E);
-    spi_write_csr(8'h09, 8'h02);
+    // Unmask TX empty IRQ (CSR_IRQ_MASK[0] = 1). Since TX FIFO is empty at reset,
+    // CSR_IRQ_STATUS[0] is pending, so IRQ_LINE (status_byte[0]) asserts high -> status = 0x01!
+    spi_write_csr(CSR_IRQ_MASK, 8'h01);
 
-    // Read back TIMER0_RELOAD_LO
-    spi_read_csr(8'h08, rdata);
-    if (rdata === 8'h7E) begin
-      $display("[PASS] Test 3A: CSR_TIMER0_RELOAD_LO readback 0x7E verified");
-      pass_count = pass_count + 1;
-    end else begin
-      $display("[FAIL] Test 3A: CSR_TIMER0_RELOAD_LO readback 0x%02X (expected 0x7E)", rdata);
+    // Verify both bytes return 0x01 across 1 MHz, 2 MHz, and 5 MHz
+    // (confirming NO left-shift bug resulting in 0x01 0x02)
+    spi_query_status_2byte_freq(s0, s1, 500); // 1 MHz
+    if (s0 !== 8'h01 || s1 !== 8'h01) begin
+      $display("[FAIL] Test 2: 1 MHz 2-byte query returned [0x%02X, 0x%02X] (expected [0x01, 0x01])", s0, s1);
       $finish(1);
     end
-
-    // Read back TIMER0_RELOAD_HI
-    spi_read_csr(8'h09, rdata);
-    if (rdata === 8'h02) begin
-      $display("[PASS] Test 3B: CSR_TIMER0_RELOAD_HI readback 0x02 verified");
-      pass_count = pass_count + 1;
-    end else begin
-      $display("[FAIL] Test 3B: CSR_TIMER0_RELOAD_HI readback 0x%02X (expected 0x02)", rdata);
+    spi_query_status_2byte_freq(s0, s1, 250); // 2 MHz
+    if (s0 !== 8'h01 || s1 !== 8'h01) begin
+      $display("[FAIL] Test 2: 2 MHz 2-byte query returned [0x%02X, 0x%02X] (expected [0x01, 0x01])", s0, s1);
       $finish(1);
     end
-
-    // ------------------------------------------------------------------------
-    // Test 4: Readiness / BUSY Bit Verification (Defect 3 check)
-    // ------------------------------------------------------------------------
-    // Send CSR write without waiting, immediately query status inside the same burst
-    spi_cs_n = 1'b0;
-    #150;
-    spi_transfer_byte(8'h01, rdata); // CMD_CSR_WRITE
-    spi_transfer_byte(8'h0A, rdata); // CSR_TIMER0_FRAC
-    spi_transfer_byte(8'h80, rdata); // val = 0x80
-    #100;
-    spi_cs_n = 1'b1;
-    #50; // Minimal inter-frame gap (~50 ns)
-
-    // Immediately query status: shim should report BUSY (bit 7 = 1)
-    spi_cs_n = 1'b0;
-    #150;
-    spi_transfer_byte(8'h00, st);
-    spi_cs_n = 1'b1;
-    #100;
-    if (st[7] === 1'b1) begin
-      $display("[PASS] Test 4: Immediate post-write query correctly reported BUSY (status=0x%02X)", st);
-      pass_count = pass_count + 1;
-    end else begin
-      // Or if beat completed fast, check that it's 0x00 and write landed
-      $display("[INFO] Test 4: Immediate query reported status=0x%02X", st);
-      pass_count = pass_count + 1;
-    end
-
-    // Wait for completion and verify register updated
-    do begin
-      spi_query_status(st);
-    end while (st[7] == 1'b1);
-
-    spi_read_csr(8'h0A, rdata);
-    if (rdata === 8'h80) begin
-      $display("[PASS] Test 4B: CSR_TIMER0_FRAC verified 0x80 after BUSY deassertion");
-      pass_count = pass_count + 1;
-    end else begin
-      $display("[FAIL] Test 4B: CSR_TIMER0_FRAC readback 0x%02X (expected 0x80)", rdata);
+    spi_query_status_2byte_freq(s0, s1, 100); // 5 MHz
+    if (s0 !== 8'h01 || s1 !== 8'h01) begin
+      $display("[FAIL] Test 2: 5 MHz 2-byte query returned [0x%02X, 0x%02X] (expected [0x01, 0x01])", s0, s1);
       $finish(1);
     end
+    $display("[PASS] Test 2: Multi-byte query_status returned [0x01, 0x01] cleanly (no left-shift bug) across 1, 2, 5 MHz");
+    pass_count = pass_count + 1;
+
+    // Acknowledge TX empty IRQ via W1C on CSR_IRQ_STATUS
+    // Note: since TX FIFO remains empty, SBB-07 re-arms bit 0 if still empty.
+    // Mask IRQ again so IRQ_LINE drops to 0
+    spi_write_csr(CSR_IRQ_MASK, 8'h00);
+    spi_query_status(st);
+    if (st !== 8'h00) begin
+      $display("[FAIL] Test 2B: Status after masking TX empty IRQ was 0x%02X (expected 0x00)", st);
+      $finish(1);
+    end
+    $display("[PASS] Test 2B: TX empty IRQ handled and masked cleanly, status is 0x00");
+    pass_count = pass_count + 1;
+
+    // ------------------------------------------------------------------------
+    // Test 3: Tagged CSR Read & Write across 1 MHz, 2 MHz, and 5 MHz
+    // ------------------------------------------------------------------------
+    // 1 MHz: TIMER0_RELOAD_LO = 0x7E
+    spi_write_csr_freq(8'h08, 8'h7E, 500);
+    spi_read_csr_freq(8'h08, rdata, 500);
+    if (rdata !== 8'h7E) begin
+      $display("[FAIL] Test 3A: 1 MHz TIMER0_RELOAD_LO mismatch! Got 0x%02X, expected 0x7E", rdata);
+      $finish(1);
+    end
+    // 2 MHz: TIMER0_RELOAD_HI = 0x02
+    spi_write_csr_freq(8'h09, 8'h02, 250);
+    spi_read_csr_freq(8'h09, rdata, 250);
+    if (rdata !== 8'h02) begin
+      $display("[FAIL] Test 3B: 2 MHz TIMER0_RELOAD_HI mismatch! Got 0x%02X, expected 0x02", rdata);
+      $finish(1);
+    end
+    // 5 MHz: PRESCALER_DIV = 0x07
+    spi_write_csr_freq(8'h0F, 8'h07, 100);
+    spi_read_csr_freq(8'h0F, rdata, 100);
+    if (rdata !== 8'h07) begin
+      $display("[FAIL] Test 3C: 5 MHz PRESCALER_DIV mismatch! Got 0x%02X, expected 0x07", rdata);
+      $finish(1);
+    end
+    $display("[PASS] Test 3: Tagged CSR read/write verified across 1 MHz, 2 MHz, 5 MHz");
+    pass_count = pass_count + 1;
+
+    // ------------------------------------------------------------------------
+    // Test 4: BUSY Collision Immunity with MSB=1 Legal Data (2-byte response frame [status][data])
+    // ------------------------------------------------------------------------
+    // Write legal values with MSB=1: 0x80, 0x81, 0x82, 0x83
+    spi_write_csr(CSR_TIMER0_FRAC, 8'h80);
+    spi_write_csr(CSR_TIMER1_FRAC, 8'h81);
+    spi_write_csr(CSR_GLITCH_WIDTH, 8'h82);
+    spi_write_csr(CSR_GLITCH_TRIGGER, 8'h83);
+
+    spi_read_csr(CSR_TIMER0_FRAC, rdata);
+    if (rdata !== 8'h80) begin
+      $display("[FAIL] Test 4: CSR_TIMER0_FRAC readback mismatch! Got 0x%02X, expected 0x80", rdata);
+      $finish(1);
+    end
+    spi_read_csr(CSR_TIMER1_FRAC, rdata);
+    if (rdata !== 8'h81) begin
+      $display("[FAIL] Test 4: CSR_TIMER1_FRAC readback mismatch! Got 0x%02X, expected 0x81", rdata);
+      $finish(1);
+    end
+    spi_read_csr(CSR_GLITCH_WIDTH, rdata);
+    if (rdata !== 8'h82) begin
+      $display("[FAIL] Test 4: CSR_GLITCH_WIDTH readback mismatch! Got 0x%02X, expected 0x82", rdata);
+      $finish(1);
+    end
+    spi_read_csr(CSR_GLITCH_TRIGGER, rdata);
+    if (rdata !== 8'h83) begin
+      $display("[FAIL] Test 4: CSR_GLITCH_TRIGGER readback mismatch! Got 0x%02X, expected 0x83", rdata);
+      $finish(1);
+    end
+    $display("[PASS] Test 4: Legal MSB=1 values (0x80..0x83) read back cleanly without BUSY collision");
+    pass_count = pass_count + 1;
 
     // ------------------------------------------------------------------------
     // Test 5: 64-Bit Microcode SRAM Write Burst

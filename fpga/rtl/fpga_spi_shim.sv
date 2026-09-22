@@ -83,12 +83,14 @@ module fpga_spi_shim (
   // Parser -> Serializer handshake signals
   reg [7:0] csr_rdata_in;
   reg       csr_rdata_load;
-  reg       tx_reload_status;
 
   // --------------------------------------------------------------------------
   // 2. SPI Bit & Byte Deserializer / Serializer (Single Process, No Multi-Driver)
   // --------------------------------------------------------------------------
-  reg [2:0] bit_cnt;
+  reg [2:0] rx_bit_cnt;
+  reg [2:0] tx_bit_cnt;
+  reg [2:0] byte_idx;
+  reg       read_pending;
   reg [7:0] rx_shift;
   reg [7:0] rx_byte;
   reg       rx_byte_valid;
@@ -98,7 +100,10 @@ module fpga_spi_shim (
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      bit_cnt         <= 3'd0;
+      rx_bit_cnt      <= 3'd0;
+      tx_bit_cnt      <= 3'd0;
+      byte_idx        <= 3'd0;
+      read_pending    <= 1'b0;
       rx_shift        <= 8'h00;
       rx_byte         <= 8'h00;
       rx_byte_valid   <= 1'b0;
@@ -114,38 +119,51 @@ module fpga_spi_shim (
         csr_rdata_valid <= 1'b1;
       end
 
+      // Invalidate pending read if a new write or new read request begins
+      if (rx_byte_valid && state == ST_SPI_IDLE && rx_byte[3:0] != 4'h0) begin
+        csr_rdata_valid <= 1'b0;
+        read_pending    <= 1'b0;
+      end
+
       if (!cs_active) begin
-        bit_cnt <= 3'd0;
-        // Preload tx_shift while idle (prior to CS assertion):
-        // If a read result is pending, preload read data; otherwise preload status_byte.
-        if (csr_rdata_valid) begin
-          tx_shift <= csr_rdata_reg;
-        end else begin
-          tx_shift <= status_byte;
-        end
+        rx_bit_cnt   <= 3'd0;
+        tx_bit_cnt   <= 3'd0;
+        byte_idx     <= 3'd0;
+        read_pending <= (csr_rdata_valid && !busy);
+        // Byte 0 is always status_byte
+        tx_shift     <= status_byte;
       end else begin
         // MOSI Sample on rising edge (SPI Mode 0)
         if (sclk_rise) begin
           rx_shift <= {rx_shift[6:0], mosi_sync[1]};
-          if (bit_cnt == 3'd7) begin
+          if (rx_bit_cnt == 3'd7) begin
             rx_byte       <= {rx_shift[6:0], mosi_sync[1]};
             rx_byte_valid <= 1'b1;
-            bit_cnt       <= 3'd0;
-            // Clear pending read flag after full byte is shifted
-            if (csr_rdata_valid) begin
-              csr_rdata_valid <= 1'b0;
-            end
+            rx_bit_cnt   <= 3'd0;
           end else begin
-            bit_cnt <= bit_cnt + 3'd1;
+            rx_bit_cnt   <= rx_bit_cnt + 3'd1;
           end
         end
 
         // MISO Shift on falling edge (SPI Mode 0)
+        // tx_shift is shifted or reloaded ONLY on sclk_fall at byte boundaries
         if (sclk_fall) begin
-          tx_shift <= {tx_shift[6:0], 1'b0};
-        end else if (tx_reload_status) begin
-          // Reload status byte for subsequent bytes in the same CS frame
-          tx_shift <= status_byte;
+          if (tx_bit_cnt == 3'd7) begin
+            tx_bit_cnt <= 3'd0;
+            byte_idx   <= byte_idx + 3'd1;
+            // Byte boundary transition:
+            // For Byte 1 (byte_idx == 0): if read data was pending and ready, load data; else status
+            if (byte_idx == 3'd0 && read_pending) begin
+              tx_shift        <= csr_rdata_reg;
+              csr_rdata_valid <= 1'b0;
+              read_pending    <= 1'b0;
+            end else begin
+              tx_shift        <= status_byte;
+            end
+          end else begin
+            tx_shift   <= {tx_shift[6:0], 1'b0};
+            tx_bit_cnt <= tx_bit_cnt + 3'd1;
+          end
         end
       end
     end
@@ -247,11 +265,9 @@ module fpga_spi_shim (
       beat_payload     <= 6'd0;
       csr_rdata_in     <= 8'h00;
       csr_rdata_load   <= 1'b0;
-      tx_reload_status <= 1'b0;
     end else begin
       beat_start       <= 1'b0;
       csr_rdata_load   <= 1'b0;
-      tx_reload_status <= 1'b0;
 
       // Abort idle/address gathering if CS drops, but allow active execution to finish
       if (!cs_active && state != ST_CSR_W_EXEC && state != ST_CSR_R_EXEC && state != ST_SRAM_EXEC) begin
@@ -263,9 +279,7 @@ module fpga_spi_shim (
             if (rx_byte_valid) begin
               cmd_reg <= rx_byte;
               case (rx_byte[3:0])
-                4'h0: begin // Status Query (returns BUSY, DREQ and IRQ)
-                  tx_reload_status <= 1'b1;
-                end
+                4'h0: ; // Status Query / 2-byte Read Data Response Frame
                 4'h1: state <= ST_CSR_W_ADDR;
                 4'h2: state <= ST_CSR_R_ADDR;
                 4'h3: state <= ST_SRAM_PC;

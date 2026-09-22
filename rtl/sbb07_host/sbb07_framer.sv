@@ -325,6 +325,12 @@ module sbb07_framer (
               if (cmd_type == CMD_CSR && beat_cnt == 4'd1) begin
                 target_addr <= target_addr + 8'd1;
               end
+              // On 16th beat (beat_cnt == 15) of SRAM read, pre-increment target_addr and pulse boot_read_next
+              // so synchronous SRAM macro addresses and reads word N+1 before strobe_fall
+              if (cmd_type == CMD_SRAM && beat_cnt == 4'd15) begin
+                target_addr    <= target_addr + 8'd1;
+                boot_read_next <= 1'b1;
+              end
             end
           end
 
@@ -369,10 +375,8 @@ module sbb07_framer (
 
               CMD_SRAM: begin
                 if (beat_cnt == 4'd15) begin
-                  beat_cnt       <= 4'd0;
-                  target_addr    <= target_addr + 8'd1;
-                  boot_read_next <= 1'b1; // Auto-increment SRAM macro address for next word
-                  uo_data_out    <= calc_egress_nibble(CMD_SRAM, 4'd0, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
+                  beat_cnt    <= 4'd0;
+                  uo_data_out <= calc_egress_nibble(CMD_SRAM, 4'd0, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
                 end else begin
                   beat_cnt    <= beat_cnt + 4'd1;
                   uo_data_out <= calc_egress_nibble(CMD_SRAM, beat_cnt + 4'd1, csr_read_snapshot, rx_fifo_rdata, sram_read_word);

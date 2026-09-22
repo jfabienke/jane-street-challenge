@@ -222,6 +222,7 @@ module tb_sbb07_bus;
   // Helper variables
   logic [7:0] tb_rd_val;
   logic [5:0] tb_dummy;
+  logic [63:0] rd_word0, rd_word1;
   integer i;
 
   initial begin
@@ -263,53 +264,53 @@ module tb_sbb07_bus;
     repeat (5) @(posedge clk);
 
     // ========================================================================
-    // Test 1: Beat Sweeps (4-, 6-, 8-cycle beats obeying Pad Timing Contract)
+    // Test 1: Beat Sweeps (>= 6 clock cycles/beat obeying Pad Timing Contract)
     // ========================================================================
-    $display("[Test 1] Beat Timing Sweeps (4, 6, and 8 clock cycles/beat)...");
+    $display("[Test 1] Beat Timing Sweeps (6, 8, and 10 clock cycles/beat, contract >= 6 cycles)...");
 
-    // 4-cycle beats (2 cycles high, 2 cycles low)
-    host_write_csr_paced(CSR_TIMER0_RELOAD_LO, 8'h34, 2, 2);
-    host_write_csr_paced(CSR_TIMER0_RELOAD_HI, 8'h12, 2, 2);
-    host_read_csr_paced(CSR_TIMER0_RELOAD_LO, tb_rd_val, 2, 2);
+    // 6-cycle beats (3 cycles high, 3 cycles low: minimum legal beat length)
+    host_write_csr_paced(CSR_TIMER0_RELOAD_LO, 8'h34, 3, 3);
+    host_write_csr_paced(CSR_TIMER0_RELOAD_HI, 8'h12, 3, 3);
+    host_read_csr_paced(CSR_TIMER0_RELOAD_LO, tb_rd_val, 3, 3);
     if (tb_rd_val !== 8'h34) begin
-      $display("FAIL tb_sbb07_bus: 4-cycle beat TIMER0_LO mismatch! Got 0x%02h, expected 0x34", tb_rd_val);
+      $display("FAIL tb_sbb07_bus: 6-cycle beat TIMER0_LO mismatch! Got 0x%02h, expected 0x34", tb_rd_val);
       $finish;
     end
-    host_read_csr_paced(CSR_TIMER0_RELOAD_HI, tb_rd_val, 2, 2);
+    host_read_csr_paced(CSR_TIMER0_RELOAD_HI, tb_rd_val, 3, 3);
     if (tb_rd_val !== 8'h12) begin
-      $display("FAIL tb_sbb07_bus: 4-cycle beat TIMER0_HI mismatch! Got 0x%02h, expected 0x12", tb_rd_val);
+      $display("FAIL tb_sbb07_bus: 6-cycle beat TIMER0_HI mismatch! Got 0x%02h, expected 0x12", tb_rd_val);
       $finish;
     end
-    $display("  -> 4-cycle beats (2/2) verified OK");
-
-    // 6-cycle beats (3 cycles high, 3 cycles low)
-    host_write_csr_paced(CSR_TIMER1_RELOAD_LO, 8'h78, 3, 3);
-    host_write_csr_paced(CSR_TIMER1_RELOAD_HI, 8'h56, 3, 3);
-    host_read_csr_paced(CSR_TIMER1_RELOAD_LO, tb_rd_val, 3, 3);
-    if (tb_rd_val !== 8'h78) begin
-      $display("FAIL tb_sbb07_bus: 6-cycle beat TIMER1_LO mismatch! Got 0x%02h, expected 0x78", tb_rd_val);
-      $finish;
-    end
-    host_read_csr_paced(CSR_TIMER1_RELOAD_HI, tb_rd_val, 3, 3);
-    if (tb_rd_val !== 8'h56) begin
-      $display("FAIL tb_sbb07_bus: 6-cycle beat TIMER1_HI mismatch! Got 0x%02h, expected 0x56", tb_rd_val);
-      $finish;
-    end
-    $display("  -> 6-cycle beats (3/3) verified OK");
+    $display("  -> 6-cycle beats (3/3) minimum legal beat verified OK");
 
     // 8-cycle beats (4 cycles high, 4 cycles low, default RP2040 divider)
-    host_write_csr_paced(CSR_PRESCALER_DIV, 8'h07, 4, 4);
-    host_read_csr_paced(CSR_PRESCALER_DIV, tb_rd_val, 4, 4);
+    host_write_csr_paced(CSR_TIMER1_RELOAD_LO, 8'h78, 4, 4);
+    host_write_csr_paced(CSR_TIMER1_RELOAD_HI, 8'h56, 4, 4);
+    host_read_csr_paced(CSR_TIMER1_RELOAD_LO, tb_rd_val, 4, 4);
+    if (tb_rd_val !== 8'h78) begin
+      $display("FAIL tb_sbb07_bus: 8-cycle beat TIMER1_LO mismatch! Got 0x%02h, expected 0x78", tb_rd_val);
+      $finish;
+    end
+    host_read_csr_paced(CSR_TIMER1_RELOAD_HI, tb_rd_val, 4, 4);
+    if (tb_rd_val !== 8'h56) begin
+      $display("FAIL tb_sbb07_bus: 8-cycle beat TIMER1_HI mismatch! Got 0x%02h, expected 0x56", tb_rd_val);
+      $finish;
+    end
+    $display("  -> 8-cycle beats (4/4) recommended default divider verified OK");
+
+    // 10-cycle beats (5 cycles high, 5 cycles low)
+    host_write_csr_paced(CSR_PRESCALER_DIV, 8'h07, 5, 5);
+    host_read_csr_paced(CSR_PRESCALER_DIV, tb_rd_val, 5, 5);
     if (tb_rd_val !== 8'h07) begin
-      $display("FAIL tb_sbb07_bus: 8-cycle beat PRESCALER_DIV mismatch! Got 0x%02h, expected 0x07", tb_rd_val);
+      $display("FAIL tb_sbb07_bus: 10-cycle beat PRESCALER_DIV mismatch! Got 0x%02h, expected 0x07", tb_rd_val);
       $finish;
     end
-    host_read_csr_paced(CSR_CHIP_ID_REV, tb_rd_val, 4, 4);
+    host_read_csr_paced(CSR_CHIP_ID_REV, tb_rd_val, 5, 5);
     if (tb_rd_val !== 8'h53) begin
-      $display("FAIL tb_sbb07_bus: 8-cycle beat CHIP_ID mismatch! Got 0x%02h, expected 0x53", tb_rd_val);
+      $display("FAIL tb_sbb07_bus: 10-cycle beat CHIP_ID mismatch! Got 0x%02h, expected 0x53", tb_rd_val);
       $finish;
     end
-    $display("  -> 8-cycle beats (4/4) verified OK");
+    $display("  -> 10-cycle beats (5/5) verified OK");
 
     // ========================================================================
     // Test 2: Registered Pad Outputs & Microcode IRQ/DREQ Sticky Flags
@@ -592,14 +593,27 @@ module tb_sbb07_bus;
     // Read 16 beats of Word 0
     for (i = 0; i < 16; i = i + 1) begin
       host_beat_paced(1'b0, 6'h00, tb_dummy, 4, 4);
+      rd_word0[i*4 +: 4] = tb_dummy[3:0];
     end
 
     // Continue reading 16 beats for Word 1 without sending a new command
     for (i = 0; i < 16; i = i + 1) begin
       host_beat_paced(1'b0, 6'h00, tb_dummy, 4, 4);
+      rd_word1[i*4 +: 4] = tb_dummy[3:0];
     end
 
     repeat (2) @(posedge clk);
+
+    // Verify word 0 and word 1 data match SRAM contents
+    if (rd_word0 !== 64'h0123456789ABCDEF) begin
+      $display("FAIL tb_sbb07_bus: Word 0 readback mismatch! Got 0x%016h, expected 0x0123456789ABCDEF", rd_word0);
+      $finish;
+    end
+    if (rd_word1 !== 64'hFEDCBA9876543210) begin
+      $display("FAIL tb_sbb07_bus: Word 1 readback mismatch! Got 0x%016h, expected 0xFEDCBA9876543210 (nibble 0 got 0x%01h)",
+               rd_word1, rd_word1[3:0]);
+      $finish;
+    end
 
     // Verify bootloader PC auto-incremented to 0x22!
     if (dut.u_sram_boot.current_pc !== 8'h22) begin
@@ -607,7 +621,7 @@ module tb_sbb07_bus;
                dut.u_sram_boot.current_pc);
       $finish;
     end
-    $display("  -> Multi-word SRAM read auto-increment verified OK");
+    $display("  -> Multi-word SRAM read auto-increment and data verification verified OK");
 
     // ========================================================================
     // Test 6: Tag Error Rejection & Command Resynchronization

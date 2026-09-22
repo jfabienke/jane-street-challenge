@@ -75,19 +75,19 @@ When `HOST_CMD_DATA_N = 1`, the first byte transferred defines the operation:
 ### 2.3 Host Read Path & Registered Egress
 1. **Initiating a Read:** Host asserts `HOST_CMD_DATA_N = 1` with `RNW = 1` and provides the 2 tagged address beats.
 2. **Cycle-Exact Read Timing Contract:**
-   - Egress data on `uo_out[5:0]` is registered: **nibble $k$ is valid from 3 core clock cycles after the ASIC observes the falling edge of strobe beat $k-1$ until 3 core clock cycles after the falling edge of strobe beat $k$**.
-   - **Host/PIO Sampling Rule:** The host PIO state machine must sample `uo_out[5:0]` **immediately before de-asserting strobe beat $k$** (or precisely at the strobe fall edge), which is valid for all beat lengths $\ge 4$ cycles.
+   - Egress data on `uo_out[5:0]` is registered: **nibble $k$ is valid from 4 core clock cycles after the falling edge of strobe beat $k-1$ ($\text{fall}(k-1) + 4$) until 4 core clock cycles after the falling edge of strobe beat $k$ ($\text{fall}(k) + 4$)**.
+   - **Host/PIO Sampling Rule:** The host PIO state machine must sample `uo_out[5:0]` **immediately before de-asserting strobe beat $k$** (or at the falling edge of strobe beat $k$).
    - **Setup & Hold Margins:**
-     $$\text{Hold Margin} \approx 3\text{ core cycles} - T_{\text{insertion}} - T_{\text{pad\_delay}}$$
-     $$\text{Setup Margin} \approx T_{\text{beat}} - 3\text{ core cycles}$$
-     At 4-cycle beats (2 cycles high, 2 cycles low), the setup margin is $\approx 1$ core clock cycle. At 8-cycle beats (4 high, 4 low), the setup margin is 5 core clock cycles.
-   - **Recommended Default:** The companion MCU PIO state machine defaults to an **8-cycle beat divider** (4 cycles high, 4 cycles low = 6.25 MHz bus clock at 50 MHz core, 3.375 MHz at 27 MHz), treating 4-cycle beats as an aggressive high-speed mode.
+     $$\text{Hold Margin} \approx 4\text{ core cycles} - T_{\text{insertion}} - T_{\text{pad\_delay}}$$
+     $$\text{Setup Margin} \approx T_{\text{beat}} - 4\text{ core cycles}$$
+     At 4-cycle beats ($T_{\text{beat}} = 4$), the setup margin is $\approx 0$ cycles (egress updates coincident with de-assertion, risking stale nibble $k-1$ sampling). Therefore, the **minimum permissible beat length is 6 core clock cycles** (3 cycles high, 3 cycles low, yielding $\approx 2$ core cycles of setup margin).
+   - **Recommended Default:** The companion MCU PIO state machine defaults to an **8-cycle beat divider** (4 cycles high, 4 cycles low = 6.25 MHz bus clock at 50 MHz core, 3.375 MHz at 27 MHz), providing 4 core clock cycles of setup margin.
 3. **Atomic Status Snapshots:** During CSR read address phase (`ST_ADDR_HI`), an 8-bit snapshot register (`csr_read_snapshot`) captures the target CSR value atomically. Both low and high read nibbles are served from this snapshot, eliminating status tearing across nibble beats on dynamic registers (`CSR_CORE_STATUS`, `CSR_DMA_STATUS`).
 4. **Automatic FIFO Advancement:** When streaming 32-bit words from the RX FIFO (8 nibble beats total), the RX FIFO read pointer advances automatically upon completion of the 8th beat (high nibble of byte 3).
-5. **Multi-Word SRAM Readback Auto-Increment:** During `CMD_SRAM` readback bursts, on the 16th read beat (`beat_cnt == 15` on strobe fall), the SRAM readback address auto-increments, allowing consecutive 64-bit microcode words to be streamed and verified across continuous 16-beat intervals.
+5. **Multi-Word SRAM Readback Auto-Increment:** During `CMD_SRAM` readback bursts, on the 16th read beat (`beat_cnt == 15` on strobe rise), the SRAM readback address pre-increments (`boot_read_next = 1`), pre-fetching microcode word $N+1$ from the synchronous SRAM macro so that its low nibble is settled and captured onto `uo_out[5:0]` on the falling edge of beat 15, streaming consecutive 64-bit microcode words without stale first nibbles.
 
 ### 2.4 Payload/Strobe Skew Protection
-To protect against pad-to-pad skew between `ui_in[7]` (`HOST_STROBE`) and `ui_in[5:0]` (`HOST_PAYLOAD` / `HOST_CMD_DATA_N`), the framer samples payload inputs **1 core clock cycle after the detected rising edge of strobe** (`strobe_rise_d`). With beats $\ge 4$ cycles, inputs are guaranteed stable across the sampling instant.
+To protect against pad-to-pad skew between `ui_in[7]` (`HOST_STROBE`) and `ui_in[5:0]` (`HOST_PAYLOAD` / `HOST_CMD_DATA_N`), the framer samples payload inputs **1 core clock cycle after the detected rising edge of strobe** (`strobe_rise_d`). With beats $\ge 6$ cycles, inputs and registered outputs strictly fulfill all setup and hold requirements.
 
 ### 2.5 DMA Flow Control & `HOST_DREQ` Semantics
 `uo_out[6]` is a **dedicated registered flow-control line (`HOST_DREQ`)** sampled by the companion MCU PIO state machine. Its semantics are governed strictly by `CSR_DMA_CTRL` (`0x02`):

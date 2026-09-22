@@ -60,11 +60,17 @@ impl<T: SpiTransport> HostBus for SpiHostBus<T> {
             let req = [cmd::CSR_READ, addr];
             self.transport.write(&req).await?;
 
-            // Frame 2: Clock out 1 dummy byte to receive egress data from FPGA.
-            // Host-bus beat sequencer requires ~1.7 us (45 cycles at 27 MHz).
-            let mut rx = [0u8; 1];
-            self.transport.transfer(&mut rx, &[0x00]).await?;
-            Ok(rx[0])
+            // Frame 2: Transfer 2 bytes [0x00, 0x00] to receive [status, data].
+            // Poll until BUSY deasserts in status byte (bit 7 == 0).
+            loop {
+                let mut rx = [0u8; 2];
+                self.transport.transfer(&mut rx, &[0x00, 0x00]).await?;
+                let status_byte = rx[0];
+                let data = rx[1];
+                if (status_byte & 0x80) == 0 {
+                    return Ok(data);
+                }
+            }
         }
     }
 
@@ -150,13 +156,13 @@ mod tests {
             assert_eq!(bus.transport_mut().written[1], vec![cmd::CSR_WRITE, 0x10, 0xA5]);
 
             // Test CSR Read
-            // Write [cmd::CSR_READ, 0x20] consumes 2 dummy bytes, then clock out [0x00] receives 0x7E
+            // Write [cmd::CSR_READ, 0x20] consumes 2 dummy bytes, then clock out [0x00, 0x00] receives [status=0x00, data=0x7E]
             bus.transport_mut().rx_queue.push(vec![0x00, 0x00]);
-            bus.transport_mut().rx_queue.push(vec![0x7E]);
+            bus.transport_mut().rx_queue.push(vec![0x00, 0x7E]);
             let val = bus.read_csr(0x20).await.unwrap();
             assert_eq!(val, 0x7E);
             assert_eq!(bus.transport_mut().written[2], vec![cmd::CSR_READ, 0x20]);
-            assert_eq!(bus.transport_mut().written[3], vec![0x00]);
+            assert_eq!(bus.transport_mut().written[3], vec![0x00, 0x00]);
 
             // Test Microcode Word Write
             let word = 0x0123_4567_89AB_CDEF_u64;
