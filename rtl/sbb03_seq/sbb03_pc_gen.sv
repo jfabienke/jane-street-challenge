@@ -17,6 +17,7 @@ module sbb03_pc_gen (
 
     // Core Control
     input  wire        core_run,         // 1 = Active execution, 0 = Halted
+    input  wire        single_step,      // 1 = Single instruction step request
     input  wire        stall,            // 1 = Sequencer stalled (PACE_WAIT or single-step hold)
 
     // Branch Control & Decoded Fields from currently executing instruction
@@ -40,20 +41,29 @@ module sbb03_pc_gen (
     output reg         trap_flush        // 1-cycle strobe: discard the already-fetched word after a HW trap
 );
 
+  // Run-edge bubble generator: detects 0 -> 1 transition of core_run
+  reg core_run_d;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) core_run_d <= 1'b0;
+    else        core_run_d <= core_run;
+  end
+  wire run_rising = core_run && !core_run_d;
+
   // Sign-extend 6-bit relative offset to 8 bits
   wire signed [7:0] rel_offset = {{2{branch_target[5]}}, branch_target};
 
   // Branch evaluation:
-  // Loop branch has strict execution priority over NEXT_ADDR_SEL
+  // Loop branch has strict execution priority over NEXT_ADDR_SEL.
+  // Suppressed during run-edge bubble cycle.
   wire is_loop_branch   = loop_branch_req;
   wire is_ucode_branch  = (next_addr_sel != NEXT_PC_PLUS_1) && cond_met;
-  wire branch_evaluated = is_loop_branch || is_ucode_branch;
+  wire branch_evaluated = !run_rising && (is_loop_branch || is_ucode_branch);
 
   // Illegal branch in delay slot detection
   wire illegal_delay_slot_branch = branch_taken_prev && branch_evaluated;
 
   // Software-visible traps keep branch (delay-slot) semantics
-  wire sw_trap = illegal_delay_slot_branch || (next_addr_sel == NEXT_TRAP_VEC && cond_met);
+  wire sw_trap = !run_rising && (illegal_delay_slot_branch || (next_addr_sel == NEXT_TRAP_VEC && cond_met));
 
   // Hardware exception: edge-triggered on the (latched) request, masked while
   // a previous trap is unacknowledged. Taken even while the sequencer is stalled.
@@ -86,7 +96,7 @@ module sbb03_pc_gen (
   // --------------------------------------------------------------------------
   // Sequential PC Update & Delay-Slot Safety Tracking
   // --------------------------------------------------------------------------
-  always @(posedge clk) begin
+  always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       pc                 <= 8'd0;
       exec_pc            <= 8'd0;
@@ -95,14 +105,13 @@ module sbb03_pc_gen (
       trap_triggered     <= 1'b0;
       trap_flush         <= 1'b0;
       ext_trap_d         <= 1'b0;
-    end else if (!core_run) begin
-      pc                 <= 8'd0;
-      exec_pc            <= 8'd0;
-      branch_taken_prev  <= 1'b0;
-      illegal_insn_trap  <= 1'b0;
+    end else if (!core_run && !single_step) begin
+      // HALTED / PAUSED: hold execution address and delay slot tracking.
+      // Set pc <= exec_pc so the synchronous SRAM output holds the next instruction ready.
+      pc                 <= exec_pc;
+      ext_trap_d         <= external_trap_req;
       trap_triggered     <= 1'b0;
       trap_flush         <= 1'b0;
-      ext_trap_d         <= external_trap_req;
     end else begin
       ext_trap_d     <= external_trap_req;
       trap_triggered <= 1'b0;
@@ -119,6 +128,25 @@ module sbb03_pc_gen (
         trap_flush        <= 1'b1;
       end else if (stall) begin
         // PACE_WAIT: hold fetch and execution addresses
+      end else if (run_rising) begin
+        // Run-edge bubble: prime pipeline by advancing fetch address (pc) by 1
+        // while holding exec_pc at the starting instruction address.
+        exec_pc           <= pc;
+        pc                <= pc + 8'd1;
+        branch_taken_prev <= 1'b0;
+        illegal_insn_trap <= 1'b0;
+      end else if (single_step) begin
+        // Single instruction step while halted: execute current word and advance
+        exec_pc           <= (branch_evaluated || trigger_trap) ? computed_target : (exec_pc + 8'd1);
+        pc                <= (branch_evaluated || trigger_trap) ? computed_target : (exec_pc + 8'd1);
+        if (trigger_trap) begin
+          illegal_insn_trap <= illegal_delay_slot_branch;
+          trap_triggered    <= 1'b1;
+          branch_taken_prev <= 1'b0;
+        end else begin
+          illegal_insn_trap <= 1'b0;
+          branch_taken_prev <= branch_evaluated;
+        end
       end else begin
         exec_pc <= pc;
         pc      <= next_fetch_pc;

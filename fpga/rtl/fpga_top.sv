@@ -93,12 +93,26 @@ module fpga_top (
   wire        tx_frame_busy;
   wire        tx_frame_done;
 
+  wire [7:0]  core_uio_in;
+  wire [7:0]  core_uio_out;
+  wire [7:0]  core_uio_oe;
+
+  genvar gi;
+  generate
+    for (gi = 0; gi < 8; gi = gi + 1) begin : gen_uio_pads
+      assign ext_uio[gi]     = core_uio_oe[gi] ? core_uio_out[gi] : 1'bz;
+      assign core_uio_in[gi] = ext_uio[gi];
+    end
+  endgenerate
+
   proto_core u_core (
       .clk           (clk),
       .rst_n         (rst_n),
       .ui_in         (ui_in),
       .uo_out        (uo_out),
-      .ext_uio       (ext_uio),
+      .uio_in        (core_uio_in),
+      .uio_out       (core_uio_out),
+      .uio_oe        (core_uio_oe),
       .mem_en        (mem_en),
       .mem_we        (mem_we),
       .mem_addr      (mem_addr),

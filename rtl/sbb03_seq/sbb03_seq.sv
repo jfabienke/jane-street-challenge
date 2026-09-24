@@ -107,8 +107,16 @@ module sbb03_seq (
   wire active_timer_zero = timer_sel ? timer1_zero : timer0_zero;
   wire stall_req         = pace_wait && !active_timer_zero && !trap_flush;
 
-  // Active microcode output: masked to 64'h0 (NOP) when halted, stalled or flushed
-  assign active_ucode = (core_run && !stall_req && !trap_flush) ? current_instr : 64'h0;
+  // Run-edge bubble generator: detects 0 -> 1 transition of core_run
+  reg core_run_d;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) core_run_d <= 1'b0;
+    else        core_run_d <= core_run;
+  end
+  wire run_rising = core_run && !core_run_d;
+
+  // Active microcode output: masked to 64'h0 (NOP) when halted, during run-edge bubble, stalled or flushed
+  assign active_ucode = ((core_run || single_step) && !run_rising && !stall_req && !trap_flush) ? current_instr : 64'h0;
 
   assign halted = !core_run;
 
@@ -145,6 +153,7 @@ module sbb03_seq (
       .clk              (clk),
       .rst_n            (rst_n),
       .core_run         (core_run),
+      .single_step      (single_step),
       .loop_ctrl        (loop_ctrl),
       .imm_val          (is_loop_imm ? imm_val : 8'd0),
       .loop_cnt         (loop_cnt),
@@ -161,6 +170,7 @@ module sbb03_seq (
       .clk              (clk),
       .rst_n            (rst_n),
       .core_run         (core_run),
+      .single_step      (single_step),
       .stall            (stall_req),
       .next_addr_sel    (next_addr_sel),
       .cond_met         (cond_met),
@@ -181,16 +191,14 @@ module sbb03_seq (
   // --------------------------------------------------------------------------
   // Stall Hold Register, Trapped Flag & Step Status
   // --------------------------------------------------------------------------
-  always @(posedge clk) begin
+  always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       hold_reg   <= 64'd0;
       hold_valid <= 1'b0;
       trapped    <= 1'b0;
       step_done  <= 1'b0;
-    end else if (!core_run) begin
-      hold_reg   <= 64'd0;
-      hold_valid <= 1'b0;
-      trapped    <= 1'b0;
+    end else if (!core_run && !single_step) begin
+      // HALTED / PAUSED: hold stall register and trapped status
       step_done  <= 1'b0;
     end else begin
       step_done <= single_step;

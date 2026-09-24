@@ -20,8 +20,10 @@ module proto_core (
     input  wire [7:0]  ui_in,
     output wire [7:0]  uo_out,
 
-    // External Protocol Channels
-    inout  wire [7:0]  ext_uio,
+    // External Protocol Channels (standard unidirectional ports)
+    input  wire [7:0]  uio_in,
+    output wire [7:0]  uio_out,
+    output wire [7:0]  uio_oe,
 
     // SRAM Memory Macro Interface (256x64)
     output wire        mem_en,
@@ -60,10 +62,16 @@ module proto_core (
   // --------------------------------------------------------------------------
   // 2. 1-Word TX Holding Register (Bridge before full SBB-06 instantiation)
   // --------------------------------------------------------------------------
+  wire [63:0] active_ucode;
+
   reg  [31:0] tx_holding_reg;
   reg         tx_holding_valid;
   wire        tx_fifo_push;
   wire [31:0] tx_fifo_wdata;
+
+  // Clear holding valid when serializer loads the word (SHIFT_LOAD)
+  // or when microcode explicitly pops the TX FIFO (TX_FIFO_POP)
+  wire tx_taken = active_ucode[SHIFT_LOAD_BIT] || active_ucode[TX_FIFO_POP_BIT];
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -73,7 +81,7 @@ module proto_core (
       if (tx_fifo_push) begin
         tx_holding_reg   <= tx_fifo_wdata;
         tx_holding_valid <= 1'b1;
-      end else if (tx_frame_done) begin
+      end else if (tx_taken) begin
         tx_holding_valid <= 1'b0;
       end
     end
@@ -88,7 +96,6 @@ module proto_core (
   // 3. Inter-Module Routing Signals
   // --------------------------------------------------------------------------
   // SBB-03 Sequencer Signals
-  wire [63:0] active_ucode;
   wire [7:0]  imm_val;
   wire [1:0]  imm_dest;
   wire [2:0]  next_addr_sel;
@@ -261,7 +268,7 @@ module proto_core (
       .single_step       (core_step),
       .instr_word        (core_ucode),
       .trap_ack          (trap_ack),
-      .sync_uio_in       (ext_uio),
+      .sync_uio_in       (uio_in),
       .csr_cond_pin_sel  (csr_cond_pin_sel),
       .timer0_zero       (timer0_zero),
       .timer1_zero       (timer1_zero),
@@ -317,7 +324,7 @@ module proto_core (
       .csr_glitch_trigger   (csr_glitch_trigger),
       .csr_timestamp_cfg    (csr_timestamp_cfg),
       .csr_cond_pin_sel     (csr_cond_pin_sel),
-      .sync_uio_in          (ext_uio),
+      .sync_uio_in          (uio_in),
       .timer1_arm_half_bit  (timer1_arm_half_bit),
       .timer1_arm_full_bit  (timer1_arm_full_bit),
       .timer1_abort_halt    (timer1_abort_halt),
@@ -353,7 +360,7 @@ module proto_core (
       .rx_fifo_push_ucode  (active_ucode[RX_FIFO_PUSH_BIT]),
       .timer0_strobe       (timer0_zero),
       .timer1_strobe       (timer1_zero),
-      .sync_uio_in         (ext_uio),
+      .sync_uio_in         (uio_in),
       .timer1_arm_half_bit (timer1_arm_half_bit),
       .timer1_arm_full_bit (timer1_arm_full_bit),
       .timer1_abort_halt   (timer1_abort_halt),
@@ -396,8 +403,8 @@ module proto_core (
   );
 
   // Default wiring: Channel 0 drives TX serial out
-  assign ext_uio[0]   = tx_serial_out;
-  assign ext_uio[7:1] = 7'bzzzzzzz;
+  assign uio_out = {7'b0000000, tx_serial_out};
+  assign uio_oe  = 8'b0000_0001; // Channel 0 output enabled; Channels 1-7 inputs
 
 endmodule
 `default_nettype wire

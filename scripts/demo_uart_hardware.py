@@ -93,6 +93,16 @@ class EmulatorDriver:
                 return st
         raise TimeoutError("Timeout waiting for FPGA shim ready")
 
+    def wait_dreq(self, max_polls=2000):
+        """Paces TX streaming via hardware flow control (HOST_DREQ, bit 1 of status byte)."""
+        for _ in range(max_polls):
+            st = self.query_status()
+            # Bit 7 = BUSY (0 = ready), Bit 1 = HOST_DREQ (1 = holding reg ready for next word)
+            if (st & 0x80) == 0 and (st & 0x02) != 0:
+                return st
+            time.sleep(0.00005)
+        raise TimeoutError("Timeout waiting for HOST_DREQ")
+
     def write_csr(self, addr, val):
         self.wait_ready()
         raw_frame(self.h, [0x01, addr & 0x7F, val & 0xFF])
@@ -112,10 +122,9 @@ class EmulatorDriver:
         time.sleep(0.001)
 
     def write_tx_word(self, word32):
-        self.wait_ready()
+        self.wait_dreq()
         payload = [0x04] + list(word32.to_bytes(4, "little"))
         raw_frame(self.h, payload)
-        time.sleep(0.0005)
 
     def send_uart_char(self, char_code):
         # 8N1 UART framing: Start bit = 0 (bit 0), Data bits = 8 (bits 1..8), Stop bit = 1 (bit 9)
@@ -125,8 +134,6 @@ class EmulatorDriver:
     def send_uart_string(self, text):
         for ch in text:
             self.send_uart_char(ord(ch))
-            # At 115200 baud, 10 bits take ~86.8 us. Pause slightly for transmission.
-            time.sleep(0.001)
 
 
 def main():
@@ -173,6 +180,10 @@ def main():
     drv.write_csr(0x11, 10)   # CSR_TX_FRAME_LEN
     print("      TX Shifter: Timer 0 paced, 10-bit 8N1 framing.")
 
+    # Configure DMA Flow Control: Enable TX DMA flow control (dma_en=1, dir=0, wm=00)
+    drv.write_csr(0x02, 0x01) # CSR_DMA_CTRL
+    print("      DMA Flow Control: Enabled for TX pacing (HOST_DREQ asserted when holding reg empty).")
+
     # Reset and halt core before loading microcode
     drv.write_csr(0x00, 0x04) # CSR_CORE_CTRL = RESET
     time.sleep(0.001)
@@ -182,36 +193,31 @@ def main():
     drv.write_csr(0x05, 0xFF) # CSR_IRQ_STATUS W1C
 
     # SBB-03 Delayed-Branch Microcode Program:
-    # Rule 0 & Delay Slot Rules:
-    # 1. PC 0 MUST be a non-branch instruction (NOP) to prime the synchronous SRAM
-    #    fetch stage (exec_pc=0, pc=1) upon reset release.
-    # 2. Every branch instruction has a 1-cycle delay slot. Placing a branch inside
-    #    a delay slot asserts illegal_delay_slot_branch and halts the sequencer in a TRAP.
-    #    Therefore, each branch is followed by an explicit NOP in its delay slot.
+    # Thanks to the 1-cycle run-edge bubble implemented in SBB-03, Word 0 is guaranteed
+    # to execute exactly once upon RUN assertion, eliminating the need for a dummy NOP at PC 0.
+    # Every branch continues to obey standard delay-slot semantics with an explicit NOP.
     #
-    # PC 0: NOP (pipeline priming)
-    # PC 1: Branch to PC 1 while tx_fifo_empty == 1 (spin awaiting host data)
-    # PC 2: NOP (delay slot for PC 1)
-    # PC 3: Load TX serializer from tx_fifo_head, start Timer 0 periodic
-    # PC 4: Branch to PC 4 while tx_frame_busy == 1 (spin awaiting wire completion)
-    # PC 5: NOP (delay slot for PC 4)
-    # PC 6: Branch to PC 1 (always, await next word)
-    # PC 7: NOP (delay slot for PC 6)
+    # PC 0: Branch to PC 0 while tx_fifo_empty == 1 (spin awaiting host data)
+    # PC 1: NOP (delay slot for PC 0)
+    # PC 2: Load TX serializer from tx_fifo_head, start Timer 0 periodic
+    # PC 3: Branch to PC 3 while tx_frame_busy == 1 (spin awaiting wire completion)
+    # PC 4: NOP (delay slot for PC 3)
+    # PC 5: Branch to PC 0 (always, loop back for next word)
+    # PC 6: NOP (delay slot for PC 5)
 
-    w0 = 0                                                # PC 0: NOP
-    w1 = (1 << 56) | (2 << 54) | (2 << 38) | (6 << 34)   # PC 1: Branch ABS 1 if COND_TX_FIFO_EMPTY
-    w2 = 0                                                # PC 2: NOP
-    w3 = (1 << 46) | (1 << 17) | (1 << 14)                # PC 3: shift_load | timer_start | periodic
-    w4 = (4 << 56) | (2 << 54) | (2 << 38) | (14 << 34)  # PC 4: Branch ABS 4 if COND_TX_FRAME_BUSY
-    w5 = 0                                                # PC 5: NOP
-    w6 = (1 << 56) | (2 << 54) | (2 << 38) | (0 << 34)   # PC 6: Branch ABS 1 if COND_ALWAYS
-    w7 = 0                                                # PC 7: NOP
+    w0 = (0 << 56) | (2 << 54) | (2 << 38) | (6 << 34)   # PC 0: Branch ABS 0 if COND_TX_FIFO_EMPTY
+    w1 = 0                                                # PC 1: NOP
+    w2 = (1 << 46) | (1 << 17) | (1 << 14)                # PC 2: shift_load | timer_start | periodic
+    w3 = (3 << 56) | (2 << 54) | (2 << 38) | (14 << 34)  # PC 3: Branch ABS 3 if COND_TX_FRAME_BUSY
+    w4 = 0                                                # PC 4: NOP
+    w5 = (0 << 56) | (2 << 54) | (2 << 38) | (0 << 34)   # PC 5: Branch ABS 0 if COND_ALWAYS
+    w6 = 0                                                # PC 6: NOP
 
-    print("      Loading 8-instruction delay-slot-safe UART microcode into SRAM...")
-    ucode_words = [w0, w1, w2, w3, w4, w5, w6, w7]
+    print("      Loading 7-instruction delay-slot-safe UART microcode into SRAM...")
+    ucode_words = [w0, w1, w2, w3, w4, w5, w6]
     for pc, w in enumerate(ucode_words):
         drv.write_sram_word(pc, w)
-    print("      Microcode loaded at PC 0..7.")
+    print("      Microcode loaded at PC 0..6 (no dummy NOP at PC 0!).")
 
     # Start continuous core execution
     drv.write_csr(0x00, 0x01) # CSR_CORE_CTRL = RUN
@@ -237,7 +243,7 @@ def main():
         "Hello from FPGA Hardware!\r\n"
     )
     drv.send_uart_string(message)
-    print(f"      Transmitted {len(message)} characters via TX holding register.")
+    print(f"      Transmitted {len(message)} characters via double-buffered TX holding register.")
     print("      Wire output on Pin 25 (ext_uio[0]) active at 115200 baud.")
 
     st_post = drv.read_csr(0x01)
@@ -250,6 +256,7 @@ def main():
     print("\n" + "=" * 70)
     print("  ALL HARDWARE DEMO STEPS COMPLETED SUCCESSFULLY!")
     print("=" * 70)
+
 
 if __name__ == "__main__":
     main()

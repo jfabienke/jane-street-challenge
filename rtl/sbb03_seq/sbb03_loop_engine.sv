@@ -14,7 +14,8 @@ import proto_pkg::*;
 module sbb03_loop_engine (
     input  wire        clk,
     input  wire        rst_n,
-    input  wire        core_run,         // Synchronous clear when halted
+    input  wire        core_run,         // Active continuous execution
+    input  wire        single_step,      // Single instruction step
 
     // Microcode Loop Control Fields
     input  wire [1:0]  loop_ctrl,        // 00=NOP, 01=LOAD(IMM), 10=DECR&BRANCH, 11=POP
@@ -31,12 +32,10 @@ module sbb03_loop_engine (
   // Branch is taken when decrementing and count has not reached zero
   assign loop_branch_req = is_decr && (loop_cnt != 8'd0);
 
-  always @(posedge clk) begin
+  always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
       loop_cnt <= 8'd0;
-    end else if (!core_run) begin
-      loop_cnt <= 8'd0;
-    end else begin
+    end else if (core_run || single_step) begin
       if (is_load) begin
         loop_cnt <= imm_val;
       end else if (is_decr && (loop_cnt != 8'd0)) begin
