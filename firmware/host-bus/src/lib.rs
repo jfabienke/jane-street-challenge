@@ -21,6 +21,8 @@ pub use spi_shim::{SpiHostBus, SpiTransport};
 pub struct HostStatus {
     /// BUSY (bit 7): Host bus / SRAM write transaction currently executing.
     pub busy: bool,
+    /// OVERRUN (bit 6): Command frame arrived while BUSY.
+    pub overrun: bool,
     /// HOST_DREQ (uo_out[6]): Core is requesting DMA/data streaming.
     pub dreq: bool,
     /// IRQ_LINE (uo_out[7]): Unmasked hardware interrupt asserted.
@@ -56,8 +58,11 @@ pub trait HostBus {
 
     /// Initialize the emulator host interface after power-up.
     ///
-    /// At power-up, `CSR_IRQ_STATUS = 0x01` (TX FIFO empty interrupt) is pending.
-    /// This method clears pending power-up interrupts via W1C and ensures the core is halted.
+    /// At power-up and whenever the TX FIFO is empty, `CSR_IRQ_STATUS[0]` (TX empty)
+    /// remains asserted as a level-sensitive status condition (similar to a UART TX empty flag).
+    /// This method writes `0xFF` to `CSR_IRQ_STATUS` to acknowledge/clear any latched edge-triggered
+    /// interrupt flags, and halts the core prior to microcode loading. Note that `IRQ_STATUS[0]`
+    /// will re-arm immediately if `tx_fifo_empty` is asserted.
     fn init(&mut self) -> impl core::future::Future<Output = Result<(), Self::Error>> {
         async move {
             self.write_csr(csr::CSR_IRQ_STATUS, 0xFF).await?;

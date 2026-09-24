@@ -17,36 +17,43 @@ The FPGA implementation maintains a strict **zero-fork policy** with respect to 
 
 ## 2. Operational Constraints & Physical Considerations
 
-### 2.1 SPI Clock Synchronizer Ceiling (5.0 MHz Max SCLK)
+### 2.1 SPI Clock Synchronization & Frequency Ceiling (6.0 MHz Max SCLK)
 - `fpga_spi_shim` synchronizes `spi_sclk`, `spi_cs_n`, and `spi_mosi` using the 27 MHz onboard crystal oscillator ($T_{\text{clk}} \approx 37.04\text{ ns}$).
-- The 3-stage flip-flop synchronizer requires $\ge 2$ full clock cycles of stable high and low pulse width to guarantee glitch-free edge detection and avoid metastability.
-- At 5.0 MHz ($T_{\text{sclk}} = 200\text{ ns}$, 100 ns high / 100 ns low), each half-period corresponds to $\approx 2.7$ core clock cycles, safely above the 2-cycle Nyquist threshold.
-- SCLK frequencies $> 5.4\text{ MHz}$ ($\text{clk}/5$) risk edge suppression or delay across the synchronizer pipeline.
-- **Embassy Firmware Constraint:** The BL616 SPI master clock must be configured to $\le 5.0\text{ MHz}$ (e.g. 1.0 MHz, 2.0 MHz, or 4.5–5.0 MHz).
+- MISO transitions occur on the rising edge of SCLK immediately after MOSI sampling, giving the data signal a full SCLK period (remainder of high time plus the entire low phase) to settle before the master's subsequent rising edge.
+- This full-period settling margin eliminates falling-edge setup race conditions, raising the operational ceiling to **6.0 MHz** (standard Mode 0 master sampling on posedge).
+- **Embassy Firmware Guidance:** Recommended default SCLK is **2.0 MHz** or **4.0 MHz** for maximum noise immunity on breadboard and PCB traces, with a tested maximum of **6.0 MHz**.
 
 ### 2.2 Interrupt Line Routing
 - SBB-07's dedicated hardware interrupt line (`uo_out[7]`) is registered synchronously in hardware and routed directly to pin 69 (`uart_txd`).
 - Pin 69 is internally wired on the Tang Nano 20K PCB to the BL616 MCU's UART RX pin, allowing Embassy async Rust firmware to attach an asynchronous edge-triggered GPIO interrupt (`IrqFlags`).
 
-### 2.3 Power-Up Interrupt Initialization (`CSR_IRQ_STATUS = 0x01`)
-- Upon power-on reset (`rst_n` de-assertion), the TX FIFO is empty, causing SBB-07 to latch `CSR_IRQ_STATUS[0]` (`TX_EMPTY`) high.
-- If `CSR_IRQ_MASK[0]` is unmasked, `IRQ_LINE` asserts immediately.
-- Firmware drivers must invoke `HostBus::init()` (or write `0xFF` to `CSR_IRQ_STATUS`) during board bring-up to acknowledge and clear power-up pending interrupts before enabling MCU interrupt lines.
+### 2.3 TX-Empty Level-Sensitive Status (`CSR_IRQ_STATUS = 0x01`)
+- SBB-07's TX empty flag (`CSR_IRQ_STATUS[0]`) behaves as a level-sensitive condition: it re-arms whenever the TX FIFO is empty (identical to standard UART transmit buffer empty flags).
+- At power-up and whenever no TX data is queued, `CSR_IRQ_STATUS[0]` is asserted high.
+- Firmware drivers should keep `CSR_IRQ_MASK[0]` masked, unmasking it only when data has been queued for transmission. `HostBus::init()` clears latched edge flags and halts the core prior to microcode loading.
 
-### 2.4 Unambiguous 2-Byte Read Response Protocol (`[status][data]`)
-- In earlier revisions, single-byte readback returned the raw register byte, colliding with the `{busy, 5'b0, dreq, irq}` status format when the data had MSB=1 (e.g., fractional timer values `0x80`..`0x83`).
-- In the current protocol, every CSR read transaction consists of two frames:
+### 2.4 Frame Atomicity, Busy Pacing, and OVERRUN Bit (Status Bit 6)
+- The SPI status byte carries: `{busy, overrun, 4'b0000, dreq, irq}`:
+  - **Bit 7 (`BUSY`):** Asserted while the shim is executing a host-bus transaction (CSR access or SRAM burst write).
+  - **Bit 6 (`OVERRUN`):** Sticky error bit asserted if a new command frame arrives while the shim is BUSY.
+  - **Bit 1 (`DREQ`):** Direct hardware DREQ signal from the core.
+  - **Bit 0 (`IRQ`):** Direct hardware IRQ signal from the core.
+- **Driver Obligation:** The companion firmware driver (`SpiHostBus`) must poll `!busy` (via `wait_ready()`) before issuing each new command frame.
+- **Atomic Discard:** If a command frame arrives while BUSY, the shim discards the entire frame until CS is deasserted and latches the sticky `OVERRUN` bit (bit 6). This prevents state corruption and spurious CSR writes from unpaced transfers.
+
+### 2.5 Unambiguous 2-Byte Read Response Protocol (`[status][data]`)
+- Every CSR read transaction consists of two frames:
   1. **Request Frame:** Host sends `[0x02, addr]` (`CMD_CSR_READ`, address).
   2. **Response Frame (2 Bytes):** Host transfers `[0x00, 0x00]` and receives `[status, data]`.
-     - **Byte 0 (`status`):** Always returns `{busy, 5'b0, dreq, irq}`. The host driver polls until `status[7] == 0` (BUSY de-asserted).
+     - **Byte 0 (`status`):** Returns `{busy, overrun, 4'b0, dreq, irq}`. The host driver polls until `status[7] == 0` (BUSY de-asserted).
      - **Byte 1 (`data`):** Returns the unambiguous 8-bit CSR value, guaranteed valid whenever `status[7] == 0`.
-- Multi-byte status queries (`[0x00, 0x00, ...]`) return status on all bytes without left-shift artifacts, as `tx_shift` reload occurs strictly on the 8th falling edge where `bit_cnt` wraps to 0.
+- This eliminates collisions between the BUSY status bit and valid register data with MSB=1 (e.g. `0x80`..`0x83`).
 
-### 2.5 Reset & I/O Pinning
+### 2.6 Reset & I/O Pinning
 - User button S2 (pin 88, active-low) drives `rst_n` directly into module reset nets without hardware debouncing.
 - External channel pins `ext_uio[7:0]` are routed straight to headers; dynamic crossbar routing and output enables are bypassed pending SBB-04 (I/O Crossbar).
 
-### 2.6 Staging FIFOs & DMA Verification
+### 2.7 Staging FIFOs & DMA Verification
 - TX/RX stream bursts and `HOST_DREQ` hardware pacing (`uo_out[6]`) are verified in simulation with SBB-07 stubs, but stay unverified on physical hardware pending delivery of SBB-06 (Split TX/RX FIFOs).
 
 ---

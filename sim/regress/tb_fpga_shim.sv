@@ -164,24 +164,21 @@ module tb_fpga_shim;
   // --------------------------------------------------------------------------
   task spi_transfer_byte_freq(input [7:0] mosi_val, output [7:0] miso_val, input integer half_ns);
     integer b;
-    integer sample_delay;
     begin
-      sample_delay = half_ns / 2;
       miso_val = 8'h00;
       for (b = 7; b >= 0; b = b - 1) begin
         spi_mosi = mosi_val[b];
-        #(half_ns); // SCLK low time
+        #(half_ns); // SCLK low phase
         spi_sclk = 1'b1;
-        #(sample_delay); // Sample window (mid-pulse)
-        miso_val[b] = spi_miso;
-        #(half_ns - sample_delay); // Remainder of SCLK high time
+        miso_val[b] = spi_miso; // Sample on rising edge (Mode-0 master standard)
+        #(half_ns); // SCLK high phase
         spi_sclk = 1'b0;
       end
     end
   endtask
 
   task spi_transfer_byte(input [7:0] mosi_val, output [7:0] miso_val);
-    spi_transfer_byte_freq(mosi_val, miso_val, 100); // 5 MHz default
+    spi_transfer_byte_freq(mosi_val, miso_val, 250); // 2 MHz default
   endtask
 
   task spi_query_status_freq(output [7:0] status_val, input integer half_ns);
@@ -196,7 +193,7 @@ module tb_fpga_shim;
   endtask
 
   task spi_query_status(output [7:0] status_val);
-    spi_query_status_freq(status_val, 100);
+    spi_query_status_freq(status_val, 250); // 2 MHz default
   endtask
 
   task spi_query_status_2byte_freq(output [7:0] s0, output [7:0] s1, input integer half_ns);
@@ -288,6 +285,22 @@ module tb_fpga_shim;
     end
   endtask
 
+  task spi_write_sram_word_unpaced(input [7:0] pc_addr, input [63:0] ucode_word, input integer half_ns);
+    reg [7:0] rx_dummy;
+    integer i;
+    begin
+      spi_cs_n = 1'b0;
+      #150;
+      spi_transfer_byte_freq(8'h03, rx_dummy, half_ns); // CMD_SRAM_WRITE
+      spi_transfer_byte_freq(pc_addr, rx_dummy, half_ns);
+      for (i = 0; i < 8; i = i + 1) begin
+        spi_transfer_byte_freq(ucode_word[i*8 +: 8], rx_dummy, half_ns);
+      end
+      #100;
+      spi_cs_n = 1'b1;
+    end
+  endtask
+
   // --------------------------------------------------------------------------
   // Main Verification Flow
   // --------------------------------------------------------------------------
@@ -312,11 +325,16 @@ module tb_fpga_shim;
     $display("=== Starting tb_fpga_shim Test Suite ===");
 
     // ------------------------------------------------------------------------
-    // Test 1: Mode-0 MISO Alignment & Chip ID Read across frequencies
+    // Test 1: Mode-0 MISO Alignment & Chip ID Read across frequencies (2, 4, 6 MHz)
     // ------------------------------------------------------------------------
-    spi_read_csr_freq(8'h7F, rdata, 100); // 5 MHz
+    spi_read_csr_freq(8'h7F, rdata, 83);  // 6 MHz
     if (rdata !== 8'h53) begin
-      $display("[FAIL] Test 1: Chip ID at 5 MHz read 0x%02X (expected 0x53)", rdata);
+      $display("[FAIL] Test 1: Chip ID at 6 MHz read 0x%02X (expected 0x53)", rdata);
+      $finish(1);
+    end
+    spi_read_csr_freq(8'h7F, rdata, 125); // 4 MHz
+    if (rdata !== 8'h53) begin
+      $display("[FAIL] Test 1: Chip ID at 4 MHz read 0x%02X (expected 0x53)", rdata);
       $finish(1);
     end
     spi_read_csr_freq(8'h7F, rdata, 250); // 2 MHz
@@ -324,16 +342,11 @@ module tb_fpga_shim;
       $display("[FAIL] Test 1: Chip ID at 2 MHz read 0x%02X (expected 0x53)", rdata);
       $finish(1);
     end
-    spi_read_csr_freq(8'h7F, rdata, 500); // 1 MHz
-    if (rdata !== 8'h53) begin
-      $display("[FAIL] Test 1: Chip ID at 1 MHz read 0x%02X (expected 0x53)", rdata);
-      $finish(1);
-    end
-    $display("[PASS] Test 1: Chip ID read 0x53 verified at 1 MHz, 2 MHz, and 5 MHz");
+    $display("[PASS] Test 1: Chip ID read 0x53 verified at 2 MHz, 4 MHz, and 6 MHz (rising-edge sampling)");
     pass_count = pass_count + 1;
 
     // ------------------------------------------------------------------------
-    // Test 2: Multi-byte Left-Shift Bug Check at 1 MHz, 2 MHz, 5 MHz
+    // Test 2: Multi-byte Left-Shift Bug Check at 2 MHz, 4 MHz, 6 MHz
     // ------------------------------------------------------------------------
     // At reset, interrupts are masked (CSR_IRQ_MASK = 0), so status is 0x00
     spi_query_status(st);
@@ -343,66 +356,67 @@ module tb_fpga_shim;
     end
 
     // Unmask TX empty IRQ (CSR_IRQ_MASK[0] = 1). Since TX FIFO is empty at reset,
-    // CSR_IRQ_STATUS[0] is pending, so IRQ_LINE (status_byte[0]) asserts high -> status = 0x01!
+    // CSR_IRQ_STATUS[0] is asserted level-sensitively, so IRQ_LINE asserts high -> status = 0x01!
     spi_write_csr(CSR_IRQ_MASK, 8'h01);
 
-    // Verify both bytes return 0x01 across 1 MHz, 2 MHz, and 5 MHz
-    // (confirming NO left-shift bug resulting in 0x01 0x02)
-    spi_query_status_2byte_freq(s0, s1, 500); // 1 MHz
-    if (s0 !== 8'h01 || s1 !== 8'h01) begin
-      $display("[FAIL] Test 2: 1 MHz 2-byte query returned [0x%02X, 0x%02X] (expected [0x01, 0x01])", s0, s1);
-      $finish(1);
-    end
+    // Verify both bytes return 0x01 across 2 MHz, 4 MHz, and 6 MHz
+    // (confirming clean byte-boundary handoff with NO left-shift bug)
     spi_query_status_2byte_freq(s0, s1, 250); // 2 MHz
     if (s0 !== 8'h01 || s1 !== 8'h01) begin
       $display("[FAIL] Test 2: 2 MHz 2-byte query returned [0x%02X, 0x%02X] (expected [0x01, 0x01])", s0, s1);
       $finish(1);
     end
-    spi_query_status_2byte_freq(s0, s1, 100); // 5 MHz
+    spi_query_status_2byte_freq(s0, s1, 125); // 4 MHz
     if (s0 !== 8'h01 || s1 !== 8'h01) begin
-      $display("[FAIL] Test 2: 5 MHz 2-byte query returned [0x%02X, 0x%02X] (expected [0x01, 0x01])", s0, s1);
+      $display("[FAIL] Test 2: 4 MHz 2-byte query returned [0x%02X, 0x%02X] (expected [0x01, 0x01])", s0, s1);
       $finish(1);
     end
-    $display("[PASS] Test 2: Multi-byte query_status returned [0x01, 0x01] cleanly (no left-shift bug) across 1, 2, 5 MHz");
+    spi_query_status_2byte_freq(s0, s1, 83);  // 6 MHz
+    if (s0 !== 8'h01 || s1 !== 8'h01) begin
+      $display("[FAIL] Test 2: 6 MHz 2-byte query returned [0x%02X, 0x%02X] (expected [0x01, 0x01])", s0, s1);
+      $finish(1);
+    end
+    $display("[PASS] Test 2: Multi-byte query_status returned [0x01, 0x01] cleanly (no left-shift bug) across 2, 4, 6 MHz");
     pass_count = pass_count + 1;
 
-    // Acknowledge TX empty IRQ via W1C on CSR_IRQ_STATUS
-    // Note: since TX FIFO remains empty, SBB-07 re-arms bit 0 if still empty.
-    // Mask IRQ again so IRQ_LINE drops to 0
+    // Test 2B: TX-empty IRQ level-sensitive behavior
+    // Writing 1 to CSR_IRQ_STATUS[0] acknowledges any edge, but because tx_fifo_empty remains
+    // asserted high, the condition immediately re-arms (standard UART TXE behavior).
+    // Masking IRQ_MASK drops IRQ_LINE to 0.
     spi_write_csr(CSR_IRQ_MASK, 8'h00);
     spi_query_status(st);
     if (st !== 8'h00) begin
       $display("[FAIL] Test 2B: Status after masking TX empty IRQ was 0x%02X (expected 0x00)", st);
       $finish(1);
     end
-    $display("[PASS] Test 2B: TX empty IRQ handled and masked cleanly, status is 0x00");
+    $display("[PASS] Test 2B: TX empty level behavior and masking verified, status is 0x00");
     pass_count = pass_count + 1;
 
     // ------------------------------------------------------------------------
-    // Test 3: Tagged CSR Read & Write across 1 MHz, 2 MHz, and 5 MHz
+    // Test 3: Tagged CSR Read & Write across 2 MHz, 4 MHz, and 6 MHz
     // ------------------------------------------------------------------------
-    // 1 MHz: TIMER0_RELOAD_LO = 0x7E
-    spi_write_csr_freq(8'h08, 8'h7E, 500);
-    spi_read_csr_freq(8'h08, rdata, 500);
+    // 2 MHz: TIMER0_RELOAD_LO = 0x7E
+    spi_write_csr_freq(8'h08, 8'h7E, 250);
+    spi_read_csr_freq(8'h08, rdata, 250);
     if (rdata !== 8'h7E) begin
-      $display("[FAIL] Test 3A: 1 MHz TIMER0_RELOAD_LO mismatch! Got 0x%02X, expected 0x7E", rdata);
+      $display("[FAIL] Test 3A: 2 MHz TIMER0_RELOAD_LO mismatch! Got 0x%02X, expected 0x7E", rdata);
       $finish(1);
     end
-    // 2 MHz: TIMER0_RELOAD_HI = 0x02
-    spi_write_csr_freq(8'h09, 8'h02, 250);
-    spi_read_csr_freq(8'h09, rdata, 250);
+    // 4 MHz: TIMER0_RELOAD_HI = 0x02
+    spi_write_csr_freq(8'h09, 8'h02, 125);
+    spi_read_csr_freq(8'h09, rdata, 125);
     if (rdata !== 8'h02) begin
-      $display("[FAIL] Test 3B: 2 MHz TIMER0_RELOAD_HI mismatch! Got 0x%02X, expected 0x02", rdata);
+      $display("[FAIL] Test 3B: 4 MHz TIMER0_RELOAD_HI mismatch! Got 0x%02X, expected 0x02", rdata);
       $finish(1);
     end
-    // 5 MHz: PRESCALER_DIV = 0x07
-    spi_write_csr_freq(8'h0F, 8'h07, 100);
-    spi_read_csr_freq(8'h0F, rdata, 100);
+    // 6 MHz: PRESCALER_DIV = 0x07
+    spi_write_csr_freq(8'h0F, 8'h07, 83);
+    spi_read_csr_freq(8'h0F, rdata, 83);
     if (rdata !== 8'h07) begin
-      $display("[FAIL] Test 3C: 5 MHz PRESCALER_DIV mismatch! Got 0x%02X, expected 0x07", rdata);
+      $display("[FAIL] Test 3C: 6 MHz PRESCALER_DIV mismatch! Got 0x%02X, expected 0x07", rdata);
       $finish(1);
     end
-    $display("[PASS] Test 3: Tagged CSR read/write verified across 1 MHz, 2 MHz, 5 MHz");
+    $display("[PASS] Test 3: Tagged CSR read/write verified across 2 MHz, 4 MHz, 6 MHz");
     pass_count = pass_count + 1;
 
     // ------------------------------------------------------------------------
@@ -450,7 +464,79 @@ module tb_fpga_shim;
       $finish(1);
     end
 
-    $display("=== All tb_fpga_shim tests passed successfully (%0d/6) ===", pass_count);
+    // ------------------------------------------------------------------------
+    // Test 6: Unpaced Back-to-Back Commands with 0.5 us CS Gap (OVERRUN Protection)
+    // ------------------------------------------------------------------------
+    // Initialize CSR_RX_FRAME_LEN to 0x00
+    spi_write_csr(CSR_RX_FRAME_LEN, 8'h00);
+
+    // Issue Word 0x40 at 2 MHz
+    spi_write_sram_word_unpaced(8'h40, 64'h1111_2222_3333_4444, 250);
+    // Minimal CS gap: 500 ns (0.5 us) - host bus SRAM write takes ~5.6 us (19 beats * 8 cycles @ 27 MHz)
+    #500;
+    // Issue Word 0x41 immediately without polling BUSY:
+    // This MUST be discarded by the shim's atomic frame protection and set OVERRUN!
+    spi_write_sram_word_unpaced(8'h41, 64'h5555_6666_7777_8888, 250);
+    #500;
+
+    // Query status: must report OVERRUN (bit 6 = 1)
+    spi_query_status(st);
+    if (st[6] !== 1'b1) begin
+      $display("[FAIL] Test 6: Expected OVERRUN status bit 6 to be set, got 0x%02X", st);
+      $finish(1);
+    end
+
+    // Wait for Word 0x40 to finish executing on host bus
+    do begin
+      spi_query_status(st);
+    end while (st[7] == 1'b1);
+
+    // Verify Word 0x40 landed, Word 0x41 was NOT written, and NO spurious CSR write occurred
+    if (sram_mem[8'h40] !== 64'h1111_2222_3333_4444) begin
+      $display("[FAIL] Test 6: Word 0x40 missing from SRAM!");
+      $finish(1);
+    end
+    if (sram_mem[8'h41] === 64'h5555_6666_7777_8888) begin
+      $display("[FAIL] Test 6: Word 0x41 was written despite overrun!");
+      $finish(1);
+    end
+    // Check CSR_RX_FRAME_LEN (0x13): must not have been overwritten by word 0x41's payload
+    spi_read_csr(CSR_RX_FRAME_LEN, rdata);
+    if (rdata !== 8'h00) begin
+      $display("[FAIL] Test 6: Spurious write to CSR_RX_FRAME_LEN! Got 0x%02X, expected 0x00", rdata);
+      $finish(1);
+    end
+    $display("[PASS] Test 6: Unpaced back-to-back command cleanly rejected, OVERRUN bit asserted, zero state corruption");
+    pass_count = pass_count + 1;
+
+    // ------------------------------------------------------------------------
+    // Test 7: Paced Back-to-Back Commands with Busy Polling (Driver behavior)
+    // ------------------------------------------------------------------------
+    // Clear overrun via W1C write to CSR_IRQ_STATUS
+    spi_write_csr(CSR_IRQ_STATUS, 8'hFF);
+    spi_query_status(st);
+    if (st[6] !== 1'b0) begin
+      $display("[FAIL] Test 7: Expected OVERRUN bit to clear after CSR_IRQ_STATUS write, got 0x%02X", st);
+      $finish(1);
+    end
+
+    // Write Word 0x50 and Word 0x51 with proper busy polling
+    spi_write_sram_word(8'h50, 64'hAAAA_BBBB_CCCC_DDDD);
+    spi_write_sram_word(8'h51, 64'h1234_5678_9ABC_DEF0);
+
+    if (sram_mem[8'h50] !== 64'hAAAA_BBBB_CCCC_DDDD || sram_mem[8'h51] !== 64'h1234_5678_9ABC_DEF0) begin
+      $display("[FAIL] Test 7: Paced words missing from SRAM!");
+      $finish(1);
+    end
+    spi_query_status(st);
+    if (st[6] !== 1'b0) begin
+      $display("[FAIL] Test 7: OVERRUN unexpectedly set after paced writes, status=0x%02X", st);
+      $finish(1);
+    end
+    $display("[PASS] Test 7: Paced back-to-back writes verified in SRAM with zero OVERRUN");
+    pass_count = pass_count + 1;
+
+    $display("=== All tb_fpga_shim tests passed successfully (%0d/8) ===", pass_count);
     $display("REGRESS PASS: tb_fpga_shim");
     $finish(0);
   end

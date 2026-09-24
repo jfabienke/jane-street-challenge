@@ -50,6 +50,7 @@ $(BUILD_DIR)/$(PROJECT)_pnr.json: $(BUILD_DIR)/$(PROJECT).json $(CONSTRAINTS)
 		--device GW2AR-LV18QN88C8/I7 \
 		--vopt family=GW2A-18C \
 		--vopt cst=$(CONSTRAINTS) \
+		--freq 27 \
 		--json $(BUILD_DIR)/$(PROJECT).json \
 		--write $@
 

@@ -76,20 +76,36 @@ module fpga_spi_shim (
   spi_state_t state;
   wire beat_busy;
 
-  // Status byte carries: [7]=BUSY, [6:2]=0, [1]=DREQ, [0]=IRQ
+  // Status byte carries: [7]=BUSY, [6]=OVERRUN, [5:2]=0, [1]=DREQ, [0]=IRQ
   wire busy = (state != ST_SPI_IDLE) || beat_busy;
-  wire [7:0] status_byte = {busy, 5'b00000, shim_uo_out[6], shim_uo_out[7]};
+  reg  status_overrun;
+  wire [7:0] status_byte = {busy, status_overrun, 4'b0000, shim_uo_out[6], shim_uo_out[7]};
 
   // Parser -> Serializer handshake signals
   reg [7:0] csr_rdata_in;
   reg       csr_rdata_load;
 
+  // Frame control & atomicity
+  reg frame_started_busy;
+  reg frame_discard;
+  reg clear_overrun_strobe;
+
+  wire cs_assert = (cs_n_sync[2:1] == 2'b10);
+
   // --------------------------------------------------------------------------
-  // 2. SPI Bit & Byte Deserializer / Serializer (Single Process, No Multi-Driver)
+  // 2. SPI Bit & Byte Deserializer / Serializer (Mode 0, Rising-Edge Shift)
   // --------------------------------------------------------------------------
-  reg [2:0] rx_bit_cnt;
-  reg [2:0] tx_bit_cnt;
-  reg [2:0] byte_idx;
+  // In SPI Mode 0 (CPOL=0, CPHA=0):
+  // - Bit 7 of Byte 0 is driven combinational on MISO as soon as CS asserts.
+  // - On each rising edge of SCLK, the master samples MISO.
+  // - The shim detects sclk_rise, samples MOSI into rx_shift, and shifts tx_shift
+  //   so that the next bit is ready on MISO.
+  // - MISO therefore changes right after sclk_rise and remains stable across the
+  //   rest of the high phase and the entire low phase before the next rising edge.
+  //   This gives an entire SCLK period of setup margin, enabling operation up to >= 6 MHz.
+  // --------------------------------------------------------------------------
+  reg [2:0] bit_cnt;
+  reg       is_first_byte;
   reg       read_pending;
   reg [7:0] rx_shift;
   reg [7:0] rx_byte;
@@ -97,19 +113,22 @@ module fpga_spi_shim (
   reg [7:0] tx_shift;
   reg [7:0] csr_rdata_reg;
   reg       csr_rdata_valid;
+  wire [7:0] next_rx_byte = {rx_shift[6:0], mosi_sync[1]};
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      rx_bit_cnt      <= 3'd0;
-      tx_bit_cnt      <= 3'd0;
-      byte_idx        <= 3'd0;
-      read_pending    <= 1'b0;
-      rx_shift        <= 8'h00;
-      rx_byte         <= 8'h00;
-      rx_byte_valid   <= 1'b0;
-      tx_shift        <= 8'h00;
-      csr_rdata_reg   <= 8'h00;
-      csr_rdata_valid <= 1'b0;
+      bit_cnt            <= 3'd0;
+      is_first_byte      <= 1'b1;
+      read_pending       <= 1'b0;
+      rx_shift           <= 8'h00;
+      rx_byte            <= 8'h00;
+      rx_byte_valid      <= 1'b0;
+      tx_shift           <= 8'h00;
+      csr_rdata_reg      <= 8'h00;
+      csr_rdata_valid    <= 1'b0;
+      frame_started_busy <= 1'b0;
+      frame_discard      <= 1'b0;
+      status_overrun     <= 1'b0;
     end else begin
       rx_byte_valid <= 1'b0;
 
@@ -120,49 +139,75 @@ module fpga_spi_shim (
       end
 
       // Invalidate pending read if a new write or new read request begins
-      if (rx_byte_valid && state == ST_SPI_IDLE && rx_byte[3:0] != 4'h0) begin
+      if (rx_byte_valid && !frame_discard && state == ST_SPI_IDLE && rx_byte[3:0] != 4'h0) begin
         csr_rdata_valid <= 1'b0;
         read_pending    <= 1'b0;
       end
 
+      // Clear overrun on CSR_IRQ_STATUS write acknowledge
+      if (clear_overrun_strobe) begin
+        status_overrun <= 1'b0;
+      end
+
+      // Track frame arrival while busy
+      if (cs_assert) begin
+        frame_started_busy <= busy;
+      end
+
       if (!cs_active) begin
-        rx_bit_cnt   <= 3'd0;
-        tx_bit_cnt   <= 3'd0;
-        byte_idx     <= 3'd0;
-        read_pending <= (csr_rdata_valid && !busy);
+        bit_cnt            <= 3'd0;
+        is_first_byte      <= 1'b1;
+        frame_discard      <= 1'b0;
+        frame_started_busy <= 1'b0;
+        read_pending       <= (csr_rdata_valid && !busy);
         // Byte 0 is always status_byte
-        tx_shift     <= status_byte;
+        tx_shift           <= status_byte;
       end else begin
-        // MOSI Sample on rising edge (SPI Mode 0)
+        // SPI Mode 0: Sample MOSI and advance MISO on rising edge of SCLK
         if (sclk_rise) begin
           rx_shift <= {rx_shift[6:0], mosi_sync[1]};
-          if (rx_bit_cnt == 3'd7) begin
-            rx_byte       <= {rx_shift[6:0], mosi_sync[1]};
-            rx_byte_valid <= 1'b1;
-            rx_bit_cnt   <= 3'd0;
-          end else begin
-            rx_bit_cnt   <= rx_bit_cnt + 3'd1;
-          end
-        end
 
-        // MISO Shift on falling edge (SPI Mode 0)
-        // tx_shift is shifted or reloaded ONLY on sclk_fall at byte boundaries
-        if (sclk_fall) begin
-          if (tx_bit_cnt == 3'd7) begin
-            tx_bit_cnt <= 3'd0;
-            byte_idx   <= byte_idx + 3'd1;
-            // Byte boundary transition:
-            // For Byte 1 (byte_idx == 0): if read data was pending and ready, load data; else status
-            if (byte_idx == 3'd0 && read_pending) begin
-              tx_shift        <= csr_rdata_reg;
-              csr_rdata_valid <= 1'b0;
-              read_pending    <= 1'b0;
+          if (bit_cnt == 3'd7) begin
+            // Byte finished
+            bit_cnt <= 3'd0;
+
+            if (is_first_byte) begin
+              is_first_byte <= 1'b0;
+
+              // Check if Byte 0 is a command arriving while busy
+              if (next_rx_byte[3:0] != 4'h0 && (busy || frame_started_busy)) begin
+                frame_discard  <= 1'b1;
+                status_overrun <= 1'b1;
+              end else if (next_rx_byte == 8'h40) begin
+                // Explicit clear overrun command
+                status_overrun <= 1'b0;
+              end
+
+              // Reload tx_shift for Byte 1
+              if (read_pending) begin
+                tx_shift        <= csr_rdata_reg;
+                csr_rdata_valid <= 1'b0;
+                read_pending    <= 1'b0;
+              end else begin
+                tx_shift        <= status_byte;
+              end
             end else begin
-              tx_shift        <= status_byte;
+              // Subsequent bytes (Byte 2+)
+              tx_shift <= status_byte;
+              if (state == ST_CSR_W_EXEC || state == ST_CSR_R_EXEC || state == ST_SRAM_EXEC) begin
+                frame_discard  <= 1'b1;
+                status_overrun <= 1'b1;
+              end
+            end
+
+            if (!frame_discard && !(is_first_byte && next_rx_byte[3:0] != 4'h0 && (busy || frame_started_busy))) begin
+              rx_byte       <= next_rx_byte;
+              rx_byte_valid <= 1'b1;
             end
           end else begin
-            tx_shift   <= {tx_shift[6:0], 1'b0};
-            tx_bit_cnt <= tx_bit_cnt + 3'd1;
+            // Intra-byte shift
+            tx_shift <= {tx_shift[6:0], 1'b0};
+            bit_cnt  <= bit_cnt + 3'd1;
           end
         end
       end
@@ -261,13 +306,15 @@ module fpga_spi_shim (
       sram_buf         <= 64'd0;
       sram_byte_cnt    <= 3'd0;
       beat_start       <= 1'b0;
-      beat_cmd_n       <= 1'b0;
-      beat_payload     <= 6'd0;
-      csr_rdata_in     <= 8'h00;
-      csr_rdata_load   <= 1'b0;
+      beat_cmd_n           <= 1'b0;
+      beat_payload         <= 6'd0;
+      csr_rdata_in         <= 8'h00;
+      csr_rdata_load       <= 1'b0;
+      clear_overrun_strobe <= 1'b0;
     end else begin
-      beat_start       <= 1'b0;
-      csr_rdata_load   <= 1'b0;
+      beat_start           <= 1'b0;
+      csr_rdata_load       <= 1'b0;
+      clear_overrun_strobe <= 1'b0;
 
       // Abort idle/address gathering if CS drops, but allow active execution to finish
       if (!cs_active && state != ST_CSR_W_EXEC && state != ST_CSR_R_EXEC && state != ST_SRAM_EXEC) begin
@@ -338,6 +385,9 @@ module fpga_spi_shim (
                   sub_beat     <= 5'd5;
                 end
                 5'd5: begin
+                  if (addr_reg == 8'h05) begin
+                    clear_overrun_strobe <= 1'b1;
+                  end
                   state <= ST_SPI_IDLE;
                 end
                 default: state <= ST_SPI_IDLE;
