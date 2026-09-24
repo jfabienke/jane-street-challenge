@@ -22,7 +22,7 @@ CORE_SRCS      = $(wildcard $(RTL_DIR)/sbb01_shift/*.sv) \
                  $(wildcard $(RTL_DIR)/sbb03_seq/*.sv) \
                  $(wildcard $(RTL_DIR)/sbb05_time/*.sv) \
                  $(wildcard $(RTL_DIR)/sbb07_host/*.sv)
-FPGA_SRCS      = rtl/fpga_sram_macro.sv rtl/fpga_spi_shim.sv rtl/fpga_top.sv
+FPGA_SRCS      = rtl/fpga_sram_macro.sv rtl/fpga_spi_shim.sv rtl/fpga_oracle_bist.sv rtl/fpga_top.sv
 
 ALL_SRCS       = $(PKG_SRC) $(CORE_SRCS) $(FPGA_SRCS)
 CONSTRAINTS    = constraints/tangnano20k.cst

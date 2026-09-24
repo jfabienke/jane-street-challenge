@@ -13,6 +13,10 @@ CLOCK_LOC "clk" BUFG;
 IO_LOC  "rst_n_btn" 88;
 IO_PORT "rst_n_btn" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
 
+// User Retest Button S1 (External 1k pull-down on board, active high when pressed)
+IO_LOC  "retest_btn" 87;
+IO_PORT "retest_btn" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+
 // Onboard User LEDs (Active Low)
 IO_LOC  "led[0]" 15;
 IO_PORT "led[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;

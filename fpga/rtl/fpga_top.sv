@@ -13,7 +13,8 @@ import proto_pkg::*;
 module fpga_top (
     // Tang Nano 20K Dedicated Hardware Pins
     input  wire        clk,        // Pin 4: 27 MHz crystal oscillator
-    input  wire        rst_n_btn,  // Pin 88: Active-low user button S2
+    input  wire        rst_n_btn,  // Pin 88: Active-low user button S2 (high when pressed)
+    input  wire        retest_btn, // Pin 87: Active-high user button S1 (re-triggers BIST)
 
     // Onboard LEDs (active low on Tang Nano 20K)
     output wire [5:0]  led,        // Pins 20..15
@@ -413,7 +414,31 @@ module fpga_top (
   assign ext_uio[7:1] = 7'bzzzzzzz;    // High-Z inputs for other channels
 
   // --------------------------------------------------------------------------
-  // Onboard Diagnostic Heartbeat & Telemetry LEDs (Active-Low on Tang Nano 20K)
+  // In-Fabric Built-In Self-Test (BIST) Engine (Autonomous Oracle Verification)
+  // --------------------------------------------------------------------------
+  wire pass_can15;
+  wire pass_usb;
+  wire pass_eth32;
+  wire pass_uart;
+  wire pass_frac_baud;
+  wire bist_all_pass;
+  wire bist_running;
+
+  fpga_oracle_bist u_oracle_bist (
+      .clk            (clk),
+      .rst_n          (rst_n),
+      .retest_btn     (retest_btn),
+      .pass_can15     (pass_can15),
+      .pass_usb       (pass_usb),
+      .pass_eth32     (pass_eth32),
+      .pass_uart      (pass_uart),
+      .pass_frac_baud (pass_frac_baud),
+      .bist_all_pass  (bist_all_pass),
+      .bist_running   (bist_running)
+  );
+
+  // --------------------------------------------------------------------------
+  // Onboard Diagnostic Heartbeat & Oracle Telemetry LEDs (Active-Low on Tang Nano 20K)
   // --------------------------------------------------------------------------
   reg [24:0] hb_cnt;
   always_ff @(posedge clk or negedge rst_n) begin
@@ -421,11 +446,11 @@ module fpga_top (
     else        hb_cnt <= hb_cnt + 25'd1;
   end
 
-  assign led[0] = ~core_run;        // LED0 ON when core running
-  assign led[1] = ~trapped;         // LED1 ON when trapped
-  assign led[2] = ~uo_out[6];       // LED2 ON when HOST_DREQ active
-  assign led[3] = ~uo_out[7];       // LED3 ON when IRQ active
-  assign led[4] = ~hb_cnt[24];      // LED4 Blinking 1 Hz heartbeat
-  assign led[5] = ~tx_frame_busy;   // LED5 ON when transmitting
+  assign led[0] = ~pass_can15;     // LED0 Solid ON: CAN 2.0B CRC-15 Oracle Verified
+  assign led[1] = ~pass_usb;       // LED1 Solid ON: USB 1.1 CRC-5 Oracle Verified
+  assign led[2] = ~pass_eth32;     // LED2 Solid ON: Ethernet CRC-32 Oracle Verified
+  assign led[3] = ~pass_uart;      // LED3 Solid ON: UART 8E1 Parity Oracle Verified
+  assign led[4] = ~hb_cnt[24];     // LED4 Blinking 1 Hz Heartbeat
+  assign led[5] = ~bist_all_pass;  // LED5 Solid ON: ALL Oracles Verified (incl Frac-N)
 
 endmodule

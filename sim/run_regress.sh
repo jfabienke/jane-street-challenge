@@ -47,6 +47,7 @@ run_one() {
   fi
 }
 SHIM=../fpga/rtl/fpga_spi_shim.sv
+BIST="$RTL/sbb01_shift/sbb01_galois_crc.sv $RTL/sbb05_time/sbb05_down_counter.sv $RTL/sbb05_time/sbb05_frac_baud.sv ../fpga/rtl/fpga_oracle_bist.sv"
 run_one tb_sbb01_uart     $SBB01
 run_one tb_sbb01_spi_crc  $SBB01
 run_one tb_sbb03_pace_trap $SBB03
@@ -55,4 +56,5 @@ run_one tb_sbb05_modes     $SBB05
 run_one tb_sbb07_host      $SBB07
 run_one tb_sbb07_bus       $SBB07
 run_one tb_fpga_shim      "$SBB07 $SHIM"
+run_one tb_fpga_bist      "$BIST"
 exit $fail
