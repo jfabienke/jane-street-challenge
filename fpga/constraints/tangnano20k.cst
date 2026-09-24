@@ -9,9 +9,9 @@ IO_LOC  "clk" 4;
 IO_PORT "clk" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
 CLOCK_LOC "clk" BUFG;
 
-// Active-Low Reset Button S2
+// User Reset Button S2 (External 1k pull-down on board, active high when pressed)
 IO_LOC  "rst_n_btn" 88;
-IO_PORT "rst_n_btn" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_PORT "rst_n_btn" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
 
 // Onboard User LEDs (Active Low)
 IO_LOC  "led[0]" 15;

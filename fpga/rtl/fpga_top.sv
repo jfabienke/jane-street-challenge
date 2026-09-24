@@ -29,7 +29,19 @@ module fpga_top (
     inout  wire [7:0]  ext_uio     // Mapped to free header pins
 );
 
-  wire rst_n = rst_n_btn;
+  // --------------------------------------------------------------------------
+  // Internal Power-On Reset (POR) + Active-High Button Reset
+  // On the Tang Nano 20K (PCB rev 3923), button S2 (pin 88) has an external 1k
+  // pull-down to GND (doc/sch.txt). When unpressed, pin 88 is 0; when pressed,
+  // it pulls up to +3.3V (1).
+  // --------------------------------------------------------------------------
+  reg [7:0] por_shift = 8'h00;
+  always_ff @(posedge clk) begin
+    por_shift <= {por_shift[6:0], 1'b1};
+  end
+
+  // System active-low reset: released 8 clocks after power-on, asserted if S2 is pressed
+  wire rst_n = por_shift[7] & ~rst_n_btn;
 
   // --------------------------------------------------------------------------
   // 1. Host Bus Signals (Between SPI Shim and SBB-07)
