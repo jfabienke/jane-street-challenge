@@ -13,13 +13,13 @@
 
 | Metric | Measurement | Description |
 |---|---|---|
-| **Total Calendar Span** | **134 hours 05 minutes** (5.59 days) | Elapsed duration from initial baseline commit (`5862deb`) to present. |
-| **Total Active Wall-Time** | **13 hours 30 minutes** (13.50 hours) | Cumulative hands-on active pairing and engineering session time. |
-| **Active Density Ratio** | **10.1%** | Ratio of active wall-time to total calendar span. |
-| **Total Commits Landed** | **21 commits** (clean) | Average ~38 minutes of active engineering per committed milestone. |
+| **Total Calendar Span** | **134 hours 25 minutes** (5.60 days) | Elapsed duration from initial baseline commit (`5862deb`) to present. |
+| **Total Active Wall-Time** | **13 hours 50 minutes** (13.83 hours) | Cumulative hands-on active pairing and engineering session time. |
+| **Active Density Ratio** | **10.3%** | Ratio of active wall-time to total calendar span. |
+| **Total Commits Landed** | **23 commits** (clean) | Average ~36 minutes of active engineering per committed milestone. |
 | **ASIC / RTL Footprint** | **7,318 cells** (907 DFFs) | 4 engine-lets synthesized against IHP SG13G2 130nm library. |
-| **FPGA Physical Signoff** | **1,438 LUTs**, **$F_{\max} = 136.22\text{ MHz}$** | Tang Nano 20K (GW2AR-18C) placed, routed, and packed at 27 MHz constraint. |
-| **Verification Coverage** | **8/8 Simulation Suites + Hardware SRAM Program PASS** | 100% pass rate; JTAG IDCODE `0x81b` verified; SRAM bitstream programmed live on Tang Nano 20K. |
+| **FPGA Physical Signoff** | **4,221 LUTs**, **$F_{\max} = 138.56\text{ MHz}$** | Tang Nano 20K (GW2AR-18C) placed, routed, and packed at 27 MHz constraint. |
+| **Verification Coverage** | **9/9 Simulation Suites + In-Fabric Autonomous BIST on Silicon PASS** | 100% pass rate; JTAG IDCODE `0x81b` verified; in-fabric BIST running live on Tang Nano 20K. |
 
 ---
 
@@ -38,7 +38,8 @@
 | **S9** | 2026-09-22 14:00 – 14:40 | **0h 40m** | **Review 7 Follow-Up & SPI Protocol Hardening**<br>Bus contract rebase ($\ge 6$ cycles); SPI multi-byte left-shift bug fix; 2-byte read frame; beat-15 SRAM pre-inc; 5 MHz SCLK ceiling & power-up IRQ init. | [`899fdd0`](file:///Users/jvindahl/Development/jane-street-challenge/899fdd0) | `fpga_spi_shim.sv`, `sbb07_framer.sv`, `tb_sbb07_bus.sv`, `tb_fpga_shim.sv`, `firmware/host-bus`, bitstream `$F_{\max}=133.49\text{ MHz}$`. |
 | **S10** | 2026-09-24 11:00 – 11:15 | **0h 15m** | **SPI Shim Frame Atomicity, SCLK Ceiling & Busy Pacing**<br>Atomic frame discard on overrun (status bit 6); rising-edge MISO shift (6 MHz ceiling); driver `wait_ready()` pacing; nextpnr `--freq 27`. | [`3030ae3`](file:///Users/jvindahl/Development/jane-street-challenge/3030ae3) | `fpga_spi_shim.sv`, `spi_shim.rs`, `tb_fpga_shim.sv`, `fpga/Makefile`, bitstream `$F_{\max}=136.22\text{ MHz}$`. |
 | **S11** | 2026-09-24 14:00 – 14:20 | **0h 20m** | **Physical Hardware Target Bring-Up & In-System SRAM Flashing**<br>Discovered BL616 Embassy Mux architecture (`1209:c0ca`); handled 10s watchdog ISP fallback; verified JTAG IDCODE `0x81b` via XVC DirtyJTAG bridge; resolved S2 pull-down inversion with internal POR; programmed `proto_emu_tangnano20k.fs` to FPGA SRAM; confirmed physical 1 Hz LED4 heartbeat on Tang Nano 20K silicon. | [`63ec95a`](file:///Users/jvindahl/Development/jane-street-challenge/63ec95a) | Live silicon execution; internal POR generator; `proto_emu_tangnano20k.fs` running on hardware; `TIMELOG.md`. |
-| **TOTAL**| **2026-09-19 to 2026-09-24** | **13h 30m** | **11 Working Sessions** | **22 Commits** | **Full Architecture, 4 Engine-Lets, FPGA Target, Hardened SPI Shim & Live Hardware Signoff** |
+| **S12** | 2026-09-24 14:20 – 14:40 | **0h 20m** | **In-Fabric Autonomous Oracle BIST & Live Silicon Verification**<br>Implemented `fpga_oracle_bist.sv` directly exercising SBB-01 Galois CRC (CAN-15, USB-5, Eth-32), UART 8E1 parity, and SBB-05 Fractional-N baud jitter against golden oracles (`can_golden.json`, `usb_golden.json`, `ethernet_golden.json`); added regression bench `tb_fpga_bist.sv`; all 9 regression tests PASS; packed bitstream ($F_{\max}=138.56\text{ MHz}$); programmed Tang Nano 20K SRAM via `mux_program.py`; mapped results to LEDs: CAN-15 (LED0), USB-5 (LED1), Eth-32 (LED2), UART (LED3), Heartbeat (LED4), All-Pass (LED5), re-trigger via S1. | [`e38b3f2`](file:///Users/jvindahl/Development/jane-street-challenge/e38b3f2) | `fpga_oracle_bist.sv`, `tb_fpga_bist.sv`, updated `fpga_top.sv` and `tangnano20k.cst`, live in-fabric hardware test signoff. |
+| **TOTAL**| **2026-09-19 to 2026-09-24** | **13h 50m** | **12 Working Sessions** | **23 Commits** | **Full Architecture, 4 Engine-Lets, FPGA Target, Hardened SPI Shim, Live Hardware Signoff & Autonomous Oracle BIST** |
 
 ---
 
