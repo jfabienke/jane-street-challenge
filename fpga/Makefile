@@ -18,7 +18,8 @@ YOSYS          ?= yosys
 # RTL Sources
 RTL_DIR        = ../rtl
 PKG_SRC        = $(RTL_DIR)/include/proto_pkg.sv
-CORE_SRCS      = $(wildcard $(RTL_DIR)/sbb01_shift/*.sv) \
+CORE_SRCS      = $(RTL_DIR)/proto_core.sv \
+                 $(wildcard $(RTL_DIR)/sbb01_shift/*.sv) \
                  $(wildcard $(RTL_DIR)/sbb03_seq/*.sv) \
                  $(wildcard $(RTL_DIR)/sbb05_time/*.sv) \
                  $(wildcard $(RTL_DIR)/sbb07_host/*.sv)

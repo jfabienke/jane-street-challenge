@@ -13,13 +13,13 @@
 
 | Metric | Measurement | Description |
 |---|---|---|
-| **Total Calendar Span** | **134 hours 25 minutes** (5.60 days) | Elapsed duration from initial baseline commit (`5862deb`) to present. |
-| **Total Active Wall-Time** | **13 hours 50 minutes** (13.83 hours) | Cumulative hands-on active pairing and engineering session time. |
-| **Active Density Ratio** | **10.3%** | Ratio of active wall-time to total calendar span. |
-| **Total Commits Landed** | **23 commits** (clean) | Average ~36 minutes of active engineering per committed milestone. |
+| **Total Calendar Span** | **135 hours 15 minutes** (5.64 days) | Elapsed duration from initial baseline commit (`5862deb`) to present. |
+| **Total Active Wall-Time** | **14 hours 30 minutes** (14.50 hours) | Cumulative hands-on active pairing and engineering session time. |
+| **Active Density Ratio** | **10.7%** | Ratio of active wall-time to total calendar span. |
+| **Total Commits Landed** | **24 commits** (clean) | Average ~36 minutes of active engineering per committed milestone. |
 | **ASIC / RTL Footprint** | **7,318 cells** (907 DFFs) | 4 engine-lets synthesized against IHP SG13G2 130nm library. |
-| **FPGA Physical Signoff** | **4,221 LUTs**, **$F_{\max} = 138.56\text{ MHz}$** | Tang Nano 20K (GW2AR-18C) placed, routed, and packed at 27 MHz constraint. |
-| **Verification Coverage** | **9/9 Simulation Suites + In-Fabric Autonomous BIST on Silicon PASS** | 100% pass rate; JTAG IDCODE `0x81b` verified; in-fabric BIST running live on Tang Nano 20K. |
+| **FPGA Physical Signoff** | **4,380 LUTs**, **$F_{\max} = 122.53\text{ MHz}$** | Tang Nano 20K (GW2AR-18C) placed, routed, and packed at 27 MHz constraint. |
+| **Verification Coverage** | **9/9 Simulation Suites + In-Fabric Autonomous BIST on Silicon + Live Hardware Demo PASS** | 100% pass rate; JTAG IDCODE `0x81b` verified; in-fabric BIST and 115200 baud UART live on Tang Nano 20K hardware. |
 
 ---
 
@@ -39,7 +39,8 @@
 | **S10** | 2026-09-24 11:00 – 11:15 | **0h 15m** | **SPI Shim Frame Atomicity, SCLK Ceiling & Busy Pacing**<br>Atomic frame discard on overrun (status bit 6); rising-edge MISO shift (6 MHz ceiling); driver `wait_ready()` pacing; nextpnr `--freq 27`. | [`3030ae3`](file:///Users/jvindahl/Development/jane-street-challenge/3030ae3) | `fpga_spi_shim.sv`, `spi_shim.rs`, `tb_fpga_shim.sv`, `fpga/Makefile`, bitstream `$F_{\max}=136.22\text{ MHz}$`. |
 | **S11** | 2026-09-24 14:00 – 14:20 | **0h 20m** | **Physical Hardware Target Bring-Up & In-System SRAM Flashing**<br>Discovered BL616 Embassy Mux architecture (`1209:c0ca`); handled 10s watchdog ISP fallback; verified JTAG IDCODE `0x81b` via XVC DirtyJTAG bridge; resolved S2 pull-down inversion with internal POR; programmed `proto_emu_tangnano20k.fs` to FPGA SRAM; confirmed physical 1 Hz LED4 heartbeat on Tang Nano 20K silicon. | [`63ec95a`](file:///Users/jvindahl/Development/jane-street-challenge/63ec95a) | Live silicon execution; internal POR generator; `proto_emu_tangnano20k.fs` running on hardware; `TIMELOG.md`. |
 | **S12** | 2026-09-24 14:20 – 14:40 | **0h 20m** | **In-Fabric Autonomous Oracle BIST & Live Silicon Verification**<br>Implemented `fpga_oracle_bist.sv` directly exercising SBB-01 Galois CRC (CAN-15, USB-5, Eth-32), UART 8E1 parity, and SBB-05 Fractional-N baud jitter against golden oracles (`can_golden.json`, `usb_golden.json`, `ethernet_golden.json`); added regression bench `tb_fpga_bist.sv`; all 9 regression tests PASS; packed bitstream ($F_{\max}=138.56\text{ MHz}$); programmed Tang Nano 20K SRAM via `mux_program.py`; mapped results to LEDs: CAN-15 (LED0), USB-5 (LED1), Eth-32 (LED2), UART (LED3), Heartbeat (LED4), All-Pass (LED5), re-trigger via S1; verified on physical silicon (LED0..3, 5 solid ON, LED4 blinking). | [`e38b3f2`](file:///Users/jvindahl/Development/jane-street-challenge/e38b3f2) | `fpga_oracle_bist.sv`, `tb_fpga_bist.sv`, updated `fpga_top.sv` and `tangnano20k.cst`, live in-fabric hardware test signoff verified on hardware. |
-| **TOTAL**| **2026-09-19 to 2026-09-24** | **13h 50m** | **12 Working Sessions** | **23 Commits** | **Full Architecture, 4 Engine-Lets, FPGA Target, Hardened SPI Shim, Live Hardware Signoff & Autonomous Oracle BIST** |
+| **S13** | 2026-09-24 14:45 – 15:25 | **0h 40m** | **Reviewer 8 Hardware Signoff: Shared `proto_core`, BIST Rigor, Dual-Mode LEDs & Live UART Streaming**<br>Unified core logic into single-source `rtl/proto_core.sv`; replaced BIST LED3 constant XOR with real 1-bit Galois CRC parity and LED2 with true 64-byte IEEE 802.3 ARP frame residue check (`0xC704DD7B`); dual-mode LEDs (normal: `core_run`, `trapped`, `HOST_DREQ`, `IRQ_LINE`, 1 Hz heartbeat, `bist_all_pass`; holding S1: BIST per-oracle); added S2 2-stage synchronizer; added SPI Command `0x04` (`TX_FIFO_WRITE`) for direct 32-bit streaming through SBB-07; bounded Rust firmware driver loops with timeouts and chip ID `0x53` validation; corrected SBB-03 pipeline priming (NOP at PC 0) and branch delay slots; programmed FPGA SRAM and achieved full physical hardware signoff: Step 1 (Chip ID `0x53` over SPI at 2.0 MHz) and Step 2 (115200 baud UART text streaming on Pin 25 with `CSR_CORE_STATUS == 0x00`). | *(current)* | `rtl/proto_core.sv`, `fpga_oracle_bist.sv`, `fpga_top.sv`, `fpga_spi_shim.sv`, `firmware/host-bus`, `sim/regress/tb_fpga_shim.sv`, `scripts/demo_uart_hardware.py`. |
+| **TOTAL**| **2026-09-19 to 2026-09-24** | **14h 30m** | **13 Working Sessions** | **24 Commits** | **Full Architecture, 4 Engine-Lets, FPGA Target, Hardened SPI Shim, Dual-Mode LEDs, Live UART Hardware Signoff & Autonomous Oracle BIST** |
 
 ---
 
@@ -47,23 +48,23 @@
 
 ```
 +-------------------------------------------------------------------------------+
-| Workstream Breakdown (Total: 13.50 Wall-Clock Hours)                          |
+| Workstream Breakdown (Total: 14.50 Wall-Clock Hours)                          |
 +-------------------------------------------------------------------------------+
-| Architecture & Formal Specifications (ARS, ADD, SBBs) : 2.60 hrs  (19.3%)     |
-| Core RTL Design & SG13G2 ASIC Synthesis               : 3.35 hrs  (24.8%)     |
-| Hardware Verification, SVA & Regression Testbenches   : 3.75 hrs  (27.8%)     |
-| Tang Nano 20K FPGA Target & Gowin Toolchain Flow      : 2.38 hrs  (17.6%)     |
-| Embedded Async Rust Firmware & Code Generation        : 1.42 hrs  (10.5%)     |
+| Architecture & Formal Specifications (ARS, ADD, SBBs) : 2.60 hrs  (17.9%)     |
+| Core RTL Design & SG13G2 ASIC Synthesis               : 3.65 hrs  (25.2%)     |
+| Hardware Verification, SVA & Regression Testbenches   : 4.05 hrs  (27.9%)     |
+| Tang Nano 20K FPGA Target & Gowin Toolchain Flow      : 2.58 hrs  (17.8%)     |
+| Embedded Async Rust Firmware & Code Generation        : 1.62 hrs  (11.2%)     |
 +-------------------------------------------------------------------------------+
 ```
 
 ```mermaid
 pie title Wall-Time Distribution by Workstream (Hours)
     "Architecture & Specs" : 2.60
-    "Core RTL & Synthesis" : 3.35
-    "Verification & Testbenches" : 3.75
-    "FPGA Target & Gowin" : 2.38
-    "Firmware & Codegen" : 1.42
+    "Core RTL & Synthesis" : 3.65
+    "Verification & Testbenches" : 4.05
+    "FPGA Target & Gowin" : 2.58
+    "Firmware & Codegen" : 1.62
 ```
 
 ---

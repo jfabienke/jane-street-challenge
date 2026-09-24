@@ -14,7 +14,7 @@ pub mod spi_shim;
 
 pub use csr::*;
 pub use mock::MockHostBus;
-pub use spi_shim::{SpiHostBus, SpiTransport};
+pub use spi_shim::{SpiDriverError, SpiHostBus, SpiTransport};
 
 /// Raw hardware status flags queried from the emulator.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -45,6 +45,9 @@ pub trait HostBus {
 
     /// Load a single 64-bit microcode instruction word into the SRAM macro at `pc`.
     fn write_microcode_word(&mut self, pc: u8, word: u64) -> impl core::future::Future<Output = Result<(), Self::Error>>;
+
+    /// Write a 32-bit word directly to the TX FIFO / holding register.
+    fn write_tx_fifo(&mut self, word: u32) -> impl core::future::Future<Output = Result<(), Self::Error>>;
 
     /// Load a contiguous block of 64-bit microcode words into the SRAM macro starting at `start_pc`.
     fn load_microcode(&mut self, start_pc: u8, words: &[u64]) -> impl core::future::Future<Output = Result<(), Self::Error>> {

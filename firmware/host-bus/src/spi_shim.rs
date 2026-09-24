@@ -6,10 +6,11 @@
 use crate::{HostBus, HostStatus};
 
 pub mod cmd {
-    pub const STATUS_QUERY: u8 = 0x00;
-    pub const CSR_WRITE: u8    = 0x01;
-    pub const CSR_READ: u8     = 0x02;
-    pub const SRAM_WRITE: u8   = 0x03;
+    pub const STATUS_QUERY: u8  = 0x00;
+    pub const CSR_WRITE: u8     = 0x01;
+    pub const CSR_READ: u8      = 0x02;
+    pub const SRAM_WRITE: u8    = 0x03;
+    pub const TX_FIFO_WRITE: u8 = 0x04;
 }
 
 /// Generic SPI transport trait allowing `SpiHostBus` to be used with Embassy,
@@ -35,6 +36,35 @@ pub trait SpiTransport {
     }
 }
 
+/// Driver-level error for SPI host operations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpiDriverError<E> {
+    /// Error originating from the underlying SPI transport.
+    Transport(E),
+    /// Operation timed out waiting for hardware ready or polling completion.
+    Timeout,
+    /// Chip signature mismatch during initialization.
+    ChipIdMismatch { expected: u8, actual: u8 },
+}
+
+impl<E: core::fmt::Debug> core::fmt::Display for SpiDriverError<E> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::Transport(e) => write!(f, "Transport error: {:?}", e),
+            Self::Timeout => write!(f, "Hardware wait_ready / polling timeout"),
+            Self::ChipIdMismatch { expected, actual } => {
+                write!(f, "Chip ID mismatch: expected 0x{:02X}, read 0x{:02X}", expected, actual)
+            }
+        }
+    }
+}
+
+impl<E> From<E> for SpiDriverError<E> {
+    fn from(err: E) -> Self {
+        Self::Transport(err)
+    }
+}
+
 /// Driver translating `HostBus` calls into SPI frames for `fpga_spi_shim.sv`.
 pub struct SpiHostBus<T: SpiTransport> {
     transport: T,
@@ -50,19 +80,21 @@ impl<T: SpiTransport> SpiHostBus<T> {
         &mut self.transport
     }
 
-    /// Wait until the SPI shim indicates BUSY is deasserted.
-    pub async fn wait_ready(&mut self) -> Result<HostStatus, T::Error> {
-        loop {
+    /// Wait until the SPI shim indicates BUSY is deasserted, with a bounded iteration timeout.
+    pub async fn wait_ready(&mut self) -> Result<HostStatus, SpiDriverError<T::Error>> {
+        const MAX_POLLS: usize = 10_000;
+        for _ in 0..MAX_POLLS {
             let status = self.query_status().await?;
             if !status.busy {
                 return Ok(status);
             }
         }
+        Err(SpiDriverError::Timeout)
     }
 }
 
 impl<T: SpiTransport> HostBus for SpiHostBus<T> {
-    type Error = T::Error;
+    type Error = SpiDriverError<T::Error>;
 
     fn read_csr(&mut self, addr: u8) -> impl core::future::Future<Output = Result<u8, Self::Error>> {
         async move {
@@ -71,19 +103,21 @@ impl<T: SpiTransport> HostBus for SpiHostBus<T> {
 
             // Frame 1: Issue CSR Read request [0x02, addr]
             let req = [cmd::CSR_READ, addr];
-            self.transport.write(&req).await?;
+            self.transport.write(&req).await.map_err(SpiDriverError::Transport)?;
 
             // Frame 2: Transfer 2 bytes [0x00, 0x00] to receive [status, data].
-            // Poll until BUSY deasserts in status byte (bit 7 == 0).
-            loop {
+            // Bounded poll until BUSY deasserts in status byte (bit 7 == 0).
+            const MAX_READ_POLLS: usize = 10_000;
+            for _ in 0..MAX_READ_POLLS {
                 let mut rx = [0u8; 2];
-                self.transport.transfer(&mut rx, &[0x00, 0x00]).await?;
+                self.transport.transfer(&mut rx, &[0x00, 0x00]).await.map_err(SpiDriverError::Transport)?;
                 let status_byte = rx[0];
                 let data = rx[1];
                 if (status_byte & 0x80) == 0 {
                     return Ok(data);
                 }
             }
+            Err(SpiDriverError::Timeout)
         }
     }
 
@@ -94,7 +128,7 @@ impl<T: SpiTransport> HostBus for SpiHostBus<T> {
 
             // Frame: [0x01, addr, data]
             let frame = [cmd::CSR_WRITE, addr, val];
-            self.transport.write(&frame).await
+            self.transport.write(&frame).await.map_err(SpiDriverError::Transport)
         }
     }
 
@@ -102,7 +136,7 @@ impl<T: SpiTransport> HostBus for SpiHostBus<T> {
         async move {
             // Frame: [0x00] -> MISO returns {BUSY, OVERRUN, 4'b0, DREQ, IRQ}
             let mut rx = [0u8; 1];
-            self.transport.transfer(&mut rx, &[cmd::STATUS_QUERY]).await?;
+            self.transport.transfer(&mut rx, &[cmd::STATUS_QUERY]).await.map_err(SpiDriverError::Transport)?;
             let status_byte = rx[0];
             Ok(HostStatus {
                 busy:    (status_byte & 0x80) != 0,
@@ -123,7 +157,34 @@ impl<T: SpiTransport> HostBus for SpiHostBus<T> {
             frame[0] = cmd::SRAM_WRITE;
             frame[1] = pc;
             frame[2..10].copy_from_slice(&word.to_le_bytes());
-            self.transport.write(&frame).await
+            self.transport.write(&frame).await.map_err(SpiDriverError::Transport)
+        }
+    }
+
+    fn write_tx_fifo(&mut self, word: u32) -> impl core::future::Future<Output = Result<(), Self::Error>> {
+        async move {
+            self.wait_ready().await?;
+            let mut frame = [0u8; 5];
+            frame[0] = cmd::TX_FIFO_WRITE;
+            frame[1..5].copy_from_slice(&word.to_le_bytes());
+            self.transport.write(&frame).await.map_err(SpiDriverError::Transport)
+        }
+    }
+
+    /// Initialize the emulator host interface: verifies chip signature 0x53 ('S'),
+    /// acknowledges power-up IRQ flags, and halts the core.
+    fn init(&mut self) -> impl core::future::Future<Output = Result<(), Self::Error>> {
+        async move {
+            let chip_id = self.read_csr(crate::csr::CSR_CHIP_ID_REV).await?;
+            if chip_id != 0x53 {
+                return Err(SpiDriverError::ChipIdMismatch {
+                    expected: 0x53,
+                    actual: chip_id,
+                });
+            }
+            self.write_csr(crate::csr::CSR_IRQ_STATUS, 0xFF).await?;
+            self.halt_core().await?;
+            Ok(())
         }
     }
 }
@@ -264,6 +325,50 @@ mod tests {
             assert_eq!(bus.transport.accepted_writes[0][1], 0x20);
             assert_eq!(bus.transport.accepted_writes[1][0], cmd::SRAM_WRITE);
             assert_eq!(bus.transport.accepted_writes[1][1], 0x21);
+        });
+    }
+
+    struct FloatingMisoTransport;
+    impl SpiTransport for FloatingMisoTransport {
+        type Error = core::convert::Infallible;
+        async fn transfer(&mut self, read: &mut [u8], _write: &[u8]) -> Result<(), Self::Error> {
+            read.fill(0xFF); // Floating MISO with pull-up reads 0xFF
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn test_wait_ready_timeout_on_floating_miso() {
+        block_on(async {
+            let mut bus = SpiHostBus::new(FloatingMisoTransport);
+            let res = bus.wait_ready().await;
+            assert_eq!(res, Err(SpiDriverError::Timeout));
+        });
+    }
+
+    #[test]
+    fn test_init_chip_id_validation() {
+        block_on(async {
+            // Case 1: Valid chip ID 0x53 ('S')
+            let mut t_valid = MockSpiTransport::default();
+            t_valid.rx_queue.push(vec![0x00]);       // wait_ready
+            t_valid.rx_queue.push(vec![0x00, 0x00]); // CSR_READ dummy rx
+            t_valid.rx_queue.push(vec![0x00, 0x53]); // CSR_CHIP_ID_REV response
+            t_valid.rx_queue.push(vec![0x00]);       // wait_ready for write_csr
+            t_valid.rx_queue.push(vec![0x00]);       // wait_ready for halt_core
+            let mut bus_valid = SpiHostBus::new(t_valid);
+            assert!(bus_valid.init().await.is_ok());
+
+            // Case 2: Chip ID mismatch (returns 0x00)
+            let mut t_bad = MockSpiTransport::default();
+            t_bad.rx_queue.push(vec![0x00]);       // wait_ready
+            t_bad.rx_queue.push(vec![0x00, 0x00]); // CSR_READ dummy rx
+            t_bad.rx_queue.push(vec![0x00, 0x00]); // Mismatched ID 0x00
+            let mut bus_bad = SpiHostBus::new(t_bad);
+            assert_eq!(
+                bus_bad.init().await,
+                Err(SpiDriverError::ChipIdMismatch { expected: 0x53, actual: 0x00 })
+            );
         });
     }
 }

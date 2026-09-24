@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Hardware Demonstration: Step 1 (Chip ID over SPI) and Step 2 (UART TX Microcode Streaming)
+for the Jane Street Protocol Emulator on the Tang Nano 20K FPGA.
+
+Pin 25 (ext_uio[0]) outputs 115200 baud 8N1 serial text.
+"""
+import sys
+import time
+from pathlib import Path
+
+# Auto-fallback to tang-nano virtual environment if pyusb is not in current environment
+try:
+    import usb.core
+except ImportError:
+    venv_py = Path("/Users/jvindahl/Development/tang-nano/.venv/bin/python")
+    if venv_py.exists() and sys.executable != str(venv_py):
+        import os
+        os.execv(str(venv_py), [str(venv_py)] + sys.argv)
+    else:
+        raise
+
+# Add tang-nano scripts directory for Mux & HostControl
+TANG_NANO_SCRIPTS = Path("/Users/jvindahl/Development/tang-nano/scripts")
+sys.path.insert(0, str(TANG_NANO_SCRIPTS))
+
+from mux_program import Mux
+from host_control import HostControl
+
+SPI_BASE = 0x2000A200
+CONFIG    = SPI_BASE + 0x00
+BUS_BUSY  = SPI_BASE + 0x08
+PRD0      = SPI_BASE + 0x10
+PRD1      = SPI_BASE + 0x14
+FIFO0     = SPI_BASE + 0x80
+FIFO1     = SPI_BASE + 0x84
+WDATA     = SPI_BASE + 0x88
+RDATA     = SPI_BASE + 0x8C
+PEEK      = 0x11BF
+POKE      = 0x11C7
+
+def peek(h, addr):
+    h.write(PEEK, addr)
+    return h.read(PEEK)
+
+def poke(h, addr, val):
+    h.write(PEEK, addr)
+    h.write(POKE, val)
+
+def bring_spi_up(h):
+    if h.read(0x16) != 3:
+        h.write(0x15, 1)
+        for _ in range(100):
+            if h.read(0x16) == 3:
+                break
+            time.sleep(0.01)
+    h.write(0x15, 0)
+    time.sleep(0.01)
+
+def raw_frame(h, data):
+    """Executes a single chip-select-framed SPI transfer."""
+    cfg = peek(h, CONFIG)
+    fifo = peek(h, FIFO0) & 0x0F
+    quiet = cfg & ~0x1
+    poke(h, CONFIG, quiet)
+    poke(h, FIFO0, (fifo & ~0x3) | 0x0C)
+    poke(h, FIFO0, fifo & ~0x3)
+    poke(h, CONFIG, quiet & ~0x0C)  # 8-bit frame mode
+    for b in data:
+        poke(h, WDATA, b)
+    poke(h, CONFIG, (quiet & ~0x0C) | 0x1)  # Assert master enable
+    for _ in range(1000):
+        if not (peek(h, BUS_BUSY) & 1):
+            break
+    rx = (peek(h, FIFO1) >> 8) & 0x3F
+    reply = [peek(h, RDATA) & 0xFF for _ in range(rx)]
+    poke(h, CONFIG, cfg)
+    poke(h, FIFO0, fifo | 0x0C)
+    poke(h, FIFO0, fifo)
+    return reply
+
+class EmulatorDriver:
+    def __init__(self, h):
+        self.h = h
+
+    def query_status(self):
+        rep = raw_frame(self.h, [0x00])
+        return rep[0] if rep else 0
+
+    def wait_ready(self, max_polls=1000):
+        for _ in range(max_polls):
+            st = self.query_status()
+            if (st & 0x80) == 0:
+                return st
+        raise TimeoutError("Timeout waiting for FPGA shim ready")
+
+    def write_csr(self, addr, val):
+        self.wait_ready()
+        raw_frame(self.h, [0x01, addr & 0x7F, val & 0xFF])
+        time.sleep(0.001)
+
+    def read_csr(self, addr):
+        self.wait_ready()
+        raw_frame(self.h, [0x02, addr & 0x7F])
+        time.sleep(0.001)
+        rep = raw_frame(self.h, [0x00, 0x00])
+        return rep[1] if len(rep) >= 2 else 0
+
+    def write_sram_word(self, pc, word64):
+        self.wait_ready()
+        payload = [0x03, pc & 0xFF] + list(word64.to_bytes(8, "little"))
+        raw_frame(self.h, payload)
+        time.sleep(0.001)
+
+    def write_tx_word(self, word32):
+        self.wait_ready()
+        payload = [0x04] + list(word32.to_bytes(4, "little"))
+        raw_frame(self.h, payload)
+        time.sleep(0.0005)
+
+    def send_uart_char(self, char_code):
+        # 8N1 UART framing: Start bit = 0 (bit 0), Data bits = 8 (bits 1..8), Stop bit = 1 (bit 9)
+        framed_word = ((char_code & 0xFF) << 1) | (1 << 9)
+        self.write_tx_word(framed_word)
+
+    def send_uart_string(self, text):
+        for ch in text:
+            self.send_uart_char(ord(ch))
+            # At 115200 baud, 10 bits take ~86.8 us. Pause slightly for transmission.
+            time.sleep(0.001)
+
+
+def main():
+    print("=" * 70)
+    print("  Jane Street Protocol Emulator — FPGA Hardware Verification Demo")
+    print("=" * 70)
+
+    print("\n[1/4] Connecting to BL616 Companion MCU via USB...")
+    mux = Mux()
+    h = HostControl(mux)
+    bring_spi_up(h)
+
+    # Configure SPI clock to 2.0 MHz (div=39 on 80 MHz clock)
+    # Allows safe sampling margin by FPGA 27 MHz core clock (>13 core clocks/SPI cycle)
+    poke(h, PRD0, (0x27 << 24) | (0x27 << 16) | 0x0303)
+    poke(h, PRD1, 0x27)
+    drv = EmulatorDriver(h)
+    print("      SPI link configured at 2.0 MHz.")
+
+    # -------------------------------------------------------------------------
+    # Step 1: Read Chip ID over SPI
+    # -------------------------------------------------------------------------
+    print("\n[2/4] Step 1: Reading Chip ID over SPI from FPGA...")
+    chip_id = drv.read_csr(0x7F)  # CSR_CHIP_ID_REV
+    print(f"      CSR_CHIP_ID_REV (0x7F) = 0x{chip_id:02X} ('{chr(chip_id) if 32 <= chip_id < 127 else '?' }')")
+    if chip_id != 0x53:
+        print(f"      [FAIL] Expected 0x53 ('S'), received 0x{chip_id:02X}")
+        sys.exit(1)
+    print("      [PASS] Chip ID 0x53 ('S') successfully verified over SPI!")
+
+    # -------------------------------------------------------------------------
+    # Step 2: Microcode & UART Configuration
+    # -------------------------------------------------------------------------
+    print("\n[3/4] Step 2: Configuring 115200 Baud Timer & Loading Microcode...")
+    # Set Timer 0 for 115200 baud at 27 MHz: N = 234, F = 96
+    # 27,000,000 / 115,200 = 234.375 = 234 + 96/256
+    drv.write_csr(0x08, 234)  # CSR_TIMER0_RELOAD_LO
+    drv.write_csr(0x09, 0)    # CSR_TIMER0_RELOAD_HI
+    drv.write_csr(0x0A, 96)   # CSR_TIMER0_FRAC
+    print("      Timer 0 Reload: N=234, F=96 (115200 baud at 27 MHz)")
+
+    # Configure SBB-01 TX Shifter: Timer 0 clock (clk_sel=01), 10 bits frame (8N1)
+    drv.write_csr(0x10, 0x01) # CSR_TX_SHIFTER_CTRL
+    drv.write_csr(0x11, 10)   # CSR_TX_FRAME_LEN
+    print("      TX Shifter: Timer 0 paced, 10-bit 8N1 framing.")
+
+    # Reset and halt core before loading microcode
+    drv.write_csr(0x00, 0x04) # CSR_CORE_CTRL = RESET
+    time.sleep(0.001)
+    drv.write_csr(0x00, 0x00) # CSR_CORE_CTRL = HALT
+    time.sleep(0.001)
+    # Clear any latched IRQs / traps
+    drv.write_csr(0x05, 0xFF) # CSR_IRQ_STATUS W1C
+
+    # SBB-03 Delayed-Branch Microcode Program:
+    # Rule 0 & Delay Slot Rules:
+    # 1. PC 0 MUST be a non-branch instruction (NOP) to prime the synchronous SRAM
+    #    fetch stage (exec_pc=0, pc=1) upon reset release.
+    # 2. Every branch instruction has a 1-cycle delay slot. Placing a branch inside
+    #    a delay slot asserts illegal_delay_slot_branch and halts the sequencer in a TRAP.
+    #    Therefore, each branch is followed by an explicit NOP in its delay slot.
+    #
+    # PC 0: NOP (pipeline priming)
+    # PC 1: Branch to PC 1 while tx_fifo_empty == 1 (spin awaiting host data)
+    # PC 2: NOP (delay slot for PC 1)
+    # PC 3: Load TX serializer from tx_fifo_head, start Timer 0 periodic
+    # PC 4: Branch to PC 4 while tx_frame_busy == 1 (spin awaiting wire completion)
+    # PC 5: NOP (delay slot for PC 4)
+    # PC 6: Branch to PC 1 (always, await next word)
+    # PC 7: NOP (delay slot for PC 6)
+
+    w0 = 0                                                # PC 0: NOP
+    w1 = (1 << 56) | (2 << 54) | (2 << 38) | (6 << 34)   # PC 1: Branch ABS 1 if COND_TX_FIFO_EMPTY
+    w2 = 0                                                # PC 2: NOP
+    w3 = (1 << 46) | (1 << 17) | (1 << 14)                # PC 3: shift_load | timer_start | periodic
+    w4 = (4 << 56) | (2 << 54) | (2 << 38) | (14 << 34)  # PC 4: Branch ABS 4 if COND_TX_FRAME_BUSY
+    w5 = 0                                                # PC 5: NOP
+    w6 = (1 << 56) | (2 << 54) | (2 << 38) | (0 << 34)   # PC 6: Branch ABS 1 if COND_ALWAYS
+    w7 = 0                                                # PC 7: NOP
+
+    print("      Loading 8-instruction delay-slot-safe UART microcode into SRAM...")
+    ucode_words = [w0, w1, w2, w3, w4, w5, w6, w7]
+    for pc, w in enumerate(ucode_words):
+        drv.write_sram_word(pc, w)
+    print("      Microcode loaded at PC 0..7.")
+
+    # Start continuous core execution
+    drv.write_csr(0x00, 0x01) # CSR_CORE_CTRL = RUN
+    time.sleep(0.005)
+    st = drv.read_csr(0x01)   # CSR_CORE_STATUS
+    print(f"      Core RUN asserted. CSR_CORE_STATUS = 0x{st:02X} (halted={st&1}, trapped={(st>>1)&1})")
+    if st != 0x00:
+        print(f"      [FAIL] Core status non-zero (0x{st:02X})! Expected 0x00 (untrapped, running)")
+        sys.exit(1)
+    print("      [PASS] Core executing and untrapped in idle poll loop!")
+
+    # -------------------------------------------------------------------------
+    # Step 2 Execution: Stream Text over Pin 25
+    # -------------------------------------------------------------------------
+    print("\n[4/4] Transmitting ASCII banner over Pin 25 (ext_uio[0])...")
+    message = (
+        "\r\n"
+        "+--------------------------------------------------------+\r\n"
+        "| Jane Street Protocol Emulator — Live Tang Nano 20K    |\r\n"
+        "| Core: 27 MHz | Baud: 115200 8N1 (N=234, F=96)          |\r\n"
+        "| Path: Host SPI -> SBB-07 -> SRAM -> SBB-03 -> SBB-01   |\r\n"
+        "+--------------------------------------------------------+\r\n"
+        "Hello from FPGA Hardware!\r\n"
+    )
+    drv.send_uart_string(message)
+    print(f"      Transmitted {len(message)} characters via TX holding register.")
+    print("      Wire output on Pin 25 (ext_uio[0]) active at 115200 baud.")
+
+    st_post = drv.read_csr(0x01)
+    print(f"      Post-transmission CSR_CORE_STATUS = 0x{st_post:02X} (halted={st_post&1}, trapped={(st_post>>1)&1})")
+    if st_post != 0x00:
+        print(f"      [FAIL] Core trapped after transmission (0x{st_post:02X})!")
+        sys.exit(1)
+    print("      [PASS] Post-transmission status verified 0x00 (clean execution)!")
+
+    print("\n" + "=" * 70)
+    print("  ALL HARDWARE DEMO STEPS COMPLETED SUCCESSFULLY!")
+    print("=" * 70)
+
+if __name__ == "__main__":
+    main()

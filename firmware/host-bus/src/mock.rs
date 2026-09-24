@@ -66,6 +66,10 @@ impl HostBus for MockHostBus {
         self.ucode_ram[pc as usize] = word;
         async move { Ok(()) }
     }
+
+    fn write_tx_fifo(&mut self, _word: u32) -> impl core::future::Future<Output = Result<(), Self::Error>> {
+        async move { Ok(()) }
+    }
 }
 
 #[cfg(test)]

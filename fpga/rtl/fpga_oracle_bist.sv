@@ -118,39 +118,47 @@ module fpga_oracle_bist (
   localparam [USB_TOK_BITS-1:0] USB_TOK_STREAM = 11'b00000000000;
   localparam [4:0] USB_EXPECT_CRC5 = 5'h08;
 
-  // Test 3: Ethernet IEEE 802.3 CRC-32 (ethernet_golden.json)
-  // Standard ASCII "123456789" -> 0xCBF43926
-  localparam int ETH_BITS = 32;
-  localparam [31:0] ETH_STREAM = 32'h1234_5678;
-  localparam [31:0] ETH_EXPECT_CRC32 = 32'hDF8A_8A2B;
+  // Test 3: Ethernet IEEE 802.3 ARP Request Broadcast Frame (ethernet_golden.json)
+  // Full 64-byte frame (60 bytes payload/padding + 4 bytes FCS).
+  // Seed: 0xFFFFFFFF, Poly: 0x04C11DB7, Expected receiver residue: 0xC704DD7B.
+  localparam int ETH_FRAME_BITS  = 512;
+  localparam [511:0] ETH_ARP_PAYLOAD = 512'hffffffffffff_525400123456_0806_0001_0800_0604_0001_525400123456_c0a80164_000000000000_c0a80101_000000000000000000000000000000000000_e79ff867;
+  localparam [31:0] ETH_EXPECT_RESIDUE = 32'hC704_DD7B;
 
   // --------------------------------------------------------------------------
   // BIST Sequencing State Machine
   // --------------------------------------------------------------------------
-  typedef enum logic [3:0] {
-    ST_IDLE          = 4'd0,
+  typedef enum logic [4:0] {
+    ST_IDLE          = 5'd0,
     // Test 1: CAN CRC-15
-    ST_CAN_INIT      = 4'd1,
-    ST_CAN_STREAM    = 4'd2,
-    ST_CAN_CHECK     = 4'd3,
+    ST_CAN_INIT      = 5'd1,
+    ST_CAN_STREAM    = 5'd2,
+    ST_CAN_CHECK     = 5'd3,
     // Test 2: USB CRC-5
-    ST_USB5_INIT     = 4'd4,
-    ST_USB5_STREAM   = 4'd5,
-    ST_USB5_CHECK    = 4'd6,
-    // Test 3: Ethernet CRC-32
-    ST_ETH_INIT      = 4'd7,
-    ST_ETH_STREAM    = 4'd8,
-    ST_ETH_CHECK     = 4'd9,
-    // Test 4: UART 8E1 Parity & Framing
-    ST_UART_TEST     = 4'd10,
+    ST_USB5_INIT     = 5'd4,
+    ST_USB5_STREAM   = 5'd5,
+    ST_USB5_CHECK    = 5'd6,
+    // Test 3: Ethernet CRC-32 (64-byte frame receive residue check)
+    ST_ETH_INIT      = 5'd7,
+    ST_ETH_STREAM    = 5'd8,
+    ST_ETH_CHECK     = 5'd9,
+    // Test 4: UART 8E1 Parity (1-bit CRC LFSR verification: poly 1, width 1)
+    ST_UART_INIT1    = 5'd10,
+    ST_UART_STREAM1  = 5'd11,
+    ST_UART_CHECK1   = 5'd12,
+    ST_UART_INIT2    = 5'd13,
+    ST_UART_STREAM2  = 5'd14,
+    ST_UART_CHECK2   = 5'd15,
     // Test 5: SBB-05 Fractional-N Baud Sequence (N=4, F=128)
-    ST_FRAC_INIT     = 4'd11,
-    ST_FRAC_EVAL     = 4'd12,
-    ST_DONE          = 4'd13
+    ST_FRAC_INIT     = 5'd16,
+    ST_FRAC_EVAL     = 5'd17,
+    ST_DONE          = 5'd18
   } bist_state_t;
 
   bist_state_t state;
   reg [6:0] step_cnt;
+  reg [9:0] eth_bit_cnt;
+  reg       uart_p1_ok;
   reg [7:0] frac_cycle_cnt;
   reg [7:0] last_strobe_cycle;
   reg [3:0] frac_strobe_cnt;
@@ -160,6 +168,8 @@ module fpga_oracle_bist (
     if (!rst_n) begin
       state             <= ST_IDLE;
       step_cnt          <= 7'd0;
+      eth_bit_cnt       <= 10'd0;
+      uart_p1_ok        <= 1'b0;
       frac_cycle_cnt    <= 8'd0;
       last_strobe_cycle <= 8'd0;
       frac_strobe_cnt   <= 4'd0;
@@ -194,6 +204,8 @@ module fpga_oracle_bist (
       if (retest_trigger && state == ST_DONE) begin
         state             <= ST_IDLE;
         step_cnt          <= 7'd0;
+        eth_bit_cnt       <= 10'd0;
+        uart_p1_ok        <= 1'b0;
         frac_cycle_cnt    <= 8'd0;
         last_strobe_cycle <= 8'd0;
         frac_strobe_cnt   <= 4'd0;
@@ -282,51 +294,96 @@ module fpga_oracle_bist (
         end
 
         // --------------------------------------------------------------------
-        // Test 3: Ethernet IEEE 802.3 CRC-32 Oracle Verification
+        // Test 3: Ethernet IEEE 802.3 CRC-32 Oracle Verification (64-byte ARP Frame)
         // --------------------------------------------------------------------
         ST_ETH_INIT: begin
-          crc_poly   <= 32'h04C1_1DB7;
-          crc_seed   <= 32'hFFFF_FFFF;
-          crc_expect <= ETH_EXPECT_CRC32;
-          crc_config <= 8'd31; // Width 32
-          crc_reset  <= 1'b1;
-          step_cnt   <= 7'd0;
-          state      <= ST_ETH_STREAM;
+          crc_poly    <= 32'h04C1_1DB7;
+          crc_seed    <= 32'hFFFF_FFFF;
+          crc_expect  <= ETH_EXPECT_RESIDUE;
+          crc_config  <= 8'd31; // Width 32
+          crc_reset   <= 1'b1;
+          eth_bit_cnt <= 10'd0;
+          state       <= ST_ETH_STREAM;
         end
 
         ST_ETH_STREAM: begin
-          if (step_cnt < ETH_BITS) begin
-            crc_en   <= 1'b1;
-            crc_din  <= ETH_STREAM[ETH_BITS - 1 - step_cnt];
-            step_cnt <= step_cnt + 7'd1;
+          if (eth_bit_cnt < ETH_FRAME_BITS) begin
+            crc_en      <= 1'b1;
+            // Transmit each byte LSB-first onto wire as required by IEEE 802.3
+            crc_din     <= ETH_ARP_PAYLOAD[9'd504 - {eth_bit_cnt[9:3], 3'b000} + {6'd0, eth_bit_cnt[2:0]}];
+            eth_bit_cnt <= eth_bit_cnt + 10'd1;
           end else begin
             state <= ST_ETH_CHECK;
           end
         end
 
         ST_ETH_CHECK: begin
-          pass_eth32 <= (crc_reg == ETH_EXPECT_CRC32);
-          state      <= ST_UART_TEST;
+`ifndef SYNTHESIS
+          $display("[BIST DEBUG] Ethernet ARP CRC-32 residue: 0x%08X (expected: 0x%08X), valid: %b",
+                   crc_reg, ETH_EXPECT_RESIDUE, crc_valid);
+`endif
+          pass_eth32 <= crc_valid;
+          state      <= ST_UART_INIT1;
         end
 
         // --------------------------------------------------------------------
-        // Test 4: UART 8E1 Parity & Framing Oracle Verification
+        // Test 4: UART 8E1 Parity Verification via 1-Bit LFSR CRC Engine
         // --------------------------------------------------------------------
-        ST_UART_TEST: begin
-          // Verify parity arithmetic from uart_golden.json:
-          // 0x55 (4 ones) -> Even parity bit is 0, Odd parity bit is 1
-          // 0x6B (5 ones) -> Even parity bit is 1, Odd parity bit is 0
-          logic [7:0] byte_a, byte_b;
-          logic p_even_a, p_even_b, p_odd_a, p_odd_b;
-          byte_a = 8'h55;
-          byte_b = 8'h6B;
-          p_even_a = ^byte_a;       // 0
-          p_odd_a  = ~(^byte_a);    // 1
-          p_even_b = ^byte_b;       // 1
-          p_odd_b  = ~(^byte_b);    // 0
+        // Byte 1: 0x55 (4 ones) -> Even parity bit must be 0
+        ST_UART_INIT1: begin
+          crc_poly    <= 32'h0000_0001;
+          crc_seed    <= 32'h0000_0000;
+          crc_expect  <= 32'h0000_0000;
+          crc_config  <= 8'd0; // Width 1 bit (csr_crc_config[4:0] == 0)
+          crc_reset   <= 1'b1;
+          step_cnt    <= 7'd0;
+          state       <= ST_UART_STREAM1;
+        end
 
-          pass_uart <= (p_even_a == 1'b0) && (p_odd_a == 1'b1) &&
-                       (p_even_b == 1'b1) && (p_odd_b == 1'b0);
+        ST_UART_STREAM1: begin
+          if (step_cnt < 7'd8) begin
+            crc_en   <= 1'b1;
+            crc_din  <= (8'h55 >> step_cnt) & 1'b1;
+            step_cnt <= step_cnt + 7'd1;
+          end else begin
+            state <= ST_UART_CHECK1;
+          end
+        end
+
+        ST_UART_CHECK1: begin
+`ifndef SYNTHESIS
+          $display("[BIST DEBUG] UART 1-bit Parity for 0x55: computed %b, expected 0", crc_reg[0]);
+`endif
+          uart_p1_ok <= (crc_reg[0] == 1'b0);
+          state      <= ST_UART_INIT2;
+        end
+
+        // Byte 2: 0x6B (5 ones) -> Even parity bit must be 1
+        ST_UART_INIT2: begin
+          crc_poly    <= 32'h0000_0001;
+          crc_seed    <= 32'h0000_0000;
+          crc_expect  <= 32'h0000_0001;
+          crc_config  <= 8'd0; // Width 1 bit
+          crc_reset   <= 1'b1;
+          step_cnt    <= 7'd0;
+          state       <= ST_UART_STREAM2;
+        end
+
+        ST_UART_STREAM2: begin
+          if (step_cnt < 7'd8) begin
+            crc_en   <= 1'b1;
+            crc_din  <= (8'h6B >> step_cnt) & 1'b1;
+            step_cnt <= step_cnt + 7'd1;
+          end else begin
+            state <= ST_UART_CHECK2;
+          end
+        end
+
+        ST_UART_CHECK2: begin
+`ifndef SYNTHESIS
+          $display("[BIST DEBUG] UART 1-bit Parity for 0x6B: computed %b, expected 1", crc_reg[0]);
+`endif
+          pass_uart <= uart_p1_ok & (crc_reg[0] == 1'b1);
           state     <= ST_FRAC_INIT;
         end
 

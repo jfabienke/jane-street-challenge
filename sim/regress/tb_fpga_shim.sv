@@ -52,6 +52,24 @@ module tb_fpga_shim;
   reg  [63:0] sram_mem [0:255];
   reg  [63:0] sram_rdata_reg;
 
+  // TX FIFO interface
+  wire        tx_fifo_push;
+  wire [31:0] tx_fifo_wdata;
+  reg  [31:0] latched_tx_data;
+  reg         tx_pushed;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      latched_tx_data <= 32'd0;
+      tx_pushed       <= 1'b0;
+    end else begin
+      if (tx_fifo_push) begin
+        latched_tx_data <= tx_fifo_wdata;
+        tx_pushed       <= 1'b1;
+      end
+    end
+  end
+
   // Synchronous SRAM macro read model
   always_ff @(posedge clk) begin
     if (sram_boot_en && sram_boot_we) begin
@@ -83,6 +101,8 @@ module tb_fpga_shim;
       .tx_fifo_full         (1'b0),
       .tx_fifo_empty        (1'b1),
       .tx_fifo_occ          (2'd0),
+      .tx_fifo_push         (tx_fifo_push),
+      .tx_fifo_wdata        (tx_fifo_wdata),
       .rx_fifo_full         (1'b0),
       .rx_fifo_empty        (1'b1),
       .rx_fifo_occ          (2'd0),
@@ -298,6 +318,31 @@ module tb_fpga_shim;
       end
       #100;
       spi_cs_n = 1'b1;
+    end
+  endtask
+
+  task spi_write_tx_word(input [31:0] tx_val);
+    reg [7:0] rx_dummy;
+    reg [7:0] status_val;
+    integer i;
+    begin
+      do begin
+        spi_query_status(status_val);
+      end while (status_val[7] == 1'b1);
+
+      spi_cs_n = 1'b0;
+      #150;
+      spi_transfer_byte(8'h04, rx_dummy); // CMD_TX_FIFO_WRITE
+      for (i = 0; i < 4; i = i + 1) begin
+        spi_transfer_byte(tx_val[i*8 +: 8], rx_dummy);
+      end
+      #100;
+      spi_cs_n = 1'b1;
+
+      // Poll until TX FIFO write finishes on host bus
+      do begin
+        spi_query_status(status_val);
+      end while (status_val[7] == 1'b1);
     end
   endtask
 
@@ -535,6 +580,20 @@ module tb_fpga_shim;
     end
     $display("[PASS] Test 7: Paced back-to-back writes verified in SRAM with zero OVERRUN");
     pass_count = pass_count + 1;
+
+    // ------------------------------------------------------------------------
+    // Test 8: 32-Bit TX FIFO Stream Write via SPI Command 0x04
+    // ------------------------------------------------------------------------
+    tx_pushed = 1'b0;
+    spi_write_tx_word(32'hDEAD_BEEF);
+    #500;
+    if (tx_pushed && latched_tx_data === 32'hDEAD_BEEF) begin
+      $display("[PASS] Test 8: 32-bit TX FIFO write (0xDEADBEEF) verified through SBB-07 framer");
+      pass_count = pass_count + 1;
+    end else begin
+      $display("[FAIL] Test 8: TX FIFO write failed! pushed=%0d, data=0x%08X", tx_pushed, latched_tx_data);
+      $finish(1);
+    end
 
     $display("=== All tb_fpga_shim tests passed successfully (%0d/8) ===", pass_count);
     $display("REGRESS PASS: tb_fpga_shim");

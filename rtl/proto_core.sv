@@ -1,0 +1,403 @@
+// ============================================================================
+// File: rtl/proto_core.sv
+// Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
+// Description: Unified Core Integration & Interconnect Module.
+//              Single-sources all wiring between SBB-01, SBB-03, SBB-05, and
+//              SBB-07, including microcode field slicing, core reset gating,
+//              SRAM boot/core arbitration, and 1-word TX holding register.
+//              Instantiated identically by ASIC top level and FPGA target.
+// ============================================================================
+
+`default_nettype none
+
+import proto_pkg::*;
+
+module proto_core (
+    input  wire        clk,
+    input  wire        rst_n,
+
+    // Host Bus Interface (from ASIC pads or FPGA SPI shim)
+    input  wire [7:0]  ui_in,
+    output wire [7:0]  uo_out,
+
+    // External Protocol Channels
+    inout  wire [7:0]  ext_uio,
+
+    // SRAM Memory Macro Interface (256x64)
+    output wire        mem_en,
+    output wire        mem_we,
+    output wire [7:0]  mem_addr,
+    output wire [63:0] mem_wdata,
+    input  wire [63:0] mem_rdata,
+
+    // Core Observability & Diagnostics
+    output wire        core_run,
+    output wire        trapped,
+    output wire        halted,
+    output wire [7:0]  exec_pc,
+    output wire        tx_serial_out,
+    output wire        tx_frame_busy,
+    output wire        tx_frame_done
+);
+
+  // --------------------------------------------------------------------------
+  // 1. SRAM Bootloader / Core Execution Arbitration
+  // --------------------------------------------------------------------------
+  wire        sram_boot_en;
+  wire        sram_boot_we;
+  wire [7:0]  sram_boot_addr;
+  wire [63:0] sram_boot_wdata;
+  wire [63:0] sram_boot_rdata = mem_rdata;
+
+  wire [7:0]  core_pc;
+  wire [63:0] core_ucode      = mem_rdata;
+
+  assign mem_en    = 1'b1;
+  assign mem_we    = sram_boot_en ? sram_boot_we : 1'b0;
+  assign mem_addr  = sram_boot_en ? sram_boot_addr : core_pc;
+  assign mem_wdata = sram_boot_wdata;
+
+  // --------------------------------------------------------------------------
+  // 2. 1-Word TX Holding Register (Bridge before full SBB-06 instantiation)
+  // --------------------------------------------------------------------------
+  reg  [31:0] tx_holding_reg;
+  reg         tx_holding_valid;
+  wire        tx_fifo_push;
+  wire [31:0] tx_fifo_wdata;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      tx_holding_reg   <= 32'h0;
+      tx_holding_valid <= 1'b0;
+    end else begin
+      if (tx_fifo_push) begin
+        tx_holding_reg   <= tx_fifo_wdata;
+        tx_holding_valid <= 1'b1;
+      end else if (tx_frame_done) begin
+        tx_holding_valid <= 1'b0;
+      end
+    end
+  end
+
+  wire [31:0] tx_fifo_head  = tx_holding_reg;
+  wire        tx_fifo_empty = ~tx_holding_valid;
+  wire        tx_fifo_full  = tx_holding_valid;
+  wire [1:0]  tx_fifo_occ   = tx_holding_valid ? 2'd1 : 2'd0;
+
+  // --------------------------------------------------------------------------
+  // 3. Inter-Module Routing Signals
+  // --------------------------------------------------------------------------
+  // SBB-03 Sequencer Signals
+  wire [63:0] active_ucode;
+  wire [7:0]  imm_val;
+  wire [1:0]  imm_dest;
+  wire [2:0]  next_addr_sel;
+  wire [3:0]  cond_code;
+  wire [1:0]  loop_ctrl;
+  wire [5:0]  branch_target;
+  wire        step_done;
+  wire        cond_met;
+  wire [7:0]  loop_cnt;
+  wire        illegal_insn_trap;
+  wire        in_delay_slot;
+
+  // SBB-05 Timing Signals
+  wire        timer0_zero;
+  wire        timer1_zero;
+  wire        timer0_sample_strobe;
+  wire        glitch_pulse_out;
+  wire        glitch_trig;
+  wire [7:0]  csr_timestamp_b0, csr_timestamp_b1, csr_timestamp_b2, csr_timestamp_b3;
+  wire [31:0] freerun_timestamp;
+  wire [15:0] timer0_cnt;
+  wire [15:0] timer1_cnt;
+
+  // SBB-01 Shift Signals
+  wire        timer1_arm_half_bit;
+  wire        timer1_arm_full_bit;
+  wire        timer1_abort_halt;
+  wire [31:0] rx_holding_data;
+  wire        rx_fifo_push_req;
+  wire        rx_frame_done;
+  wire        crc_valid;
+  wire [31:0] crc_out;
+  wire        hft_symbol_match;
+  wire        rx_overrun;
+  wire        rx_framing_err;
+
+  // SBB-07 CSR Outputs
+  wire        core_step;
+  wire        core_reset;
+  wire        trap_ack;
+  wire        csr_error_clear;
+  wire [7:0]  csr_trap_vector;
+  wire [2:0]  csr_cond_pin_sel;
+  wire [7:0]  csr_timer0_reload_lo;
+  wire [7:0]  csr_timer0_reload_hi;
+  wire [7:0]  csr_timer0_frac;
+  wire [7:0]  csr_timer1_reload_lo;
+  wire [7:0]  csr_timer1_reload_hi;
+  wire [7:0]  csr_timer1_frac;
+  wire [7:0]  csr_timer_sample_pt;
+  wire [7:0]  csr_prescaler_div;
+  wire [7:0]  csr_glitch_width;
+  wire [7:0]  csr_glitch_trigger;
+  wire [7:0]  csr_timestamp_cfg;
+  wire [7:0]  csr_tx_shifter_ctrl;
+  wire [4:0]  csr_tx_frame_len;
+  wire [7:0]  csr_rx_shifter_ctrl;
+  wire [4:0]  csr_rx_frame_len;
+  wire [2:0]  csr_shift_clk_pin;
+  wire        csr_shift_clk_edge;
+  wire [2:0]  csr_deser_in_pin;
+  wire [7:0]  csr_crc_config;
+  wire [7:0]  csr_crc_poly_b0, csr_crc_poly_b1, csr_crc_poly_b2, csr_crc_poly_b3;
+  wire [7:0]  csr_crc_seed_b0, csr_crc_seed_b1, csr_crc_seed_b2, csr_crc_seed_b3;
+  wire [7:0]  csr_crc_expect_b0, csr_crc_expect_b1, csr_crc_expect_b2, csr_crc_expect_b3;
+  wire [7:0]  csr_hft_hash_lo, csr_hft_hash_hi;
+  wire        csr_hft_cfg_upper;
+
+  // --------------------------------------------------------------------------
+  // SBB-07: Host Interface, DPU Bridge & CSR Bank
+  // --------------------------------------------------------------------------
+  sbb07_host u_sbb07 (
+      .clk                  (clk),
+      .rst_n                (rst_n),
+      .ui_in                (ui_in),
+      .uo_out               (uo_out),
+
+      .tx_fifo_full         (tx_fifo_full),
+      .tx_fifo_empty        (tx_fifo_empty),
+      .tx_fifo_occ          (tx_fifo_occ),
+      .tx_fifo_push         (tx_fifo_push),
+      .tx_fifo_wdata        (tx_fifo_wdata),
+
+      .rx_fifo_full         (1'b0),
+      .rx_fifo_empty        (1'b1),
+      .rx_fifo_occ          (2'd0),
+      .rx_fifo_pop          (),
+      .rx_fifo_rdata        (32'h00000000),
+
+      .tx_frame_done        (tx_frame_done),
+      .rx_frame_done        (rx_frame_done),
+      .stuff_err            (1'b0),
+      .rx_overrun           (rx_overrun),
+      .tx_underrun          (1'b0),
+      .rx_framing_err       (rx_framing_err),
+
+      .core_trapped         (trapped),
+      .core_active_ucode    (active_ucode[4:0]),
+
+      .core_run             (core_run),
+      .core_step            (core_step),
+      .core_reset           (core_reset),
+      .trap_ack             (trap_ack),
+      .csr_error_clear      (csr_error_clear),
+
+      .sram_boot_en         (sram_boot_en),
+      .sram_boot_we         (sram_boot_we),
+      .sram_boot_addr       (sram_boot_addr),
+      .sram_boot_wdata      (sram_boot_wdata),
+      .sram_boot_rdata      (sram_boot_rdata),
+
+      .csr_trap_vector      (csr_trap_vector),
+      .csr_cond_pin_sel     (csr_cond_pin_sel),
+      .csr_timer0_reload_lo (csr_timer0_reload_lo),
+      .csr_timer0_reload_hi (csr_timer0_reload_hi),
+      .csr_timer0_frac      (csr_timer0_frac),
+      .csr_timer1_reload_lo (csr_timer1_reload_lo),
+      .csr_timer1_reload_hi (csr_timer1_reload_hi),
+      .csr_timer1_frac      (csr_timer1_frac),
+      .csr_timer_sample_pt  (csr_timer_sample_pt),
+      .csr_prescaler_div    (csr_prescaler_div),
+      .csr_glitch_width     (csr_glitch_width),
+      .csr_glitch_trigger   (csr_glitch_trigger),
+      .csr_timestamp_cfg    (csr_timestamp_cfg),
+      .csr_timestamp_b0     (csr_timestamp_b0),
+      .csr_timestamp_b1     (csr_timestamp_b1),
+      .csr_timestamp_b2     (csr_timestamp_b2),
+      .csr_timestamp_b3     (csr_timestamp_b3),
+      .csr_tx_shifter_ctrl  (csr_tx_shifter_ctrl),
+      .csr_tx_frame_len     (csr_tx_frame_len),
+      .csr_rx_shifter_ctrl  (csr_rx_shifter_ctrl),
+      .csr_rx_frame_len     (csr_rx_frame_len),
+      .csr_shift_clk_pin    (csr_shift_clk_pin),
+      .csr_shift_clk_edge   (csr_shift_clk_edge),
+      .csr_deser_in_pin     (csr_deser_in_pin),
+      .csr_crc_config       (csr_crc_config),
+      .csr_crc_poly_b0      (csr_crc_poly_b0),
+      .csr_crc_poly_b1      (csr_crc_poly_b1),
+      .csr_crc_poly_b2      (csr_crc_poly_b2),
+      .csr_crc_poly_b3      (csr_crc_poly_b3),
+      .csr_crc_seed_b0      (csr_crc_seed_b0),
+      .csr_crc_seed_b1      (csr_crc_seed_b1),
+      .csr_crc_seed_b2      (csr_crc_seed_b2),
+      .csr_crc_seed_b3      (csr_crc_seed_b3),
+      .csr_crc_expect_b0    (csr_crc_expect_b0),
+      .csr_crc_expect_b1    (csr_crc_expect_b1),
+      .csr_crc_expect_b2    (csr_crc_expect_b2),
+      .csr_crc_expect_b3    (csr_crc_expect_b3),
+      .csr_hft_hash_lo      (csr_hft_hash_lo),
+      .csr_hft_hash_hi      (csr_hft_hash_hi),
+      .csr_hft_cfg_upper    (csr_hft_cfg_upper),
+
+      .ucode_imm_dest       (active_ucode[IMM_DEST_MSB:IMM_DEST_LSB]),
+      .ucode_imm            (active_ucode[IMM_MSB:IMM_LSB]),
+      .ucode_csr_strobe     (active_ucode[CSR_STROBE_BIT]),
+      .ucode_csr_addr       (active_ucode[CSR_ADDR_MSB:CSR_ADDR_LSB]),
+      .ucode_dma_req_trig   (active_ucode[DMA_REQ_TRIG_BIT]),
+      .ucode_irq_assert     (active_ucode[IRQ_ASSERT_BIT])
+  );
+
+  // --------------------------------------------------------------------------
+  // SBB-03: Sequencer & Microcode Execution Engine
+  // --------------------------------------------------------------------------
+  wire core_rst_n = rst_n & ~core_reset;
+
+  sbb03_seq u_sbb03 (
+      .clk               (clk),
+      .rst_n             (core_rst_n),
+      .core_run          (core_run),
+      .single_step       (core_step),
+      .instr_word        (core_ucode),
+      .trap_ack          (trap_ack),
+      .sync_uio_in       (ext_uio),
+      .csr_cond_pin_sel  (csr_cond_pin_sel),
+      .timer0_zero       (timer0_zero),
+      .timer1_zero       (timer1_zero),
+      .crc_valid         (crc_valid),
+      .tx_fifo_empty     (tx_fifo_empty),
+      .tx_fifo_full      (tx_fifo_full),
+      .rx_fifo_empty     (1'b1),
+      .rx_fifo_full      (1'b0),
+      .stuff_err         (1'b0),
+      .arb_lost          (1'b0),
+      .glitch_trig       (glitch_trig),
+      .tx_frame_done     (tx_frame_done),
+      .tx_frame_busy     (tx_frame_busy),
+      .rx_frame_done     (rx_frame_done),
+      .csr_trap_vector   (csr_trap_vector),
+      .pc                (core_pc),
+      .exec_pc           (exec_pc),
+      .active_ucode      (active_ucode),
+      .imm_val           (imm_val),
+      .imm_dest          (imm_dest),
+      .next_addr_sel     (next_addr_sel),
+      .cond_code         (cond_code),
+      .loop_ctrl         (loop_ctrl),
+      .branch_target     (branch_target),
+      .halted            (halted),
+      .trapped           (trapped),
+      .step_done         (step_done),
+      .cond_met          (cond_met),
+      .loop_cnt          (loop_cnt),
+      .illegal_insn_trap (illegal_insn_trap),
+      .in_delay_slot     (in_delay_slot)
+  );
+
+  // --------------------------------------------------------------------------
+  // SBB-05: Timing, Pacing & Fractional-N Baud Generator
+  // --------------------------------------------------------------------------
+  sbb05_time u_sbb05 (
+      .clk                  (clk),
+      .rst_n                (rst_n),
+      .core_paused          (~core_run),
+      .ucode_timer_start    (active_ucode[TIMER_START_BIT]),
+      .ucode_timer_sel      (active_ucode[TIMER_SEL_BIT]),
+      .ucode_timer_mode     (active_ucode[TIMER_MODE_MSB:TIMER_MODE_LSB]),
+      .csr_timer0_reload_lo (csr_timer0_reload_lo),
+      .csr_timer0_reload_hi (csr_timer0_reload_hi),
+      .csr_timer0_frac      (csr_timer0_frac),
+      .csr_timer1_reload_lo (csr_timer1_reload_lo),
+      .csr_timer1_reload_hi (csr_timer1_reload_hi),
+      .csr_timer1_frac      (csr_timer1_frac),
+      .csr_timer_sample_pt  (csr_timer_sample_pt),
+      .csr_prescaler_div    (csr_prescaler_div),
+      .csr_glitch_width     (csr_glitch_width),
+      .csr_glitch_trigger   (csr_glitch_trigger),
+      .csr_timestamp_cfg    (csr_timestamp_cfg),
+      .csr_cond_pin_sel     (csr_cond_pin_sel),
+      .sync_uio_in          (ext_uio),
+      .timer1_arm_half_bit  (timer1_arm_half_bit),
+      .timer1_arm_full_bit  (timer1_arm_full_bit),
+      .timer1_abort_halt    (timer1_abort_halt),
+      .hft_match            (hft_symbol_match),
+      .glitch_arm_strobe    (1'b0),
+      .clear_glitch_trig    (1'b0),
+      .timer0_zero          (timer0_zero),
+      .timer1_zero          (timer1_zero),
+      .timer0_sample_strobe (timer0_sample_strobe),
+      .glitch_pulse_out     (glitch_pulse_out),
+      .glitch_trig          (glitch_trig),
+      .csr_timestamp_b0     (csr_timestamp_b0),
+      .csr_timestamp_b1     (csr_timestamp_b1),
+      .csr_timestamp_b2     (csr_timestamp_b2),
+      .csr_timestamp_b3     (csr_timestamp_b3),
+      .freerun_timestamp    (freerun_timestamp),
+      .timer0_cnt           (timer0_cnt),
+      .timer1_cnt           (timer1_cnt)
+  );
+
+  // --------------------------------------------------------------------------
+  // SBB-01: Shift Datapath, CRC & HFT Match
+  // --------------------------------------------------------------------------
+  sbb01_shift u_sbb01 (
+      .clk                 (clk),
+      .rst_n               (rst_n),
+      .shift_dir           (active_ucode[SHIFT_DIR_BIT]),
+      .shift_en            (active_ucode[SHIFT_EN_BIT]),
+      .shift_amt           (active_ucode[SHIFT_AMT_MSB:SHIFT_AMT_LSB]),
+      .shift_load          (active_ucode[SHIFT_LOAD_BIT]),
+      .crc_en              (active_ucode[CRC_EN_BIT]),
+      .crc_reset           (active_ucode[CRC_RESET_BIT]),
+      .rx_fifo_push_ucode  (active_ucode[RX_FIFO_PUSH_BIT]),
+      .timer0_strobe       (timer0_zero),
+      .timer1_strobe       (timer1_zero),
+      .sync_uio_in         (ext_uio),
+      .timer1_arm_half_bit (timer1_arm_half_bit),
+      .timer1_arm_full_bit (timer1_arm_full_bit),
+      .timer1_abort_halt   (timer1_abort_halt),
+      .tx_fifo_head        (tx_fifo_head),
+      .rx_holding_data     (rx_holding_data),
+      .rx_fifo_push_req    (rx_fifo_push_req),
+      .csr_crc_poly_b0     (csr_crc_poly_b0),
+      .csr_crc_poly_b1     (csr_crc_poly_b1),
+      .csr_crc_poly_b2     (csr_crc_poly_b2),
+      .csr_crc_poly_b3     (csr_crc_poly_b3),
+      .csr_crc_config      (csr_crc_config),
+      .csr_crc_seed_b0     (csr_crc_seed_b0),
+      .csr_crc_seed_b1     (csr_crc_seed_b1),
+      .csr_crc_seed_b2     (csr_crc_seed_b2),
+      .csr_crc_seed_b3     (csr_crc_seed_b3),
+      .csr_crc_expect_b0   (csr_crc_expect_b0),
+      .csr_crc_expect_b1   (csr_crc_expect_b1),
+      .csr_crc_expect_b2   (csr_crc_expect_b2),
+      .csr_crc_expect_b3   (csr_crc_expect_b3),
+      .csr_tx_shifter_ctrl (csr_tx_shifter_ctrl),
+      .csr_tx_frame_len    (csr_tx_frame_len),
+      .csr_rx_shifter_ctrl (csr_rx_shifter_ctrl),
+      .csr_rx_frame_len    (csr_rx_frame_len),
+      .csr_shift_clk_pin   (csr_shift_clk_pin),
+      .csr_shift_clk_edge  (csr_shift_clk_edge),
+      .csr_deser_in_pin    (csr_deser_in_pin),
+      .csr_error_clear     (csr_error_clear),
+      .csr_hft_hash_lo     (csr_hft_hash_lo),
+      .csr_hft_hash_hi     (csr_hft_hash_hi),
+      .csr_hft_cfg         ({7'h00, csr_hft_cfg_upper}),
+      .tx_serial_out       (tx_serial_out),
+      .tx_frame_busy       (tx_frame_busy),
+      .tx_frame_done       (tx_frame_done),
+      .rx_frame_done       (rx_frame_done),
+      .crc_valid           (crc_valid),
+      .crc_out             (crc_out),
+      .hft_symbol_match    (hft_symbol_match),
+      .rx_overrun          (rx_overrun),
+      .rx_framing_err      (rx_framing_err)
+  );
+
+  // Default wiring: Channel 0 drives TX serial out
+  assign ext_uio[0]   = tx_serial_out;
+  assign ext_uio[7:1] = 7'bzzzzzzz;
+
+endmodule
+`default_nettype wire

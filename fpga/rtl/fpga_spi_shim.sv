@@ -70,7 +70,9 @@ module fpga_spi_shim (
     ST_CSR_R_EXEC   = 4'd5,
     ST_SRAM_PC      = 4'd6,
     ST_SRAM_DATA    = 4'd7,
-    ST_SRAM_EXEC    = 4'd8
+    ST_SRAM_EXEC    = 4'd8,
+    ST_TX_DATA      = 4'd9,
+    ST_TX_EXEC      = 4'd10
   } spi_state_t;
 
   spi_state_t state;
@@ -194,7 +196,7 @@ module fpga_spi_shim (
             end else begin
               // Subsequent bytes (Byte 2+)
               tx_shift <= status_byte;
-              if (state == ST_CSR_W_EXEC || state == ST_CSR_R_EXEC || state == ST_SRAM_EXEC) begin
+              if (state == ST_CSR_W_EXEC || state == ST_CSR_R_EXEC || state == ST_SRAM_EXEC || state == ST_TX_EXEC) begin
                 frame_discard  <= 1'b1;
                 status_overrun <= 1'b1;
               end
@@ -295,6 +297,8 @@ module fpga_spi_shim (
   reg [4:0]   sub_beat;
   reg [63:0]  sram_buf;
   reg [2:0]   sram_byte_cnt;
+  reg [31:0]  tx_fifo_buf;
+  reg [1:0]   tx_fifo_byte_cnt;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -305,6 +309,8 @@ module fpga_spi_shim (
       sub_beat         <= 5'd0;
       sram_buf         <= 64'd0;
       sram_byte_cnt    <= 3'd0;
+      tx_fifo_buf      <= 32'd0;
+      tx_fifo_byte_cnt <= 2'd0;
       beat_start       <= 1'b0;
       beat_cmd_n           <= 1'b0;
       beat_payload         <= 6'd0;
@@ -317,7 +323,7 @@ module fpga_spi_shim (
       clear_overrun_strobe <= 1'b0;
 
       // Abort idle/address gathering if CS drops, but allow active execution to finish
-      if (!cs_active && state != ST_CSR_W_EXEC && state != ST_CSR_R_EXEC && state != ST_SRAM_EXEC) begin
+      if (!cs_active && state != ST_CSR_W_EXEC && state != ST_CSR_R_EXEC && state != ST_SRAM_EXEC && state != ST_TX_EXEC) begin
         state    <= ST_SPI_IDLE;
         sub_beat <= 5'd0;
       end else begin
@@ -330,6 +336,10 @@ module fpga_spi_shim (
                 4'h1: state <= ST_CSR_W_ADDR;
                 4'h2: state <= ST_CSR_R_ADDR;
                 4'h3: state <= ST_SRAM_PC;
+                4'h4: begin
+                  tx_fifo_byte_cnt <= 2'd0;
+                  state            <= ST_TX_DATA;
+                end
                 default: ;
               endcase
             end
@@ -444,6 +454,44 @@ module fpga_spi_shim (
                     beat_start   <= 1'b1;
                     beat_cmd_n   <= 1'b0;
                     beat_payload <= {n_idx[0] ? 2'b01 : 2'b00, sram_buf[n_idx*4 +: 4]};
+                    sub_beat     <= sub_beat + 5'd1;
+                  end else begin
+                    state <= ST_SPI_IDLE;
+                  end
+                end
+              endcase
+            end
+          end
+
+          // TX FIFO Stream Flow (0x04, D0..D3)
+          ST_TX_DATA: begin
+            if (rx_byte_valid) begin
+              tx_fifo_buf[tx_fifo_byte_cnt*8 +: 8] <= rx_byte;
+              if (tx_fifo_byte_cnt == 2'd3) begin
+                sub_beat <= 5'd0;
+                state    <= ST_TX_EXEC;
+              end else begin
+                tx_fifo_byte_cnt <= tx_fifo_byte_cnt + 2'd1;
+              end
+            end
+          end
+
+          ST_TX_EXEC: begin
+            if (!beat_busy && !beat_start) begin
+              case (sub_beat)
+                5'd0: begin // Header: RNW=0, TYPE=00010 (CMD_TX_FIFO)
+                  beat_start   <= 1'b1;
+                  beat_cmd_n   <= 1'b1;
+                  beat_payload <= 6'b0_00010;
+                  sub_beat     <= 5'd1;
+                end
+                default: begin
+                  if (sub_beat <= 5'd8) begin
+                    reg [2:0] n_idx;
+                    n_idx = sub_beat - 5'd1;
+                    beat_start   <= 1'b1;
+                    beat_cmd_n   <= 1'b0;
+                    beat_payload <= {n_idx[0] ? 2'b01 : 2'b00, tx_fifo_buf[n_idx*4 +: 4]};
                     sub_beat     <= sub_beat + 5'd1;
                   end else begin
                     state <= ST_SPI_IDLE;
