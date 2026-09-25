@@ -27,14 +27,83 @@ module fpga_oracle_bist (
 );
 
   // --------------------------------------------------------------------------
-  // Button S1 Synchronizer & Edge Detector (Tang Nano 20K pin 87, active-high)
+  // BIST Sequencing State Machine Enum
+  // --------------------------------------------------------------------------
+  typedef enum logic [4:0] {
+    ST_IDLE          = 5'd0,
+    // Test 1: CAN CRC-15
+    ST_CAN_INIT      = 5'd1,
+    ST_CAN_STREAM    = 5'd2,
+    ST_CAN_CHECK     = 5'd3,
+    // Test 2: USB CRC-5
+    ST_USB5_INIT     = 5'd4,
+    ST_USB5_STREAM   = 5'd5,
+    ST_USB5_CHECK    = 5'd6,
+    // Test 3: Ethernet CRC-32 (64-byte frame receive residue check)
+    ST_ETH_INIT      = 5'd7,
+    ST_ETH_STREAM    = 5'd8,
+    ST_ETH_CHECK     = 5'd9,
+    // Test 4: UART 8E1 Parity (1-bit CRC LFSR verification: poly 1, width 1)
+    ST_UART_INIT1    = 5'd10,
+    ST_UART_STREAM1  = 5'd11,
+    ST_UART_CHECK1   = 5'd12,
+    ST_UART_INIT2    = 5'd13,
+    ST_UART_STREAM2  = 5'd14,
+    ST_UART_CHECK2   = 5'd15,
+    // Test 5: SBB-05 Fractional-N Baud Sequence (N=4, F=128)
+    ST_FRAC_INIT     = 5'd16,
+    ST_FRAC_EVAL     = 5'd17,
+    ST_DONE          = 5'd18
+  } bist_state_t;
+
+  bist_state_t state;
+  reg [6:0] step_cnt;
+  reg [9:0] eth_bit_cnt;
+  reg       uart_p1_ok;
+  reg [7:0] frac_cycle_cnt;
+  reg [7:0] last_strobe_cycle;
+  reg [3:0] frac_strobe_cnt;
+  reg       frac_mismatch;
+
+  // --------------------------------------------------------------------------
+  // Button S1 Synchronizer & Glitch Filter (Tang Nano 20K pin 87, active-high)
   // --------------------------------------------------------------------------
   reg [2:0] s1_sync;
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) s1_sync <= 3'b000;
     else        s1_sync <= {s1_sync[1:0], retest_btn};
   end
-  wire retest_trigger = (s1_sync[2:1] == 2'b01);
+
+`ifdef SYNTHESIS
+  localparam int DEBOUNCE_LIMIT = 65535; // ~2.4 ms filter at 27 MHz
+`else
+  localparam int DEBOUNCE_LIMIT = 2;     // fast in simulation
+`endif
+
+  reg [16:0] s1_debounce_cnt;
+  reg        s1_debounced;
+  reg        s1_debounced_d;
+
+  always_ff @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      s1_debounce_cnt <= 17'd0;
+      s1_debounced    <= 1'b0;
+      s1_debounced_d  <= 1'b0;
+    end else begin
+      s1_debounced_d <= s1_debounced;
+      if (s1_sync[1] != s1_debounced) begin
+        s1_debounce_cnt <= s1_debounce_cnt + 17'd1;
+        if (s1_debounce_cnt >= DEBOUNCE_LIMIT) begin
+          s1_debounced    <= s1_sync[1];
+          s1_debounce_cnt <= 17'd0;
+        end
+      end else begin
+        s1_debounce_cnt <= 17'd0;
+      end
+    end
+  end
+
+  wire retest_trigger = (s1_debounced && !s1_debounced_d);
 
   // --------------------------------------------------------------------------
   // SBB-01 Galois CRC LFSR Hardware Under Test
@@ -75,6 +144,9 @@ module fpga_oracle_bist (
   wire        carry_stretch;
   wire [7:0]  phase_acc;
 
+  // Halt timer outside of Test 5 to prevent background periodic rollover races
+  wire timer_abort = (state != ST_FRAC_INIT && state != ST_FRAC_EVAL);
+
   sbb05_down_counter u_down_counter (
       .clk            (clk),
       .rst_n          (rst_n),
@@ -86,7 +158,7 @@ module fpga_oracle_bist (
       .reload_val     (timer_reload),
       .half_bit_arm   (1'b0),
       .half_bit_val   (16'd0),
-      .abort_halt     (1'b0),
+      .abort_halt     (timer_abort),
       .counter_val    (),
       .timer_zero     (timer_zero),
       .active         ()
@@ -124,45 +196,6 @@ module fpga_oracle_bist (
   localparam int ETH_FRAME_BITS  = 512;
   localparam [511:0] ETH_ARP_PAYLOAD = 512'hffffffffffff_525400123456_0806_0001_0800_0604_0001_525400123456_c0a80164_000000000000_c0a80101_000000000000000000000000000000000000_e79ff867;
   localparam [31:0] ETH_EXPECT_RESIDUE = 32'hC704_DD7B;
-
-  // --------------------------------------------------------------------------
-  // BIST Sequencing State Machine
-  // --------------------------------------------------------------------------
-  typedef enum logic [4:0] {
-    ST_IDLE          = 5'd0,
-    // Test 1: CAN CRC-15
-    ST_CAN_INIT      = 5'd1,
-    ST_CAN_STREAM    = 5'd2,
-    ST_CAN_CHECK     = 5'd3,
-    // Test 2: USB CRC-5
-    ST_USB5_INIT     = 5'd4,
-    ST_USB5_STREAM   = 5'd5,
-    ST_USB5_CHECK    = 5'd6,
-    // Test 3: Ethernet CRC-32 (64-byte frame receive residue check)
-    ST_ETH_INIT      = 5'd7,
-    ST_ETH_STREAM    = 5'd8,
-    ST_ETH_CHECK     = 5'd9,
-    // Test 4: UART 8E1 Parity (1-bit CRC LFSR verification: poly 1, width 1)
-    ST_UART_INIT1    = 5'd10,
-    ST_UART_STREAM1  = 5'd11,
-    ST_UART_CHECK1   = 5'd12,
-    ST_UART_INIT2    = 5'd13,
-    ST_UART_STREAM2  = 5'd14,
-    ST_UART_CHECK2   = 5'd15,
-    // Test 5: SBB-05 Fractional-N Baud Sequence (N=4, F=128)
-    ST_FRAC_INIT     = 5'd16,
-    ST_FRAC_EVAL     = 5'd17,
-    ST_DONE          = 5'd18
-  } bist_state_t;
-
-  bist_state_t state;
-  reg [6:0] step_cnt;
-  reg [9:0] eth_bit_cnt;
-  reg       uart_p1_ok;
-  reg [7:0] frac_cycle_cnt;
-  reg [7:0] last_strobe_cycle;
-  reg [3:0] frac_strobe_cnt;
-  reg       frac_mismatch;
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
