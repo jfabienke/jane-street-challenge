@@ -271,7 +271,11 @@ def main():
     print("      Wire output on Pin 25 (ext_uio[0]) active at 115200 baud.")
 
     if args.rx_port:
-        time.sleep(0.1)  # wait for UART frame serialization to finish
+        # Wait for all bytes to arrive or up to 1.0s deadline
+        deadline = time.time() + 1.0
+        while len(rx_buf) < len(message) and time.time() < deadline:
+            time.sleep(0.01)
+        time.sleep(0.05)  # allow final frame completion
         rx_stop = True
         rx_thread.join(timeout=1.0)
         ser.close()
@@ -280,7 +284,15 @@ def main():
         if rx_text == message:
             print(f"      [PASS] 100% byte-for-byte wire match verified on {args.rx_port}!")
         else:
-            print(f"      [WARN] Wire content mismatch: received {len(rx_buf)} bytes, expected {len(message)} bytes.")
+            print(f"      [FAIL] Wire content mismatch on {args.rx_port}: received {len(rx_buf)} bytes, expected {len(message)} bytes.")
+            if len(rx_buf) < len(message):
+                print(f"             Short read ({len(rx_buf)}/{len(message)} bytes). Check jumper on Pin 25 and shared GND.")
+            else:
+                for idx in range(min(len(rx_text), len(message))):
+                    if rx_text[idx] != message[idx]:
+                        print(f"             First mismatch at byte {idx}: expected {repr(message[idx])} (0x{ord(message[idx]):02X}), got {repr(rx_text[idx])} (0x{ord(rx_text[idx]):02X})")
+                        break
+            sys.exit(1)
 
     st_post = drv.read_csr(0x01)
     print(f"      Post-transmission CSR_CORE_STATUS = 0x{st_post:02X} (halted={st_post&1}, trapped={(st_post>>1)&1})")

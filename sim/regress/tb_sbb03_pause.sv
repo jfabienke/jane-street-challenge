@@ -2,7 +2,7 @@
 // File: sim/regress/tb_sbb03_pause.sv
 // Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
 // Description: Comprehensive regression testbench for SBB-03 pause, resume,
-//              single-step, and exception tracking semantics around branches:
+//              single-step, exception tracking, and hardware loops:
 //              1. Reference uninterrupted run with branches and delay slots:
 //                 Trace: 0, 1, 2, 3, 6, 7, 8, 0, 1, 2, 3, 6, 7, 8...
 //              2. Pause-at-every-offset property test: pause for 5 cycles at
@@ -11,6 +11,9 @@
 //                 running trace exactly (never skip delay slots 3 and 8).
 //              4. Error while paused must trap upon resume (frozen trap-edge detector).
 //              5. Illegal branch in delay slot across a pause must still trap.
+//              6. Hardware trap at all 14 cycle offsets without pause (no hijacking).
+//              7. Hardware trap at all 14 cycle offsets with pause right after trap.
+//              8. Hardware loop counter & branch across 30 pause points & 30 steps.
 // ============================================================================
 
 `timescale 1ns/1ps
@@ -124,6 +127,10 @@ module tb_sbb03_pause;
   localparam TRACE_LEN = 35;
   reg [7:0] ref_trace [0:TRACE_LEN-1];
   reg [7:0] test_trace [0:TRACE_LEN-1];
+
+  localparam LOOP_TRACE_LEN = 30;
+  reg [7:0] loop_ref_trace [0:LOOP_TRACE_LEN-1];
+  reg [7:0] loop_test_trace [0:LOOP_TRACE_LEN-1];
 
   integer i, pause_offset, trace_idx;
   integer trap_offset, handler_idx;
@@ -490,10 +497,138 @@ module tb_sbb03_pause;
     end
     check(errors == 0, "Hardware trap at all offsets 1..14 (with pause) resumed cleanly into handler without re-executing flushed words");
 
+    // ------------------------------------------------------------------------
+    // 8. Hardware Loop Counter & Branch Across Pauses and Single Steps
+    // ------------------------------------------------------------------------
+    $display("\n[Property Test 8] Testing hardware loop body (11 12 13) x 3, then 14 across pauses and single steps...");
+    for (i = 0; i < 256; i = i + 1) mem[i] = 64'd0;
+
+    // Microcode Program:
+    // PC 0..9: NOP (sequential)
+    // PC 10: LOOP_LOAD imm=2 (loop_ctrl=01, imm_dest=00, imm=2)
+    // PC 11: NOP (loop body word 1)
+    // PC 12: LOOP_DECR_BRANCH (loop_ctrl=10, branch_target=-1 to PC 11)
+    // PC 13: NOP (delay slot for PC 12)
+    // PC 14: NOP (loop exit)
+    // PC 15..35: NOP
+    mem[10] = (64'd2 << 56) | (64'd0 << 54) | (64'd1 << 32); // LOOP_LOAD imm=2
+    mem[11] = 64'd0;                                          // Loop body
+    mem[12] = (64'd2 << 32) | (64'd63 << 26);                 // LOOP_DECR_BRANCH rel=-1
+    mem[13] = 64'd0;                                          // Delay slot
+    mem[14] = 64'd0;                                          // Loop exit
+
+    // 8a. Capture uninterrupted reference loop trace
+    rst_n = 0; core_run = 0; single_step = 0; trap_ack = 0; stuff_err = 0;
+    repeat (2) step_cycle(did_exec, sampled_pc);
+    rst_n = 1;
+    repeat (2) step_cycle(did_exec, sampled_pc);
+
+    core_run = 1;
+    trace_idx = 0;
+    while (trace_idx < LOOP_TRACE_LEN) begin
+      step_cycle(did_exec, sampled_pc);
+      if (did_exec) begin
+        loop_ref_trace[trace_idx] = sampled_pc;
+        trace_idx = trace_idx + 1;
+      end
+    end
+    core_run = 0;
+    repeat (2) step_cycle(did_exec, sampled_pc);
+
+    $write("Loop Reference Trace: ");
+    for (i = 0; i < LOOP_TRACE_LEN; i = i + 1) $write("%0d ", loop_ref_trace[i]);
+    $write("\n");
+
+    check(loop_ref_trace[10] == 10 &&
+          loop_ref_trace[11] == 11 && loop_ref_trace[12] == 12 && loop_ref_trace[13] == 13 &&
+          loop_ref_trace[14] == 11 && loop_ref_trace[15] == 12 && loop_ref_trace[16] == 13 &&
+          loop_ref_trace[17] == 11 && loop_ref_trace[18] == 12 && loop_ref_trace[19] == 13 &&
+          loop_ref_trace[20] == 14,
+          "Hardware loop reference execution matches (11 12 13) x 3, then 14");
+
+    // 8b. Pause at every execution offset 1..30 (5 cycles pause)
+    $display("\n[Property Test 8b] Testing 5-cycle pause at every loop execution offset 1..30...");
+    for (pause_offset = 1; pause_offset <= LOOP_TRACE_LEN; pause_offset = pause_offset + 1) begin
+      rst_n = 0; core_run = 0; single_step = 0;
+      repeat (2) step_cycle(did_exec, sampled_pc);
+      rst_n = 1;
+      repeat (2) step_cycle(did_exec, sampled_pc);
+
+      core_run = 1;
+      trace_idx = 0;
+      while (trace_idx < pause_offset) begin
+        step_cycle(did_exec, sampled_pc);
+        if (did_exec) begin
+          loop_test_trace[trace_idx] = sampled_pc;
+          trace_idx = trace_idx + 1;
+        end
+      end
+
+      // PAUSE for 5 cycles
+      core_run = 0;
+      for (i = 0; i < 5; i = i + 1) begin
+        step_cycle(did_exec, sampled_pc);
+        if (did_exec || active_ucode != 64'd0 || halted != 1'b1) begin
+          check(0, $sformatf("Loop pause offset %0d: Active microcode not masked during pause", pause_offset));
+        end
+      end
+
+      // RESUME
+      core_run = 1;
+      while (trace_idx < LOOP_TRACE_LEN) begin
+        step_cycle(did_exec, sampled_pc);
+        if (did_exec) begin
+          loop_test_trace[trace_idx] = sampled_pc;
+          trace_idx = trace_idx + 1;
+        end
+      end
+      core_run = 0;
+      step_cycle(did_exec, sampled_pc);
+
+      for (i = 0; i < LOOP_TRACE_LEN; i = i + 1) begin
+        if (loop_test_trace[i] != loop_ref_trace[i]) begin
+          $display("FAIL: Loop mismatch at pause_offset=%0d, index=%0d: expected exec_pc=%0d, got %0d",
+                   pause_offset, i, loop_ref_trace[i], loop_test_trace[i]);
+          check(0, $sformatf("Loop pause at offset %0d preserved execution trace", pause_offset));
+          break;
+        end
+      end
+    end
+    check(errors == 0, "Hardware loop pause at all offsets 1..30 passed with 100% trace equivalence");
+
+    // 8c. Single-step equivalence across 30 steps
+    $display("\n[Property Test 8c] Testing hardware loop single-step equivalence (30 steps)...");
+    rst_n = 0; core_run = 0; single_step = 0;
+    repeat (2) step_cycle(did_exec, sampled_pc);
+    rst_n = 1;
+    repeat (2) step_cycle(did_exec, sampled_pc);
+
+    trace_idx = 0;
+    while (trace_idx < LOOP_TRACE_LEN) begin
+      single_step = 1;
+      step_cycle(did_exec, sampled_pc);
+      if (did_exec) begin
+        loop_test_trace[trace_idx] = sampled_pc;
+        trace_idx = trace_idx + 1;
+      end
+      single_step = 0;
+      step_cycle(did_exec, sampled_pc);
+    end
+
+    for (i = 0; i < LOOP_TRACE_LEN; i = i + 1) begin
+      if (loop_test_trace[i] != loop_ref_trace[i]) begin
+        $display("FAIL: Loop single-step mismatch at index=%0d: expected exec_pc=%0d, got %0d",
+                 i, loop_ref_trace[i], loop_test_trace[i]);
+        check(0, "Loop single-step matches running trace");
+        break;
+      end
+    end
+    check(errors == 0, "Hardware loop 30 single-steps match running trace exactly (loop counter survived all steps)");
+
     // Clean finish
     if (errors == 0) begin
       $display("\n========================================================");
-      $display("  ALL SBB-03 PAUSE, STEP & TRAP PROPERTY TESTS PASSED (7/7)");
+      $display("  ALL SBB-03 PAUSE, STEP, TRAP & LOOP PROPERTY TESTS PASSED (8/8)");
       $display("========================================================");
       $display("REGRESS PASS: tb_sbb03_pause");
     end else begin
