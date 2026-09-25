@@ -2,7 +2,7 @@
 # Open-Source Reconfigurable Protocol Emulator ASIC
 
 > **Document Identifier:** `ARS-2027-PROTO-EMU`  
-> **Version:** 2.4 (Frozen Architecture Baseline — RTL implementation starts from this revision)  
+> **Version:** 2.5 (Implementation, Dual-Target Signoff & In-Fabric Silicon Verification Complete)  
 > **Target Process Node:** IHP 130nm CMOS5L (via Tiny Tapeout Shuttle)  
 > **Target Substrate:** 6×4 Tile Grid (24 Tiles Total, ~0.7 mm² active area)  
 > **On-Chip Memory:** Tiny Tapeout 256×64 Single-Port SRAM Macro (4×1 Tile Footprint)  
@@ -43,7 +43,7 @@ In accordance with [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md), the arc
 |                    | PIO DMA Stream    | <=== uo_out[7]: IRQ_LINE (Interrupt Strobe)    |
 |                    v                   |      uo_out[6]: HOST_DREQ (Dedicated DREQ)     |
 |  +-------------------------------------+      uo_out[5:0]: ASIC_DATA_OUT[5:0]           |
-|  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, ~6,460 Logic Standard Cells)      |
+|  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, 7,193 Implemented Standard Cells) |
 |  |                                                                                      |
 |  |  [SBB-07] Host Bus Bridge & 128-CSR <---> [SBB-06] Split TX/RX FIFOs (2x32 each)     |
 |  |  [SBB-05] Dual Timers & Frac-N Baud <---> [SBB-03] Sequencer & Delay Slot Engine     |
@@ -125,7 +125,7 @@ Requirement priority levels follow RFC 2119 keywords:
 |---|---|---|---|
 | **CST-PHY-01** | **Process Node** | IHP 130nm BiCMOS/CMOS5L (SG13G2 open PDK) | DRC/LVS via KLayout & Magic |
 | **CST-PHY-02** | **Tile Budget** | 6 columns × 4 rows = 24 Tiny Tapeout tiles (~0.7 mm² active area) | Tiny Tapeout pad frame template |
-| **CST-PHY-03** | **Standard Cell Limit** | Total active standard cells $\le 10,000$ cells (Physical silicon capacity across 20 standard-cell logic tiles at 35–45% placement density; current active design: 6,836 cells implemented across SBB-01/03/05/07, ~8,490 cells projected total) | Yosys cell count synthesis check |
+| **CST-PHY-03** | **Standard Cell Limit** | Total active standard cells $\le 10,000$ cells (Physical silicon capacity across 20 standard-cell logic tiles at 35–45% placement density; current active design: 7,193 cells implemented across SBB-01/03/05/07, ~8,840 cells projected total) | Yosys cell count synthesis check |
 | **CST-PHY-04** | **Placement Density** | Maximum cell placement density $\le 45\%$ per tile (~30–35% average core placement density across 20 logic tiles, well within standard OpenLane 40–50% target density) | OpenLane detailed placement check |
 | **CST-PHY-05** | **Supply Voltages** | Core $V_{\text{DD}} = 1.2\text{ V} \pm 10\%$, I/O $V_{\text{DDIO}} = 3.3\text{ V} \pm 10\%$ | Tiny Tapeout carrier board regulation |
 
@@ -169,11 +169,12 @@ Requirement priority levels follow RFC 2119 keywords:
 * **REQ-FR-LC-04 (Stuff Violation Trapping):** The engine-let SHALL detect run-length threshold violations and assert an immediate single-cycle exception flag to SBB-03.
 
 ### 5.3 SBB-03: Sequencer & Branch Control Engine-Let
-* **REQ-FR-SEQ-01 (Program Counter & Addressing):** The sequencer SHALL maintain an 8-bit Program Counter ($0\dots 255$) addressing the on-chip 256×64 SRAM macro, supporting sequential stepping ($PC+1$), relative branch offsets ($\pm 128$), and absolute jumps via `IMM[7:0]`.
-* **REQ-FR-SEQ-02 (1-Cycle Branch Delay Slot):** To account for synchronous SRAM read latency, the sequencer SHALL execute a **1-cycle branch delay slot**: the instruction immediately following any branch or jump SHALL execute unconditionally while the target address is fetched. Placing branch or jump instructions inside a delay slot SHALL be strictly illegal, undefined in hardware, and rejected by the compiler at compile time.
+* **REQ-FR-SEQ-01 (Program Counter, Rule 0 Relative & Absolute Addressing):** The sequencer SHALL maintain an 8-bit Program Counter ($0\dots 255$) addressing the on-chip 256×64 SRAM macro, supporting sequential stepping ($PC+1$), Rule 0 relative branch offsets ($\text{exec\_pc} + \text{rel\_offset}$, $-32\dots +31$ relative to the branch instruction itself), and absolute jumps via `IMM[7:0]`.
+* **REQ-FR-SEQ-02 (1-Cycle Branch Delay Slot & Unified Priming Bubble):** To account for synchronous SRAM read latency, the sequencer SHALL execute a **1-cycle branch delay slot**: the instruction immediately following any branch or jump SHALL execute unconditionally while the target address is fetched. Placing branch or jump instructions inside a delay slot SHALL be strictly illegal, undefined in hardware, and caught at compile time. Furthermore, the sequencer SHALL implement a **1-cycle priming bubble** on the rising edge of `core_run` and upon resume from pause, with the SRAM address driven directly from `exec_pc` while paused and during bubbles, guaranteeing that Word 0, resumed instructions, and trap handler vectors issue **exactly once** without duplicate execution or dummy NOPs at PC 0.
 * **REQ-FR-SEQ-03 (Single-Cycle Conditional Evaluation):** The sequencer SHALL evaluate 16 branch predicates in a single clock cycle based on pin levels, timer zero flags, CRC validity, FIFO status flags, stuff errors, arbitration loss, and frame completion status (`1101`=TX_FRAME_DONE, `1110`=TX_FRAME_BUSY, `1111`=RX_FRAME_DONE).
-* **REQ-FR-SEQ-04 (Zero-Overhead Hardware Loops & Priority):** The sequencer SHALL incorporate an 8-bit hardware loop down-counter loaded via `IMM`. When decremented and non-zero, the loop branch SHALL take absolute execution priority over any simultaneous `NEXT_ADDR_SEL` branch command.
-* **REQ-FR-SEQ-05 (Hardware Interrupt Trapping):** The sequencer SHALL redirect PC execution to hardware exception trap vectors (`CSR_TRAP_VECTOR`) upon error detection.
+* **REQ-FR-SEQ-04 (Zero-Overhead Hardware Loops, Priority & Pause Survival):** The sequencer SHALL incorporate an 8-bit hardware loop down-counter loaded via `IMM`. When decremented and non-zero, the loop branch SHALL take absolute execution priority over any simultaneous `NEXT_ADDR_SEL` branch command. The loop down-counter, decrement-and-branch semantics, and body execution sequences SHALL survive continuous execution, arbitrary multi-cycle pauses, and single-step execution with 100% trace equivalence.
+* **REQ-FR-SEQ-05 (Hardware Interrupt Trapping & Anti-Hijacking Architecture):** The sequencer SHALL redirect PC execution to hardware exception trap vectors (`CSR_TRAP_VECTOR`) upon error detection (e.g. `stuff_err`). All instruction decode side effects, loop actions, and branch evaluations MUST be strictly gated by `issue_valid` (driven directly from `active_ucode`), preventing flushed branch words from evaluating or hijacking `pc_reg`. The trap redirect SHALL reuse the unified 1-cycle bubble mechanism (`exec_pc <= csr_trap_vector`, `pc_reg <= csr_trap_vector + 1`), ensuring clean entry into the handler without re-executing flushed words with or without intervening pauses.
+* **REQ-FR-SEQ-06 (Single-Step & Pause Equivalence):** The sequencer SHALL support single-step execution (`single_step = 1`) that behaves identically to continuous execution (`core_run = 1`) by construction, preserving delay slots, loop counters, and trap edge detection across single steps and arbitrary pause intervals.
 
 ### 5.4 SBB-04: I/O Conditioning & Crossbar Matrix Engine-Let
 * **REQ-FR-IO-01 (Multi-Stage DFF Synchronizers):** All external input signals on `uio[7:0]` SHALL pass through 2-stage or 3-stage flip-flop synchronizers.
@@ -235,7 +236,7 @@ Requirement priority levels follow RFC 2119 keywords:
 
 ### 6.2 Area, Density & Silicon Budget
 * **REQ-NFR-AREA-01 (Tile Allocation):** Total active logic footprint SHALL be strictly contained within 24 Tiny Tapeout tiles ($6 \times 4$ array, $\approx 0.7\text{ mm}^2$ active silicon).
-* **REQ-NFR-AREA-02 (Standard Cell Limit):** Synthesized standard cell count SHALL NOT exceed 10,000 equivalent logic gates (physically grounded across 20 logic tiles at ~425 cells/tile, with current active design 6,836 cells implemented and ~8,490 projected total post-synthesis), with target allocation per SBB as specified in Table 6.1.
+* **REQ-NFR-AREA-02 (Standard Cell Limit):** Synthesized standard cell count SHALL NOT exceed 10,000 equivalent logic gates (physically grounded across 20 logic tiles at ~425 cells/tile, with current active design 7,193 cells implemented and ~8,840 projected total post-synthesis), with target allocation per SBB as specified in Table 6.1.
 * **REQ-NFR-AREA-03 (Placement Density Margin):** Post-placement cell density SHALL NOT exceed 45% in standard-cell tiles, allowing standard OpenLane placement density targets (~40–50%) while reserving ample routing relief tracks for CTS and global interconnect.
 * **REQ-NFR-AREA-04 (Routing DRC/LVS):** The final layout SHALL achieve zero Design Rule Check (DRC) violations and zero Layout-Versus-Schematic (LVS) mismatches under Magic and KLayout.
 
@@ -244,14 +245,14 @@ Requirement priority levels follow RFC 2119 keywords:
 |---|---|---|---|---|
 | **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~2,270 (2,269 synth) | ~49% ($28,848\,\mu\text{m}^2$) |
 | **[SBB-02](SBB-02.md)** | Line Coding & Parameterized Stuffer | 1 | ~300 | ~30% |
-| **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~740 (738 synth) | ~18% ($10,381\,\mu\text{m}^2$) |
+| **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~620 (613 synth) | ~15% ($8,620\,\mu\text{m}^2$) |
 | **[SBB-04](SBB-04.md)** | I/O Conditioning & Crossbar Matrix | 1 | ~450 | ~45% |
 | **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 2 | ~1,150 (1,133 synth) | ~28% ($16,361\,\mu\text{m}^2$) |
 | **[SBB-06](SBB-06.md)** | Split TX/RX Staging FIFOs | 2 | ~900 | ~45% |
 | **[SBB-07](SBB-07.md)** | DPU Bridge & CSR Subsystem | 3–4 | ~3,200 (3,178 synth) | ~42% ($49,132\,\mu\text{m}^2$) |
 | **SRAM Macro** | 256×64 Single-Port SRAM Memory | 4 | Macro | 4×1 Tile Macro Footprint |
 | **Routing / CTS** | Clock Tree Synthesis & Routing Relief | 6–7 | Glue | Global Routing Channels & Pad Glue |
-| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~8,970** | **~448 cells/tile active density across 20 logic tiles (~37% average core density, leaving standard 40–50% OpenLane placement margin and ~1,030 cells headroom to 10k ceiling)** |
+| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~8,840** | **~442 cells/tile active density across 20 logic tiles (~36% average core density, leaving standard 40–50% OpenLane placement margin and ~1,160 cells headroom to 10k ceiling; current design: 7,193 cells implemented)** |
 
 ---
 
@@ -265,6 +266,11 @@ Requirement priority levels follow RFC 2119 keywords:
 ### 7.2 Intermediate Protocol Requirements
 * **REQ-PROT-CAN-01 (CAN 2.0B Framing):** The ASIC SHALL support CAN 2.0B framing using **NRZ modulation with 5-bit run-length bit-stuffing**, ISO 11898-1 CRC-15 generation ($G(x) = x^{15} + x^{14} + x^{10} + x^8 + x^7 + x^4 + x^3 + 1$, `0x4599`, residue `0x0000`), and single-cycle arbitration backoff.
 * **REQ-PROT-DEBUG-01 (ARM SWD & IEEE 1149.1 JTAG):** The ASIC SHALL support ARM SWD single-wire turnaround cycles and IEEE 1149.1 JTAG TAP controller state machine traversals.
+
+### 7.3 FPGA Silicon Prototype & Autonomous BIST Requirements
+* **REQ-PROT-FPGA-01 (Tang Nano 20K Dual-Target Physical Signoff):** The complete emulator architecture (4 unified engine-lets, SPI host shim, and BSRAM microcode memory) SHALL map cleanly onto the Gowin GW2AR-18C FPGA on Tang Nano 20K, achieving closed static timing with $F_{\max} \ge 120\text{ MHz}$ at 27.0 MHz system clock constraint ($F_{\max} = 129.72\text{ MHz}$ achieved).
+* **REQ-PROT-BIST-01 (In-Fabric Autonomous Oracle BIST):** The FPGA build SHALL integrate an autonomous hardware BIST engine (`fpga_oracle_bist.sv`) directly validating SBB-01 Galois CRC (CAN-15, USB-5, Ethernet-32 residue `0xC704DD7B`), UART 8E1 parity, and SBB-05 Fractional-N baud jitter against golden oracles. The BIST engine SHALL cleanly abort the down-counter outside Test 5 and implement a $\ge 2\text{ ms}$ debounce filter on the S1 retest trigger, guaranteeing 100% deterministic retest stability on physical silicon.
+* **REQ-PROT-DEMO-01 (Live Text Streaming & Strict Wire Verification):** The emulator SHALL support live 115200 baud UART transmission over physical Pin 25 (`ext_uio[0]`) paced by `HOST_DREQ` DMA flow control. Verification tooling SHALL enforce strict byte-for-byte wire match with non-zero exit code termination upon short reads or character mismatches.
 
 ---
 
@@ -359,11 +365,12 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-FR-LC-02** | CAN uses NRZ with stuffing (not NRZI) | `SBB-02` | §4, SBB-02 | `can_golden.json` / Verilator |
 | **REQ-FR-LC-03** | Parameterized run-length stuffer (1–15b) | `SBB-02` | §4, SBB-02 | SymbiYosys stuffer boundary proof |
 | **REQ-FR-LC-04** | Stuff violation exception trap | `SBB-02`, `SBB-03` | §4, SBB-02 | SymbiYosys trap latency check |
-| **REQ-FR-SEQ-01**| PC sequencer with relative/abs branches | `SBB-03` | §4, SBB-03 | SymbiYosys PC reachability check |
-| **REQ-FR-SEQ-02**| 1-cycle branch delay slot architecture | `SBB-03` | §4, SBB-03 | Verilator delay slot trace test |
-| **REQ-FR-SEQ-03**| 16-condition branch evaluator matrix | `SBB-03` | §4, SBB-03 | Verilator branch condition test |
-| **REQ-FR-SEQ-04**| Zero-overhead hardware loops with priority | `SBB-03` | §4, SBB-03 | SymbiYosys loop counter proof |
-| **REQ-FR-SEQ-05**| Hardware interrupt exception trapping | `SBB-03` | §4, SBB-03 | Verilator trap execution test |
+| **REQ-FR-SEQ-01**| PC sequencer with Rule 0 relative & abs branches | `SBB-03` | §4, SBB-03 | SymbiYosys PC reachability check / `tb_sbb03_pause.sv` |
+| **REQ-FR-SEQ-02**| 1-cycle branch delay slot & unified priming bubble | `SBB-03` | §4, SBB-03 | `tb_sbb03_pause.sv` (Property Tests 1–3) / Verilator |
+| **REQ-FR-SEQ-03**| 16-condition branch evaluator matrix | `SBB-03` | §4, SBB-03 | Verilator branch condition test (`tb_sbb03_pace_trap`) |
+| **REQ-FR-SEQ-04**| Zero-overhead hardware loops with priority & pause survival | `SBB-03` | §4, SBB-03 | SymbiYosys proof / `tb_sbb03_pause.sv` (Property 8) |
+| **REQ-FR-SEQ-05**| Hardware exception trapping & anti-hijacking architecture | `SBB-03` | §4, SBB-03 | `tb_sbb03_pause.sv` (Property Tests 4, 6, 7) |
+| **REQ-FR-SEQ-06**| Single-step & pause equivalence by construction | `SBB-03` | §4, SBB-03 | `tb_sbb03_pause.sv` (8/8 Property Suites PASS) |
 | **REQ-FR-IO-01** | Multi-stage DFF synchronizers (2/3-stage)| `SBB-04` | §4, SBB-04 | CDC-lint / MTBF calculation |
 | **REQ-FR-IO-02** | 2/4/8-cycle digital glitch filtering | `SBB-04` | §4, SBB-04 | Verilator pulse injection test |
 | **REQ-FR-IO-03** | Calibrated input latency budget (2–11c) | `SBB-04` | §4, SBB-04 | Timing model verification |
@@ -377,7 +384,6 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-FR-FIFO-02**| Independent TX/RX telemetry flags | `SBB-06` | §4, SBB-06 | SVA pointer difference assertions |
 | **REQ-FR-FIFO-03**| RX source selection (Shifter vs Direct) | `SBB-06` | §4, SBB-06 | Verilator mux integrity test |
 | **REQ-FR-BRG-01**| Framed host bus with dedicated `HOST_DREQ` | `SBB-07` | §4, SBB-07 | Host bus packet framing testbench |
-| **REQ-FR-BRG-06**| Host bus beat ≥ 4 cycles, registered read data | `SBB-07`, MCU PIO | §4, SBB-07 | FPGA + Pico host-bus bench test / OpenSTA I/O timing |
 | **REQ-FR-BRG-06**| Host bus beat ≥ 4 cycles, registered read data | `SBB-07`, MCU PIO | §4, SBB-07 | FPGA + Pico host-bus bench test / OpenSTA I/O timing |
 | **REQ-FR-BRG-02**| SRAM macro bootloader on `rst_n = 0` / Halt | `SBB-07` | §4, SBB-07 | Bootloader memory load verification |
 | **REQ-FR-BRG-03**| Flat 128-byte CSR map | `SBB-07` | §4, SBB-07 | Verilator CSR read/write access TB |
@@ -396,7 +402,7 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-NFR-PERF-02**| Zero cycle jitter & execution determinism| `SBB-03`, `SBB-05` | §6.1, ADD | Cycle-accurate trace comparison |
 | **REQ-NFR-PERF-03**| Global clock tree skew $\le 400\text{ ps}$| Clock Tree | §6.1, ADD | OpenLane CTS post-synthesis report |
 | **REQ-NFR-AREA-01**| 24 Tiny Tapeout tiles ($6 \times 4$ array)| All SBBs | §4, ADD | Tiny Tapeout layout configuration |
-| **REQ-NFR-AREA-02**| Standard cell count $\le 10,000$ cells | All SBBs | §4, ADD | Yosys synthesis cell count (6,836 implemented, ~8,490 projected)|
+| **REQ-NFR-AREA-02**| Standard cell count $\le 10,000$ cells | All SBBs | §4, ADD | Yosys synthesis (7,193 implemented across 4 engines, ~8,840 projected)|
 | **REQ-NFR-AREA-03**| Placement cell density $\le 45\%$ per tile | All SBBs | §4, ADD | OpenLane detailed placement check |
 | **REQ-NFR-AREA-04**| Zero DRC and zero LVS violations | All SBBs | §4, ADD | Magic & KLayout signoff scripts |
 | **REQ-PROT-UART-01**| UART 8N1/8E1/8O1 up to 3.125 Mbaud | `SBB-01`, `SBB-05` | §4, SBB-01 | `uart_golden.json` / Verilator UART TB |
@@ -404,6 +410,9 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-PROT-I2C-01**| I2C Standard/Fast open-drain bus | `SBB-04`, `SBB-03` | §4, SBB-04 | `i2c_golden.json` / Verilator I2C TB |
 | **REQ-PROT-CAN-01**| CAN 2.0B with CRC-15 & 5-bit stuffing | `SBB-01`, `SBB-02` | §4, SBB-02 | `can_golden.json` / Verilator CAN TB |
 | **REQ-PROT-DEBUG-01**| ARM SWD & IEEE 1149.1 JTAG TAP | `SBB-01`, `SBB-03` | §4, SBB-03 | `swd_jtag_golden.json` / Verilator TB |
+| **REQ-PROT-FPGA-01**| Tang Nano 20K physical target signoff | FPGA Target | §7.3 | nextpnr-himbaechel ($F_{\max} = 129.72\text{ MHz}$) |
+| **REQ-PROT-BIST-01**| In-fabric autonomous oracle BIST (5 tests)| `fpga_oracle_bist` | §7.3 | `tb_fpga_bist.sv` / 50-retest simulation PASS / Silicon LEDs |
+| **REQ-PROT-DEMO-01**| Live UART text streaming & strict wire check| `proto_core`, Shim | §7.3 | `scripts/demo_uart_hardware.py` / 100% byte match |
 | **REQ-STR-USB-LS-01**| USB Low-Speed (1.5 Mbps, 48 MHz) | `SBB-01`, `SBB-02` | §8, STRETCH | `usb_golden.json` / Verilator USB TB |
 | **REQ-STR-ETH-10M-01**| 10BASE-T Ethernet (10 Mbps, 40/60 MHz) | `SBB-02`, `SBB-01` | §8, STRETCH | `ethernet_golden.json` / Verilator TB |
 | **REQ-STR-SEC-01** | 20 ns single-pulse glitch generation | `SBB-05`, `SBB-04` | §8, STRETCH | Oscilloscope / Verilator pulse width check |
