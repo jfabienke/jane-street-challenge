@@ -38,7 +38,7 @@ module sbb03_pc_gen (
     output reg         illegal_insn_trap,// Branch inside delay slot detected
     output reg         branch_taken_prev,// Delay-slot tracking flag
     output reg         trap_triggered,   // 1-cycle strobe when a trap redirects PC
-    output reg         trap_flush        // 1-cycle strobe: discard the already-fetched word after a HW trap
+    output wire        bubble            // 1-cycle bubble: resume priming or post-trap redirect
 );
 
   reg [7:0] pc_reg;
@@ -51,25 +51,31 @@ module sbb03_pc_gen (
   end
   wire run_rising = core_run && !core_run_d;
 
-  // Drive SRAM address from exec_pc while paused and during resume bubble;
+  // Trap bubble register: 1-cycle bubble following hardware exception trap redirect
+  reg trap_bubble;
+
+  // Unified bubble signal: active on resume edge or after hardware trap
+  assign bubble = run_rising || trap_bubble;
+
+  // Drive SRAM address from exec_pc while paused and during any bubble cycle;
   // otherwise drive from pc_reg (what to fetch next).
-  assign pc = (!core_run && !single_step || run_rising) ? exec_pc : pc_reg;
+  assign pc = (!core_run && !single_step || bubble) ? exec_pc : pc_reg;
 
   // Sign-extend 6-bit relative offset to 8 bits
   wire signed [7:0] rel_offset = {{2{branch_target[5]}}, branch_target};
 
   // Branch evaluation:
   // Loop branch has strict execution priority over NEXT_ADDR_SEL.
-  // Suppressed during run-edge bubble cycle.
+  // Suppressed during bubble cycles.
   wire is_loop_branch   = loop_branch_req;
   wire is_ucode_branch  = (next_addr_sel != NEXT_PC_PLUS_1) && cond_met;
-  wire branch_evaluated = !run_rising && (is_loop_branch || is_ucode_branch);
+  wire branch_evaluated = !bubble && (is_loop_branch || is_ucode_branch);
 
   // Illegal branch in delay slot detection
   wire illegal_delay_slot_branch = branch_taken_prev && branch_evaluated;
 
   // Software-visible traps keep branch (delay-slot) semantics
-  wire sw_trap = !run_rising && (illegal_delay_slot_branch || (next_addr_sel == NEXT_TRAP_VEC && cond_met));
+  wire sw_trap = !bubble && (illegal_delay_slot_branch || (next_addr_sel == NEXT_TRAP_VEC && cond_met));
 
   // Hardware exception: edge-triggered on the (latched) request, masked while
   // a previous trap is unacknowledged. Taken even while the sequencer is stalled.
@@ -109,33 +115,36 @@ module sbb03_pc_gen (
       branch_taken_prev  <= 1'b0;
       illegal_insn_trap  <= 1'b0;
       trap_triggered     <= 1'b0;
-      trap_flush         <= 1'b0;
+      trap_bubble        <= 1'b0;
       ext_trap_d         <= 1'b0;
     end else if (!core_run && !single_step) begin
       // HALTED / PAUSED: freeze all execution and fetch state (pc_reg, exec_pc, branch_taken_prev).
       // Freeze ext_trap_d so that an error edge occurring while paused is caught on resume.
       trap_triggered     <= 1'b0;
-      trap_flush         <= 1'b0;
-    end else if (run_rising) begin
-      // Resume bubble: 1-cycle bubble on 0->1 core_run transition.
+      trap_bubble        <= 1'b0;
+    end else if (bubble) begin
+      // Bubble cycle (run_rising or trap_bubble):
       // SRAM address is driven from exec_pc to prime output.
       // Freeze all execution and fetch state across the bubble.
       trap_triggered     <= 1'b0;
-      trap_flush         <= 1'b0;
+      trap_bubble        <= 1'b0;
+      // ext_trap_d is kept frozen during run_rising so deferred trap triggers on first active cycle;
+      // during trap_bubble it tracks external_trap_req.
+      if (!run_rising) ext_trap_d <= external_trap_req;
     end else begin
       ext_trap_d     <= external_trap_req;
       trap_triggered <= 1'b0;
-      trap_flush     <= 1'b0;
+      trap_bubble    <= 1'b0;
 
       if (hw_trap) begin
         // Hardware exception: redirect immediately (also breaks a PACE_WAIT stall).
-        // The word fetched from the old stream in the next cycle is flushed.
-        pc_reg            <= csr_trap_vector;
-        exec_pc           <= pc_reg;
+        // Enter a 1-cycle bubble with SRAM addressed from exec_pc to fetch trap vector.
+        exec_pc           <= csr_trap_vector;
+        pc_reg            <= csr_trap_vector + 8'd1;
         branch_taken_prev <= 1'b0;
         illegal_insn_trap <= 1'b0;
         trap_triggered    <= 1'b1;
-        trap_flush        <= 1'b1;
+        trap_bubble       <= 1'b1;
       end else if (stall) begin
         // PACE_WAIT: hold fetch and execution addresses
       end else begin

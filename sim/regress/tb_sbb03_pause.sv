@@ -101,7 +101,7 @@ module tb_sbb03_pause;
   task step_cycle(output reg did_exec, output reg [7:0] sampled_pc);
     begin
       @(negedge clk);
-      did_exec = ((core_run && !dut.run_rising && !dut.stall_req && !dut.trap_flush) || single_step);
+      did_exec = dut.issue_valid;
       sampled_pc = exec_pc;
       @(posedge clk);
       #1;
@@ -126,6 +126,7 @@ module tb_sbb03_pause;
   reg [7:0] test_trace [0:TRACE_LEN-1];
 
   integer i, pause_offset, trace_idx;
+  integer trap_offset, handler_idx;
   reg did_exec;
   reg [7:0] sampled_pc;
 
@@ -335,10 +336,164 @@ module tb_sbb03_pause;
     step_cycle(did_exec, sampled_pc); // trap status latched
     check(trapped == 1'b1, "core trapped on illegal delay slot branch");
 
+    // ------------------------------------------------------------------------
+    // 6. Hardware Trap at Every Cycle Offset (Without Pause)
+    // ------------------------------------------------------------------------
+    $display("\n[Property Test 6] Testing hardware trap at every cycle offset 1..14 (no pause)...");
+    mem[3] = 64'd0; // Restore golden delay slot
+    for (i = 0; i < 16; i = i + 1) mem[csr_trap_vector + i] = 64'd0;
+
+    for (trap_offset = 1; trap_offset <= 14; trap_offset = trap_offset + 1) begin
+      // Reset core and clear trap
+      rst_n = 0; core_run = 0; single_step = 0; trap_ack = 0; stuff_err = 0;
+      repeat (2) step_cycle(did_exec, sampled_pc);
+      rst_n = 1;
+      repeat (2) step_cycle(did_exec, sampled_pc);
+
+      core_run = 1;
+      trace_idx = 0;
+      // Run until trap_offset instructions executed
+      while (trace_idx < trap_offset) begin
+        @(negedge clk);
+        did_exec = dut.issue_valid;
+        sampled_pc = exec_pc;
+        if (did_exec) begin
+          test_trace[trace_idx] = sampled_pc;
+          trace_idx = trace_idx + 1;
+          // If this is the trap_offset instruction, assert stuff_err now
+          if (trace_idx == trap_offset) begin
+            stuff_err = 1;
+          end
+        end
+        @(posedge clk);
+        #1;
+      end
+
+      // Deassert stuff_err on next cycle
+      @(negedge clk);
+      stuff_err = 0;
+      @(posedge clk);
+      #1;
+
+      // Collect 4 instructions from the trap handler
+      handler_idx = 0;
+      while (handler_idx < 4) begin
+        step_cycle(did_exec, sampled_pc);
+        if (did_exec) begin
+          test_trace[trace_idx] = sampled_pc;
+          trace_idx = trace_idx + 1;
+          handler_idx = handler_idx + 1;
+        end
+      end
+
+      core_run = 0;
+      step_cycle(did_exec, sampled_pc);
+
+      // Verify prefix matches reference trace
+      for (i = 0; i < trap_offset; i = i + 1) begin
+        if (test_trace[i] != ref_trace[i]) begin
+          $display("FAIL: Pre-trap prefix mismatch at trap_offset=%0d, index=%0d: expected exec_pc=%0d, got %0d",
+                   trap_offset, i, ref_trace[i], test_trace[i]);
+          check(0, $sformatf("Trap at offset %0d pre-trap prefix", trap_offset));
+          break;
+        end
+      end
+
+      // Verify handler sequence is csr_trap_vector, csr_trap_vector+1, ...
+      for (i = 0; i < 4; i = i + 1) begin
+        if (test_trace[trap_offset + i] != (csr_trap_vector + i)) begin
+          $display("FAIL: Trap handler hijacked at trap_offset=%0d, handler word %0d: expected exec_pc=%0d, got %0d",
+                   trap_offset, i, csr_trap_vector + i, test_trace[trap_offset + i]);
+          check(0, $sformatf("Trap at offset %0d handler sequence", trap_offset));
+          break;
+        end
+      end
+    end
+    check(errors == 0, "Hardware trap at all offsets 1..14 (no pause) executed handler vector without branch hijacking");
+
+    // ------------------------------------------------------------------------
+    // 7. Hardware Trap at Every Cycle Offset (With Pause Right After Trap)
+    // ------------------------------------------------------------------------
+    $display("\n[Property Test 7] Testing hardware trap at every cycle offset 1..14 with pause right after trap...");
+    for (trap_offset = 1; trap_offset <= 14; trap_offset = trap_offset + 1) begin
+      // Reset core and clear trap
+      rst_n = 0; core_run = 0; single_step = 0; trap_ack = 0; stuff_err = 0;
+      repeat (2) step_cycle(did_exec, sampled_pc);
+      rst_n = 1;
+      repeat (2) step_cycle(did_exec, sampled_pc);
+
+      core_run = 1;
+      trace_idx = 0;
+      // Run until trap_offset instructions executed
+      while (trace_idx < trap_offset) begin
+        @(negedge clk);
+        did_exec = dut.issue_valid;
+        sampled_pc = exec_pc;
+        if (did_exec) begin
+          test_trace[trace_idx] = sampled_pc;
+          trace_idx = trace_idx + 1;
+          if (trace_idx == trap_offset) begin
+            stuff_err = 1;
+          end
+        end
+        @(posedge clk);
+        #1;
+      end
+
+      // Trap edge has registered at posedge clk.
+      // Now pause immediately on the bubble cycle!
+      @(negedge clk);
+      stuff_err = 0;
+      core_run = 0; // PAUSE right after trap
+      @(posedge clk);
+      #1;
+
+      // Hold paused for 5 cycles
+      repeat (5) step_cycle(did_exec, sampled_pc);
+
+      // RESUME
+      core_run = 1;
+
+      // Collect 4 instructions from the trap handler
+      handler_idx = 0;
+      while (handler_idx < 4) begin
+        step_cycle(did_exec, sampled_pc);
+        if (did_exec) begin
+          test_trace[trace_idx] = sampled_pc;
+          trace_idx = trace_idx + 1;
+          handler_idx = handler_idx + 1;
+        end
+      end
+
+      core_run = 0;
+      step_cycle(did_exec, sampled_pc);
+
+      // Verify prefix matches reference trace
+      for (i = 0; i < trap_offset; i = i + 1) begin
+        if (test_trace[i] != ref_trace[i]) begin
+          $display("FAIL: Pre-trap prefix mismatch at trap_offset=%0d, index=%0d: expected exec_pc=%0d, got %0d",
+                   trap_offset, i, ref_trace[i], test_trace[i]);
+          check(0, $sformatf("Trap-with-pause at offset %0d pre-trap prefix", trap_offset));
+          break;
+        end
+      end
+
+      // Verify handler sequence is csr_trap_vector, csr_trap_vector+1, ...
+      for (i = 0; i < 4; i = i + 1) begin
+        if (test_trace[trap_offset + i] != (csr_trap_vector + i)) begin
+          $display("FAIL: Trap handler hijacked after pause at trap_offset=%0d, handler word %0d: expected exec_pc=%0d, got %0d",
+                   trap_offset, i, csr_trap_vector + i, test_trace[trap_offset + i]);
+          check(0, $sformatf("Trap-with-pause at offset %0d handler sequence", trap_offset));
+          break;
+        end
+      end
+    end
+    check(errors == 0, "Hardware trap at all offsets 1..14 (with pause) resumed cleanly into handler without re-executing flushed words");
+
     // Clean finish
     if (errors == 0) begin
       $display("\n========================================================");
-      $display("  ALL SBB-03 PAUSE & STEP PROPERTY TESTS PASSED (5/5)");
+      $display("  ALL SBB-03 PAUSE, STEP & TRAP PROPERTY TESTS PASSED (7/7)");
       $display("========================================================");
       $display("REGRESS PASS: tb_sbb03_pause");
     end else begin

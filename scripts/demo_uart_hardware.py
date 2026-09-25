@@ -6,6 +6,8 @@ Pin 25 (ext_uio[0]) outputs 115200 baud 8N1 serial text.
 """
 import sys
 import time
+import argparse
+import threading
 from pathlib import Path
 
 # Auto-fallback to tang-nano virtual environment if pyusb is not in current environment
@@ -137,6 +139,11 @@ class EmulatorDriver:
 
 
 def main():
+    parser = argparse.ArgumentParser(description="Live Hardware UART Demo & Verification")
+    parser.add_argument("--rx-port", type=str, default=None, help="Serial device to monitor Pin 25 wire output (e.g. /dev/tty.usbserial-xxx)")
+    parser.add_argument("--rx-baud", type=int, default=115200, help="Baud rate for wire monitoring (default: 115200)")
+    args = parser.parse_args()
+
     print("=" * 70)
     print("  Jane Street Protocol Emulator — FPGA Hardware Verification Demo")
     print("=" * 70)
@@ -242,9 +249,38 @@ def main():
         "+--------------------------------------------------------+\r\n"
         "Hello from FPGA Hardware!\r\n"
     )
+
+    rx_thread = None
+    rx_buf = bytearray()
+    rx_stop = False
+    if args.rx_port:
+        import serial
+        ser = serial.Serial(args.rx_port, args.rx_baud, timeout=0.1)
+        ser.reset_input_buffer()
+        def reader():
+            while not rx_stop:
+                chunk = ser.read(128)
+                if chunk:
+                    rx_buf.extend(chunk)
+        rx_thread = threading.Thread(target=reader, daemon=True)
+        rx_thread.start()
+        print(f"      Listening on {args.rx_port} at {args.rx_baud} baud...")
+
     drv.send_uart_string(message)
     print(f"      Transmitted {len(message)} characters via double-buffered TX holding register.")
     print("      Wire output on Pin 25 (ext_uio[0]) active at 115200 baud.")
+
+    if args.rx_port:
+        time.sleep(0.1)  # wait for UART frame serialization to finish
+        rx_stop = True
+        rx_thread.join(timeout=1.0)
+        ser.close()
+        rx_text = rx_buf.decode("latin1", errors="replace")
+        print(f"      Received {len(rx_buf)} bytes from wire on {args.rx_port}.")
+        if rx_text == message:
+            print(f"      [PASS] 100% byte-for-byte wire match verified on {args.rx_port}!")
+        else:
+            print(f"      [WARN] Wire content mismatch: received {len(rx_buf)} bytes, expected {len(message)} bytes.")
 
     st_post = drv.read_csr(0x01)
     print(f"      Post-transmission CSR_CORE_STATUS = 0x{st_post:02X} (halted={st_post&1}, trapped={(st_post>>1)&1})")

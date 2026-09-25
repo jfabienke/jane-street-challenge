@@ -81,42 +81,36 @@ module sbb03_seq (
   // presenting the *next* word, so the word that requested the stall is
   // captured into `hold_reg` on the first stalled cycle and executed from
   // there in the cycle the stall is released. A hardware trap discards the
-  // held word (`trap_flush`).
+  // held word.
   reg [63:0] hold_reg;
   reg        hold_valid;
 
   wire [63:0] raw_instr     = instr_word;
   wire [63:0] current_instr = hold_valid ? hold_reg : raw_instr;
 
-  // Extract fields from current executing instruction
-  assign imm_val       = current_instr[IMM_MSB:IMM_LSB];
-  assign imm_dest      = current_instr[IMM_DEST_MSB:IMM_DEST_LSB];
-  assign next_addr_sel = current_instr[NEXT_ADDR_MSB:NEXT_ADDR_LSB];
-  assign cond_code     = current_instr[COND_CODE_MSB:COND_CODE_LSB];
-  assign loop_ctrl     = current_instr[LOOP_CTRL_MSB:LOOP_CTRL_LSB];
-  assign branch_target = current_instr[BRANCH_TARGET_MSB:BRANCH_TARGET_LSB];
-  wire   pace_wait     = current_instr[PACE_WAIT_BIT];
-  wire   timer_sel     = current_instr[TIMER_SEL_BIT];
-
-  // Hardware-trap flush: the cycle after a hardware trap redirects the PC,
-  // the word already fetched from the old stream is discarded (one bubble).
-  wire trap_flush;
+  // Unified bubble signal from pc_gen: active on resume edge or after hardware trap
+  wire bubble;
 
   // PACE_WAIT sequence gating: the word is held (and masked to NOP) until the
   // selected timer reaches zero; in that cycle it executes exactly once.
+  wire pace_wait         = current_instr[PACE_WAIT_BIT];
+  wire timer_sel         = current_instr[TIMER_SEL_BIT];
   wire active_timer_zero = timer_sel ? timer1_zero : timer0_zero;
-  wire stall_req         = pace_wait && !active_timer_zero && !trap_flush;
+  wire stall_req         = (core_run || single_step) && !bubble && pace_wait && !active_timer_zero;
 
-  // Run-edge bubble generator: detects 0 -> 1 transition of core_run
-  reg core_run_d;
-  always @(posedge clk or negedge rst_n) begin
-    if (!rst_n) core_run_d <= 1'b0;
-    else        core_run_d <= core_run;
-  end
-  wire run_rising = core_run && !core_run_d;
+  // Issue-valid qualification: an instruction issues if running/stepping, not in a bubble, and not stalled
+  wire issue_valid       = (core_run || single_step) && !bubble && !stall_req;
 
-  // Active microcode output: masked to 64'h0 (NOP) when halted, during run-edge bubble, stalled or flushed
-  assign active_ucode = ((core_run || single_step) && !run_rising && !stall_req && !trap_flush) ? current_instr : 64'h0;
+  // Active microcode output: masked to 64'h0 (NOP) when not issuing
+  assign active_ucode = issue_valid ? current_instr : 64'h0;
+
+  // Extract decoded fields from active issuing instruction (all zero / NOP when not issuing)
+  assign imm_val       = active_ucode[IMM_MSB:IMM_LSB];
+  assign imm_dest      = active_ucode[IMM_DEST_MSB:IMM_DEST_LSB];
+  assign next_addr_sel = active_ucode[NEXT_ADDR_MSB:NEXT_ADDR_LSB];
+  assign cond_code     = active_ucode[COND_CODE_MSB:COND_CODE_LSB];
+  assign loop_ctrl     = active_ucode[LOOP_CTRL_MSB:LOOP_CTRL_LSB];
+  assign branch_target = active_ucode[BRANCH_TARGET_MSB:BRANCH_TARGET_LSB];
 
   assign halted = !core_run;
 
@@ -149,12 +143,10 @@ module sbb03_seq (
   wire loop_branch_req;
   wire is_loop_imm = (imm_dest == IMM_DEST_LOOP_COUNT);
 
-  wire core_executing = (core_run && !run_rising) || single_step;
-
   sbb03_loop_engine u_loop_engine (
       .clk              (clk),
       .rst_n            (rst_n),
-      .core_run         (core_executing),
+      .core_run         (issue_valid),
       .single_step      (1'b0),
       .loop_ctrl        (loop_ctrl),
       .imm_val          (is_loop_imm ? imm_val : 8'd0),
@@ -187,7 +179,7 @@ module sbb03_seq (
       .illegal_insn_trap(illegal_insn_trap),
       .branch_taken_prev(in_delay_slot),
       .trap_triggered   (trap_triggered),
-      .trap_flush       (trap_flush)
+      .bubble           (bubble)
   );
 
   // --------------------------------------------------------------------------
@@ -210,7 +202,7 @@ module sbb03_seq (
       if (trap_triggered)      trapped <= 1'b1;
       else if (trap_ack)       trapped <= 1'b0;
 
-      if (trap_flush) begin
+      if (trap_triggered) begin
         // Hardware trap: abandon any held word
         hold_valid <= 1'b0;
       end else if (stall_req) begin
@@ -219,7 +211,7 @@ module sbb03_seq (
           hold_reg   <= raw_instr;
           hold_valid <= 1'b1;
         end
-      end else begin
+      end else if (!bubble) begin
         // Release cycle (or no stall): the held word executes now; drop it
         hold_valid <= 1'b0;
       end
