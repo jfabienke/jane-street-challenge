@@ -52,6 +52,7 @@ CORE="$SBB01 $SBB03 $SBB05 $SBB07 $RTL/proto_core.sv"
 run_one tb_sbb01_uart     $SBB01
 run_one tb_sbb01_spi_crc  $SBB01
 run_one tb_sbb03_pace_trap $SBB03
+run_one tb_sbb03_pause     $SBB03
 run_one tb_sbb05_time      $SBB05
 run_one tb_sbb05_modes     $SBB05
 run_one tb_sbb07_host      $SBB07

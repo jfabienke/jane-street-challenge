@@ -242,16 +242,25 @@ int main(int argc, char** argv) {
     std::cout << "  -> Sequencer resumed smoothly upon timer terminal count!" << std::endl;
 
     // ------------------------------------------------------------------------
-    // Test 7: Core Run = 0 (Halt & Reset to Address 0)
+    // Test 7: Core Run = 0 (Halt / Pause) & Reset via rst_n
     // ------------------------------------------------------------------------
-    std::cout << "[Test 7] Core halt (core_run=0) & reset to PC=0..." << std::endl;
+    std::cout << "[Test 7] Core pause (core_run=0) and reset via rst_n..." << std::endl;
     top->core_run = 0;
+    uint8_t paused_pc = top->exec_pc;
     tick(top.get());
     assert(top->halted == 1);
     assert(top->active_ucode == 0);
-    assert(top->pc == 0);
+    assert(top->exec_pc == paused_pc); // exec_pc frozen during pause!
+    std::cout << "  -> Core paused: exec_pc frozen, active_ucode masked to NOP!" << std::endl;
+
+    // Reset via rst_n
+    top->rst_n = 0;
+    tick(top.get());
+    top->rst_n = 1;
+    tick(top.get());
     assert(top->exec_pc == 0);
-    std::cout << "  -> Core halted: PC and exec_pc reset to 0, active_ucode masked to NOP!" << std::endl;
+    assert(top->pc == 0); // SRAM address output is 0 while halted at reset
+    std::cout << "  -> Core reset via rst_n: PC and exec_pc reset to 0!" << std::endl;
 
     // Resume core
     top->core_run = 1;

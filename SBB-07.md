@@ -124,7 +124,7 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 
 | Address | Register Name | Access | Width | Description & Bitfield Assignments |
 |---|---|---|---|---|
-| `0x00` | `CSR_CORE_CTRL` | R/W | 8 bits | `[0]`: Core Run (`1`=Execute, `0`=Halt), `[1]`: Single-Step, `[2]`: Core Reset. |
+| `0x00` | `CSR_CORE_CTRL` | R/W | 8 bits | `[0]`: Core Run (`1`=Execute, `0`=Pause/Freeze without state loss), `[1]`: Single-Step (advances 1 instruction through identical execution pipeline; delay slots preserved), `[2]`: Core Reset (1-cycle synchronous reset to PC=0). |
 | `0x01` | `CSR_CORE_STATUS` | RO | 8 bits | `[0]`: Halted, `[1]`: Trapped, `[2]`: Error, `[7:3]`: Active microcode status. |
 | `0x02` | `CSR_DMA_CTRL` | R/W | 8 bits | `[0]`: DMA Enable, `[1]`: Direction (`0`=TX/Host-to-ASIC, `1`=RX/ASIC-to-Host), `[3:2]`: Watermark. |
 | `0x03` | `CSR_DMA_STATUS` | RO | 8 bits | `[1:0]`: TX FIFO occupancy, `[3:2]`: RX FIFO occupancy, `[4]`: RX Overrun, `[5]`: TX Underrun, `[6]`: RX Framing Error (sticky, write-1-clear via `CSR_IRQ_STATUS[3]`). |

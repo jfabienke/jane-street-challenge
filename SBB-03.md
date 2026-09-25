@@ -52,6 +52,12 @@ Evaluates 16 single-cycle branch predicates (`COND_CODE[3:0]`):
 - Loaded directly from the microcode immediate field (`IMM_DEST = 00`).
 - Decrements and auto-branches until zero is reached, incurring zero branch penalty bubbles.
 
+### 1.6 Run, Pause, Single-Step, and Reset Execution Semantics
+- **Active Execution (`core_run = 1`):** Sequencer runs continuously. On the rising edge of `core_run` (0 $\to$ 1), a 1-cycle pipeline priming bubble (`run_rising`) holds `exec_pc` and `pc_reg` while driving SRAM address from `exec_pc` and masking `active_ucode` to NOP, ensuring word 0 (or the paused instruction) executes **exactly once**.
+- **Pause / Halt Mode (`core_run = 0`):** Execution freezes cleanly without state loss. The sequencer freezes `exec_pc`, `pc_reg` (holding "what to fetch next"), `branch_taken_prev` (delay-slot tracking), loop counters, and stall registers. The SRAM macro address is driven from `exec_pc`, keeping the next instruction word continuously presented on the synchronous SRAM output. The external hardware exception trap edge detector (`ext_trap_d`) is frozen while paused, ensuring any error edge occurring while paused is latched and taken on the first cycle after resume.
+- **Single-Step Execution (`single_step = 1`):** Advances execution by exactly one instruction while paused (`core_run == 0`). A single step issues the instruction at `exec_pc`, updates `exec_pc <= pc_reg`, and computes `pc_reg <= next_fetch_pc` using the **identical sequential update path** as continuous execution. This guarantees by construction that branch delay slots (e.g. at address $N+1$) and branch targets (at address $T$) execute in exact sequence without being skipped or duplicated. Generates a 1-cycle `step_done` status strobe upon completion.
+- **Synchronous Core Reset (`CSR_CORE_CTRL[2]` or `rst_n`):** Synchronously resets the execution pipeline to its initial state: `exec_pc <= 0`, `pc_reg <= 1`, clears `branch_taken_prev`, resets loop counters, and clears traps. While held in reset, the SRAM address is held at 0, readying word 0 for initial execution upon release into run mode.
+
 ---
 
 ## 2. Microcode Control Bitfields

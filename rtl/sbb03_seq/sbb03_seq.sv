@@ -149,11 +149,13 @@ module sbb03_seq (
   wire loop_branch_req;
   wire is_loop_imm = (imm_dest == IMM_DEST_LOOP_COUNT);
 
+  wire core_executing = (core_run && !run_rising) || single_step;
+
   sbb03_loop_engine u_loop_engine (
       .clk              (clk),
       .rst_n            (rst_n),
-      .core_run         (core_run),
-      .single_step      (single_step),
+      .core_run         (core_executing),
+      .single_step      (1'b0),
       .loop_ctrl        (loop_ctrl),
       .imm_val          (is_loop_imm ? imm_val : 8'd0),
       .loop_cnt         (loop_cnt),
@@ -200,6 +202,7 @@ module sbb03_seq (
     end else if (!core_run && !single_step) begin
       // HALTED / PAUSED: hold stall register and trapped status
       step_done  <= 1'b0;
+      if (trap_ack) trapped <= 1'b0;
     end else begin
       step_done <= single_step;
 

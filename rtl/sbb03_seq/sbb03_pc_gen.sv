@@ -31,7 +31,7 @@ module sbb03_pc_gen (
     input  wire        trap_mask,        // 1 = hardware traps masked (trapped & not yet acknowledged)
 
     // PC Output to 256x64 SRAM Macro Fetch Port
-    output reg  [7:0]  pc,               // Current fetch PC to SRAM address bus
+    output wire [7:0]  pc,               // Current fetch PC to SRAM address bus
     output reg  [7:0]  exec_pc,          // Address of the instruction currently executing
 
     // Status / Trap Outputs
@@ -41,6 +41,8 @@ module sbb03_pc_gen (
     output reg         trap_flush        // 1-cycle strobe: discard the already-fetched word after a HW trap
 );
 
+  reg [7:0] pc_reg;
+
   // Run-edge bubble generator: detects 0 -> 1 transition of core_run
   reg core_run_d;
   always @(posedge clk or negedge rst_n) begin
@@ -48,6 +50,10 @@ module sbb03_pc_gen (
     else        core_run_d <= core_run;
   end
   wire run_rising = core_run && !core_run_d;
+
+  // Drive SRAM address from exec_pc while paused and during resume bubble;
+  // otherwise drive from pc_reg (what to fetch next).
+  assign pc = (!core_run && !single_step || run_rising) ? exec_pc : pc_reg;
 
   // Sign-extend 6-bit relative offset to 8 bits
   wire signed [7:0] rel_offset = {{2{branch_target[5]}}, branch_target};
@@ -85,20 +91,20 @@ module sbb03_pc_gen (
         NEXT_BRANCH_ABS: computed_target = imm_val;              // Absolute branch
         NEXT_LOOP_RET:   computed_target = exec_pc + rel_offset; // Loop return
         NEXT_TRAP_VEC:   computed_target = csr_trap_vector;      // Explicit trap
-        default:         computed_target = pc + 8'd1;            // Sequential
+        default:         computed_target = pc_reg + 8'd1;        // Sequential
       endcase
     end
   end
 
   // Next fetch address
-  wire [7:0] next_fetch_pc = (branch_evaluated || trigger_trap) ? computed_target : (pc + 8'd1);
+  wire [7:0] next_fetch_pc = (branch_evaluated || trigger_trap) ? computed_target : (pc_reg + 8'd1);
 
   // --------------------------------------------------------------------------
   // Sequential PC Update & Delay-Slot Safety Tracking
   // --------------------------------------------------------------------------
   always @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
-      pc                 <= 8'd0;
+      pc_reg             <= 8'd1;
       exec_pc            <= 8'd0;
       branch_taken_prev  <= 1'b0;
       illegal_insn_trap  <= 1'b0;
@@ -106,10 +112,14 @@ module sbb03_pc_gen (
       trap_flush         <= 1'b0;
       ext_trap_d         <= 1'b0;
     end else if (!core_run && !single_step) begin
-      // HALTED / PAUSED: hold execution address and delay slot tracking.
-      // Set pc <= exec_pc so the synchronous SRAM output holds the next instruction ready.
-      pc                 <= exec_pc;
-      ext_trap_d         <= external_trap_req;
+      // HALTED / PAUSED: freeze all execution and fetch state (pc_reg, exec_pc, branch_taken_prev).
+      // Freeze ext_trap_d so that an error edge occurring while paused is caught on resume.
+      trap_triggered     <= 1'b0;
+      trap_flush         <= 1'b0;
+    end else if (run_rising) begin
+      // Resume bubble: 1-cycle bubble on 0->1 core_run transition.
+      // SRAM address is driven from exec_pc to prime output.
+      // Freeze all execution and fetch state across the bubble.
       trap_triggered     <= 1'b0;
       trap_flush         <= 1'b0;
     end else begin
@@ -120,36 +130,18 @@ module sbb03_pc_gen (
       if (hw_trap) begin
         // Hardware exception: redirect immediately (also breaks a PACE_WAIT stall).
         // The word fetched from the old stream in the next cycle is flushed.
-        pc                <= csr_trap_vector;
-        exec_pc           <= pc;
+        pc_reg            <= csr_trap_vector;
+        exec_pc           <= pc_reg;
         branch_taken_prev <= 1'b0;
         illegal_insn_trap <= 1'b0;
         trap_triggered    <= 1'b1;
         trap_flush        <= 1'b1;
       end else if (stall) begin
         // PACE_WAIT: hold fetch and execution addresses
-      end else if (run_rising) begin
-        // Run-edge bubble: prime pipeline by advancing fetch address (pc) by 1
-        // while holding exec_pc at the starting instruction address.
-        exec_pc           <= pc;
-        pc                <= pc + 8'd1;
-        branch_taken_prev <= 1'b0;
-        illegal_insn_trap <= 1'b0;
-      end else if (single_step) begin
-        // Single instruction step while halted: execute current word and advance
-        exec_pc           <= (branch_evaluated || trigger_trap) ? computed_target : (exec_pc + 8'd1);
-        pc                <= (branch_evaluated || trigger_trap) ? computed_target : (exec_pc + 8'd1);
-        if (trigger_trap) begin
-          illegal_insn_trap <= illegal_delay_slot_branch;
-          trap_triggered    <= 1'b1;
-          branch_taken_prev <= 1'b0;
-        end else begin
-          illegal_insn_trap <= 1'b0;
-          branch_taken_prev <= branch_evaluated;
-        end
       end else begin
-        exec_pc <= pc;
-        pc      <= next_fetch_pc;
+        // Normal execution update: single_step and core_run share identical logic.
+        exec_pc <= pc_reg;
+        pc_reg  <= next_fetch_pc;
         if (trigger_trap) begin
           illegal_insn_trap <= illegal_delay_slot_branch;
           trap_triggered    <= 1'b1;
