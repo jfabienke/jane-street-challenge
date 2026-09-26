@@ -304,6 +304,13 @@ Requirement priority levels follow RFC 2119 keywords:
 ### 9.2 DMA Streaming & RP2040 PIO Pacing
 * **REQ-INT-DMA-01 (RP2040 PIO Flow Control):** The companion RP2040 SHALL execute a dedicated PIO program that samples the dedicated `HOST_DREQ` line on `uo_out[6]` and asserts hardware DMA `DREQ` pacing signals with zero CPU overhead.
 * **REQ-INT-DMA-02 (Zero-Copy Frame Codecs):** The Rust toolchain SHALL auto-generate `#[repr(C, packed)]` zero-copy packet structs and deserializers matching the microcode packet definitions.
+* **REQ-INT-DMA-03 (DMA Control & Status Register Architecture - Option A):**
+  - **`CSR_DMA_STATUS` (`0x03`):** 3-bit occupancy counters: `[2:0]` TX FIFO occupancy ($0..4$ words), `[5:3]` RX FIFO occupancy ($0..4$ words), `[6]` RX overrun, `[7]` TX underrun.
+  - **`CSR_CORE_STATUS` (`0x01`):** `[0]` halted, `[1]` trapped, `[2]` error, `[3]` RX framing error (`rx_framing_err`), `[7:4]` reserved zero.
+  - **`CSR_DMA_CTRL` (`0x02`):** `[0]` DMA enable, `[1]` direction (`0`=TX, `1`=RX), `[3:2]` watermark evaluated in words:
+    - TX: `00` space available ($\le 3$), `01` half-empty ($\le 2$), `10` near-empty ($\le 1$), `11` empty ($== 0$).
+    - RX: `00` data available ($\ge 1$), `01` half-full ($\ge 2$), `10` near-full ($\ge 3$), `11` full ($== 4$).
+  - **Unified FIFO Depth:** Fixed at 4 entries across both ASIC (flip-flops, ~500–600 cells) and FPGA builds, guaranteeing identical register map and timing semantics.
 
 ### 9.3 On-Chip SRAM Macro Requirements
 * **REQ-INT-MEM-01 (256×64 Single-Port SRAM Macro):** The ASIC SHALL incorporate the Tiny Tapeout IHP **`256x64` single-port SRAM macro** (4×1 tiles), providing 256 instruction slots of 64-bit microcode with single-cycle fetch latency.
@@ -346,6 +353,11 @@ Requirement priority levels follow RFC 2119 keywords:
 ### 10.5 Physical Tapeout Signoff Requirements
 * **REQ-VER-STA-01 (Static Timing Signoff):** OpenSTA SHALL verify setup and hold timing closure at target clock frequencies with positive worst negative slack ($WNS \ge 0.0\text{ ns}$) across all PVT corners.
 * **REQ-VER-DRC-01 (Zero DRC / LVS Violations):** Magic and KLayout scripts SHALL report zero DRC errors, zero antenna rule violations, and zero LVS discrepancies prior to GDSII freeze.
+* **REQ-VER-TT-01 (Tiny Tapeout Initial Hardening Verification):** The design SHALL pass the complete Tiny Tapeout automated pipeline (tt-support-tools `ihp-sg13cmos5l`, LibreLane 3.1.0.dev3 in Docker, `IHP-Open-PDK` @ `2bbec75`):
+  - **Tile Allocation:** $6\times4$ tiles ($1289.28 \times 710.64\ \mu\text{m}$) with $256\times64$ SRAM macro (`RM_IHPSG13_1P_256x64_c2_bm_bist`) placed at $(3.36, 3.78)\ \mu\text{m}$, orientation `FS`.
+  - **Physical Signoff:** 0 DRC violations (KLayout IHP deck), 0 LVS discrepancies, 0 antenna violations, 9/9 TT prechecks passed.
+  - **Timing & Gate-Level Signoff:** 50 MHz signoff corner (+0.84 ns setup slack typ, +10.7 ns reg-to-reg typ, +5.0 ns reg-to-reg slow), 2/2 cocotb gate-level tests passing.
+  - **RTL Hardening Rules:** Output flop on `uio_out[0]` (TX pin) with latched shift direction; 2-FF input synchronizers on all `uio_in` channels.
 
 ---
 
