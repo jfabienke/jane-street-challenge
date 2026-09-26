@@ -90,7 +90,7 @@ module proto_core (
   wire [31:0] tx_fifo_head  = tx_holding_reg;
   wire        tx_fifo_empty = ~tx_holding_valid;
   wire        tx_fifo_full  = tx_holding_valid;
-  wire [1:0]  tx_fifo_occ   = tx_holding_valid ? 2'd1 : 2'd0;
+  wire [2:0]  tx_fifo_occ   = tx_holding_valid ? 3'd1 : 3'd0;
 
   // --------------------------------------------------------------------------
   // 3. Inter-Module Routing Signals
@@ -181,7 +181,7 @@ module proto_core (
 
       .rx_fifo_full         (1'b0),
       .rx_fifo_empty        (1'b1),
-      .rx_fifo_occ          (2'd0),
+      .rx_fifo_occ          (3'd0),
       .rx_fifo_pop          (),
       .rx_fifo_rdata        (32'h00000000),
 
@@ -257,6 +257,24 @@ module proto_core (
   );
 
   // --------------------------------------------------------------------------
+  // SBB-04 Input Stage: 2-FF Synchronizers for Protocol Channels (uio_in)
+  // --------------------------------------------------------------------------
+  reg [7:0] uio_in_sync_q1;
+  reg [7:0] uio_in_sync_q2;
+
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) begin
+      uio_in_sync_q1 <= 8'h00;
+      uio_in_sync_q2 <= 8'h00;
+    end else begin
+      uio_in_sync_q1 <= uio_in;
+      uio_in_sync_q2 <= uio_in_sync_q1;
+    end
+  end
+
+  wire [7:0] sync_uio_in = uio_in_sync_q2;
+
+  // --------------------------------------------------------------------------
   // SBB-03: Sequencer & Microcode Execution Engine
   // --------------------------------------------------------------------------
   wire core_rst_n = rst_n & ~core_reset;
@@ -268,7 +286,7 @@ module proto_core (
       .single_step       (core_step),
       .instr_word        (core_ucode),
       .trap_ack          (trap_ack),
-      .sync_uio_in       (uio_in),
+      .sync_uio_in       (sync_uio_in),
       .csr_cond_pin_sel  (csr_cond_pin_sel),
       .timer0_zero       (timer0_zero),
       .timer1_zero       (timer1_zero),
@@ -324,7 +342,7 @@ module proto_core (
       .csr_glitch_trigger   (csr_glitch_trigger),
       .csr_timestamp_cfg    (csr_timestamp_cfg),
       .csr_cond_pin_sel     (csr_cond_pin_sel),
-      .sync_uio_in          (uio_in),
+      .sync_uio_in          (sync_uio_in),
       .timer1_arm_half_bit  (timer1_arm_half_bit),
       .timer1_arm_full_bit  (timer1_arm_full_bit),
       .timer1_abort_halt    (timer1_abort_halt),
@@ -360,7 +378,7 @@ module proto_core (
       .rx_fifo_push_ucode  (active_ucode[RX_FIFO_PUSH_BIT]),
       .timer0_strobe       (timer0_zero),
       .timer1_strobe       (timer1_zero),
-      .sync_uio_in         (uio_in),
+      .sync_uio_in         (sync_uio_in),
       .timer1_arm_half_bit (timer1_arm_half_bit),
       .timer1_arm_full_bit (timer1_arm_full_bit),
       .timer1_abort_halt   (timer1_abort_halt),

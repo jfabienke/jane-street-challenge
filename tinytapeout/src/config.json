@@ -1,0 +1,123 @@
+{
+  "//": "tt_um_proto_emu on a 6x4 IHP SG13CMOS5L tile: proto_core + one RM_IHPSG13_1P_256x64_c2_bm_bist.",
+  "//": "Starts from the ttihp-verilog-template@cmos5l defaults; every change from the template is commented.",
+  "//": "tt_tool --create-user-config writes DESIGN_NAME, VERILOG_FILES, DIE_AREA, FP_DEF_TEMPLATE, VDD/GND pins and RT_MAX_LAYER (Metal4) into src/user_config.json.",
+
+  "//": "Project steps from librelane_plugin_proto_emu.py (repo root; LibreLane imports librelane_plugin_* from the working directory):",
+  "//": "  Project.ExtendPowerStripes - runs full-height Metal4 VPWR/VGND stripes onto the SRAM's own power columns (odb_stripes.py)",
+  "//": "  Project.DiodesOnSramPins   - one antenna diode per SRAM input pin; the SRAM LEF has no antenna data (odb_sram_diodes.py)",
+  "meta": {
+    "flow": "Classic",
+    "substituting_steps": {
+      "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes",
+      "+OpenROAD.ResizerTimingPostCTS": "Project.DiodesOnSramPins"
+    }
+  },
+
+  "PL_TARGET_DENSITY_PCT": 60,
+
+  "//": "50 MHz. The SRAM fetch loop (A_CLK -> A_DOUT up to ~5.5 ns at the slow corner, decode, next-PC, A_ADDR setup) is the expected critical path.",
+  "CLOCK_PERIOD": 20,
+  "CLOCK_PORT": "clk",
+  "//": "Changed: TT-mux IO model and duty-cycle uncertainty (see the file header).",
+  "FALLBACK_SDC": "dir::base.sdc",
+
+  "PL_RESIZER_HOLD_SLACK_MARGIN": 0.1,
+  "GRT_RESIZER_HOLD_SLACK_MARGIN": 0.05,
+
+  "RUN_LINTER": 1,
+  "LINTER_INCLUDE_PDK_MODELS": 1,
+
+  "//": "Added: proto_defs.svh is `include-d by SBB-01/03 sources.",
+  "VERILOG_INCLUDE_DIRS": ["dir::."],
+
+  "//": "==== SRAM macro ====",
+  "//": "u_sram flush left on the bottom rows, flipped (FS) so its Metal2 pin row faces up into the logic at y = 122.56.",
+  "//": "x = 3.36 puts the macro's VDD!/VSS! Metal4 columns (pitch 11.24) on the 44.96 um tile stripe grid set by FP_PDN_VOFFSET 6.15.",
+  "//": "The tile's signal pins are on the top edge (x 29.76-191.04), 588 um away; the stripe step keeps full-height stripes out from under them.",
+  "MACROS": {
+    "RM_IHPSG13_1P_256x64_c2_bm_bist": {
+      "instances": {
+        "u_sram": {
+          "location": [3.36, 3.78],
+          "orientation": "FS"
+        }
+      },
+      "gds": ["pdk_dir::libs.ref/sg13cmos5l_sram/gds/RM_IHPSG13_1P_256x64_c2_bm_bist.gds"],
+      "lef": ["pdk_dir::libs.ref/sg13cmos5l_sram/lef/RM_IHPSG13_1P_256x64_c2_bm_bist.lef"],
+      "spice": ["pdk_dir::libs.ref/sg13cmos5l_sram/cdl/RM_IHPSG13_1P_256x64_c2_bm_bist.cdl"],
+      "nl": [],
+      "spef": {},
+      "lib": {
+        "*_typ_1p20V_25C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x64_c2_bm_bist_typ_1p20V_25C.lib"],
+        "*_fast_1p32V_m40C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x64_c2_bm_bist_fast_1p32V_m55C.lib"],
+        "*_slow_1p08V_125C": ["pdk_dir::libs.ref/sg13cmos5l_sram/lib/RM_IHPSG13_1P_256x64_c2_bm_bist_slow_1p08V_125C.lib"]
+      }
+    }
+  },
+  "PDN_MACRO_CONNECTIONS": [
+    "u_sram VPWR VGND VDD! VSS!",
+    "u_sram VPWR VGND VDDARRAY! VSS!"
+  ],
+
+  "//": "2 um horizontal halo: KLayout NW.b (1.24 um n-well spacing) where standard cells abut the SRAM.",
+  "FP_MACRO_HORIZONTAL_HALO": 2.0,
+  "FP_MACRO_VERTICAL_HALO": 0.48,
+
+  "//": "Keep the global router out of the macro interior (Metal2-4), leaving 2.6 um free below the pin face at y 122.56.",
+  "ROUTING_OBSTRUCTIONS": [
+    "Metal2 3.36 3.78 787.84 119.96",
+    "Metal3 3.36 3.78 787.84 119.96",
+    "Metal4 3.36 3.78 787.84 119.96"
+  ],
+
+  "//": "Diode used by Project.DiodesOnSramPins and the antenna repair.",
+  "DIODE_CELL": "sg13cmos5l_antennanp/A",
+
+  "//": "==== PDN ====",
+  "//": "Changed from template (VPITCH 50): stripe grid aligned to the SRAM power columns (4 x 11.24 = 44.96 um).",
+  "FP_PDN_VPITCH": 44.96,
+  "FP_PDN_VWIDTH": 2.1,
+  "FP_PDN_VSPACING": 3.52,
+  "FP_PDN_VOFFSET": 6.15,
+  "//": "pdn_cfg.tcl = LibreLane's PDN script without the per-macro grid (which is empty with a single-layer PDN and fails as PDN-0232/0233).",
+  "PDN_CFG": "dir::pdn_cfg.tcl",
+  "//": "pdngen's connectivity check runs before Project.ExtendPowerStripes bridges the macro; LVS and the IR-drop step are the verdict.",
+  "ERROR_ON_PDN_VIOLATIONS": 0,
+
+  "//": "==== Signoff ====",
+  "//": "Magic DRC has no notion of the SRAM bit cells (millions of false violations); the TT precheck runs the PDK KLayout deck, so the flow does too.",
+  "RUN_MAGIC_DRC": 0,
+  "RUN_KLAYOUT_DRC": 1,
+  "KLAYOUT_DRC_RUNSET": "pdk_dir::libs.tech/klayout/tech/drc/ihp-sg13cmos5l.drc",
+  "//": "Magic extracts the SRAM from its LEF abstract, whose Metal4 OBS has a keep-out bar at each VDD!/VDDARRAY! column break; the GDS has no metal there, so a VPWR stripe across it only bridges two pins that PDN_MACRO_CONNECTIONS ties together anyway.",
+  "ERROR_ON_ILLEGAL_OVERLAPS": 0,
+
+  "//": "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!",
+  "//": "!!! Template defaults below (unchanged except RUN_KLAYOUT_DRC above and FP_PDN_VPITCH) !!!",
+  "//": "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!",
+
+  "RUN_KLAYOUT_XOR": 0,
+
+  "DESIGN_REPAIR_BUFFER_OUTPUT_PORTS": 0,
+
+  "TOP_MARGIN_MULT": 1,
+  "BOTTOM_MARGIN_MULT": 1,
+  "LEFT_MARGIN_MULT": 6,
+  "RIGHT_MARGIN_MULT": 6,
+
+  "FP_SIZING": "absolute",
+
+  "GRT_ALLOW_CONGESTION": 1,
+
+  "FP_IO_HLENGTH": 2,
+  "FP_IO_VLENGTH": 2,
+
+  "RUN_CTS": 1,
+
+  "FP_PDN_MULTILAYER": 0,
+
+  "MAGIC_DEF_LABELS": 0,
+
+  "MAGIC_WRITE_LEF_PINONLY": 1
+}

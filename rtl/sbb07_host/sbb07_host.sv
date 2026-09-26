@@ -57,12 +57,12 @@ module sbb07_host (
     output wire [31:0] tx_fifo_wdata,        // 32-bit word assembled from host stream
     input  wire        tx_fifo_full,         // From SBB-06
     input  wire        tx_fifo_empty,        // From SBB-06
-    input  wire [1:0]  tx_fifo_occ,          // From SBB-06 (occupancy 0..2)
+    input  wire [2:0]  tx_fifo_occ,          // From SBB-06 (occupancy 0..4)
     output wire        rx_fifo_pop,          // Pop strobe when host finishes reading 32-bit word
     input  wire [31:0] rx_fifo_rdata,        // Head 32-bit word from RX FIFO
     input  wire        rx_fifo_full,         // From SBB-06
     input  wire        rx_fifo_empty,        // From SBB-06
-    input  wire [1:0]  rx_fifo_occ,          // From SBB-06 (occupancy 0..2)
+    input  wire [2:0]  rx_fifo_occ,          // From SBB-06 (occupancy 0..4)
 
     // Status & Error flags from engine-lets
     input  wire        tx_frame_done,        // SBB-01
@@ -304,11 +304,13 @@ module sbb07_host (
   wire dma_dir       = csr_dma_ctrl[1]; // 0: TX (Host-to-ASIC), 1: RX (ASIC-to-Host)
   wire [1:0] dma_wm  = csr_dma_ctrl[3:2];
 
-  wire tx_ready = (dma_wm == 2'b10) ? tx_fifo_empty :
-                  (dma_wm == 2'b01) ? (tx_fifo_occ <= 2'd1) : ~tx_fifo_full;
+  wire tx_ready = (dma_wm == 2'b11) ? tx_fifo_empty :
+                  (dma_wm == 2'b10) ? (tx_fifo_occ <= 3'd1) :
+                  (dma_wm == 2'b01) ? (tx_fifo_occ <= 3'd2) : ~tx_fifo_full;
 
-  wire rx_ready = (dma_wm == 2'b10) ? rx_fifo_full :
-                  (dma_wm == 2'b01) ? (rx_fifo_occ >= 2'd1) : ~rx_fifo_empty;
+  wire rx_ready = (dma_wm == 2'b11) ? rx_fifo_full :
+                  (dma_wm == 2'b10) ? (rx_fifo_occ >= 3'd3) :
+                  (dma_wm == 2'b01) ? (rx_fifo_occ >= 3'd2) : ~rx_fifo_empty;
 
   // Latch microcode DMA trigger until host stream transfer occurs (Defect 5)
   reg  ucode_dma_sticky;

@@ -1,0 +1,80 @@
+# Tiny Tapeout project information
+project:
+  title:        "Jane Street Protocol Emulator"      # Project title
+  author:       "John Fabienke"      # Your name
+  discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
+  description:  "Microcoded serial-protocol emulator: 64-bit VLIW sequencer, shift/CRC datapath, frac-N timers, 256x64 SRAM microcode store"      # One line description of what your project does
+  language:     "SystemVerilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
+  clock_hz:     50000000       # Clock frequency in Hz (or 0 if not applicable)
+
+  # How many tiles your design occupies? A single tile is about 167x108 uM.
+  tiles: "6x4"          # Jane Street protocol-emulator competition allocation (1289.28 x 710.64 um on IHP SG13CMOS5L)
+
+  # Your top module name must start with "tt_um_". Make it unique by including your github username:
+  # TODO before submission: add the GitHub handle (tt_um_<handle>_proto_emu) here, in src/tt_um_proto_emu.sv and in test/tb.v.
+  top_module:  "tt_um_proto_emu"
+
+  # List your project's source files here.
+  # Source files must be in ./src and you must list each source file separately, one per line.
+  # Don't forget to also update `PROJECT_SOURCES` in test/Makefile.
+  # Order matters: proto_pkg.sv must precede every file that imports it. proto_defs.svh is `include-d (VERILOG_INCLUDE_DIRS).
+  # Everything except the first two files is copied from ../rtl by `make sync` (see Makefile); edit the originals, not these copies.
+  source_files:
+    - "tt_um_proto_emu.sv"
+    - "sram_256x64_bb.v"
+    - "proto_pkg.sv"
+    - "sbb01_galois_crc.sv"
+    - "sbb01_hft_filter.sv"
+    - "sbb01_rx_deserializer.sv"
+    - "sbb01_tx_serializer.sv"
+    - "sbb01_shift.sv"
+    - "sbb03_cond_eval.sv"
+    - "sbb03_loop_engine.sv"
+    - "sbb03_pc_gen.sv"
+    - "sbb03_seq.sv"
+    - "sbb05_down_counter.sv"
+    - "sbb05_frac_baud.sv"
+    - "sbb05_glitch_gen.sv"
+    - "sbb05_timestamp.sv"
+    - "sbb05_time.sv"
+    - "sbb07_csr_bank.sv"
+    - "sbb07_framer.sv"
+    - "sbb07_sram_boot.sv"
+    - "sbb07_host.sv"
+    - "proto_core.sv"
+
+# The pinout of your project. Leave unused pins blank. DO NOT delete or add any pins.
+# This section is for the datasheet/website. Use descriptive names (e.g., RX, TX, MOSI, SCL, SEG_A, etc.).
+pinout:
+  # Inputs
+  ui[0]: "HOST_PAYLOAD[0]"
+  ui[1]: "HOST_PAYLOAD[1]"
+  ui[2]: "HOST_PAYLOAD[2]"
+  ui[3]: "HOST_PAYLOAD[3]"
+  ui[4]: "HOST_PAYLOAD[4] (tag)"
+  ui[5]: "HOST_PAYLOAD[5] (tag / RNW)"
+  ui[6]: "HOST_CMD_DATA_N"
+  ui[7]: "HOST_STROBE"
+
+  # Outputs
+  uo[0]: "ASIC_DATA_OUT[0]"
+  uo[1]: "ASIC_DATA_OUT[1]"
+  uo[2]: "ASIC_DATA_OUT[2]"
+  uo[3]: "ASIC_DATA_OUT[3]"
+  uo[4]: "ASIC_DATA_OUT[4] (tag)"
+  uo[5]: "ASIC_DATA_OUT[5] (tag)"
+  uo[6]: "HOST_DREQ"
+  uo[7]: "IRQ_LINE"
+
+  # Bidirectional pins
+  uio[0]: "CH0 TX serial out"
+  uio[1]: "CH1 in (RX / shift clock / condition, CSR-selected)"
+  uio[2]: "CH2 in (RX / shift clock / condition, CSR-selected)"
+  uio[3]: "CH3 in (RX / shift clock / condition, CSR-selected)"
+  uio[4]: "CH4 in (RX / shift clock / condition, CSR-selected)"
+  uio[5]: "CH5 in (RX / shift clock / condition, CSR-selected)"
+  uio[6]: "CH6 in (RX / shift clock / condition, CSR-selected)"
+  uio[7]: "CH7 in (RX / shift clock / condition, CSR-selected)"
+
+# Do not change!
+yaml_version: 6

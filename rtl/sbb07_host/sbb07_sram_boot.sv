@@ -33,7 +33,7 @@ module sbb07_sram_boot (
     input  wire [63:0] sram_boot_rdata,
 
     // Readback buffer for read verify
-    output reg  [63:0] sram_read_word
+    output wire [63:0] sram_read_word
 );
 
   reg [7:0] current_pc;

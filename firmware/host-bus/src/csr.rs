@@ -5,9 +5,9 @@
 #![allow(dead_code)]
 
 pub const CSR_CORE_CTRL             : u8 = 0x00; // RW: [0]=run, [1]=single_step, [2]=reset
-pub const CSR_CORE_STATUS           : u8 = 0x01; // RO: [0]=halted, [1]=trapped, [2]=error
+pub const CSR_CORE_STATUS           : u8 = 0x01; // RO: [0]=halted, [1]=trapped, [2]=error, [3]=rx_framing_err, [7:4]=0
 pub const CSR_DMA_CTRL              : u8 = 0x02; // RW: [0]=dma_en, [1]=dir, [3:2]=watermark
-pub const CSR_DMA_STATUS            : u8 = 0x03; // RO: [1:0]=tx_occ, [3:2]=rx_occ, [4]=rx_overrun, [5]=tx_underrun, [6]=rx_framing_err
+pub const CSR_DMA_STATUS            : u8 = 0x03; // RO: [2:0]=tx_occ (0-4), [5:3]=rx_occ (0-4), [6]=rx_overrun, [7]=tx_underrun
 pub const CSR_IRQ_MASK              : u8 = 0x04; // RW: [0]=tx_empty, [1]=rx_ready, [2]=frame_done, [3]=error_trap
 pub const CSR_IRQ_STATUS            : u8 = 0x05; // W1C: latched IRQ flags
 pub const CSR_TRAP_VECTOR           : u8 = 0x06; // RW: 8-bit PC address for hardware exceptions
@@ -78,14 +78,10 @@ impl CoreCtrl {
 /// CSR_CORE_STATUS (0x01) Bit definitions
 pub struct CoreStatus;
 impl CoreStatus {
-    pub const HALTED: u8       = 1 << 0;
-    pub const TRAPPED: u8      = 1 << 1;
-    pub const STEP_DONE: u8    = 1 << 2;
-    pub const COND_MET: u8     = 1 << 3;
-    pub const CRC_VALID: u8    = 1 << 4;
-    pub const TX_BUSY: u8      = 1 << 5;
-    pub const RX_VALID: u8     = 1 << 6;
-    pub const ERROR_STICKY: u8 = 1 << 7;
+    pub const HALTED: u8         = 1 << 0;
+    pub const TRAPPED: u8        = 1 << 1;
+    pub const ERROR: u8          = 1 << 2;
+    pub const RX_FRAMING_ERR: u8 = 1 << 3;
 }
 
 /// CSR_DMA_CTRL (0x02) Bit definitions
@@ -93,16 +89,20 @@ pub struct DmaCtrl;
 impl DmaCtrl {
     pub const DMA_EN: u8 = 1 << 0;
     pub const DIR_RX: u8 = 1 << 1; // 0 = TX, 1 = RX
+    pub const WATERMARK_MASK: u8    = 0x0C;
+    pub const WM_NOT_FULL_EMPTY: u8 = 0x00;
+    pub const WM_HALF: u8           = 0x04;
+    pub const WM_NEAR: u8           = 0x08;
+    pub const WM_EMPTY_FULL: u8     = 0x0C;
 }
 
 /// CSR_DMA_STATUS (0x03) Bit definitions
 pub struct DmaStatus;
 impl DmaStatus {
-    pub const TX_OCC_MASK: u8    = 0x03;
-    pub const RX_OCC_MASK: u8    = 0x0C;
-    pub const RX_OVERRUN: u8     = 1 << 4;
-    pub const TX_UNDERRUN: u8    = 1 << 5;
-    pub const RX_FRAMING_ERR: u8 = 1 << 6;
+    pub const TX_OCC_MASK: u8    = 0x07;
+    pub const RX_OCC_MASK: u8    = 0x38;
+    pub const RX_OVERRUN: u8     = 1 << 6;
+    pub const TX_UNDERRUN: u8    = 1 << 7;
 }
 
 /// CSR_IRQ_STATUS (0x05) & CSR_IRQ_MASK (0x04) Bit definitions

@@ -1,0 +1,159 @@
+// ============================================================================
+// File: rtl/sbb01_shift/sbb01_tx_serializer.sv
+// Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
+// Release: 2.4 — Frozen Baseline
+// Description: SBB-01 32-bit TX Serializer with 5-stage logarithmic barrel
+//              shifter, dynamic frame length counter, autonomous clocking,
+//              idle-high wire hold, and selectable FIFO/CRC parallel load.
+// ============================================================================
+
+`include "proto_defs.svh"
+
+import proto_pkg::*;
+
+module sbb01_tx_serializer (
+    input  wire        clk,
+    input  wire        rst_n,
+
+    // Microcode Control Interface
+    input  wire        shift_en,          // Microcode single-cycle shift strobe
+    input  wire        shift_dir,         // Microcode direction: 0 = Right (LSB first), 1 = Left (MSB first)
+    input  wire [4:0]  shift_amt,         // 5-bit barrel shift amount (0 = 1-bit shift)
+    input  wire        shift_load,        // Parallel load strobe
+    input  wire        shift_load_src,    // 0 = TX FIFO head, 1 = CRC engine output
+    input  wire [31:0] tx_fifo_head,      // 32-bit data from TX FIFO head
+    input  wire [31:0] crc_out,           // 32-bit effective CRC output
+
+    // Autonomous Clock & Strobe Inputs (4-way selection)
+    input  wire        timer0_strobe,     // Baud rate pulse from SBB-05 (Timer 0)
+    input  wire        timer1_strobe,     // Strobe from SBB-05 (Timer 1)
+    input  wire        ext_clk_pulse,     // Synchronized pulse from external clock pin
+
+    // CSR Configuration Inputs
+    input  wire [4:0]  csr_tx_frame_len,  // 5-bit width: 0 encodes 32 bits, 1..31 encode 1..31 bits
+    input  wire [1:0]  csr_tx_clk_sel,    // 00=Microcode, 01=Timer0, 10=Timer1, 11=ExtPin
+    input  wire        csr_tx_shifter_dir,// Autonomous shift dir: 0 = Right, 1 = Left
+
+    // Serial Data Output & Status Flags
+    output reg         tx_serial_out,     // Registered serial wire bit (idles HIGH)
+    output reg         tx_frame_busy,     // Active-high while transmission active
+    output reg         tx_frame_done,     // 1-cycle terminal strobe
+    output wire        tx_shift_strobe,   // 1-cycle pulse on each TX shift step (for CRC auto-step)
+    output reg  [31:0] tx_shift_reg       // Current internal shift register value
+);
+
+  // Effective frame length: 0 encodes 32 bits, 1..31 encode 1..31 bits
+  wire [5:0] eff_frame_len = (csr_tx_frame_len == 5'd0) ? 6'd32 : {1'b0, csr_tx_frame_len};
+
+  // --------------------------------------------------------------------------
+  // Bit Counter & Shift Enable Arbitration
+  // --------------------------------------------------------------------------
+  reg [5:0] tx_bit_cnt;
+
+  // Determine active shift strobe based on 4-way clock selector
+  wire auto_shift_strobe;
+  assign auto_shift_strobe = (csr_tx_clk_sel == SHIFT_CLK_TIMER0)  ? timer0_strobe :
+                             (csr_tx_clk_sel == SHIFT_CLK_TIMER1)  ? timer1_strobe :
+                             (csr_tx_clk_sel == SHIFT_CLK_EXT_PIN) ? ext_clk_pulse : 1'b0;
+
+  // Manual shift vs autonomous shift
+  wire is_manual_shift = (csr_tx_clk_sel == SHIFT_CLK_UCODE) && shift_en;
+  wire is_auto_shift   = (csr_tx_clk_sel != SHIFT_CLK_UCODE) && auto_shift_strobe && tx_frame_busy;
+
+  assign tx_shift_strobe = is_auto_shift;
+
+  // Effective direction: latched during active transmission to prevent glitching
+  reg latched_dir;
+  wire eff_dir = tx_frame_busy ? latched_dir :
+                 (csr_tx_clk_sel == SHIFT_CLK_UCODE) ? shift_dir : csr_tx_shifter_dir;
+
+  // --------------------------------------------------------------------------
+  // 5-Stage Logarithmic Barrel Shifter (Single-Cycle Combinational Tree)
+  // --------------------------------------------------------------------------
+  function automatic [31:0] barrel_shift(
+      input [31:0] val,
+      input [4:0]  amt,
+      input        left_nright
+  );
+    reg [31:0] s0, s1, s2, s3, s4;
+    begin
+      if (left_nright) begin
+        // Shift Left (MSB-first)
+        s0 = amt[0] ? {val[30:0], 1'b0}   : val;
+        s1 = amt[1] ? {s0[29:0],  2'b00}  : s0;
+        s2 = amt[2] ? {s1[27:0],  4'b0}   : s1;
+        s3 = amt[3] ? {s2[23:0],  8'b0}   : s2;
+        s4 = amt[4] ? {s3[15:0], 16'b0}   : s3;
+      end else begin
+        // Shift Right (LSB-first)
+        s0 = amt[0] ? {1'b0,   val[31:1]}  : val;
+        s1 = amt[1] ? {2'b00,  s0[31:2]}   : s0;
+        s2 = amt[2] ? {4'b0,   s1[31:4]}   : s1;
+        s3 = amt[3] ? {8'b0,   s2[31:8]}   : s2;
+        s4 = amt[4] ? {16'b0,  s3[31:16]}  : s3;
+      end
+      barrel_shift = s4;
+    end
+  endfunction
+
+  // Single-bit shift value
+  wire [31:0] single_shifted = eff_dir ? {tx_shift_reg[30:0], 1'b0} :
+                                         {1'b0, tx_shift_reg[31:1]};
+
+  // Multi-bit barrel shifted value
+  wire [31:0] barrel_shifted = barrel_shift(tx_shift_reg, shift_amt, eff_dir);
+
+  // Parallel load signals
+  wire active_load_dir = (csr_tx_clk_sel == SHIFT_CLK_UCODE) ? shift_dir : csr_tx_shifter_dir;
+  wire [31:0] load_val = shift_load_src ? crc_out : tx_fifo_head;
+
+  // --------------------------------------------------------------------------
+  // Sequential Datapath & State Machine
+  // --------------------------------------------------------------------------
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      tx_shift_reg  <= 32'h0;
+      tx_bit_cnt    <= 6'd0;
+      tx_frame_busy <= 1'b0;
+      tx_frame_done <= 1'b0;
+      latched_dir   <= 1'b0;
+      tx_serial_out <= 1'b1;
+    end else begin
+      tx_frame_done <= 1'b0; // Default: 1-cycle strobe
+
+      if (shift_load) begin
+        // Parallel load from either TX FIFO head or CRC engine output
+        tx_shift_reg  <= load_val;
+        tx_bit_cnt    <= eff_frame_len;
+        tx_frame_busy <= 1'b1;
+        latched_dir   <= active_load_dir;
+        tx_serial_out <= active_load_dir ? load_val[31] : load_val[0];
+      end else if (is_manual_shift) begin
+        // Manual shift via microcode: multi-bit if shift_amt > 0, else 1-bit
+        latched_dir <= shift_dir;
+        if (shift_amt != 5'd0) begin
+          tx_shift_reg  <= barrel_shifted;
+          tx_serial_out <= shift_dir ? barrel_shifted[31] : barrel_shifted[0];
+        end else begin
+          tx_shift_reg  <= single_shifted;
+          tx_serial_out <= shift_dir ? single_shifted[31] : single_shifted[0];
+        end
+      end else if (is_auto_shift) begin
+        if (tx_bit_cnt <= 6'd1) begin
+          // Terminal bit reached: stop bit has been presented on wire.
+          // Complete the frame, return to idle, and DO NOT zero-fill onto wire!
+          tx_bit_cnt    <= 6'd0;
+          tx_frame_busy <= 1'b0;
+          tx_frame_done <= 1'b1;
+          tx_serial_out <= 1'b1;
+        end else begin
+          // Non-terminal bit: advance to next bit
+          tx_shift_reg  <= single_shifted;
+          tx_bit_cnt    <= tx_bit_cnt - 6'd1;
+          tx_serial_out <= eff_dir ? single_shifted[31] : single_shifted[0];
+        end
+      end
+    end
+  end
+
+endmodule

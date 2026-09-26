@@ -40,8 +40,8 @@ module sbb07_csr_bank (
 
     // DMA Control & Status (SBB-06 / Host)
     output reg  [3:0]  csr_dma_ctrl, // [0]=en, [1]=dir, [3:2]=watermark
-    input  wire [1:0]  tx_fifo_occ,
-    input  wire [1:0]  rx_fifo_occ,
+    input  wire [2:0]  tx_fifo_occ,
+    input  wire [2:0]  rx_fifo_occ,
     input  wire        tx_fifo_empty,
     input  wire        rx_fifo_empty,
     input  wire        tx_underrun,
@@ -121,8 +121,8 @@ module sbb07_csr_bank (
 
   // Status computation
   wire core_error = stuff_err | rx_overrun | rx_framing_err | core_trapped | tx_underrun;
-  wire [7:0] core_status_wire = {core_active_ucode, core_error, core_trapped, ~core_run};
-  wire [7:0] dma_status_wire  = {1'b0, rx_framing_err, tx_underrun, rx_overrun, rx_fifo_occ, tx_fifo_occ};
+  wire [7:0] core_status_wire = {4'b0000, rx_framing_err, core_error, core_trapped, ~core_run};
+  wire [7:0] dma_status_wire  = {tx_underrun, rx_overrun, rx_fifo_occ, tx_fifo_occ};
 
   // Edge detection for IRQ status latching
   reg prev_tx_empty;

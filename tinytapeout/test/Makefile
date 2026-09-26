@@ -1,0 +1,64 @@
+# ==============================================================================
+# File: tinytapeout/test/Makefile
+# Description: Cocotb test Makefile for tt_um_proto_emu
+# ==============================================================================
+
+SIM ?= icarus
+TOPLEVEL_LANG ?= verilog
+
+SRC_DIR = $(PWD)/../src
+PROJECT_SOURCES = \
+	$(SRC_DIR)/proto_pkg.sv \
+	$(SRC_DIR)/sbb01_galois_crc.sv \
+	$(SRC_DIR)/sbb01_hft_filter.sv \
+	$(SRC_DIR)/sbb01_rx_deserializer.sv \
+	$(SRC_DIR)/sbb01_tx_serializer.sv \
+	$(SRC_DIR)/sbb01_shift.sv \
+	$(SRC_DIR)/sbb03_cond_eval.sv \
+	$(SRC_DIR)/sbb03_loop_engine.sv \
+	$(SRC_DIR)/sbb03_pc_gen.sv \
+	$(SRC_DIR)/sbb03_seq.sv \
+	$(SRC_DIR)/sbb05_down_counter.sv \
+	$(SRC_DIR)/sbb05_frac_baud.sv \
+	$(SRC_DIR)/sbb05_glitch_gen.sv \
+	$(SRC_DIR)/sbb05_timestamp.sv \
+	$(SRC_DIR)/sbb05_time.sv \
+	$(SRC_DIR)/sbb07_csr_bank.sv \
+	$(SRC_DIR)/sbb07_framer.sv \
+	$(SRC_DIR)/sbb07_sram_boot.sv \
+	$(SRC_DIR)/sbb07_host.sv \
+	$(SRC_DIR)/proto_core.sv \
+	$(SRC_DIR)/sram_256x64_bb.v \
+	$(SRC_DIR)/tt_um_proto_emu.sv
+
+ifneq ($(GATES),yes)
+
+# RTL simulation:
+SIM_BUILD = sim_build/rtl
+VERILOG_SOURCES += $(PROJECT_SOURCES)
+VERILOG_SOURCES += $(PWD)/ihp_sram/RM_IHPSG13_1P_core_behavioral_bm_bist.v
+VERILOG_SOURCES += $(PWD)/ihp_sram/RM_IHPSG13_1P_256x64_c2_bm_bist.v
+COMPILE_ARGS += -I$(SRC_DIR) -DSIM -DFUNCTIONAL
+
+else
+
+# Gate level simulation:
+SIM_BUILD = sim_build/gl
+COMPILE_ARGS += -DGL_TEST -DFUNCTIONAL -DUSE_POWER_PINS -DSIM -DUNIT_DELAY=\#1
+VERILOG_SOURCES += $(PDK_ROOT)/ihp-sg13g2/libs.ref/sg13g2_io/verilog/sg13g2_io.v
+VERILOG_SOURCES += $(PDK_ROOT)/ihp-sg13g2/libs.ref/sg13g2_stdcell/verilog/sg13g2_stdcell.v
+VERILOG_SOURCES += $(PWD)/ihp_sram/RM_IHPSG13_1P_core_behavioral_bm_bist.v
+VERILOG_SOURCES += $(PWD)/ihp_sram/RM_IHPSG13_1P_256x64_c2_bm_bist.v
+VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
+
+endif
+
+# Include testbench wrapper:
+VERILOG_SOURCES += $(PWD)/tb.v
+TOPLEVEL = tb
+
+# Python test module:
+MODULE = test
+
+# Cocotb simulation rules:
+include $(shell cocotb-config --makefiles 2>/dev/null || echo dummy.mk)/Makefile.sim

@@ -140,9 +140,9 @@ package proto_pkg;
   // Flat 128-Byte CSR Address Map (0x00 - 0x7F) - Authoritative SBB-07 §4
   // --------------------------------------------------------------------------
   localparam logic [6:0] CSR_CORE_CTRL         = 7'h00; // RW: [0]=run, [1]=single_step, [2]=reset
-  localparam logic [6:0] CSR_CORE_STATUS       = 7'h01; // RO: [0]=halted, [1]=trapped, [2]=error
+  localparam logic [6:0] CSR_CORE_STATUS       = 7'h01; // RO: [0]=halted, [1]=trapped, [2]=error, [3]=rx_framing_err, [7:4]=0
   localparam logic [6:0] CSR_DMA_CTRL          = 7'h02; // RW: [0]=dma_en, [1]=dir, [3:2]=watermark
-  localparam logic [6:0] CSR_DMA_STATUS        = 7'h03; // RO: [1:0]=tx_occ, [3:2]=rx_occ, [4]=rx_overrun, [5]=tx_underrun, [6]=rx_framing_err
+  localparam logic [6:0] CSR_DMA_STATUS        = 7'h03; // RO: [2:0]=tx_occ (0-4), [5:3]=rx_occ (0-4), [6]=rx_overrun, [7]=tx_underrun
   localparam logic [6:0] CSR_IRQ_MASK          = 7'h04; // RW: [0]=tx_empty, [1]=rx_ready, [2]=frame_done, [3]=error_trap
   localparam logic [6:0] CSR_IRQ_STATUS        = 7'h05; // W1C: latched IRQ flags
   localparam logic [6:0] CSR_TRAP_VECTOR       = 7'h06; // RW: 8-bit PC address for hardware exceptions

@@ -1,0 +1,78 @@
+# Tiny Tapeout Initial Hardening Run & Architecture Decisions
+
+## 1. Executive Summary
+
+The initial hardening run of the Jane Street Protocol Emulator (`tt_um_proto_emu`) with the shared `proto_core` and the 256×64 IHP SRAM macro was completed using the official Tiny Tapeout pipeline.
+
+- **Toolchain:** `tt-support-tools` (branch `ihp-sg13cmos5l` @ `d66cf17`), LibreLane 3.1.0.dev3 in Docker, `IHP-Open-PDK` @ `2bbec75`.
+- **Tile Footprint:** $6\times4$ tiles ($1289.28 \times 710.64\ \mu\text{m}$) on IHP SG13CMOS5L.
+- **SRAM Macro:** `RM_IHPSG13_1P_256x64_c2_bm_bist` placed at $(3.36, 3.78)\ \mu\text{m}$, orientation `FS` (pins facing upward into logic rows at $y = 122.56\ \mu\text{m}$).
+- **Standard Cell Utilization:** **17.7%** standard cell area (26% total including macro). Massive headroom remains for SBB-02, SBB-04, and SBB-06.
+- **Routing & Physical Verification:** 0 DRC violations, 0 LVS differences, 0 antenna violations. Global/detailed routing converged in 5 iterations.
+- **Tiny Tapeout Precheck:** All 9 checks passed, including the full KLayout IHP DRC deck (290 s runtime).
+- **Gate-Level Simulation:** Cocotb gate-level smoke test passed (2/2).
+- **Timing Closure:**
+  - **Typical Corner (TT Signoff):** Meets 50 MHz with **+0.84 ns setup slack** (reg-to-reg slack +10.7 ns).
+  - **Slow Corner:** Reg-to-reg slack is **+5.0 ns**. Setup slack was $-2.90\text{ ns}$ across 19 I/O endpoints due to two specific RTL issues now resolved below.
+
+---
+
+## 2. RTL Defects Surfaced & Fixes Applied
+
+### 1. Unregistered TX Serial Pin (`uio_out[0]`) & Combinational Glitch Path
+- **Defect:** In `sbb01_tx_serializer.sv`, `eff_dir` followed microcode instruction fields (`shift_en`, `shift_dir`) directly from SRAM `A_DOUT`. This caused `uio_out[0]` to glitch on clock edges and created a long combinational path from SRAM to the output pad (worst path at every corner: $+0.84\text{ ns}$ typ, $-2.90\text{ ns}$ slow).
+- **Fix:**
+  - Shift direction is now latched (`latched_dir`) at parallel load and manual shift strobe.
+  - `tx_serial_out` is now a registered output (`output reg tx_serial_out`) updated synchronously on `posedge clk`.
+
+### 2. Missing Input Synchronizers on `uio_in` (Metastability & Setup Violations)
+- **Defect:** `uio_in` was connected directly to core logic; `uio_in[6]` routed through ~20 cells directly into `crc_reg_val`, causing 18 slow-corner timing violations and a severe CDC metastability hazard.
+- **Fix:**
+  - Added a dedicated 2-FF synchronizer stage on all 8 protocol input channels in `proto_core.sv`.
+  - Connected `sync_uio_in` to SBB-01, SBB-03, and SBB-05. Both ASIC and FPGA builds now share this protection.
+
+### 3. SRAM Read Word Output Port
+- **Defect:** `sbb07_sram_boot.sv` declared `output reg [63:0] sram_read_word` but assigned it via continuous `assign`.
+- **Fix:** Changed declaration to `output wire [63:0] sram_read_word`.
+
+---
+
+## 3. Register Map & Architectural Decisions (Option A)
+
+### Register Bitfield Allocations
+1. **`CSR_DMA_STATUS` (`0x03`):**
+   - `[2:0]`: `tx_fifo_occ` (0..4 words)
+   - `[5:3]`: `rx_fifo_occ` (0..4 words)
+   - `[6]`: `rx_overrun` (sticky DMA/FIFO overflow)
+   - `[7]`: `tx_underrun` (sticky DMA underrun)
+2. **`CSR_CORE_STATUS` (`0x01`):**
+   - `[0]`: `halted` (`~core_run`)
+   - `[1]`: `trapped` (`core_trapped`)
+   - `[2]`: `error` (`core_error`)
+   - `[3]`: `rx_framing_err` (UART stop-bit check failure)
+   - `[7:4]`: `4'b0000` (reserved, reads zero)
+3. **`CSR_DMA_CTRL` (`0x02`) Watermark Semantics:**
+   - Evaluated in words to match occupancy counters:
+   - **TX Mode (`dma_dir = 0`):**
+     - `00`: `!tx_fifo_full` (space available, occ $\le 3$)
+     - `01`: Half empty (occ $\le 2$)
+     - `10`: Near empty (occ $\le 1$)
+     - `11`: Empty (occ $== 0$)
+   - **RX Mode (`dma_dir = 1`):**
+     - `00`: `!rx_fifo_empty` (data ready, occ $\ge 1$)
+     - `01`: Half full (occ $\ge 2$)
+     - `10`: Near full (occ $\ge 3$)
+     - `11`: Full (occ $== 4$)
+
+### Unified FIFO Depth
+- FIFO depth is set to **4 entries** across both ASIC (flip-flops, ~500–600 cells) and FPGA builds, guaranteeing register map compatibility. Extra buffering for host transport is confined to the SPI shim.
+
+### Architecture Naming Conventions
+- **SBB-01:** Shift Datapath, CRC & HFT Match
+- **SBB-02:** Line Coding & Bit Stuffing
+- **SBB-03:** 64-bit VLIW Sequencer
+- **SBB-04:** I/O Crossbar & Synchronizers
+- **SBB-05:** Timers, Pacing & Glitch Generation
+- **SBB-06:** Split DMA FIFOs
+- **SBB-07:** Host Bus Interface, Bootloader & CSR Bank
+- **SBB-08:** Software Toolchain & Microcode Assembler

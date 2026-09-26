@@ -35,7 +35,7 @@ module sbb01_tx_serializer (
     input  wire        csr_tx_shifter_dir,// Autonomous shift dir: 0 = Right, 1 = Left
 
     // Serial Data Output & Status Flags
-    output wire        tx_serial_out,     // Current serial wire bit (idles HIGH)
+    output reg         tx_serial_out,     // Registered serial wire bit (idles HIGH)
     output reg         tx_frame_busy,     // Active-high while transmission active
     output reg         tx_frame_done,     // 1-cycle terminal strobe
     output wire        tx_shift_strobe,   // 1-cycle pulse on each TX shift step (for CRC auto-step)
@@ -62,17 +62,10 @@ module sbb01_tx_serializer (
 
   assign tx_shift_strobe = is_auto_shift;
 
-  // Effective direction: manual shifts follow microcode, auto shifts follow CSR
-  wire eff_dir = is_manual_shift ? shift_dir : csr_tx_shifter_dir;
-
-  // --------------------------------------------------------------------------
-  // Serial Bit Output
-  // --------------------------------------------------------------------------
-  // When idle (!tx_frame_busy), the line idles HIGH (1'b1).
-  // When active:
-  //   LSB-first (eff_dir == 0): wire bit is bit[0]
-  //   MSB-first (eff_dir == 1): wire bit is bit[31]
-  assign tx_serial_out = tx_frame_busy ? (eff_dir ? tx_shift_reg[31] : tx_shift_reg[0]) : 1'b1;
+  // Effective direction: latched during active transmission to prevent glitching
+  reg latched_dir;
+  wire eff_dir = tx_frame_busy ? latched_dir :
+                 (csr_tx_clk_sel == SHIFT_CLK_UCODE) ? shift_dir : csr_tx_shifter_dir;
 
   // --------------------------------------------------------------------------
   // 5-Stage Logarithmic Barrel Shifter (Single-Cycle Combinational Tree)
@@ -110,6 +103,10 @@ module sbb01_tx_serializer (
   // Multi-bit barrel shifted value
   wire [31:0] barrel_shifted = barrel_shift(tx_shift_reg, shift_amt, eff_dir);
 
+  // Parallel load signals
+  wire active_load_dir = (csr_tx_clk_sel == SHIFT_CLK_UCODE) ? shift_dir : csr_tx_shifter_dir;
+  wire [31:0] load_val = shift_load_src ? crc_out : tx_fifo_head;
+
   // --------------------------------------------------------------------------
   // Sequential Datapath & State Machine
   // --------------------------------------------------------------------------
@@ -119,20 +116,27 @@ module sbb01_tx_serializer (
       tx_bit_cnt    <= 6'd0;
       tx_frame_busy <= 1'b0;
       tx_frame_done <= 1'b0;
+      latched_dir   <= 1'b0;
+      tx_serial_out <= 1'b1;
     end else begin
       tx_frame_done <= 1'b0; // Default: 1-cycle strobe
 
       if (shift_load) begin
         // Parallel load from either TX FIFO head or CRC engine output
-        tx_shift_reg  <= shift_load_src ? crc_out : tx_fifo_head;
+        tx_shift_reg  <= load_val;
         tx_bit_cnt    <= eff_frame_len;
         tx_frame_busy <= 1'b1;
+        latched_dir   <= active_load_dir;
+        tx_serial_out <= active_load_dir ? load_val[31] : load_val[0];
       end else if (is_manual_shift) begin
         // Manual shift via microcode: multi-bit if shift_amt > 0, else 1-bit
+        latched_dir <= shift_dir;
         if (shift_amt != 5'd0) begin
-          tx_shift_reg <= barrel_shifted;
+          tx_shift_reg  <= barrel_shifted;
+          tx_serial_out <= shift_dir ? barrel_shifted[31] : barrel_shifted[0];
         end else begin
-          tx_shift_reg <= single_shifted;
+          tx_shift_reg  <= single_shifted;
+          tx_serial_out <= shift_dir ? single_shifted[31] : single_shifted[0];
         end
       end else if (is_auto_shift) begin
         if (tx_bit_cnt <= 6'd1) begin
@@ -141,10 +145,12 @@ module sbb01_tx_serializer (
           tx_bit_cnt    <= 6'd0;
           tx_frame_busy <= 1'b0;
           tx_frame_done <= 1'b1;
+          tx_serial_out <= 1'b1;
         end else begin
           // Non-terminal bit: advance to next bit
-          tx_shift_reg <= single_shifted;
-          tx_bit_cnt   <= tx_bit_cnt - 6'd1;
+          tx_shift_reg  <= single_shifted;
+          tx_bit_cnt    <= tx_bit_cnt - 6'd1;
+          tx_serial_out <= eff_dir ? single_shifted[31] : single_shifted[0];
         end
       end
     end
