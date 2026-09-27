@@ -54,7 +54,7 @@
 | **[12]** | `TX_FIFO_POP` | 1 bit | Pops head 32-bit payload word from TX FIFO. When asserted together with `SHIFT_LOAD`, `SHIFT_LOAD` captures the head word as of the start of the cycle and the pop advances the read pointer afterwards. |
 | **[11]** | `RX_FIFO_PUSH`| 1 bit | Manual push of the RX deserializer holding word into the RX FIFO; also clears the sticky `RX_FRAME_DONE` flag. Data payload in `rx_holding_reg` is right-aligned (e.g. bits `[7:0]` for 8-bit UART bytes), matching the right-aligned TX FIFO payload convention. Not needed when `CSR_RX_SHIFTER_CTRL[4]` (hardware auto-push) is set. |
 | **[10]** | `RX_SRC_SEL` | 1 bit | RX input source: `0` = RX Deserializer, `1` = Direct Synchronized Pin Capture. |
-| **[9]** | `DMA_REQ_TRIG`| 1 bit | Asserts manual DMA transfer request pulse to host MCU (latches sticky DREQ). **Constraint:** Never assert in TX mode during active host streaming (see SBB-07 §2.5). |
+| **[9]** | `DMA_REQ_TRIG`| 1 bit | Asserts manual DMA transfer request pulse to host MCU (latches sticky DREQ). **Constraint:** Never assert while `CSR_DMA_CTRL` selects TX flow control (`DMA_EN = 1`, `DMA_DIR = 0`); see SBB-07 §2.5. |
 | **[8]** | `IRQ_ASSERT` | 1 bit | Asserts active-high interrupt pulse on `uo_out[7]` (`IRQ_LINE`). |
 | **[7]** | `CSR_STROBE` | 1 bit | Strobes memory-mapped CSR write using `IMM` and `CSR_ADDR`. |
 | **[6:0]** | `CSR_ADDR` | 7 bits | Direct 7-bit address targeting any of the 128 internal CSR byte registers (`0x00`–`0x7F`). |

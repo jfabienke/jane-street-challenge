@@ -244,6 +244,6 @@ only burst length.
 ## Next steps
 
 1. RX model once SBB-06 lands: `CMD_RX_FIFO` pop timing vs `rx_ready`, exactly-once delivery, and whether RX DREQ has the same staleness in the other direction. Set `TX_FIFO_DEPTH = 4` where SBB-06 is instantiated.
-2. Model `ucode_dma_sticky`, and decide whether it should be gated by `tx_space` in the TX direction.
+2. Gate `ucode_dma_sticky` with `tx_space` in the TX direction together with SBB-06 integration (SBB-07 §2.5), and add it to `SBB07TxStream` so the model covers it; until then microcode must not use `DMA_REQ_TRIG` while TX flow control is enabled.
 3. REQ-VER-TLA-02 transport protocol.
 4. Trace validation: feed `tb_tla_replay` or FPGA logic-analyser traces back into TLC as behaviours to check conformance, not only replay counterexamples.

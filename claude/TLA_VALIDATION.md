@@ -48,7 +48,7 @@ Model checking with TLC identified two race/timing vulnerabilities in the RTL ba
 ### 3.2 TX Flow Control Model (`SBB07TxStream.tla`)
 - **State Space:** Covers variable host timing ($T_h, T_l \ge 1$), host synchronizer latency ($D \in 0..4$), framer nibble assembly, buffer push/pop, and watermark thresholding.
 - **Model Boundaries & Assumptions:**
-  - `ucode_dma_sticky` is not modelled: it forces `HOST_DREQ` high regardless of FIFO space. The F2 overflow-freedom guarantee therefore assumes microcode does not trigger sticky DMA requests (`DMA_REQ_TRIG`) in the TX direction during streaming.
+  - `ucode_dma_sticky` is not modelled: it forces `HOST_DREQ` high regardless of FIFO space. The F2 overflow-freedom guarantee therefore assumes microcode never triggers sticky DMA requests (`DMA_REQ_TRIG`) while `CSR_DMA_CTRL` selects TX flow control (`DMA_EN = 1`, `DMA_DIR = 0`).
   - The model abstracts CSR read/write beats between critical edges to variable cycle delays.
   - Payload skew is zero (absorbed by framer `strobe_rise_d`).
 - **Checked Invariants & Properties:**
@@ -102,8 +102,9 @@ As documented in the authoritative formal specification [`formal/tla/README.md`]
    - When SBB-06 (split DMA FIFOs) is integrated into `proto_core`, downstream integrators must set `TX_FIFO_DEPTH = 4` to match the SBB-06 FIFO depth.
 
 3. **Microcode DMA Trigger Constraint:**
-   - `ucode_dma_sticky` is intentionally omitted from the formal model because it asserts `HOST_DREQ` unconditionally regardless of FIFO occupancy.
-   - Microcode must never trigger sticky DMA requests (`DMA_REQ_TRIG`) in the TX direction while host streaming is active; F2's overflow-freedom proof relies on `HOST_DREQ` reflecting actual buffer capacity.
+   - `ucode_dma_sticky` is not in the formal model. It asserts `HOST_DREQ` regardless of FIFO space, so the host may start a word into a full FIFO whether or not a stream is already in progress.
+   - Microcode must never trigger sticky DMA requests (`DMA_REQ_TRIG`) while `CSR_DMA_CTRL` selects TX flow control (`DMA_EN = 1`, `DMA_DIR = 0`). Microcode cannot check for the hazard itself: a half-assembled host word (`tx_word_open`) is invisible to it and not counted in `tx_fifo_full`. F2's overflow-freedom result relies on this rule (SBB-07 §2.5).
+   - Planned: gate the sticky request with `tx_space` in the TX direction together with SBB-06 integration, before submission, which makes the guarantee unconditional and retires the rule.
 
 4. **Scope of REQ-VER-TLA-01 & Next Steps:**
    - TLC verifies bounded instances (3 status bits; bursts up to 6 words; pipeline and FIFO depths match RTL).
