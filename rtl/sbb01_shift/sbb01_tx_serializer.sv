@@ -96,12 +96,13 @@ module sbb01_tx_serializer (
     end
   endfunction
 
-  // Single-bit shift value
+  // Single-bit shift value for autonomous shifting
   wire [31:0] single_shifted = eff_dir ? {tx_shift_reg[30:0], 1'b0} :
                                          {1'b0, tx_shift_reg[31:1]};
 
-  // Multi-bit barrel shifted value
-  wire [31:0] barrel_shifted = barrel_shift(tx_shift_reg, shift_amt, eff_dir);
+  // Manual shift value using instruction's own shift_dir and shift_amt
+  wire [31:0] manual_shifted = (shift_amt != 5'd0) ? barrel_shift(tx_shift_reg, shift_amt, shift_dir)
+                             : (shift_dir ? {tx_shift_reg[30:0], 1'b0} : {1'b0, tx_shift_reg[31:1]});
 
   // Parallel load signals
   wire active_load_dir = (csr_tx_clk_sel == SHIFT_CLK_UCODE) ? shift_dir : csr_tx_shifter_dir;
@@ -129,15 +130,10 @@ module sbb01_tx_serializer (
         latched_dir   <= active_load_dir;
         tx_serial_out <= active_load_dir ? load_val[31] : load_val[0];
       end else if (is_manual_shift) begin
-        // Manual shift via microcode: multi-bit if shift_amt > 0, else 1-bit
-        latched_dir <= shift_dir;
-        if (shift_amt != 5'd0) begin
-          tx_shift_reg  <= barrel_shifted;
-          tx_serial_out <= shift_dir ? barrel_shifted[31] : barrel_shifted[0];
-        end else begin
-          tx_shift_reg  <= single_shifted;
-          tx_serial_out <= shift_dir ? single_shifted[31] : single_shifted[0];
-        end
+        // Manual shift via microcode: uses instruction's shift_dir directly; idle wire holds HIGH
+        latched_dir   <= shift_dir;
+        tx_shift_reg  <= manual_shifted;
+        tx_serial_out <= tx_frame_busy ? (shift_dir ? manual_shifted[31] : manual_shifted[0]) : 1'b1;
       end else if (is_auto_shift) begin
         if (tx_bit_cnt <= 6'd1) begin
           // Terminal bit reached: stop bit has been presented on wire.

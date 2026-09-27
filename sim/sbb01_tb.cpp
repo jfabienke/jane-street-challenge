@@ -257,8 +257,54 @@ int main(int argc, char** argv) {
     top->csr_hft_hash_hi = (top->rx_holding_data >> 8) & 0xFF;
     top->eval();
     assert(top->hft_symbol_match == 1);
-    std::cout << "  -> HFT symbol match verified against holding data (0x"
-              << std::hex << (top->rx_holding_data & 0xFFFF) << std::dec << ")!" << std::endl;
+    // ------------------------------------------------------------------------
+    // Test 5: Manual Shift Direction Independence & Idle Wire Hold
+    // ------------------------------------------------------------------------
+    std::cout << "[Test 5] Manual Shift Direction Independence & Idle Wire Hold..." << std::endl;
+    // Step 5a: Reset and check manual shift without active frame
+    reset(top.get());
+    assert(top->tx_frame_busy == 0);
+    assert(top->tx_serial_out == 1);
+    top->csr_tx_shifter_ctrl = 0x00; // Microcode clock (00)
+    top->shift_en = 1;
+    top->shift_dir = 0; // Shift right
+    top->shift_amt = 1;
+    tick(top.get());
+    top->shift_en = 0;
+    // CRITICAL: Idle wire MUST NOT be pulled low when shifting without active frame!
+    assert(top->tx_serial_out == 1);
+    assert(top->tx_frame_busy == 0);
+
+    // Step 5b: Load with shift_dir = 0 (LSB first / right)
+    top->tx_fifo_head = 0x00000001;
+    top->csr_tx_frame_len = 32;
+    top->shift_dir = 0;
+    top->shift_load = 1;
+    tick(top.get());
+    top->shift_load = 0;
+    assert(top->tx_frame_busy == 1);
+    assert(top->tx_serial_out == 1); // bit 0 is 1
+
+    // Now execute a manual MSB-first shift (shift_dir = 1, left)
+    // In buggy RTL, latched_dir was 0, so it shifted right instead of left!
+    top->shift_en = 1;
+    top->shift_dir = 1; // Left shift
+    top->shift_amt = 0; // 1-bit shift
+    tick(top.get());
+    top->shift_en = 0;
+    // tx_shift_val should be 0x00000002, NOT 0x00000000
+    // With shift_dir = 1, tx_serial_out should be bit 31 of 0x00000002, which is 0
+    assert(top->tx_serial_out == 0);
+
+    // Shift left by 30 bits: 0x00000002 << 30 = 0x80000000
+    top->shift_en = 1;
+    top->shift_dir = 1;
+    top->shift_amt = 30;
+    tick(top.get());
+    top->shift_en = 0;
+    // Bit 31 is now 1, so tx_serial_out must be 1
+    assert(top->tx_serial_out == 1);
+    std::cout << "  -> Manual shift direction independence and idle wire hold verified!" << std::endl;
 
     std::cout << "[SUCCESS] SBB-01 Rigorous Verilator testbench passed 100%!" << std::endl;
     return 0;

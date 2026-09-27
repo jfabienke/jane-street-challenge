@@ -144,7 +144,7 @@ Requirement priority levels follow RFC 2119 keywords:
 ## 5. Functional Requirements (FR)
 
 ### 5.1 SBB-01: Serialization & Shift Datapath Engine-Let
-* **REQ-FR-DP-01 (Dual Shift Registers):** The ASIC SHALL implement independent dual shift registers: a 32-bit TX serializer with bidirectional logarithmic barrel shifter supporting single-cycle logical left, logical right, and arithmetic right shifts by 0 to 31 bit positions, and an independent 32-bit RX deserializer.
+* **REQ-FR-DP-01 (Dual Shift Registers & Wire Hold Semantics):** The ASIC SHALL implement independent dual shift registers: a 32-bit TX serializer with bidirectional logarithmic barrel shifter supporting single-cycle logical left, logical right, and arithmetic right shifts by 0 to 31 bit positions, and an independent 32-bit RX deserializer. Manual microcode shifts (`SHIFT_EN`) SHALL evaluate directly using the instruction's own `SHIFT_DIR` field independently of prior load direction. The TX serial wire output (`tx_serial_out`) SHALL be registered, presenting `tx_shift_reg[0]` (LSB-first) or `tx_shift_reg[31]` (MSB-first) during active frames and holding `1'b1` (idle mark) when idle; manual shifts executed without an active frame SHALL NOT pull the idle wire low.
 * **REQ-FR-DP-02 (Dynamic Bit Reversal):** The datapath SHALL provide combinational bit-reversal logic enabling single-cycle transformation between MSB-first and LSB-first bit orders.
 * **REQ-FR-DP-03 (Programmable 32-Bit Galois CRC Engine):** The datapath SHALL incorporate a parameterizable 32-bit Galois LFSR configured via memory-mapped CSRs (`CSR_CRC_POLY`, `CSR_CRC_CONFIG`) supporting:
   - CRC-5: $x^5 + x^2 + 1$ (`0x05`, reflected `0x14`, USB token)
@@ -156,7 +156,7 @@ Requirement priority levels follow RFC 2119 keywords:
 * **REQ-FR-DP-04 (CRC Seed & Expected Residue Comparator):** The LFSR SHALL support 32-bit programmable initial seeds (`CSR_CRC_SEED_B0..B3`) and expected residue verification (`CSR_CRC_EXPECT_B0..B3`), asserting the single-cycle `CRC_VALID` condition flag to SBB-03 upon match.
 * **REQ-FR-DP-05 (Parallel Load/Store):** The datapath SHALL support single-cycle parallel loading of the TX serializer from the TX FIFO (load-then-pop ordering when `SHIFT_LOAD` and `TX_FIFO_POP` coincide) and parallel unloading of the RX deserializer into the RX FIFO, either by microcode (`RX_FIFO_PUSH`) or autonomously by hardware on frame completion (`CSR_RX_SHIFTER_CTRL[4]`).
 * **REQ-FR-DP-06 (RX Holding Register, Sticky Completion & Error Flags):** The RX deserializer SHALL copy each completed frame into a holding register and raise a sticky `RX_FRAME_DONE` flag cleared only by a push; a further completion before the push SHALL latch `RX_OVERRUN` without corrupting the held word; a false start bit SHALL abort and re-arm the detector; and an optional framing check SHALL latch `RX_FRAMING_ERR` when the final bit of a frame samples low.
-* **REQ-FR-DP-06 (Autonomous Hardware Shifting & Edge Detection):** The datapath SHALL support autonomous hardware shift clocking via independent clock selectors for TX serialization and RX deserialization (Timer 0, Timer 1, or external pin edge via `CSR_SHIFT_CLK_PIN[2:0]` and `CSR_SHIFT_CLK_EDGE`), independent frame lengths (`CSR_TX_FRAME_LEN[5:0]` and `CSR_RX_FRAME_LEN[5:0]`), and hardware RX start-edge detection triggering Timer 1 with an initial half-bit delay ($\lfloor N/2 \rfloor$) and full-bit pacing, enabling concurrent full-duplex transmission and reception with zero microcode intervention per bit.
+* **REQ-FR-DP-08 (Autonomous Hardware Shifting & Edge Detection):** The datapath SHALL support autonomous hardware shift clocking via independent clock selectors for TX serialization and RX deserialization (Timer 0, Timer 1, or external pin edge via `CSR_SHIFT_CLK_PIN[2:0]` and `CSR_SHIFT_CLK_EDGE`), independent frame lengths (`CSR_TX_FRAME_LEN[5:0]` and `CSR_RX_FRAME_LEN[5:0]`), and hardware RX start-edge detection triggering Timer 1 with an initial half-bit delay ($\lfloor N/2 \rfloor$) and full-bit pacing, enabling concurrent full-duplex transmission and reception with zero microcode intervention per bit.
 * **REQ-FR-DP-07 (Line-Rate HFT Symbol Filter):** SBB-01 SHALL continuously evaluate the lower 16 bits of the RX deserializer (bits `[15:0]`) against a 16-bit hash filter (`CSR_HFT_HASH_LO/HI`) within a single clock cycle, setting the condition flag to drop unmatched frames before FIFO insertion.
 
 ### 5.2 SBB-02: Line Coding & Parameterized Bit-Stuffing Engine-Let
@@ -358,6 +358,7 @@ Requirement priority levels follow RFC 2119 keywords:
   - **Physical Signoff:** 0 DRC violations (KLayout IHP deck), 0 LVS discrepancies, 0 antenna violations, 9/9 TT prechecks passed.
   - **Timing & Gate-Level Signoff:** 50 MHz signoff corner (+0.84 ns setup slack typ, +10.7 ns reg-to-reg typ, +5.0 ns reg-to-reg slow), 2/2 cocotb gate-level tests passing.
   - **RTL Hardening Rules:** Output flop on `uio_out[0]` (TX pin) with latched shift direction; 2-FF input synchronizers on all `uio_in` channels.
+  - **Submission & Verification Flow:** `tinytapeout/Makefile` SHALL enforce canonical RTL freshness checking (`check-sync`) against `../rtl/` before linting or hardening; gate-level simulation SHALL load `sg13cmos5l_io`, `sg13cmos5l_udp`, and `sg13cmos5l_stdcell` models matching the LibreLane synthesis netlist.
 
 ---
 
@@ -365,13 +366,13 @@ Requirement priority levels follow RFC 2119 keywords:
 
 | Requirement ID | Description | Solution Component | ADD Section | Verification Tier / Artifact |
 |---|---|---|---|---|
-| **REQ-FR-DP-01** | Dual shift registers (32b TX + 32b RX) | `SBB-01` | §4, SBB-01 | Verilator Shifter TB / SVA |
+| **REQ-FR-DP-01** | Dual shift registers (32b TX + 32b RX) & wire hold | `SBB-01` | §4, SBB-01 | Verilator Shifter TB (Test 5) / Hardware Wire Capture (328B) |
 | **REQ-FR-DP-02** | Dynamic bit reversal matrix (MSB/LSB) | `SBB-01` | §4, SBB-01 | Verilator Bit Reversal TB |
 | **REQ-FR-DP-03** | Programmable 32-bit Galois CRC LFSR | `SBB-01` | §4, SBB-01 | SymbiYosys Galois proof / `verify_oracles.py` |
 | **REQ-FR-DP-04** | CRC seed & expected residue comparator | `SBB-01` | §4, SBB-01 | SVA residue assertion / Golden JSON |
 | **REQ-FR-DP-05** | Parallel FIFO load/store (load-then-pop, auto-push) | `SBB-01`, `SBB-06` | §4, SBB-06 | SVA transfer handshake check |
 | **REQ-FR-DP-06** | RX holding register, sticky done, overrun/framing flags | `SBB-01` | §4, SBB-01 | Verilator back-to-back RX frame test / SVA |
-| **REQ-FR-DP-06** | Autonomous hardware shifting & edge detection | `SBB-01` | §4, SBB-01 | Verilator full-duplex UART/SPI TB |
+| **REQ-FR-DP-08** | Autonomous hardware shifting & edge detection | `SBB-01` | §4, SBB-01 | Verilator full-duplex UART/SPI TB |
 | **REQ-FR-DP-07** | Line-rate HFT symbol hash filter | `SBB-01` | §4, SBB-01 | SVA drop-before-FIFO check |
 | **REQ-FR-LC-01** | Line modulation (NRZ, NRZI, Manchester IEEE 802.3)| `SBB-02` | §4, SBB-02 | Verilator modulation test |
 | **REQ-FR-LC-02** | CAN uses NRZ with stuffing (not NRZI) | `SBB-02` | §4, SBB-02 | `can_golden.json` / Verilator |

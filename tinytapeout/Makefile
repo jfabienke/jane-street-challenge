@@ -7,8 +7,9 @@ RTL_DIR ?= ../rtl
 SRC_DIR ?= src
 TEST_DIR ?= test
 DEST ?=
+PDK_ROOT ?=
 
-.PHONY: all sync lint test tools pdk harden export clean
+.PHONY: all sync check-sync lint test tools pdk harden export clean
 
 all: lint test
 
@@ -24,8 +25,31 @@ sync:
 	cp $(RTL_DIR)/proto_core.sv $(SRC_DIR)/
 	@echo "RTL sources synchronized successfully."
 
+# Check that mirrored RTL sources in src/ match canonical ../rtl
+check-sync:
+	@echo "Checking RTL freshness between $(RTL_DIR) and $(SRC_DIR)..."
+	@DIFF_FAILED=0; \
+	for f in $(RTL_DIR)/include/proto_pkg.sv \
+	         $(RTL_DIR)/include/proto_defs.svh \
+	         $(RTL_DIR)/proto_core.sv \
+	         $(RTL_DIR)/sbb01_shift/*.sv \
+	         $(RTL_DIR)/sbb03_seq/*.sv \
+	         $(RTL_DIR)/sbb05_time/*.sv \
+	         $(RTL_DIR)/sbb07_host/*.sv; do \
+		base=$$(basename $$f); \
+		if ! cmp -s "$$f" "$(SRC_DIR)/$$base"; then \
+			echo "OUT OF SYNC: $$base differs from $(RTL_DIR)"; \
+			DIFF_FAILED=1; \
+		fi; \
+	done; \
+	if [ $$DIFF_FAILED -ne 0 ]; then \
+		echo "ERROR: RTL sources in $(SRC_DIR) are out of sync with $(RTL_DIR). Run 'make sync' first."; \
+		exit 1; \
+	fi; \
+	echo "RTL freshness check passed: $(SRC_DIR) is up to date."
+
 # Run Verilator lint matching the LibreLane flow
-lint:
+lint: check-sync
 	verilator --lint-only -Wall -Wno-fatal \
 		-Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNDRIVEN \
 		-Wno-PINMISSING -Wno-IMPORTSTAR -Wno-UNUSEDPARAM \
@@ -35,9 +59,11 @@ lint:
 		$(SRC_DIR)/sram_256x64_bb.v \
 		$(SRC_DIR)/tt_um_proto_emu.sv
 
+COCOTB_RUN ?= $(shell which cocotb-config >/dev/null 2>&1 || echo "uv run --with-requirements $(TEST_DIR)/requirements.txt")
+
 # Run cocotb smoke test in test/
 test:
-	$(MAKE) -C $(TEST_DIR)
+	$(COCOTB_RUN) $(MAKE) -C $(TEST_DIR) PDK_ROOT="$(PDK_ROOT)"
 
 # Fetch tt-support-tools (ihp-sg13cmos5l branch)
 tools:
@@ -53,9 +79,9 @@ pdk:
 	@echo "PDK setup requires IHP-Open-PDK @ 2bbec75"
 
 # Local hardening run via LibreLane inside Docker
-harden: tools
-	python3 ./tt/tt_tool.py --create-user-config --ihp
-	python3 ./tt/tt_tool.py --harden --ihp
+harden: tools check-sync
+	python3 ./tt/tt_tool.py --create-user-config --ihp $(if $(PDK_ROOT),--pdk-root $(PDK_ROOT),)
+	PDK_ROOT="$(PDK_ROOT)" python3 ./tt/tt_tool.py --harden --ihp $(if $(PDK_ROOT),--pdk-root $(PDK_ROOT),)
 
 # Export to clean Tiny Tapeout template checkout
 export:

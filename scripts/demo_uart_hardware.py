@@ -145,7 +145,7 @@ def main():
     args = parser.parse_args()
 
     print("=" * 70)
-    print("  Jane Street Protocol Emulator — FPGA Hardware Verification Demo")
+    print("  Jane Street Protocol Emulator - FPGA Hardware Verification Demo")
     print("=" * 70)
 
     print("\n[1/4] Connecting to BL616 Companion MCU via USB...")
@@ -243,7 +243,7 @@ def main():
     message = (
         "\r\n"
         "+--------------------------------------------------------+\r\n"
-        "| Jane Street Protocol Emulator — Live Tang Nano 20K    |\r\n"
+        "| Jane Street Protocol Emulator - Live Tang Nano 20K    |\r\n"
         "| Core: 27 MHz | Baud: 115200 8N1 (N=234, F=96)          |\r\n"
         "| Path: Host SPI -> SBB-07 -> SRAM -> SBB-03 -> SBB-01   |\r\n"
         "+--------------------------------------------------------+\r\n"
