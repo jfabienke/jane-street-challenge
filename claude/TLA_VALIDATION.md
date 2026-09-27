@@ -1,19 +1,22 @@
 # SBB-07 Host Bus Protocol: TLA+ Formal Verification & Validation
 
-> **Verification Milestone:** ARS `REQ-VER-TLA-01` (Host Bus Protocol Verification)  
+> **Verification Milestone:** ARS `REQ-VER-TLA-01` (Host Bus Protocol Verification — IRQ & TX paths; RX pending SBB-06)  
 > **Target Module:** SBB-07 Host Bus Interface & DPU Bridge (`sbb07_host`, `sbb07_framer`, `sbb07_csr_bank`, `proto_core`)  
 > **Toolchain:** TLA+ Tools (TLC 1.8.0 / 2026.09.25), OpenJDK 26, Icarus Verilog 13  
-> **Verification Status:** Formal Proof Complete (TLC 70 checks, 315-config stress sweep, 44/44 RTL replay matches)
+> **Verification Status:** Bounded Model Checking Complete (F1/F2 bounded verification; TLC 70 checks, 315-config stress sweep, 44/44 RTL replay matches; full REQ-VER-TLA-01 awaits SBB-06)
 
 ---
 
 ## 1. Executive Summary
 
-Formal TLA+ modeling of the **SBB-07 Host Bus Protocol** was completed under `formal/tla/`, covering:
+Cycle-accurate TLA+ formal modeling of the **SBB-07 Host Bus Protocol** was established under [`formal/tla/`](../formal/tla/), covering:
 1. **Interrupt Signaling Path ([`SBB07Irq.tla`](../formal/tla/SBB07Irq.tla)):** Edge detectors, `CSR_IRQ_STATUS` latching, write-1-to-clear (W1C), re-arming, and the registered `IRQ_LINE` pad (`uo_out[7]`).
 2. **TX Flow Control Streaming ([`SBB07TxStream.tla`](../formal/tla/SBB07TxStream.tla)):** Host driver with asynchronous beat timing, 2-FF input synchronizers, `CMD_TX_FIFO` nibble assembly, FIFO/holding register, serializer pop, and `HOST_DREQ` flow control (`uo_out[6]`).
 
 Model checking with TLC identified two race/timing vulnerabilities in the RTL baseline (prior to `c403138`) and one in the firmware driver. All three were formally repaired, verified against the RTL, and physically validated on the Tang Nano 20K FPGA hardware.
+
+> [!NOTE]
+> **Scope & Milestone Tracking:** This covers the interrupt and TX streaming obligations of ARS `REQ-VER-TLA-01`. As tracked in [`ARS.md`](../ARS.md), full signoff of `REQ-VER-TLA-01` (specifically RX exactly-once delivery and RX DREQ flow control) awaits the instantiation of SBB-06 split DMA FIFOs. TLC verifies bounded instances (3 status bits, bursts up to 6 words; depths and pipeline stages match RTL).
 
 ---
 
@@ -35,7 +38,7 @@ Model checking with TLC identified two race/timing vulnerabilities in the RTL ba
   - `G0` (`57894c8`): Overwrites status vector on W1C (drops same-cycle edges).
   - `G1` (`f70b04f`): Preserves same-cycle edges.
   - `G2` (`17ae10c`..`c403138`): Adds level re-arming on W1C. Violates `NoSilentLoss` and `EventuallySeen`.
-  - `G3` (Current RTL): Adds `irq_since_read`. Proves all properties hold.
+  - `G3` (Current RTL): Adds `irq_since_read`. Verifies all properties hold across explored states.
 - **Checked Invariants & Properties:**
   - `SameCycleNoLoss`: Edges arriving on the W1C cycle are never dropped.
   - `NoSilentLoss`: Any event not yet read by the host remains latched in `CSR_IRQ_STATUS`.
@@ -44,6 +47,10 @@ Model checking with TLC identified two race/timing vulnerabilities in the RTL ba
 
 ### 3.2 TX Flow Control Model (`SBB07TxStream.tla`)
 - **State Space:** Covers variable host timing ($T_h, T_l \ge 1$), host synchronizer latency ($D \in 0..4$), framer nibble assembly, buffer push/pop, and watermark thresholding.
+- **Model Boundaries & Assumptions:**
+  - `ucode_dma_sticky` is not modelled: it forces `HOST_DREQ` high regardless of FIFO space. The F2 overflow-freedom guarantee therefore assumes microcode does not trigger sticky DMA requests (`DMA_REQ_TRIG`) in the TX direction during streaming.
+  - The model abstracts CSR read/write beats between critical edges to variable cycle delays.
+  - Payload skew is zero (absorbed by framer `strobe_rise_d`).
 - **Checked Invariants & Properties:**
   - `NoOverflow`: No push lands on a full buffer while the host obeys `HOST_DREQ`.
   - `InOrder`: Every delivered word matches the sent ID in exact sequence without truncation or data corruption.
@@ -54,7 +61,7 @@ Model checking with TLC identified two race/timing vulnerabilities in the RTL ba
 ## 4. Verification Evidence & Co-Simulation
 
 ### 4.1 TLC Model Checker Results
-- `SBB07Irq`: G3 proves `SameCycleNoLoss`, `LevelArmed`, `NoSilentLoss` (29,440 states), and `EventuallySeen` (14,536 states).
+- `SBB07Irq`: G3 verifies `SameCycleNoLoss`, `LevelArmed`, `NoSilentLoss` (29,440 states), and `EventuallySeen` (14,536 states).
 - `SBB07TxStream`:
   - `--sweep rule` (pre-fix RTL): Explored 100 timing configurations; confirmed overflow occurs if and only if $T_h + T_l < 7 + D$.
   - `--sweep fix` (current RTL): Explored 315 configurations across fast host beats ($1+1, 2+2, 3+3$), host latencies $D \le 4$, depths 1 & 4, and all watermark thresholds: **100% PASS** (zero overflows, zero out-of-order words).
@@ -76,6 +83,29 @@ Model checking with TLC identified two race/timing vulnerabilities in the RTL ba
    - 0 DRC errors, 0 LVS discrepancies, 0 antenna violations, 9/9 Tiny Tapeout prechecks passed.
    - Standard cells: 11,007 (18.1% density); 939 flip-flops.
 2. **FPGA Hardware Execution (Tang Nano 20K):**
-   - Synthesized and placed with Yosys and nextpnr-himbaechel ($F_{\max} = 105.61\text{ MHz}$).
+   - Synthesized and placed with Yosys and nextpnr-himbaechel ($F_{\max} = 105.61\text{ MHz}$; earlier builds ranged from 93.8 to 138.6 MHz, and 105.61 MHz provides ~3.9× margin over the 27 MHz clock).
    - Programmed to FPGA SRAM via `mux_program.py`.
    - Verified with live hardware UART demo paced by `HOST_DREQ`: **100% byte-for-byte wire match (328/328 bytes)** captured by Rusty Probe Lite at 115200 baud with `CSR_CORE_STATUS == 0x00`.
+
+---
+
+## 6. Limits and Obligations
+
+As documented in the authoritative formal specification [`formal/tla/README.md`](../formal/tla/README.md) and [`SBB-07.md`](../SBB-07.md) §2.5 / §2.6, subsequent integration and software work must adhere to the following contracts:
+
+1. **Host Firmware W1C Read-Before-Clear Contract (F1):**
+   - Because `sbb07_csr_bank.sv` maintains `irq_since_read` to prevent silent event loss, issuing a write-1-to-clear to `CSR_IRQ_STATUS` without first reading it will **not** clear unread events.
+   - All host driver routines must read `CSR_IRQ_STATUS` before writing W1C bits (as implemented in `HostBus::take_irq_status()` and `HostBus::init()`). Blind W1C writes are prohibited.
+
+2. **FIFO Depth Parameterization Obligation (F2):**
+   - `sbb07_host.sv` parameter `TX_FIFO_DEPTH` defaults to 1 for the standalone holding register.
+   - When SBB-06 (split DMA FIFOs) is integrated into `proto_core`, downstream integrators must set `TX_FIFO_DEPTH = 4` to match the SBB-06 FIFO depth.
+
+3. **Microcode DMA Trigger Constraint:**
+   - `ucode_dma_sticky` is intentionally omitted from the formal model because it asserts `HOST_DREQ` unconditionally regardless of FIFO occupancy.
+   - Microcode must never trigger sticky DMA requests (`DMA_REQ_TRIG`) in the TX direction while host streaming is active; F2's overflow-freedom proof relies on `HOST_DREQ` reflecting actual buffer capacity.
+
+4. **Scope of REQ-VER-TLA-01 & Next Steps:**
+   - TLC verifies bounded instances (3 status bits; bursts up to 6 words; pipeline and FIFO depths match RTL).
+   - REQ-VER-TLA-01 signoff will be finalized when SBB-06 lands, adding the RX FIFO model (`CMD_RX_FIFO` pop timing vs `rx_ready`, watermark thresholds, and RX DREQ staleness analysis).
+

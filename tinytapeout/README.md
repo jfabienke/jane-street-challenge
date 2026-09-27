@@ -174,7 +174,7 @@ flops in `sbb07_csr_bank`).
 | Max cap | 0 (was 2) |
 | Max slew, slow corner | 31 pins on 5 nets (was 9 on 1), worst 2.97 ns against 2.51 ns |
 | TT precheck | all 9 checks pass |
-| GL test | 2/2 pass (with the model paths below) |
+| GL test | 2/2 pass |
 
 The five max-slew nets are driven by x1 NOR gates: three (`nor2_1`,
 `nor3_1`, `nor4_1`) drive eight AOI slices each, the shape of the CSR read
@@ -182,12 +182,12 @@ multiplexer decode, and two `nor4_1` drive a single distant load. They are
 warnings, not precheck items, and timing at that corner still has +4.0 ns. `DESIGN_REPAIR_MAX_SLEW_PCT` remains the
 knob if they should be cleared before submission.
 
-`test/Makefile` at `c403138` points the gate-level models at
+`test/Makefile` at `c403138` previously pointed the gate-level models at
 `$(PDK_ROOT)/ihp-sg13g2/libs.ref/sg13cmos5l_*`, which does not exist in the
-PDK (the CMOS5L libraries live under `ihp-sg13cmos5l/libs.ref/`), so
-`make GATES=yes` stops with "No rule to make target". Changing the three
-paths to `$(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/...` makes it pass (2/2 on this
-netlist).
+PDK (the CMOS5L libraries live under `ihp-sg13cmos5l/libs.ref/`), causing
+`make GATES=yes` to stop with "No rule to make target". In commit `d9526a3`
+these paths were corrected to `$(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/...`, allowing
+the gate-level simulation to pass cleanly (2/2) out of the box.
 
 ## Before submission
 

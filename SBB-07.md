@@ -97,7 +97,8 @@ To protect against pad-to-pad skew between `ui_in[7]` (`HOST_STROBE`) and `ui_in
 - **`CSR_DMA_CTRL.DMA_DIR = 1` (ASIC-to-Host / RX Streaming):**
   - `HOST_DREQ` asserts high when the RX FIFO contains received data (`!RX_FIFO_EMPTY` or at/above programmed watermark).
   - PIO clocks out data from `uo_out[5:0]` until `HOST_DREQ` deasserts.
-- **Microcode `DMA_REQ_TRIG` Support:** When microcode bit 9 asserts, a sticky DMA request flag latches high until the host begins a streaming transaction.
+- **Microcode `DMA_REQ_TRIG` Support & Streaming Constraint:** When microcode bit 9 asserts, a sticky DMA request flag (`ucode_dma_sticky`) latches high until the host begins a streaming transaction.
+  - **Microcode Rule:** Microcode must **never** assert `DMA_REQ_TRIG` in the TX direction (`CSR_DMA_CTRL.DMA_DIR = 0`) while host streaming is in flight. Because `ucode_dma_sticky` asserts `HOST_DREQ` unconditionally regardless of FIFO occupancy, doing so bypasses the `tx_space` check and breaks the F2 overflow-freedom guarantee (see [`formal/tla/README.md`](formal/tla/README.md) §Assumptions and limits). In a future silicon revision with SBB-06, hardware gating (`ucode_dma_sticky & tx_space` in TX mode) will make this guarantee unconditional in RTL.
 
 ### 2.6 Interrupt Acknowledge Contract (`CSR_IRQ_STATUS` W1C)
 `CSR_IRQ_STATUS` bits latch on rising edges of their sources and drive `IRQ_LINE` (`uo_out[7]`, registered) through `CSR_IRQ_MASK`. A W1C write clears a bit **only if the host has read `CSR_IRQ_STATUS` since that bit's most recent event**. The CSR bank keeps `irq_since_read`, the events latched since the last status read; it restarts at the clock edge where the framer latches the status byte of a CSR read (`host_csr_rd_take`), and a W1C write computes `status <= (status & ~wdata) | irq_since_read | new_edges`.
