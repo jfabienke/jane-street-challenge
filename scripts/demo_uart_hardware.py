@@ -196,7 +196,9 @@ def main():
     time.sleep(0.001)
     drv.write_csr(0x00, 0x00) # CSR_CORE_CTRL = HALT
     time.sleep(0.001)
-    # Clear any latched IRQs / traps
+    # Clear any latched IRQs / traps. W1C only clears events the host has
+    # read since they fired (SBB-07 section 4), so read before writing back.
+    drv.read_csr(0x05)        # CSR_IRQ_STATUS
     drv.write_csr(0x05, 0xFF) # CSR_IRQ_STATUS W1C
 
     # SBB-03 Delayed-Branch Microcode Program:

@@ -299,6 +299,7 @@ Requirement priority levels follow RFC 2119 keywords:
 * **REQ-INT-PIN-02 (Dedicated Output Data Bus `uo_out[5:0]`):** The ASIC SHALL drive RX FIFO burst data and CSR read telemetry across `uo_out[5:0]` (`ASIC_DATA_OUT[5:0]`).
 * **REQ-INT-PIN-03 (Dedicated Host DREQ Line `uo_out[6]`):** The ASIC SHALL drive `uo_out[6]` as a dedicated, non-colliding `HOST_DREQ` flow-control line to pace host DMA transfers without bus conflicts, with transfer direction configured via `CSR_DMA_CTRL.DMA_DIR` (0: TX FIFO space available; 1: RX FIFO data available).
 * **REQ-INT-PIN-04 (Hardware IRQ Line `uo_out[7]`):** The ASIC SHALL drive `uo_out[7]` as an active-high edge-triggered interrupt line to wake the companion MCU Embassy runtime.
+  - **Acknowledge contract (exactly-once):** A `CSR_IRQ_STATUS` W1C write SHALL clear a status bit only if the host has read `CSR_IRQ_STATUS` since that bit's most recent event; events latched between the host's status read and its write-back SHALL survive the write-back and keep the line asserted. A W1C write without a preceding read does not clear unread events (SBB-07 §2.6).
 * **REQ-INT-PIN-05 (Bidirectional PHY Bus `uio[7:0]`):** The ASIC SHALL map external physical serial lines to `uio[7:0]` via the 4-channel crossbar matrix.
 
 ### 9.2 DMA Streaming & RP2040 PIO Pacing
@@ -311,6 +312,7 @@ Requirement priority levels follow RFC 2119 keywords:
     - TX: `00` space available ($\le 3$), `01` half-empty ($\le 2$), `10` near-empty ($\le 1$), `11` empty ($== 0$).
     - RX: `00` data available ($\ge 1$), `01` half-full ($\ge 2$), `10` near-full ($\ge 3$), `11` full ($== 4$).
   - **Unified FIFO Depth:** Fixed at 4 entries across both ASIC (flip-flops, ~500–600 cells) and FPGA builds, guaranteeing identical register map and timing semantics.
+  - **TX DREQ reservation:** A TX word SHALL count against FIFO space from its first nibble until it is pushed, and `HOST_DREQ` SHALL never advertise more than the FIFO depth (`sbb07_host` parameter `TX_FIFO_DEPTH`: 1 for the current `proto_core` holding register, 4 with SBB-06). A host that checks `HOST_DREQ` before nibble 0 of every word therefore cannot overflow the FIFO, for any beat length or host synchronizer latency (SBB-07 §2.5).
 
 ### 9.3 On-Chip SRAM Macro Requirements
 * **REQ-INT-MEM-01 (256×64 Single-Port SRAM Macro):** The ASIC SHALL incorporate the Tiny Tapeout IHP **`256x64` single-port SRAM macro** (4×1 tiles), providing 256 instruction slots of 64-bit microcode with single-cycle fetch latency.
@@ -348,6 +350,7 @@ Requirement priority levels follow RFC 2119 keywords:
   - Every 32-bit RX word is delivered exactly once, in order, and atomically with respect to FIFO advance.
   - Zero IRQ or trap events are lost when hardware events coincide with host W1C clearing writes.
   - Absence of protocol deadlocks under weak fairness.
+  - **Status (2026-09-27):** `formal/tla/` holds cycle-accurate models of the IRQ path (`SBB07Irq`) and of `HOST_DREQ`-paced TX streaming (`SBB07TxStream`), checked with TLC, and a bench that replays every TLC verdict on `tt_um_proto_emu`. TLC found an IRQ event lost between the host's status read and its W1C, and a TX holding-register overflow at the SBB-07 §2.3 default beat with a 2-FF host synchronizer. Both are fixed (`irq_since_read`; TX reservation from the first nibble) and every TX and IRQ property now holds. RX exactly-once delivery is pending SBB-06.
 * **REQ-VER-TLA-02 (Credit-Based Flow Control & Retransmission):** A formal TLA+ specification SHALL verify the companion transport protocol, proving exactly-once, in-order, bounded-buffer delivery under arbitrary frame loss and CRC error corruptions.
 
 ### 10.5 Physical Tapeout Signoff Requirements
@@ -357,6 +360,7 @@ Requirement priority levels follow RFC 2119 keywords:
   - **Tile Allocation:** $6\times4$ tiles ($1289.28 \times 710.64\ \mu\text{m}$) with $256\times64$ SRAM macro (`RM_IHPSG13_1P_256x64_c2_bm_bist`) placed at $(3.36, 3.78)\ \mu\text{m}$, orientation `FS`.
   - **Physical Signoff:** 0 DRC violations (KLayout IHP deck), 0 LVS discrepancies, 0 antenna violations, 9/9 TT prechecks passed.
   - **Timing & Gate-Level Signoff:** 50 MHz signoff corner (+0.84 ns setup slack typ, +10.7 ns reg-to-reg typ, +5.0 ns reg-to-reg slow), 2/2 cocotb gate-level tests passing.
+  - **Re-harden after the `formal/tla` fixes (2026-09-27, `c403138` + F1/F2):** setup +5.11 ns typ / +4.00 ns slow / +5.66 ns fast, hold +0.09 ns worst, 0 routing DRC, 0 KLayout DRC, LVS clean, 0 antenna, 9/9 TT prechecks, 2/2 gate-level tests (`tinytapeout/README.md`, third harden).
   - **RTL Hardening Rules:** Output flop on `uio_out[0]` (TX pin) with latched shift direction; 2-FF input synchronizers on all `uio_in` channels.
   - **Submission & Verification Flow:** `tinytapeout/Makefile` SHALL enforce canonical RTL freshness checking (`check-sync`) against `../rtl/` before linting or hardening; gate-level simulation SHALL load `sg13cmos5l_io`, `sg13cmos5l_udp`, and `sg13cmos5l_stdcell` models matching the LibreLane synthesis netlist.
 
@@ -451,7 +455,7 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-VER-SVA-01** | Embedded SystemVerilog Assertions | All RTL modules | §10.3, ADD | SVA syntax & synthesis check |
 | **REQ-VER-SVA-02** | Per-block SymbiYosys formal proofs | SBB-02/04/05/06 | §10.3, ADD | SymbiYosys BMC proof logs |
 | **REQ-VER-SVA-03** | External host handshake modeled as ASSUME| `SBB-07` | §10.3, ADD | SVA assumption check |
-| **REQ-VER-TLA-01** | Cross-agent Host Bus & DREQ/IRQ formal model | `SBB-07`, Host PIO | §10.4 | TLC model checker exhaustive run |
+| **REQ-VER-TLA-01** | Cross-agent Host Bus & DREQ/IRQ formal model | `SBB-07`, Host PIO | §10.4 | `formal/tla` TLC runs + RTL replay (TX, IRQ done; RX pending SBB-06) |
 | **REQ-VER-TLA-02** | Credit-based flow control & retransmit model | SPI Transport | §10.4 | TLC model checker exhaustive run |
 | **REQ-VER-STA-01** | Static timing closure ($WNS \ge 0$) | P&R Netlist | §6.1, ADD | OpenSTA multi-frequency timing reports |
 | **REQ-VER-DRC-01** | Zero DRC / LVS physical signoff | Layout GDSII | §6.2, ADD | Magic & KLayout signoff logs |

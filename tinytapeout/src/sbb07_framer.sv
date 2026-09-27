@@ -46,7 +46,11 @@ module sbb07_framer (
     output reg         tx_fifo_push,
     output wire [31:0] tx_fifo_wdata,
     output reg         rx_fifo_pop,
-    input  wire [31:0] rx_fifo_rdata
+    input  wire [31:0] rx_fifo_rdata,
+
+    // Flow-control / IRQ bookkeeping (formal/tla findings F1, F2)
+    output wire        host_csr_rd_take,  // this edge loads csr_read_snapshot from host_csr_raddr
+    output wire        tx_word_open       // a CMD_TX_FIFO word is being assembled or pushed
 );
 
   // Command type encodings (SBB-07 §2.2)
@@ -111,6 +115,14 @@ module sbb07_framer (
   assign host_csr_raddr   = target_addr[6:0];
   assign boot_target_pc   = target_addr;
   assign sram_boot_active = (state != ST_IDLE) && (cmd_type == CMD_SRAM);
+
+  // F1: the edge at which a CSR read latches its byte (strobe_fall branch below,
+  // address phase or after the odd beat of an auto-incrementing read)
+  assign host_csr_rd_take = strobe_fall && (state == ST_DATA_READ) && (cmd_type == CMD_CSR) &&
+                            (host_cmd_data_n || beat_cnt[0]);
+  // F2: a TX word occupies FIFO space from its first nibble until the push lands
+  assign tx_word_open     = ((state == ST_DATA_WRITE) && (cmd_type == CMD_TX_FIFO) && (beat_cnt != 4'd0)) ||
+                            tx_fifo_push;
 
   // Combinational next egress nibble calculation
   function automatic [5:0] calc_egress_nibble(

@@ -76,3 +76,38 @@ The initial hardening run of the Jane Street Protocol Emulator (`tt_um_proto_emu
 - **SBB-06:** Split DMA FIFOs
 - **SBB-07:** Host Bus Interface, Bootloader & CSR Bank
 - **SBB-08:** Software Toolchain & Microcode Assembler
+
+---
+
+## 4. Second Harden Run (2026-09-26, RTL at `e9fc44f`)
+
+Same flow and versions as the first run, with the registered TX pin, the `uio_in` synchronizers and the CSR Option A changes.
+
+| Check | Result |
+|---|---|
+| Setup, typ | +5.21 ns (was +0.84 ns) |
+| Setup, slow | +4.34 ns, 0 violations (was -2.90 ns, 19 endpoints) |
+| Hold | +0.28 typ, +0.11 fast, +0.55 slow |
+| KLayout DRC / LVS / antenna | 0 / clean / 0 |
+| TT precheck | all 9 checks pass |
+| GL test | 2/2 pass |
+
+---
+
+## 5. Third Harden Run (2026-09-27, RTL at `c403138` + formal/tla fixes F1/F2)
+
+Same flow and PDK versions, with the `c403138` serializer manual shift fix and the SBB-07 fixes from `formal/tla` (F1 `irq_since_read`, F2 TX DREQ reservation; 5 more flops in `sbb07_csr_bank`).
+
+| Check | Result |
+|---|---|
+| Setup, typ | +5.11 ns (was +5.21 ns) |
+| Setup, slow | +4.00 ns, 0 violations (was +4.34 ns) |
+| Setup, fast | +5.66 ns |
+| Hold | +0.27 typ, +0.09 fast, +0.53 slow, 0 violations |
+| Standard cells | 11,007 (was 10,891), 939 flops, 18.1% utilisation |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
+| Max cap | 0 violations (was 2) |
+| Max slew, slow corner | 31 pins on 5 nets (was 9 on 1), worst 2.97 ns against 2.51 ns limit (warning only, +4.0 ns timing slack) |
+| TT precheck | all 9 checks pass |
+| GL test | 2/2 pass (with `ihp-sg13cmos5l` cell model paths) |
+

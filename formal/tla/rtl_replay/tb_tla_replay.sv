@@ -1,0 +1,217 @@
+// ============================================================================
+// tb_tla_replay.sv - replays the TLC verdicts of formal/tla on the RTL
+//
+// Drives tt_um_proto_emu (proto_core + functional SRAM model) through the TT
+// pins with a cycle-exact host-bus BFM, the same host the TLA+ models use.
+//   A   SBB07Irq NoSilentLoss: read IRQ_STATUS -> new event -> W1C
+//   A2  a W1C of an event the host has seen still clears it
+//   B   SBB07TxStream NoOverflow: DREQ-paced stream into a halted core,
+//       host latency D = 1..3, eight beat shapes
+//   C   SBB07TxStream InOrder/AllDelivered: 6 words, core draining every
+//       7 / 45 / 120 clk (tx_taken forced, standing in for SHIFT_LOAD)
+// Default expectations are the current RTL with fixes F1/F2 (model G3,
+// Reserve = TRUE); compile with -DPRE_F1_F2 for RTL up to c403138 (model G2,
+// Reserve = FALSE), which loses the events.
+// Run: formal/tla/rtl_replay/run_replay.sh [pre <src dir>]
+// ============================================================================
+`timescale 1ns/1ps
+module tb_tla_replay;
+  reg clk = 0; always #10 clk = ~clk;          // 50 MHz
+  reg rst_n = 0, ena = 1;
+  reg  [7:0] ui_in = 0, uio_in = 0;
+  wire [7:0] uo_out, uio_out, uio_oe;
+
+  tt_um_proto_emu dut(.ui_in(ui_in), .uo_out(uo_out), .uio_in(uio_in), .uio_out(uio_out),
+                      .uio_oe(uio_oe), .ena(ena), .clk(clk), .rst_n(rst_n));
+
+  integer Th = 4, Tl = 4;
+
+  // Host-side synchronizer on HOST_DREQ (uo_out[6]).  D = clk edges from
+  // the host's first sample of the pad to the edge after which it raises
+  // the strobe; this is the model's HostSync.
+  //   D = 1: 2-FF synchronizer read combinationally into the strobe decision
+  //   D = 2: 2-FF synchronizer feeding a registered decision (typical PIO)
+  //   D = 3: one more pipeline stage (e.g. a PIO wait + jmp)
+  reg [3:0] dsync = 0;
+  always @(posedge clk) dsync <= {dsync[2:0], uo_out[6]};
+  integer D = 2;
+  wire host_sees_dreq = dsync[D];
+
+  // All host actions happen 1 ns after a clk edge; a beat is exactly Th
+  // cycles high and Tl cycles low, as in the TLA+ host.
+  task tick; begin @(posedge clk); #1; end endtask
+
+  task beat(input c, input [5:0] p); integer i; begin
+    ui_in = {1'b1, c, p};
+    for (i = 0; i < Th; i = i + 1) tick;
+    ui_in[7] = 1'b0;
+    for (i = 0; i < Tl; i = i + 1) tick;
+  end endtask
+
+  task read_beat(input [5:0] p, output [5:0] got); integer i; begin
+    ui_in = {1'b1, 1'b0, p};
+    for (i = 0; i < Th; i = i + 1) tick;
+    got = uo_out[5:0];                          // sample just before de-asserting strobe
+    ui_in[7] = 1'b0;
+    for (i = 0; i < Tl; i = i + 1) tick;
+  end endtask
+
+  task csr_write(input [7:0] a, input [7:0] v); begin
+    beat(1, 6'b0_00000); beat(1, {2'b00, a[3:0]}); beat(1, {2'b01, a[7:4]});
+    beat(0, {2'b00, v[3:0]}); beat(0, {2'b01, v[7:4]});
+    repeat (8) tick;
+  end endtask
+
+  task csr_read(input [7:0] a, output [7:0] v); reg [5:0] lo, hi; begin
+    beat(1, 6'b1_00000); beat(1, {2'b00, a[3:0]}); beat(1, {2'b01, a[7:4]});
+    read_beat(6'b00_0000, lo); read_beat(6'b01_0000, hi);
+    v = {hi[3:0], lo[3:0]};
+    repeat (8) tick;
+  end endtask
+
+  task ucode_irq_pulse; begin
+    force dut.u_core.u_sbb07.ucode_irq_assert = 1'b1; tick;
+    force dut.u_core.u_sbb07.ucode_irq_assert = 1'b0; tick;
+  end endtask
+
+  task do_reset; begin
+    rst_n = 0; ui_in = 0; force dut.u_core.u_sbb07.ucode_irq_assert = 1'b0;
+    repeat (10) tick; rst_n = 1; repeat (10) tick;
+  end endtask
+
+  // ---- B/C: overflow monitor (push while the 1-word holding register is full)
+  integer overflows = 0;
+  always @(posedge clk)
+    if (rst_n && dut.u_core.tx_fifo_push && dut.u_core.tx_holding_valid && !dut.u_core.tx_taken)
+      overflows = overflows + 1;
+
+  // ---- C: drain the holding register every P cycles (stands in for the
+  // serializer's SHIFT_LOAD), record every word taken, in order
+  integer P = 0, dcnt = 0, ndeliv = 0;
+  reg [31:0] deliv [0:15];
+  // Icarus evaluates a force RHS once, so the force is re-issued every cycle.
+  initial force dut.u_core.tx_taken = 1'b0;
+  always @(posedge clk) begin
+    if (rst_n && P != 0 && dut.u_core.tx_taken && dut.u_core.tx_holding_valid) begin
+      deliv[ndeliv] = dut.u_core.tx_holding_reg; ndeliv = ndeliv + 1;
+    end
+    #1;
+    dcnt = (P == 0) ? 0 : (dcnt + 1) % P;
+    force dut.u_core.tx_taken = (P != 0) && (dcnt == 0);
+  end
+
+  task tx_stream(input integer words, output integer sent); integer w, n, waitc; begin
+    sent = 0;
+    beat(1, 6'b0_00010);                       // CMD_TX_FIFO header
+    for (w = 1; w <= words; w = w + 1) begin
+      waitc = 0;                               // host decides at this edge, TLA+ HostSeen
+      while (!host_sees_dreq && waitc < 400) begin tick; waitc = waitc + 1; end
+      if (!host_sees_dreq) begin
+        w = words + 1;
+      end else begin
+        for (n = 0; n < 8; n = n + 1) beat(0, {1'b0, n[0], w[3:0]});
+        sent = sent + 1;
+      end
+    end
+    repeat (100) tick;
+  end endtask
+
+  function automatic integer in_order(input integer nwords); integer i; begin
+    in_order = (ndeliv == nwords);
+    for (i = 0; i < ndeliv; i = i + 1)
+      if (deliv[i] != {8{i[3:0] + 4'd1}}) in_order = 0;
+  end endfunction
+
+  // Expected verdicts: current RTL = model G3 / Reserve = TRUE; with
+  // -DPRE_F1_F2, RTL up to c403138 = model G2 / Reserve = FALSE.
+`ifndef PRE_F1_F2
+  function automatic integer tlc_overflow(input integer th, tl, d); tlc_overflow = 0; endfunction
+  localparam integer TLC_IRQ_LOSS = 0;
+`else
+  function automatic integer tlc_overflow(input integer th, tl, d); tlc_overflow = (th + tl < 7 + d); endfunction
+  localparam integer TLC_IRQ_LOSS = 1;
+`endif
+
+  integer TH [0:7]; integer TL [0:7];
+  initial begin
+    TH[0]=2; TL[0]=2;  TH[1]=3; TL[1]=3;  TH[2]=4; TL[2]=4;  TH[3]=4; TL[3]=5;
+    TH[4]=5; TL[4]=4;  TH[5]=3; TL[5]=6;  TH[6]=5; TL[6]=5;  TH[7]=6; TL[7]=6;
+  end
+
+  reg [7:0] v, v2, v3; integer sent, k, p, lost, fails = 0, checks = 0;
+  initial begin
+    // ------------------------------------------------------------------ A
+    $display("A: IRQ event between the host's read and its W1C");
+    do_reset;
+    csr_write(8'h04, 8'h10);                    // IRQ_MASK: ucode IRQ (bit 4) only
+    csr_write(8'h05, 8'hFF);                    // clear power-up flags
+    ucode_irq_pulse;                            // event 1
+    repeat (4) tick;
+    csr_read(8'h05, v);                         // ISR reads status
+    $display("    ISR read IRQ_STATUS = %02h, IRQ_LINE = %0d", v, uo_out[7]);
+    ucode_irq_pulse;                            // event 2, before the write-back
+    csr_write(8'h05, v & 8'h10);                // W1C what was read
+    csr_read(8'h05, v2);
+    $display("    after W1C: IRQ_STATUS = %02h, IRQ_LINE = %0d", v2, uo_out[7]);
+    lost = (!v2[4] && !uo_out[7]);
+    $display("    event 2 %s; TLC predicts %s -> %s", lost ? "LOST (cleared unseen)" : "kept (line still high)",
+             TLC_IRQ_LOSS ? "loss" : "no loss ", (lost == TLC_IRQ_LOSS) ? "match" : "MISMATCH");
+    checks = checks + 1; if (lost != TLC_IRQ_LOSS) fails = fails + 1;
+    // A2: an event the host has seen is still cleared by W1C (both RTLs)
+    csr_write(8'h05, v2 & 8'h10);
+    csr_read(8'h05, v3);
+    $display("A2: W1C of a seen event: IRQ_STATUS %02h -> %02h, IRQ_LINE = %0d -> %s", v2, v3, uo_out[7],
+             (!v3[4] && !uo_out[7]) ? "cleared, ok" : "NOT CLEARED");
+    checks = checks + 1; if (v3[4] || uo_out[7]) fails = fails + 1;
+
+    // ------------------------------------------------------------------ B
+    $display("B: DREQ-paced TX stream, holding register never drains (depth 1, wm 00)");
+`ifndef PRE_F1_F2
+    $display("   TLC (SBB07TxStream, Reserve = TRUE) predicts no overflow for any Th, Tl, HostSync");
+`else
+    $display("   TLC (SBB07TxStream, HostSync = D) predicts overflow iff Th+Tl < 7+D");
+`endif
+    P = 0;
+    for (D = 1; D <= 3; D = D + 1)
+      for (k = 0; k < 8; k = k + 1) begin
+        Th = TH[k]; Tl = TL[k];
+        do_reset;
+        csr_write(8'h02, 8'h01);                // DMA_CTRL: enable, dir TX, wm 00
+        overflows = 0; tx_stream(2, sent);
+        $display("    D=%0d beat %0d+%0d: words pushed %0d, overflows %0d; TLC: %s -> %s",
+                 D, Th, Tl, sent, overflows, tlc_overflow(Th, Tl, D) ? "overflow" : "safe    ",
+                 ((overflows != 0) == tlc_overflow(Th, Tl, D)) ? "match" : "MISMATCH");
+        checks = checks + 1;
+        if ((overflows != 0) != tlc_overflow(Th, Tl, D)) fails = fails + 1;
+      end
+
+    // ------------------------------------------------------------------ C
+    $display("C: 6-word DREQ-paced stream with the core draining every P cycles");
+    $display("   TLC InOrder/AllDelivered: every word delivered once, in order, iff no overflow");
+    for (D = 1; D <= 3; D = D + 2)
+      for (k = 1; k < 8; k = k + 3)
+        for (p = 0; p < 3; p = p + 1) begin
+          Th = TH[k]; Tl = TL[k];
+          do_reset;
+          csr_write(8'h02, 8'h01);
+          overflows = 0; ndeliv = 0; dcnt = 0;
+          P = (p == 0) ? 7 : (p == 1) ? 45 : 120;
+          tx_stream(6, sent);
+          repeat (4 * P) tick;
+          P = 0;
+          $display("    D=%0d beat %0d+%0d drain/%0d: sent %0d, delivered %0d, overflows %0d, %s; TLC: %s -> %s",
+                   D, Th, Tl, (p == 0) ? 7 : (p == 1) ? 45 : 120, sent, ndeliv, overflows,
+                   in_order(6) ? "in order" : "LOST/REORDERED",
+                   tlc_overflow(Th, Tl, D) ? "may lose" : "in order",
+                   (in_order(6) || tlc_overflow(Th, Tl, D)) && (overflows == 0 || tlc_overflow(Th, Tl, D))
+                     ? "match" : "MISMATCH");
+          checks = checks + 1;
+          if (!((in_order(6) || tlc_overflow(Th, Tl, D)) && (overflows == 0 || tlc_overflow(Th, Tl, D))))
+            fails = fails + 1;
+        end
+
+    if (fails == 0) $display("RESULT: %0d/%0d checks match the TLC predictions", checks, checks);
+    else            $display("RESULT: %0d of %0d checks MISMATCH", fails, checks);
+    $finish;
+  end
+endmodule

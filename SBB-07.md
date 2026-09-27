@@ -92,12 +92,21 @@ To protect against pad-to-pad skew between `ui_in[7]` (`HOST_STROBE`) and `ui_in
 ### 2.5 DMA Flow Control & `HOST_DREQ` Semantics
 `uo_out[6]` is a **dedicated registered flow-control line (`HOST_DREQ`)** sampled by the companion MCU PIO state machine. Its semantics are governed strictly by `CSR_DMA_CTRL` (`0x02`):
 - **`CSR_DMA_CTRL.DMA_DIR = 0` (Host-to-ASIC / TX Streaming):**
-  - `HOST_DREQ` asserts high when the TX FIFO has available space (`!TX_FIFO_FULL` or below programmed watermark).
-  - PIO streams words into `ui_in[5:0]` until `HOST_DREQ` deasserts.
+  - `HOST_DREQ` asserts high when the TX FIFO can accept another whole 32-bit word (and the programmed watermark allows it). A word counts against FIFO space from its **first nibble** (`tx_word_open` from the framer: `CMD_TX_FIFO` in progress with `beat_cnt != 0`, or the push in flight) until it lands in the FIFO, and `HOST_DREQ` never advertises more than `TX_FIFO_DEPTH` words (`sbb07_host` parameter: `1` for the current `proto_core` holding register, `4` with SBB-06). In RTL: `tx_space = !tx_fifo_full && (tx_fifo_occ + tx_word_open < TX_FIFO_DEPTH)`, and every watermark is evaluated on `tx_fifo_occ + tx_word_open`.
+  - **Host rule:** sample `HOST_DREQ` before nibble 0 of each 32-bit word and do not start the word while it is low; no check is needed between the nibbles of a word. Because the reservation starts at the first nibble, this is safe for any beat of at least the §2.3 minimum and any host-side synchronizer latency (`formal/tla/SBB07TxStream`, 315 configurations). Before this change (up to `c403138`) DREQ counted a word only once it was pushed, and the 1-word holding register overflowed unless every beat satisfied $T_{high} + T_{low} \ge 7 + D$, where $D$ is the host's DREQ latency in core cycles; the §2.3 default 4+4 beat with a registered 2-FF synchronizer ($D = 2$) was one cycle short.
 - **`CSR_DMA_CTRL.DMA_DIR = 1` (ASIC-to-Host / RX Streaming):**
   - `HOST_DREQ` asserts high when the RX FIFO contains received data (`!RX_FIFO_EMPTY` or at/above programmed watermark).
   - PIO clocks out data from `uo_out[5:0]` until `HOST_DREQ` deasserts.
 - **Microcode `DMA_REQ_TRIG` Support:** When microcode bit 9 asserts, a sticky DMA request flag latches high until the host begins a streaming transaction.
+
+### 2.6 Interrupt Acknowledge Contract (`CSR_IRQ_STATUS` W1C)
+`CSR_IRQ_STATUS` bits latch on rising edges of their sources and drive `IRQ_LINE` (`uo_out[7]`, registered) through `CSR_IRQ_MASK`. A W1C write clears a bit **only if the host has read `CSR_IRQ_STATUS` since that bit's most recent event**. The CSR bank keeps `irq_since_read`, the events latched since the last status read; it restarts at the clock edge where the framer latches the status byte of a CSR read (`host_csr_rd_take`), and a W1C write computes `status <= (status & ~wdata) | irq_since_read | new_edges`.
+- An event that fires between the ISR's status read and its write-back survives the write-back and keeps `IRQ_LINE` asserted, so every event is delivered exactly once. Up to `c403138` the second event of the same bit in that window (at least ~50 core cycles at the default beat) was cleared unseen.
+- A blind W1C (no preceding read) does not clear events the host has not read. Firmware reads first and writes back what it read (`HostBus::take_irq_status()`); `init()` reads before its `0xFF` write-back.
+- Writing `1` to bit `[3]` still pulses the trap/error acknowledge (`trap_ack`, `csr_error_clear`) whether or not the status bit clears; `HostBus::ack_trap()` reads the status first so the bit also clears.
+- Same-cycle events (an edge in the W1C cycle) and level-source re-arm on W1C (`tx_empty`, `rx_ready`) are unchanged.
+
+Verified by `formal/tla/SBB07Irq` (`NoSilentLoss`, `EventuallySeen`), `sim/regress/tb_sbb07_bus.sv` Test 3C, and `formal/tla/rtl_replay`.
 
 ---
 
@@ -129,7 +138,7 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 | `0x02` | `CSR_DMA_CTRL` | R/W | 8 bits | `[0]`: DMA Enable, `[1]`: Direction (`0`=TX/Host-to-ASIC, `1`=RX/ASIC-to-Host), `[3:2]`: Watermark. |
 | `0x03` | `CSR_DMA_STATUS` | RO | 8 bits | `[1:0]`: TX FIFO occupancy, `[3:2]`: RX FIFO occupancy, `[4]`: RX Overrun, `[5]`: TX Underrun, `[6]`: RX Framing Error (sticky, write-1-clear via `CSR_IRQ_STATUS[3]`). |
 | `0x04` | `CSR_IRQ_MASK` | R/W | 8 bits | Interrupt enables: `[0]`: TX Empty, `[1]`: RX Ready, `[2]`: Frame Done, `[3]`: Error/Stuff Trap. |
-| `0x05` | `CSR_IRQ_STATUS` | R/Clr | 8 bits | Latched interrupt status flags (write 1 to clear). Writing `1` to bit `[3]` (Error/Stuff Trap) is the single error acknowledge: it clears `CSR_DMA_STATUS[4]` (RX overrun), `CSR_DMA_STATUS[6]` (RX framing error) and the sequencer `trapped` flag (`CSR_CORE_STATUS[1]`), which re-enables hardware exception traps (`csr_error_clear` / `trap_ack` strobes to SBB-01 and SBB-03). |
+| `0x05` | `CSR_IRQ_STATUS` | R/Clr | 8 bits | Latched interrupt status flags (write 1 to clear; clears only events the host has read since they fired, §2.6). Writing `1` to bit `[3]` (Error/Stuff Trap) is the single error acknowledge: it clears `CSR_DMA_STATUS[4]` (RX overrun), `CSR_DMA_STATUS[6]` (RX framing error) and the sequencer `trapped` flag (`CSR_CORE_STATUS[1]`), which re-enables hardware exception traps (`csr_error_clear` / `trap_ack` strobes to SBB-01 and SBB-03). |
 | `0x06` | `CSR_TRAP_VECTOR` | R/W | 8 bits | Program Counter address loaded upon exception trap. |
 | `0x07` | `CSR_COND_PIN_SEL` | R/W | 8 bits | `[2:0]`: Physical pin index evaluated by `COND_CODE = Pin High / Pin Low`. |
 | `0x08` | `CSR_TIMER0_RELOAD_LO` | R/W | 8 bits | Timer 0 (TX baud pacer) integer reload low byte [7:0] ($N$). |
@@ -195,21 +204,24 @@ Synthesized against IHP SG13G2 130nm (`sg13g2_stdcell_typ_1p20V_25C.lib`) via Yo
 
 | Sub-Component | Standard Cells | DFF Count | Cell Area | Implementation Notes |
 |---|---|---|---|---|
-| **Flat 128-Byte CSR Bank (`sbb07_csr_bank`)** | ~2,010 cells | 328 DFFs | ~32,000 µm² | Flat 128-byte address space, 40+ config/status registers, 128:1 read multiplexer tree, edge re-arming on W1C, true W1P pulse generator. |
+| **Flat 128-Byte CSR Bank (`sbb07_csr_bank`)** | ~2,010 cells | 333 DFFs | ~32,000 µm² | Flat 128-byte address space, 40+ config/status registers, 128:1 read multiplexer tree, edge re-arming on W1C, true W1P pulse generator. |
 | **Host Framer & Streaming (`sbb07_framer`)** | ~1,008 cells | 170 DFFs | ~16,000 µm² | 2-stage input synchronizers (`ui_in[7:0]`), symmetric strobe edge delays, atomic CSR snapshotting, tag sequence validator, 64-bit microcode word & 32-bit TX FIFO stream assembly buffers. |
 | **SRAM Bootloader (`sbb07_sram_boot`)** | ~35 cells | 8 DFFs | ~518 µm² | Halt-mode lockout gate, 8-bit auto-increment PC register, burst read advancement, synchronous SRAM write enable strobe. |
 | **Top Glue & Registered Pads (`sbb07_host`)** | ~42 cells | 3 DFFs | ~614 µm² | Registered `HOST_DREQ` and `IRQ_LINE` output flip-flops, sticky microcode DREQ latch. |
-| **TOTAL FOR SBB-07** | **3,178 cells** | **509 DFFs** | **49,132 µm²** | **Occupies 3–4 Tiny Tapeout tiles (~42% placement density across 3.5 tiles; 100% timing closure at 50 MHz).** |
+| **TOTAL FOR SBB-07** | **3,178 cells** | **514 DFFs** | **49,132 µm²** | **Occupies 3–4 Tiny Tapeout tiles (~42% placement density across 3.5 tiles; 100% timing closure at 50 MHz).** |
 
 ---
 
 ## 6. Formal Verification Invariants
 
 ```systemverilog
-// HOST_DREQ assertion strictly obeys CSR_DMA_CTRL direction:
-assert property (@(posedge clk) (csr_dma_en && (csr_dma_dir == 1'b0)) |-> (host_dreq == !tx_fifo_full));
+// HOST_DREQ assertion strictly obeys CSR_DMA_CTRL direction (watermark 00);
+// TX space counts the word being assembled (tx_word_open, section 2.5):
+assert property (@(posedge clk) (csr_dma_en && (csr_dma_dir == 1'b0)) |-> (host_dreq == tx_space));
 assert property (@(posedge clk) (csr_dma_en && (csr_dma_dir == 1'b1)) |-> (host_dreq == !rx_fifo_empty));
 
 // Host DMA handshake assumption (modeled as ASSUME, not ASSERT):
 assume property (@(posedge clk) host_dreq |-> strong(##[1:32] host_strobe));
 ```
+
+Cross-agent properties (DREQ never overflows the TX FIFO for any host timing; every word delivered once and in order; no IRQ event cleared unseen; eventual delivery under fairness) are model-checked with TLA+/TLC in `formal/tla/` (ARS REQ-VER-TLA-01).

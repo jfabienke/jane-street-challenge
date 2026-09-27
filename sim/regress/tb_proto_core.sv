@@ -150,6 +150,49 @@ module tb_proto_core;
   endtask
 
   // --------------------------------------------------------------------------
+  // DREQ-paced host (formal/tla SBB07TxStream, finding F2): a PIO-style host
+  // that samples HOST_DREQ through a 2-FF synchronizer and a registered
+  // decision (HostSync = 2), with the SBB-07 section 2.3 default beat of
+  // 4 clk high + 4 clk low.  All pin changes 1 ns after a clk edge.
+  // --------------------------------------------------------------------------
+  reg [2:0] dreq_sync = 3'b000;
+  always @(posedge clk) dreq_sync <= {dreq_sync[1:0], uo_out[6]};
+
+  int tx_overflows = 0;
+  always @(posedge clk)
+    if (rst_n && dut.tx_fifo_push && dut.tx_holding_valid && !dut.tx_taken)
+      tx_overflows = tx_overflows + 1;
+
+  task automatic paced_beat(input logic cmd_data_n, input logic [5:0] payload);
+    begin
+      ui_in = {1'b1, cmd_data_n, payload};
+      repeat (4) @(posedge clk); #1;
+      ui_in[7] = 1'b0;
+      repeat (4) @(posedge clk); #1;
+    end
+  endtask
+
+  // Streams up to n_words; before nibble 0 of each word the host waits for
+  // its synchronized DREQ (bounded).  Returns the number of words sent.
+  task automatic paced_stream(input int n_words, output int sent);
+    int w, b, waitc;
+    begin
+      sent = 0;
+      @(posedge clk); #1;
+      paced_beat(1'b1, 6'b000010);                        // CMD_TX_FIFO
+      for (w = 0; w < n_words; w = w + 1) begin
+        waitc = 0;
+        while (!dreq_sync[2] && waitc < 200) begin @(posedge clk); #1; waitc = waitc + 1; end
+        if (!dreq_sync[2]) break;
+        for (b = 0; b < 8; b = b + 1)
+          paced_beat(1'b0, {b[0] ? 2'b01 : 2'b00, 4'(w + 1)});
+        sent = sent + 1;
+      end
+      repeat (20) @(posedge clk); #1;
+    end
+  endtask
+
+  // --------------------------------------------------------------------------
   // Simulated UART Receiver watching uio_out[0]
   // --------------------------------------------------------------------------
   logic [7:0] uart_rx_byte;
@@ -411,8 +454,38 @@ module tb_proto_core;
     $display("[PASS] Test 4: Halt and Resume cleanly verified");
     pass_count = pass_count + 1;
 
+    // ========================================================================
+    // Test 5: HOST_DREQ-Paced Streaming Never Overflows the Holding Register
+    // (formal/tla SBB07TxStream NoOverflow, finding F2: before the fix the
+    // second word overwrote the first at this host latency and beat)
+    // ========================================================================
+    $display("\n[Test 5] Testing HOST_DREQ-paced TX streaming (2-FF host sync, 4+4 beat)...");
+    rst_n = 1'b0; ui_in = 8'h00;
+    repeat (5) @(posedge clk);
+    rst_n = 1'b1;
+    repeat (5) @(posedge clk); #1;
+    host_write_csr(CSR_DMA_CTRL, 8'h01);                  // DMA enable, dir TX, wm 00; core halted
+    repeat (8) @(posedge clk); #1;
+    if (uo_out[6] !== 1'b1) begin
+      $display("FAIL tb_proto_core: HOST_DREQ not asserted with an empty holding register!");
+      $finish(1);
+    end
+    tx_overflows = 0;
+    paced_stream(2, cyc);
+    if (tx_overflows != 0 || cyc != 1 || dut.tx_holding_valid !== 1'b1 || dut.tx_holding_reg !== 32'h1111_1111) begin
+      $display("FAIL tb_proto_core: DREQ-paced stream overflowed! words sent=%0d, overflows=%0d, holding=0x%08X",
+               cyc, tx_overflows, dut.tx_holding_reg);
+      $finish(1);
+    end
+    if (uo_out[6] !== 1'b0) begin
+      $display("FAIL tb_proto_core: HOST_DREQ asserted while the holding register is full!");
+      $finish(1);
+    end
+    $display("[PASS] Test 5: DREQ held the host after 1 word (holding=0x%08X, 0 overflows)", dut.tx_holding_reg);
+    pass_count = pass_count + 1;
+
     $display("\n========================================================");
-    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/5)", pass_count);
+    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/6)", pass_count);
     $display("========================================================");
     $display("REGRESS PASS: tb_proto_core");
     $finish(0);

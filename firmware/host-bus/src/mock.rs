@@ -7,6 +7,9 @@ pub struct MockHostBus {
     pub csrs: [u8; 128],
     pub ucode_ram: [u64; 256],
     pub status: HostStatus,
+    /// IRQ events latched since the host last read `CSR_IRQ_STATUS`
+    /// (`irq_since_read` in sbb07_csr_bank.sv); W1C cannot clear these.
+    pub irq_since_read: u8,
 }
 
 impl Default for MockHostBus {
@@ -15,6 +18,7 @@ impl Default for MockHostBus {
             csrs: [0u8; 128],
             ucode_ram: [0u64; 256],
             status: HostStatus::default(),
+            irq_since_read: 0,
         }
     }
 }
@@ -23,6 +27,12 @@ impl MockHostBus {
     pub fn new() -> Self {
         Self::default()
     }
+
+    /// Simulate hardware interrupt events latching into `CSR_IRQ_STATUS`.
+    pub fn raise_irq(&mut self, bits: u8) {
+        self.csrs[csr::CSR_IRQ_STATUS as usize] |= bits;
+        self.irq_since_read |= bits;
+    }
 }
 
 impl HostBus for MockHostBus {
@@ -30,6 +40,9 @@ impl HostBus for MockHostBus {
 
     fn read_csr(&mut self, addr: u8) -> impl core::future::Future<Output = Result<u8, Self::Error>> {
         let val = self.csrs[(addr & 0x7F) as usize];
+        if addr == csr::CSR_IRQ_STATUS {
+            self.irq_since_read = 0;
+        }
         async move { Ok(val) }
     }
 
@@ -47,8 +60,8 @@ impl HostBus for MockHostBus {
                 }
             }
             csr::CSR_IRQ_STATUS => {
-                // W1C semantics
-                self.csrs[idx] &= !val;
+                // W1C, except events the host has not read yet (SBB-07 §4)
+                self.csrs[idx] = (self.csrs[idx] & !val) | self.irq_since_read;
             }
             _ => {
                 self.csrs[idx] = val;
@@ -113,6 +126,42 @@ mod tests {
 
             host.halt_core().await.unwrap();
             assert_eq!(host.read_core_status().await.unwrap() & csr::CoreStatus::HALTED, csr::CoreStatus::HALTED);
+        });
+    }
+
+    #[test]
+    fn test_irq_events_delivered_exactly_once() {
+        block_on(async {
+            let mut host = MockHostBus::new();
+
+            // A blind W1C does not clear an event the host never read
+            host.raise_irq(csr::IrqFlags::UCODE_IRQ);
+            host.write_csr(csr::CSR_IRQ_STATUS, 0xFF).await.unwrap();
+            assert_eq!(host.csrs[csr::CSR_IRQ_STATUS as usize], csr::IrqFlags::UCODE_IRQ);
+
+            // take_irq_status returns it once and clears it
+            assert_eq!(host.take_irq_status().await.unwrap(), csr::IrqFlags::UCODE_IRQ);
+            assert_eq!(host.take_irq_status().await.unwrap(), 0);
+
+            // An event between the read and the write-back survives the write-back
+            host.raise_irq(csr::IrqFlags::FRAME_DONE);
+            let seen = host.read_csr(csr::CSR_IRQ_STATUS).await.unwrap();
+            host.raise_irq(csr::IrqFlags::FRAME_DONE);
+            host.write_csr(csr::CSR_IRQ_STATUS, seen).await.unwrap();
+            assert_eq!(host.take_irq_status().await.unwrap(), csr::IrqFlags::FRAME_DONE);
+            assert_eq!(host.take_irq_status().await.unwrap(), 0);
+
+            // Bit 3 is reported but left for ack_trap()
+            host.raise_irq(csr::IrqFlags::TRAP_ACK | csr::IrqFlags::TX_EMPTY);
+            assert_eq!(host.take_irq_status().await.unwrap(), csr::IrqFlags::TRAP_ACK | csr::IrqFlags::TX_EMPTY);
+            assert_eq!(host.csrs[csr::CSR_IRQ_STATUS as usize], csr::IrqFlags::TRAP_ACK);
+            host.ack_trap().await.unwrap();
+            assert_eq!(host.csrs[csr::CSR_IRQ_STATUS as usize], 0);
+
+            // init() clears everything latched before it runs
+            host.raise_irq(csr::IrqFlags::TX_EMPTY | csr::IrqFlags::RX_READY);
+            host.init().await.unwrap();
+            assert_eq!(host.csrs[csr::CSR_IRQ_STATUS as usize], 0);
         });
     }
 }

@@ -46,8 +46,22 @@ pub trait HostBus {
     /// Load a single 64-bit microcode instruction word into the SRAM macro at `pc`.
     fn write_microcode_word(&mut self, pc: u8, word: u64) -> impl core::future::Future<Output = Result<(), Self::Error>>;
 
-    /// Write a 32-bit word directly to the TX FIFO / holding register.
+    /// Write one 32-bit word to the TX FIFO / holding register.
+    ///
+    /// Hardware drivers pace this on `HOST_DREQ`: they wait until DREQ is
+    /// asserted before sending the word, so TX flow control must be enabled
+    /// first (`enable_tx_flow_control()`, `CSR_DMA_CTRL` = DMA_EN, dir TX).
+    /// Without DREQ pacing a word that arrives while the holding register is
+    /// still full overwrites it (formal/tla finding F3).
     fn write_tx_fifo(&mut self, word: u32) -> impl core::future::Future<Output = Result<(), Self::Error>>;
+
+    /// Enable HOST_DREQ flow control for host-to-ASIC streaming
+    /// (`CSR_DMA_CTRL` = DMA_EN, direction TX, watermark 00).
+    fn enable_tx_flow_control(&mut self) -> impl core::future::Future<Output = Result<(), Self::Error>> {
+        async move {
+            self.write_csr(csr::CSR_DMA_CTRL, csr::DmaCtrl::DMA_EN | csr::DmaCtrl::WM_NOT_FULL_EMPTY).await
+        }
+    }
 
     /// Load a contiguous block of 64-bit microcode words into the SRAM macro starting at `start_pc`.
     fn load_microcode(&mut self, start_pc: u8, words: &[u64]) -> impl core::future::Future<Output = Result<(), Self::Error>> {
@@ -61,16 +75,38 @@ pub trait HostBus {
 
     /// Initialize the emulator host interface after power-up.
     ///
-    /// At power-up and whenever the TX FIFO is empty, `CSR_IRQ_STATUS[0]` (TX empty)
-    /// remains asserted as a level-sensitive status condition (similar to a UART TX empty flag).
-    /// This method writes `0xFF` to `CSR_IRQ_STATUS` to acknowledge/clear any latched edge-triggered
-    /// interrupt flags, and halts the core prior to microcode loading. Note that `IRQ_STATUS[0]`
-    /// will re-arm immediately if `tx_fifo_empty` is asserted.
+    /// Acknowledges every interrupt flag latched so far and halts the core
+    /// prior to microcode loading. `CSR_IRQ_STATUS` W1C only clears events the
+    /// host has read since they fired (SBB-07 §4), so the status is read
+    /// before the `0xFF` write-back; a blind write would leave unread events
+    /// set. Writing bit 3 also pulses the trap/error acknowledge, as before.
+    /// `IRQ_STATUS[0]` (TX empty) re-arms immediately while `tx_fifo_empty`
+    /// is asserted.
     fn init(&mut self) -> impl core::future::Future<Output = Result<(), Self::Error>> {
         async move {
+            self.read_csr(csr::CSR_IRQ_STATUS).await?;
             self.write_csr(csr::CSR_IRQ_STATUS, 0xFF).await?;
             self.halt_core().await?;
             Ok(())
+        }
+    }
+
+    /// Interrupt service: read `CSR_IRQ_STATUS` and acknowledge exactly what
+    /// was read, returning it.
+    ///
+    /// Every interrupt event is returned by exactly one call: an event that
+    /// fires between the read and the write-back stays latched (and keeps
+    /// `IRQ_LINE` asserted) for the next call. Bit 3 (error/trap) is returned
+    /// but not written back, because writing it also resumes a trapped core;
+    /// acknowledge it with `ack_trap()` once the trap has been handled.
+    fn take_irq_status(&mut self) -> impl core::future::Future<Output = Result<u8, Self::Error>> {
+        async move {
+            let status = self.read_csr(csr::CSR_IRQ_STATUS).await?;
+            let ack = status & !csr::IrqFlags::TRAP_ACK;
+            if ack != 0 {
+                self.write_csr(csr::CSR_IRQ_STATUS, ack).await?;
+            }
+            Ok(status)
         }
     }
 
@@ -118,8 +154,12 @@ pub trait HostBus {
     }
 
     /// Acknowledge a trap and clear the trap IRQ sticky bit (W1C on `CSR_IRQ_STATUS[3]`).
+    ///
+    /// The status is read first so that the write-back can clear bit 3: W1C
+    /// only clears events the host has read since they fired (SBB-07 §4).
     fn ack_trap(&mut self) -> impl core::future::Future<Output = Result<(), Self::Error>> {
         async move {
+            self.read_csr(csr::CSR_IRQ_STATUS).await?;
             self.write_csr(csr::CSR_IRQ_STATUS, csr::IrqFlags::TRAP_ACK).await
         }
     }

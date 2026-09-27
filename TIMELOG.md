@@ -13,14 +13,14 @@
 
 | Metric | Measurement | Description |
 |---|---|---|
-| **Total Calendar Span** | **196 hours 15 minutes** (8.18 days) | Elapsed duration from initial baseline commit (`5862deb`) to present. |
-| **Total Active Wall-Time** | **18 hours 10 minutes** (18.17 hours) | Cumulative hands-on active pairing and engineering session time. |
-| **Active Density Ratio** | **9.3%** | Ratio of active wall-time to total calendar span. |
-| **Total Commits Landed** | **35 milestones** (clean) | Average ~31 minutes of active engineering per committed milestone. |
-| **ASIC / RTL Footprint** | **8,024 cells synthesized; 10,737 standard cells after PnR (17.7% density)** | 6x4 tile grid on IHP SG13CMOS5L with 256x64 SRAM macro; 0 DRC, 0 LVS, 0 antenna. |
-| **Timing Closure** | **50.0 MHz ($WNS = +0.84\text{ ns}$ typ signoff, $+10.7\text{ ns}$ reg-to-reg typ, $+5.0\text{ ns}$ reg-to-reg slow)** | 9/9 Tiny Tapeout prechecks passed, gate-level cocotb test verified. |
-| **FPGA Physical Signoff** | **4,380 LUTs**, **$F_{\max} = 129.72\text{ MHz}$** | Tang Nano 20K (GW2AR-18C) placed, routed, and packed at 27 MHz constraint. |
-| **Verification Coverage** | **11/11 Simulation Suites (8/8 Property Tests) + In-Fabric Autonomous BIST on Silicon + Live Hardware Demo PASS (328B wire match)** | 100% pass rate; JTAG IDCODE `0x81b` verified; in-fabric BIST and 115200 baud UART live on Tang Nano 20K hardware. |
+| **Total Calendar Span** | **198 hours 10 minutes** (8.26 days) | Elapsed duration from initial baseline commit (`5862deb`) to present. |
+| **Total Active Wall-Time** | **19 hours 35 minutes** (19.58 hours) | Cumulative hands-on active pairing and engineering session time. |
+| **Active Density Ratio** | **9.9%** | Ratio of active wall-time to total calendar span. |
+| **Total Commits Landed** | **36 milestones** (clean) | Average ~32 minutes of active engineering per committed milestone. |
+| **ASIC / RTL Footprint** | **8,024 cells synthesized; 11,007 standard cells after PnR (18.1% density)** | 6x4 tile grid on IHP SG13CMOS5L with 256x64 SRAM macro; 0 DRC, 0 LVS, 0 antenna. |
+| **Timing Closure** | **50.0 MHz ($WNS = +5.11\text{ ns}$ typ, $+4.00\text{ ns}$ slow, 0 violations)** | 9/9 Tiny Tapeout prechecks passed, gate-level cocotb test verified (2/2). |
+| **FPGA Physical Signoff** | **4,380 LUTs**, **$F_{\max} = 105.61\text{ MHz}$** | Tang Nano 20K (GW2AR-18C) placed, routed, and packed at 27 MHz constraint. |
+| **Verification Coverage** | **TLC Formal Models (70 checks, 315-config sweep) + 44/44 RTL Replay + 11/11 Simulation Suites + Live Hardware Wire Match (328B)** | 100% pass rate; SBB-07 formal host bus safety & liveness proven; in-fabric BIST and 115200 baud UART live on Tang Nano 20K hardware. |
 
 ---
 
@@ -47,8 +47,9 @@
 | **S17** | 2026-09-25 14:50 – 15:00 | **0h 10m** | **BIST Retest Down-Counter Abort, Button Debouncing & Intermittent LED5 Resolution**<br>Asserted `abort_halt(timer_abort)` on `u_down_counter` whenever state machine is outside Test 5, eliminating background periodic timer rollover race conditions on S1 re-trigger; implemented 2.4 ms glitch/debounce filter on S1 active-high button input; verified in 50 consecutive simulation runs (100% pass) and 11/11 regression suites; Gowin PnR achieved $F_{\max} = 129.72\text{ MHz}$; programmed SRAM and confirmed rock-solid LED5 stability on Tang Nano 20K physical hardware. | [`e8c625a`](file:///Users/jvindahl/Development/jane-street-challenge/e8c625a) | `fpga/rtl/fpga_oracle_bist.sv`, `proto_emu_tangnano20k.fs`, hardware verified on silicon. |
 | **S18** | 2026-09-25 15:00 – 15:15 | **0h 15m** | **Hardware Loop Property Bench Signoff (8/8 Properties), Strict Wire Verification & ARS v2.5**<br>Added Property Test 8 to `tb_sbb03_pause.sv` exercising hardware loop body `(11 12 13)` × 3 then 14, 5-cycle pause at all 30 execution offsets, and 30 single steps (100% trace equivalence, 8/8 property tests pass, 11/11 regression suites pass); updated `scripts/demo_uart_hardware.py` to enforce strict non-zero exit code (`sys.exit(1)`) on short read or byte-for-byte mismatch on `--rx-port`; synchronized `ARS.md` to Release 2.5 with verified architecture rules, 7,193 cell count, and FPGA signoff. | [`58c32c7`](file:///Users/jvindahl/Development/jane-street-challenge/58c32c7)<br>[`c0d236c`](file:///Users/jvindahl/Development/jane-street-challenge/c0d236c) | `sim/regress/tb_sbb03_pause.sv`, `scripts/demo_uart_hardware.py`, `ARS.md`. |
 | **S19** | 2026-09-26 10:45 – 12:15 | **1h 30m** | **Tiny Tapeout Initial Hardening Signoff, Output Flop on TX Pin, Input Synchronizers & CSR Option A**<br>Integrated Tiny Tapeout submission tree (`tinytapeout/`) for 6×4 IHP SG13CMOS5L tile with 256×64 SRAM macro; verified physical signoff (17.7% standard cell utilization, 0 DRC, 0 LVS, 0 antenna, 9/9 TT prechecks, +0.84 ns slack @ 50 MHz typ signoff); fixed TX pin glitch and combinational SRAM path by registering `tx_serial_out` and latching direction; added 2-FF input synchronizers on `uio_in` in `proto_core.sv`; corrected `sram_read_word` port type; implemented CSR Option A (3-bit occupancy counters, `CSR_CORE_STATUS[3]` framing error, depth=4 unified FIFOs); created `tinytapeout/Makefile`, `tinytapeout/test/Makefile`, and `claude/TT_HARDENING.md`; verified `make sync && make lint` and all 11 regression testbenches PASS. | [`e9fc44f`](file:///Users/jvindahl/Development/jane-street-challenge/e9fc44f) | `tinytapeout/`, `claude/TT_HARDENING.md`, `rtl/sbb01_shift/sbb01_tx_serializer.sv`, `rtl/proto_core.sv`, `rtl/sbb07_host/sbb07_csr_bank.sv`, `rtl/sbb07_host/sbb07_host.sv`, `firmware/host-bus/src/csr.rs`, `ARS.md`. |
-| **S20** | 2026-09-27 03:45 – 04:30 | **0h 45m** | **Serializer Manual Shift Fix, Idle Wire Hold, Wire Banner ASCII Fix & TT Makefile Upgrades**<br>Fixed TX serializer manual shift direction evaluation to use microcode instruction's `shift_dir` instead of load-latched direction; ensured manual shifts with no active frame do not pull idle wire low; added Test 5 to `sim/sbb01_tb.cpp`; synchronized RTL to `tinytapeout/src/`; replaced em dash (`—`) with hyphen (`-`) in `scripts/demo_uart_hardware.py` restoring 100% byte-for-byte ASCII wire matching for Rusty Probe Lite; updated `tinytapeout/test/Makefile` gate-level cell models to `sg13cmos5l`; added RTL freshness check (`check-sync`), `PDK_ROOT` passing, and `uv run` cocotb fallback to `tinytapeout/Makefile`; documented wire hold semantics in `SBB-01.md` and `ARS.md`. | [`b0f9784`](file:///Users/jvindahl/Development/jane-street-challenge/b0f9784) | `rtl/sbb01_shift/sbb01_tx_serializer.sv`, `tinytapeout/src/sbb01_tx_serializer.sv`, `sim/sbb01_tb.cpp`, `scripts/demo_uart_hardware.py`, `tinytapeout/Makefile`, `tinytapeout/test/Makefile`, `SBB-01.md`, `ARS.md`. |
-| **TOTAL**| **2026-09-19 to 2026-09-27** | **18h 10m** | **20 Working Sessions** | **35 Milestones** | **Full Architecture, 4 Engine-Lets, FPGA Target, TT Initial Hardening Signoff (50 MHz typ, 0 DRC/LVS/Antenna), Hardened SPI Shim, Live UART Hardware Signoff & Autonomous Oracle BIST** |
+| **S20** | 2026-09-27 03:45 – 04:30 | **0h 45m** | **Serializer Manual Shift Fix, Idle Wire Hold, Wire Banner ASCII Fix & TT Makefile Upgrades**<br>Fixed TX serializer manual shift direction evaluation to use microcode instruction's `shift_dir` instead of load-latched direction; ensured manual shifts with no active frame do not pull idle wire low; added Test 5 to `sim/sbb01_tb.cpp`; synchronized RTL to `tinytapeout/src/`; replaced em dash (`—`) with hyphen (`-`) in `scripts/demo_uart_hardware.py` restoring 100% byte-for-byte ASCII wire matching for Rusty Probe Lite; updated `tinytapeout/test/Makefile` gate-level cell models to `sg13cmos5l`; added RTL freshness check (`check-sync`), `PDK_ROOT` passing, and `uv run` cocotb fallback to `tinytapeout/Makefile`; documented wire hold semantics in `SBB-01.md` and `ARS.md`. | [`c403138`](file:///Users/jvindahl/Development/jane-street-challenge/c403138) | `rtl/sbb01_shift/sbb01_tx_serializer.sv`, `tinytapeout/src/sbb01_tx_serializer.sv`, `sim/sbb01_tb.cpp`, `scripts/demo_uart_hardware.py`, `tinytapeout/Makefile`, `tinytapeout/test/Makefile`, `SBB-01.md`, `ARS.md`. |
+| **S21** | 2026-09-27 05:00 – 06:25 | **1h 25m** | **SBB-07 TLA+ Host Bus Formal Verification (F1/F2/F3), Third TT Hardening Signoff & Live FPGA Validation**<br>Formulated cycle-accurate TLA+ specifications under `formal/tla/`: `SBB07Irq.tla` (proving `NoSilentLoss` and `EventuallySeen` for F1) and `SBB07TxStream.tla` (proving `NoOverflow` and `InOrder` for F2 across 315 configurations); implemented `irq_since_read` in `sbb07_csr_bank.sv` and `tx_word_open` reservation in `sbb07_framer.sv`/`sbb07_host.sv`; updated firmware driver (`spi_shim.rs`, `lib.rs`, `mock.rs`) with `wait_dreq`, `take_irq_status`, and `enable_tx_flow_control()`; added Test 3C to `tb_sbb07_bus.sv` and Test 5 to `tb_proto_core.sv`; validated with RTL co-simulation replay bench (44/44 match); verified third TT hardening run (+5.11 ns typ, +4.00 ns slow, 0 DRC/LVS/antenna, 9/9 prechecks); fixed gate-level PDK model path to `ihp-sg13cmos5l`; synthesized FPGA bitstream ($F_{\max}=105.61\text{ MHz}$), loaded to SRAM, and confirmed 100% wire match (328/328 bytes) with Rusty Probe Lite. | Pending | `formal/tla/`, `rtl/sbb07_host/`, `tinytapeout/src/`, `firmware/host-bus/`, `sim/regress/`, `tinytapeout/test/Makefile`, `claude/TLA_VALIDATION.md`, `claude/TT_HARDENING.md`, `tinytapeout/README.md`. |
+| **TOTAL**| **2026-09-19 to 2026-09-27** | **19h 35m** | **21 Working Sessions** | **36 Milestones** | **Full Architecture, 4 Engine-Lets, FPGA Target, TT Third Hardening Signoff (50 MHz clean, 0 DRC/LVS/Antenna), SBB-07 TLA+ Formal Verification (70 checks, 315 sweep, 44/44 replay), Live UART Hardware Signoff & Autonomous Oracle BIST** |
 
 ---
 
@@ -56,23 +57,23 @@
 
 ```
 +-------------------------------------------------------------------------------+
-| Workstream Breakdown (Total: 16.67 Wall-Clock Hours)                          |
+| Workstream Breakdown (Total: 18.32 Wall-Clock Hours)                          |
 +-------------------------------------------------------------------------------+
-| Architecture & Formal Specifications (ARS, ADD, SBBs) : 2.70 hrs  (16.2%)     |
-| Core RTL Design & SG13G2 ASIC Synthesis               : 4.95 hrs  (29.7%)     |
-| Hardware Verification, SVA & Regression Testbenches   : 5.35 hrs  (32.1%)     |
-| Tang Nano 20K FPGA Target & Gowin Toolchain Flow      : 2.92 hrs  (17.5%)     |
-| Embedded Async Rust Firmware & Code Generation        : 0.75 hrs  (4.5%)      |
+| Architecture & Formal Specifications (ARS, ADD, SBBs) : 2.95 hrs  (16.1%)     |
+| Core RTL Design & SG13G2 ASIC Synthesis               : 5.30 hrs  (28.9%)     |
+| Hardware Verification, SVA, TLA+ & Regressions        : 6.00 hrs  (32.8%)     |
+| Tang Nano 20K FPGA Target & Gowin Toolchain Flow      : 3.07 hrs  (16.8%)     |
+| Embedded Async Rust Firmware & Code Generation        : 1.00 hrs  (5.5%)      |
 +-------------------------------------------------------------------------------+
 ```
 
 ```mermaid
 pie title Wall-Time Distribution by Workstream (Hours)
-    "Architecture & Specs" : 2.70
-    "Core RTL & Synthesis" : 4.95
-    "Verification & Testbenches" : 5.35
-    "FPGA Target & Gowin" : 2.92
-    "Firmware & Codegen" : 0.75
+    "Architecture & Specs" : 2.95
+    "Core RTL & Synthesis" : 5.30
+    "Verification, SVA & TLA+" : 6.00
+    "FPGA Target & Gowin" : 3.07
+    "Firmware & Codegen" : 1.00
 ```
 
 ---

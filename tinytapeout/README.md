@@ -134,6 +134,61 @@ Known issues it surfaced (RTL, not config):
 5. Yosys warns that `sram_read_word` in `sbb07_sram_boot.sv` is an
    `output reg` driven by `assign`; make it `output wire`.
 
+## Second harden (2026-09-26, RTL at e9fc44f)
+
+Same flow and versions as the first run, with the registered TX pin, the
+`uio_in` synchronizers and the CSR Option A changes.
+
+| Check | Result |
+|-------|--------|
+| Setup, typ | +5.21 ns (was +0.84) |
+| Setup, slow | +4.34 ns, 0 violations (was -2.90 ns, 19 endpoints) |
+| Hold | +0.28 typ, +0.11 fast, +0.55 slow |
+| KLayout DRC / LVS / antenna | 0 / clean / 0 |
+| TT precheck | all 9 checks pass |
+| GL test | 2/2 pass |
+
+Status of the first-run issues: 1, 2 and 5 are fixed. For 3, `A_DOUT[0]` is
+now within its limit, but `A_DOUT[1]` and `A_DOUT[2]` are 1-2 fF over
+(warning only). 4 is unchanged.
+
+New in this run: 9 max-slew warnings at the slow corner, all on one net (a
+`sg13cmos5l_nor3_1` driving 8 loads, 3.4 ns against a 2.5 ns limit). Timing
+still has +4.3 ns there. If it persists, `DESIGN_REPAIR_MAX_SLEW_PCT` (the
+kdp1965 entry uses 25) is the knob to try.
+
+## Third harden (2026-09-27, RTL at c403138 + formal/tla fixes F1/F2)
+
+Same flow and versions, with the `c403138` serializer change and the SBB-07
+fixes from `formal/tla` (F1 `irq_since_read`, F2 TX DREQ reservation; 5 more
+flops in `sbb07_csr_bank`).
+
+| Check | Result |
+|-------|--------|
+| Setup, typ | +5.11 ns (was +5.21) |
+| Setup, slow | +4.00 ns, 0 violations (was +4.34) |
+| Setup, fast | +5.66 ns |
+| Hold | +0.27 typ, +0.09 fast, +0.53 slow, 0 violations |
+| Standard cells | 11,007 (was 10,891), 939 flops, 18.1 % utilisation |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
+| Max cap | 0 (was 2) |
+| Max slew, slow corner | 31 pins on 5 nets (was 9 on 1), worst 2.97 ns against 2.51 ns |
+| TT precheck | all 9 checks pass |
+| GL test | 2/2 pass (with the model paths below) |
+
+The five max-slew nets are driven by x1 NOR gates: three (`nor2_1`,
+`nor3_1`, `nor4_1`) drive eight AOI slices each, the shape of the CSR read
+multiplexer decode, and two `nor4_1` drive a single distant load. They are
+warnings, not precheck items, and timing at that corner still has +4.0 ns. `DESIGN_REPAIR_MAX_SLEW_PCT` remains the
+knob if they should be cleared before submission.
+
+`test/Makefile` at `c403138` points the gate-level models at
+`$(PDK_ROOT)/ihp-sg13g2/libs.ref/sg13cmos5l_*`, which does not exist in the
+PDK (the CMOS5L libraries live under `ihp-sg13cmos5l/libs.ref/`), so
+`make GATES=yes` stops with "No rule to make target". Changing the three
+paths to `$(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/...` makes it pass (2/2 on this
+netlist).
+
 ## Before submission
 
 - Rename the top module to include your GitHub handle

@@ -91,6 +91,22 @@ impl<T: SpiTransport> SpiHostBus<T> {
         }
         Err(SpiDriverError::Timeout)
     }
+
+    /// Wait until the shim is idle and `HOST_DREQ` is asserted (the TX
+    /// holding register / FIFO can take another word), with a bounded poll.
+    /// DREQ is only driven while TX flow control is enabled in `CSR_DMA_CTRL`.
+    pub async fn wait_dreq(&mut self) -> Result<HostStatus, SpiDriverError<T::Error>> {
+        // A word drains at the line rate: 4 bytes at 115200 baud are about
+        // 350 us, far below this bound at any practical SPI clock.
+        const MAX_DREQ_POLLS: usize = 100_000;
+        for _ in 0..MAX_DREQ_POLLS {
+            let status = self.query_status().await?;
+            if !status.busy && status.dreq {
+                return Ok(status);
+            }
+        }
+        Err(SpiDriverError::Timeout)
+    }
 }
 
 impl<T: SpiTransport> HostBus for SpiHostBus<T> {
@@ -163,7 +179,9 @@ impl<T: SpiTransport> HostBus for SpiHostBus<T> {
 
     fn write_tx_fifo(&mut self, word: u32) -> impl core::future::Future<Output = Result<(), Self::Error>> {
         async move {
-            self.wait_ready().await?;
+            // Pace on HOST_DREQ, not just shim idle: a word sent while the
+            // holding register is full would overwrite it (formal/tla F3).
+            self.wait_dreq().await?;
             let mut frame = [0u8; 5];
             frame[0] = cmd::TX_FIFO_WRITE;
             frame[1..5].copy_from_slice(&word.to_le_bytes());
@@ -172,7 +190,8 @@ impl<T: SpiTransport> HostBus for SpiHostBus<T> {
     }
 
     /// Initialize the emulator host interface: verifies chip signature 0x53 ('S'),
-    /// acknowledges power-up IRQ flags, and halts the core.
+    /// acknowledges power-up IRQ flags (read first: W1C only clears events the
+    /// host has read, SBB-07 §4), and halts the core.
     fn init(&mut self) -> impl core::future::Future<Output = Result<(), Self::Error>> {
         async move {
             let chip_id = self.read_csr(crate::csr::CSR_CHIP_ID_REV).await?;
@@ -182,6 +201,7 @@ impl<T: SpiTransport> HostBus for SpiHostBus<T> {
                     actual: chip_id,
                 });
             }
+            self.read_csr(crate::csr::CSR_IRQ_STATUS).await?;
             self.write_csr(crate::csr::CSR_IRQ_STATUS, 0xFF).await?;
             self.halt_core().await?;
             Ok(())
@@ -354,10 +374,18 @@ mod tests {
             t_valid.rx_queue.push(vec![0x00]);       // wait_ready
             t_valid.rx_queue.push(vec![0x00, 0x00]); // CSR_READ dummy rx
             t_valid.rx_queue.push(vec![0x00, 0x53]); // CSR_CHIP_ID_REV response
+            t_valid.rx_queue.push(vec![0x00]);       // wait_ready for IRQ_STATUS read
+            t_valid.rx_queue.push(vec![0x00, 0x00]); // CSR_READ dummy rx
+            t_valid.rx_queue.push(vec![0x00, 0x11]); // IRQ_STATUS response
             t_valid.rx_queue.push(vec![0x00]);       // wait_ready for write_csr
             t_valid.rx_queue.push(vec![0x00]);       // wait_ready for halt_core
             let mut bus_valid = SpiHostBus::new(t_valid);
             assert!(bus_valid.init().await.is_ok());
+            // IRQ_STATUS is read before the 0xFF write-back
+            let w = &bus_valid.transport_mut().written;
+            let rd = w.iter().position(|f| f == &vec![cmd::CSR_READ, crate::csr::CSR_IRQ_STATUS]).unwrap();
+            let wr = w.iter().position(|f| f == &vec![cmd::CSR_WRITE, crate::csr::CSR_IRQ_STATUS, 0xFF]).unwrap();
+            assert!(rd < wr);
 
             // Case 2: Chip ID mismatch (returns 0x00)
             let mut t_bad = MockSpiTransport::default();
@@ -369,6 +397,49 @@ mod tests {
                 bus_bad.init().await,
                 Err(SpiDriverError::ChipIdMismatch { expected: 0x53, actual: 0x00 })
             );
+        });
+    }
+
+    /// Status replies for successive STATUS_QUERY polls; records other frames.
+    struct DreqModelTransport {
+        pub replies: Vec<u8>,
+        pub frames: Vec<Vec<u8>>,
+    }
+
+    impl SpiTransport for DreqModelTransport {
+        type Error = core::convert::Infallible;
+        async fn transfer(&mut self, read: &mut [u8], write: &[u8]) -> Result<(), Self::Error> {
+            if write == [cmd::STATUS_QUERY] {
+                read[0] = if self.replies.is_empty() { 0x00 } else { self.replies.remove(0) };
+            } else {
+                self.frames.push(write.to_vec());
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn test_write_tx_fifo_waits_for_dreq() {
+        block_on(async {
+            // idle but DREQ low, busy with DREQ high, then idle with DREQ high
+            let t = DreqModelTransport { replies: vec![0x00, 0x00, 0x82, 0x02], frames: Vec::new() };
+            let mut bus = SpiHostBus::new(t);
+            bus.write_tx_fifo(0xDEAD_BEEF).await.unwrap();
+            assert!(bus.transport.replies.is_empty(), "sent before DREQ was seen with the shim idle");
+            let mut expected = vec![cmd::TX_FIFO_WRITE];
+            expected.extend_from_slice(&0xDEAD_BEEF_u32.to_le_bytes());
+            assert_eq!(bus.transport.frames, vec![expected]);
+        });
+    }
+
+    #[test]
+    fn test_write_tx_fifo_times_out_without_dreq() {
+        block_on(async {
+            // TX flow control never enabled: DREQ stays low, nothing is sent
+            let t = DreqModelTransport { replies: Vec::new(), frames: Vec::new() };
+            let mut bus = SpiHostBus::new(t);
+            assert_eq!(bus.write_tx_fifo(1).await, Err(SpiDriverError::Timeout));
+            assert!(bus.transport.frames.is_empty());
         });
     }
 }

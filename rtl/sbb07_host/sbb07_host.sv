@@ -13,7 +13,9 @@
 `default_nettype none
 
 import proto_pkg::*;
-module sbb07_host (
+module sbb07_host #(
+    parameter int TX_FIFO_DEPTH = 1   // 1 = proto_core holding register, 4 = SBB-06 FIFO
+) (
     input  wire        clk,
     input  wire        rst_n,
 
@@ -152,6 +154,8 @@ module sbb07_host (
   wire [63:0] sram_read_word;
 
   wire [5:0]  uo_data_out;
+  wire        host_csr_rd_take;
+  wire        tx_word_open;
   wire [3:0]  csr_dma_ctrl;
   wire [4:0]  csr_irq_mask;
   wire [4:0]  csr_irq_status;
@@ -179,7 +183,9 @@ module sbb07_host (
       .tx_fifo_push     (tx_fifo_push),
       .tx_fifo_wdata    (tx_fifo_wdata),
       .rx_fifo_pop      (rx_fifo_pop),
-      .rx_fifo_rdata    (rx_fifo_rdata)
+      .rx_fifo_rdata    (rx_fifo_rdata),
+      .host_csr_rd_take (host_csr_rd_take),
+      .tx_word_open     (tx_word_open)
   );
 
   // --------------------------------------------------------------------------
@@ -214,6 +220,7 @@ module sbb07_host (
       .host_csr_wdata       (host_csr_wdata),
       .host_csr_raddr       (host_csr_raddr),
       .host_csr_rdata       (host_csr_rdata),
+      .host_csr_rd_take     (host_csr_rd_take),
       .ucode_csr_strobe     (ucode_csr_strobe),
       .ucode_csr_addr       (ucode_csr_addr),
       .ucode_imm            (ucode_imm),
@@ -304,9 +311,15 @@ module sbb07_host (
   wire dma_dir       = csr_dma_ctrl[1]; // 0: TX (Host-to-ASIC), 1: RX (ASIC-to-Host)
   wire [1:0] dma_wm  = csr_dma_ctrl[3:2];
 
-  wire tx_ready = (dma_wm == 2'b11) ? tx_fifo_empty :
-                  (dma_wm == 2'b10) ? (tx_fifo_occ <= 3'd1) :
-                  (dma_wm == 2'b01) ? (tx_fifo_occ <= 3'd2) : ~tx_fifo_full;
+  // F2: count the word the framer is assembling against free space from its
+  // first nibble, and never advertise more space than the FIFO has.  DREQ is
+  // then safe for any host beat timing and synchronizer latency.
+  wire [2:0] tx_occ_eff = tx_fifo_occ + {2'b00, tx_word_open};
+  wire       tx_space   = ~tx_fifo_full && (tx_occ_eff < 3'(TX_FIFO_DEPTH));
+  wire tx_ready = tx_space &&
+                  ((dma_wm == 2'b11) ? (tx_occ_eff == 3'd0) :
+                   (dma_wm == 2'b10) ? (tx_occ_eff <= 3'd1) :
+                   (dma_wm == 2'b01) ? (tx_occ_eff <= 3'd2) : 1'b1);
 
   wire rx_ready = (dma_wm == 2'b11) ? rx_fifo_full :
                   (dma_wm == 2'b10) ? (rx_fifo_occ >= 3'd3) :
@@ -362,7 +375,7 @@ module sbb07_host (
   /* verilator lint_off SYNCASYNCNET */
   // HOST_DREQ assertion strictly obeys CSR_DMA_CTRL direction (default watermark=0):
   assert property (@(posedge clk) disable iff (!rst_n)
-      (dma_en && (dma_dir == 1'b0) && (dma_wm == 2'b00) && !ucode_dma_sticky) |-> (host_dreq == !tx_fifo_full));
+      (dma_en && (dma_dir == 1'b0) && (dma_wm == 2'b00) && !ucode_dma_sticky) |-> (host_dreq == tx_space));
 
   assert property (@(posedge clk) disable iff (!rst_n)
       (dma_en && (dma_dir == 1'b1) && (dma_wm == 2'b00) && !ucode_dma_sticky) |-> (host_dreq == !rx_fifo_empty));

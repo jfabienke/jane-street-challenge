@@ -20,6 +20,7 @@ module sbb07_csr_bank (
     input  wire [7:0]  host_csr_wdata,
     input  wire [6:0]  host_csr_raddr,
     output reg  [7:0]  host_csr_rdata,
+    input  wire        host_csr_rd_take,  // framer latches host_csr_rdata at this edge
 
     // Microcode CSR Write Interface (from SBB-03 sequencer)
     input  wire        ucode_csr_strobe,
@@ -137,6 +138,17 @@ module sbb07_csr_bank (
   wire frame_done_edge = (tx_frame_done & ~prev_tx_done) | (rx_frame_done & ~prev_rx_done);
   wire error_trap_edge = core_error & ~prev_error_trap;
   wire ucode_irq_edge  = ucode_irq_assert & ~prev_ucode_irq;
+  wire [4:0] irq_edges = {ucode_irq_edge, error_trap_edge, frame_done_edge, rx_ready_edge, tx_empty_edge};
+
+  // F1: events latched since the host last read CSR_IRQ_STATUS.  A W1C can
+  // only clear an event the host has seen; anything newer survives the write.
+  reg  [4:0] irq_since_read;
+  wire       irq_status_read = host_csr_rd_take && (host_csr_raddr == CSR_IRQ_STATUS);
+  always_ff @(posedge clk) begin
+    if (!rst_n)               irq_since_read <= 5'h00;
+    else if (irq_status_read) irq_since_read <= irq_edges;
+    else                      irq_since_read <= irq_since_read | irq_edges;
+  end
 
   // Synchronous reset
   always_ff @(posedge clk) begin
@@ -327,8 +339,8 @@ module sbb07_csr_bank (
           CSR_IRQ_MASK:         csr_irq_mask         <= host_csr_wdata[4:0];
           CSR_IRQ_STATUS: begin
             // W1C: writing 1 clears corresponding status bit, but new edge events arriving concurrently are preserved
-            csr_irq_status <= (csr_irq_status & ~host_csr_wdata[4:0]) |
-                              {ucode_irq_edge, error_trap_edge, frame_done_edge, rx_ready_edge, tx_empty_edge};
+            // F1: events since the last status read are not cleared either
+            csr_irq_status <= (csr_irq_status & ~host_csr_wdata[4:0]) | irq_since_read | irq_edges;
             // Bit 3 is single error/trap acknowledge
             if (host_csr_wdata[3]) begin
               trap_ack        <= 1'b1;

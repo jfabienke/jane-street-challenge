@@ -502,6 +502,13 @@ module tb_sbb07_bus;
     ucode_irq_assert = 1'b0;
     repeat (2) @(posedge clk);
 
+    // ISR reads the status first: W1C acknowledges only events the host has read
+    host_read_csr_paced(CSR_IRQ_STATUS, tb_rd_val, 4, 4);
+    if (tb_rd_val[4] !== 1'b1) begin
+      $display("FAIL tb_sbb07_bus: ucode IRQ not latched before W1C! Status=0x%02h", tb_rd_val);
+      $finish;
+    end
+
     // Host starts write to CSR_IRQ_STATUS with data=0x10 (to clear bit 4)
     // Concurrently trigger tx_frame_done on the write cycle
     fork
@@ -526,6 +533,38 @@ module tb_sbb07_bus;
       $finish;
     end
     $display("  -> Coincident W1C event preservation verified OK");
+
+    // ========================================================================
+    // Test 3C: Event between the ISR's status read and its W1C write-back
+    // (formal/tla SBB07Irq NoSilentLoss; lost on RTL generation G2)
+    // ========================================================================
+    $display("[Test 3C] Verifying event between status read and W1C is not lost...");
+    host_read_csr_paced(CSR_IRQ_STATUS, tb_rd_val, 4, 4);
+    host_write_csr_paced(CSR_IRQ_STATUS, tb_rd_val, 4, 4);   // acknowledge everything seen
+    @(posedge clk); #1; ucode_irq_assert = 1'b1; @(posedge clk); #1; ucode_irq_assert = 1'b0;
+    repeat (2) @(posedge clk);
+    host_read_csr_paced(CSR_IRQ_STATUS, tb_rd_val, 4, 4);    // ISR sees event 1
+    if (tb_rd_val[4] !== 1'b1) begin
+      $display("FAIL tb_sbb07_bus: ucode IRQ event 1 not latched! Status=0x%02h", tb_rd_val);
+      $finish;
+    end
+    @(posedge clk); #1; ucode_irq_assert = 1'b1; @(posedge clk); #1; ucode_irq_assert = 1'b0;  // event 2
+    repeat (2) @(posedge clk);
+    host_write_csr_paced(CSR_IRQ_STATUS, 8'h10, 4, 4);       // W1C event 1
+    repeat (2) @(posedge clk);
+    host_read_csr_paced(CSR_IRQ_STATUS, tb_rd_val, 4, 4);
+    if (tb_rd_val[4] !== 1'b1) begin
+      $display("FAIL tb_sbb07_bus: event raised after the status read was cleared unseen! Status=0x%02h", tb_rd_val);
+      $finish;
+    end
+    host_write_csr_paced(CSR_IRQ_STATUS, 8'h10, 4, 4);       // now seen: W1C clears it
+    repeat (2) @(posedge clk);
+    host_read_csr_paced(CSR_IRQ_STATUS, tb_rd_val, 4, 4);
+    if (tb_rd_val[4] !== 1'b0) begin
+      $display("FAIL tb_sbb07_bus: W1C of a seen event did not clear it! Status=0x%02h", tb_rd_val);
+      $finish;
+    end
+    $display("  -> Event between status read and W1C preserved, then cleared once seen OK");
 
     // ========================================================================
     // Test 4: True W1P for CSR_TIMESTAMP_CFG[4]

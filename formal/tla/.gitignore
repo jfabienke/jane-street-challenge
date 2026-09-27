@@ -1,0 +1,8 @@
+# TLC: download per README, not committed
+tla2tools.jar
+runs/
+states/
+*_TTrace_*.tla
+*_TTrace_*.bin
+# RTL replay build output
+rtl_replay/replay.vvp
