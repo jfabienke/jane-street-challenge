@@ -23,6 +23,8 @@ PROJECT_SOURCES = \
 	$(SRC_DIR)/sbb05_glitch_gen.sv \
 	$(SRC_DIR)/sbb05_timestamp.sv \
 	$(SRC_DIR)/sbb05_time.sv \
+	$(SRC_DIR)/sbb06_fifo.sv \
+	$(SRC_DIR)/sbb06_fifos.sv \
 	$(SRC_DIR)/sbb07_csr_bank.sv \
 	$(SRC_DIR)/sbb07_framer.sv \
 	$(SRC_DIR)/sbb07_sram_boot.sv \

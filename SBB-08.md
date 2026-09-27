@@ -35,7 +35,7 @@
 | **[53]** | `SHIFT_DIR` | 1 bit | Shift direction for *manual* barrel shifts (`SHIFT_EN`/`SHIFT_AMT`): `0` = Shift Right (LSB first), `1` = Shift Left (MSB first). Autonomous (timer/pin-clocked) shifting uses `CSR_TX_SHIFTER_CTRL[2]` instead. |
 | **[52]** | `SHIFT_EN` | 1 bit | Manual single-bit shift step (active when clock select = Microcode). |
 | **[51:47]** | `SHIFT_AMT` | 5 bits | Logarithmic barrel shift amount per cycle (0 to 31 bits; a programmed value of `0` denotes a single-bit shift step). |
-| **[46]** | `SHIFT_LOAD` | 1 bit | Parallel loads 32-bit word from TX FIFO into TX serializer. |
+| **[46]** | `SHIFT_LOAD` | 1 bit | Parallel loads 32-bit word from TX FIFO into TX serializer. Does not pop the FIFO: assert `TX_FIFO_POP` in the same word to consume the word (a load from the CRC source must not pop). |
 | **[45]** | `CRC_EN` | 1 bit | Advances programmable Galois CRC LFSR by one serial bit position. |
 | **[44]** | `CRC_RESET` | 1 bit | Resets CRC accumulator register to initial seed value in `CSR_CRC_SEED_B0..B3`. |
 | **[43]** | `LINE_MOD_EN` | 1 bit | Enables line modulation (NRZ, NRZI, or Manchester per CSR config). |
@@ -53,8 +53,8 @@
 | **[13]** | `PACE_WAIT` | 1 bit | Sequence Gating: the word is held and masked to NOP until the selected timer reaches zero, then executes exactly once (all its other fields fire in the release cycle) and the sequencer advances. |
 | **[12]** | `TX_FIFO_POP` | 1 bit | Pops head 32-bit payload word from TX FIFO. When asserted together with `SHIFT_LOAD`, `SHIFT_LOAD` captures the head word as of the start of the cycle and the pop advances the read pointer afterwards. |
 | **[11]** | `RX_FIFO_PUSH`| 1 bit | Manual push of the RX deserializer holding word into the RX FIFO; also clears the sticky `RX_FRAME_DONE` flag. Data payload in `rx_holding_reg` is right-aligned (e.g. bits `[7:0]` for 8-bit UART bytes), matching the right-aligned TX FIFO payload convention. Not needed when `CSR_RX_SHIFTER_CTRL[4]` (hardware auto-push) is set. |
-| **[10]** | `RX_SRC_SEL` | 1 bit | RX input source: `0` = RX Deserializer, `1` = Direct Synchronized Pin Capture. |
-| **[9]** | `DMA_REQ_TRIG`| 1 bit | Asserts manual DMA transfer request pulse to host MCU (latches sticky DREQ). **Constraint:** Never assert while `CSR_DMA_CTRL` selects TX flow control (`DMA_EN = 1`, `DMA_DIR = 0`); see SBB-07 §2.5. |
+| **[10]** | `RX_SRC_SEL` | 1 bit | Data pushed by `RX_FIFO_PUSH`: `0` = RX deserializer holding word, `1` = direct synchronized pin capture (`uio_in[7:0]` into bits `[7:0]`, upper bits zero). A deserializer auto-push in the same cycle takes precedence. |
+| **[9]** | `DMA_REQ_TRIG`| 1 bit | Requests a host DMA transfer (latches sticky DREQ until the next host stream transfer). Hardware forces `HOST_DREQ` only while the transfer is possible (TX space / RX data), so it is safe in either direction; see SBB-07 §2.5. |
 | **[8]** | `IRQ_ASSERT` | 1 bit | Asserts active-high interrupt pulse on `uo_out[7]` (`IRQ_LINE`). |
 | **[7]** | `CSR_STROBE` | 1 bit | Strobes memory-mapped CSR write using `IMM` and `CSR_ADDR`. |
 | **[6:0]** | `CSR_ADDR` | 7 bits | Direct 7-bit address targeting any of the 128 internal CSR byte registers (`0x00`–`0x7F`). |
@@ -114,7 +114,7 @@ In this architecture, the TX serializer is clocked **autonomously by Timer 0** (
 ; --- STEP 4: Check if an incoming RX frame completed concurrently ---
 ; RX_FRAME_DONE is a STICKY flag (set by hardware, cleared by RX_FIFO_PUSH), so a frame that
 ; completed anywhere during the ~4,340-cycle TX wait is still visible here. A second frame
-; arriving before the push sets RX_OVERRUN (CSR_DMA_STATUS[4]) rather than overwriting.
+; arriving before the push sets RX_OVERRUN (CSR_DMA_STATUS[6]) rather than overwriting.
 0x06: COND_CODE=RX_FRAME_DONE, NEXT_ADDR_SEL=BRANCH_REL, BRANCH_TARGET=+4 ; 0x06+4 = 0x0A if RX word pending
 0x07: NOP ; Delay slot
 

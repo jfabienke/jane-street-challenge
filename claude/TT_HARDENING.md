@@ -111,3 +111,24 @@ Same flow and PDK versions, with the `c403138` serializer manual shift fix and t
 | TT precheck | all 9 checks pass |
 | GL test | 2/2 pass (with `ihp-sg13cmos5l` cell model paths) |
 
+---
+
+## 6. Fourth Harden Run (2026-09-27, SBB-06 FIFOs + formal/tla F4-F6)
+
+Same flow and PDK versions, with the SBB-06 split FIFOs (4 x 32-bit TX and RX, replacing the 1-word TX holding register), the RX read-path fixes from `formal/tla` (F4 nibble-0 refresh, F5 RX `HOST_DREQ` reservation) and the gated microcode `DMA_REQ_TRIG` request (F6).
+
+| Check | Result |
+|---|---|
+| Setup, typ | +5.15 ns (was +5.11 ns) |
+| Setup, slow | +4.25 ns, 0 violations (was +4.00 ns) |
+| Setup, fast | +5.69 ns |
+| Hold | +0.27 typ, +0.10 fast, +0.59 slow, 0 violations |
+| Standard cells | 12,806 (was 11,007), 1,189 flops (was 939), 21.9% utilisation (30.0% with the macro) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
+| Max cap | 2 pins at typ and slow, 3 at fast (was 0): SRAM `A_DOUT[33]` 89 fF and `A_DOUT[3]` 75 fF against 64 fF; `A_DOUT[1]` 64.4 fF at fast (warning only) |
+| Max slew, slow corner | 16 pins on 4 nets (was 31 on 5), worst 3.04 ns against 2.51 ns (warning only) |
+| TT precheck | passes (same checks as the third run) |
+| GL test | 2/2 pass |
+
+The FIFOs add 250 flops net (256 storage bits without reset, pointers and counters, less the 33-flop holding register). Utilisation stays low enough for SBB-04 and SBB-02. The max-cap warnings are SRAM data outputs driving long routes, as in the first run; they are not precheck items and the affected paths keep more than 4 ns of setup slack.
+

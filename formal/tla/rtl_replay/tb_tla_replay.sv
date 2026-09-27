@@ -8,10 +8,15 @@
 //   B   SBB07TxStream NoOverflow: DREQ-paced stream into a halted core,
 //       host latency D = 1..3, eight beat shapes
 //   C   SBB07TxStream InOrder/AllDelivered: 6 words, core draining every
-//       7 / 45 / 120 clk (tx_taken forced, standing in for SHIFT_LOAD)
-// Default expectations are the current RTL with fixes F1/F2 (model G3,
-// Reserve = TRUE); compile with -DPRE_F1_F2 for RTL up to c403138 (model G2,
-// Reserve = FALSE), which loses the events.
+//       7 / 45 / 120 clk (the TX pop forced, standing in for the serializer)
+//   D   SBB07RxStream InOrderRx (Refresh): RX frames arrive while one
+//       CMD_RX_FIFO read is open and the FIFO keeps running empty
+//   E   SBB07RxStream NoUnderflow (Reserve): DREQ-paced RX read of more
+//       words than were received must stop exactly at the last one
+// Default expectations are the current RTL (F1/F2, SBB-06 depth-4 FIFOs,
+// model G3 / Reserve / Refresh); compile with -DPRE_F1_F2 for RTL up to
+// c403138 (model G2, Reserve = FALSE, 1-word TX holding register, no RX
+// FIFO: tests D and E are skipped).
 // Run: formal/tla/rtl_replay/run_replay.sh [pre <src dir>]
 // ============================================================================
 `timescale 1ns/1ps
@@ -79,25 +84,39 @@ module tb_tla_replay;
     repeat (10) tick; rst_n = 1; repeat (10) tick;
   end endtask
 
-  // ---- B/C: overflow monitor (push while the 1-word holding register is full)
+  // ---- TX FIFO hierarchy: 1-word holding register up to c403138, SBB-06 after
+`ifdef PRE_F1_F2
+  localparam integer TXDEPTH = 1;
+  `define TX_POP   dut.u_core.tx_taken
+  `define TX_VALID dut.u_core.tx_holding_valid
+  `define TX_HEAD  dut.u_core.tx_holding_reg
+  wire tx_dropped = dut.u_core.tx_fifo_push && dut.u_core.tx_holding_valid && !dut.u_core.tx_taken;
+`else
+  localparam integer TXDEPTH = 4;
+  `define TX_POP   dut.u_core.u_sbb06.ucode_tx_pop
+  `define TX_VALID !dut.u_core.u_sbb06.tx_empty
+  `define TX_HEAD  dut.u_core.u_sbb06.tx_head
+  wire tx_dropped = dut.u_core.u_sbb06.u_tx_fifo.overflow;   // registered: a word was dropped
+`endif
+
+  // ---- B/C: overflow monitor
   integer overflows = 0;
   always @(posedge clk)
-    if (rst_n && dut.u_core.tx_fifo_push && dut.u_core.tx_holding_valid && !dut.u_core.tx_taken)
-      overflows = overflows + 1;
+    if (rst_n && tx_dropped) overflows = overflows + 1;
 
-  // ---- C: drain the holding register every P cycles (stands in for the
-  // serializer's SHIFT_LOAD), record every word taken, in order
+  // ---- C: pop the TX FIFO every P cycles (stands in for the serializer's
+  // SHIFT_LOAD | TX_FIFO_POP), record every word taken, in order
   integer P = 0, dcnt = 0, ndeliv = 0;
   reg [31:0] deliv [0:15];
   // Icarus evaluates a force RHS once, so the force is re-issued every cycle.
-  initial force dut.u_core.tx_taken = 1'b0;
+  initial force `TX_POP = 1'b0;
   always @(posedge clk) begin
-    if (rst_n && P != 0 && dut.u_core.tx_taken && dut.u_core.tx_holding_valid) begin
-      deliv[ndeliv] = dut.u_core.tx_holding_reg; ndeliv = ndeliv + 1;
+    if (rst_n && P != 0 && `TX_POP && `TX_VALID) begin
+      deliv[ndeliv] = `TX_HEAD; ndeliv = ndeliv + 1;
     end
     #1;
     dcnt = (P == 0) ? 0 : (dcnt + 1) % P;
-    force dut.u_core.tx_taken = (P != 0) && (dcnt == 0);
+    force `TX_POP = (P != 0) && (dcnt == 0);
   end
 
   task tx_stream(input integer words, output integer sent); integer w, n, waitc; begin
@@ -122,7 +141,49 @@ module tb_tla_replay;
       if (deliv[i] != {8{i[3:0] + 4'd1}}) in_order = 0;
   end endfunction
 
-  // Expected verdicts: current RTL = model G3 / Reserve = TRUE; with
+  // ---- D/E: RX frames injected at the deserializer's FIFO port, host reads
+`ifndef PRE_F1_F2
+  initial begin
+    force dut.u_core.u_sbb06.rx_auto_push = 1'b0;
+    force dut.u_core.u_sbb06.rx_holding_data = 32'h0;
+  end
+  task rx_frame(input [31:0] w); begin
+    force dut.u_core.u_sbb06.rx_holding_data = w;
+    force dut.u_core.u_sbb06.rx_auto_push = 1'b1; tick;
+    force dut.u_core.u_sbb06.rx_auto_push = 1'b0;
+  end endtask
+`endif
+
+  reg [31:0] rxw [0:7];
+  integer rx_tagerr = 0;
+  task rx_read(input integer max_words, output integer got); integer w, n, waitc; reg [5:0] nib; begin
+    got = 0;
+    beat(1, 6'b0_00011);                       // CMD_RX_FIFO header
+    for (w = 0; w < max_words; w = w + 1) begin
+      waitc = 0;
+      while (!host_sees_dreq && waitc < 400) begin tick; waitc = waitc + 1; end
+      if (!host_sees_dreq) begin
+        w = max_words;
+      end else begin
+        for (n = 0; n < 8; n = n + 1) begin
+          read_beat(6'b00_0000, nib);
+          if (nib[5:4] != {1'b0, n[0]}) rx_tagerr = rx_tagerr + 1;
+          rxw[w][n*4 +: 4] = nib[3:0];
+        end
+        got = got + 1;
+      end
+    end
+    repeat (20) tick;
+  end endtask
+
+  // Word patterns differ in every nibble between words and between test
+  // iterations, so a stale FIFO entry can never pass for the expected word.
+  integer iter = 0;
+  function automatic [31:0] rx_pat(input integer i);
+    rx_pat = 32'h9E3C_5A17 ^ (32'h1111_1111 * (i + 1)) ^ (32'h2468_ACE1 * (iter + 1));
+  endfunction
+
+  // Expected verdicts: current RTL = model G3 / Reserve / Refresh; with
   // -DPRE_F1_F2, RTL up to c403138 = model G2 / Reserve = FALSE.
 `ifndef PRE_F1_F2
   function automatic integer tlc_overflow(input integer th, tl, d); tlc_overflow = 0; endfunction
@@ -138,7 +199,7 @@ module tb_tla_replay;
     TH[4]=5; TL[4]=4;  TH[5]=3; TL[5]=6;  TH[6]=5; TL[6]=5;  TH[7]=6; TL[7]=6;
   end
 
-  reg [7:0] v, v2, v3; integer sent, k, p, lost, fails = 0, checks = 0;
+  reg [7:0] v, v2, v3; integer sent, got, k, p, i, ok, lost, fails = 0, checks = 0;
   initial begin
     // ------------------------------------------------------------------ A
     $display("A: IRQ event between the host's read and its W1C");
@@ -165,7 +226,7 @@ module tb_tla_replay;
     checks = checks + 1; if (v3[4] || uo_out[7]) fails = fails + 1;
 
     // ------------------------------------------------------------------ B
-    $display("B: DREQ-paced TX stream, holding register never drains (depth 1, wm 00)");
+    $display("B: DREQ-paced TX stream of %0d words, TX FIFO never drains (depth %0d, wm 00)", TXDEPTH + 1, TXDEPTH);
 `ifndef PRE_F1_F2
     $display("   TLC (SBB07TxStream, Reserve = TRUE) predicts no overflow for any Th, Tl, HostSync");
 `else
@@ -177,12 +238,13 @@ module tb_tla_replay;
         Th = TH[k]; Tl = TL[k];
         do_reset;
         csr_write(8'h02, 8'h01);                // DMA_CTRL: enable, dir TX, wm 00
-        overflows = 0; tx_stream(2, sent);
+        overflows = 0; tx_stream(TXDEPTH + 1, sent);
+        ok = ((overflows != 0) == tlc_overflow(Th, Tl, D)) && (tlc_overflow(Th, Tl, D) || sent == TXDEPTH);
         $display("    D=%0d beat %0d+%0d: words pushed %0d, overflows %0d; TLC: %s -> %s",
                  D, Th, Tl, sent, overflows, tlc_overflow(Th, Tl, D) ? "overflow" : "safe    ",
-                 ((overflows != 0) == tlc_overflow(Th, Tl, D)) ? "match" : "MISMATCH");
+                 ok ? "match" : "MISMATCH");
         checks = checks + 1;
-        if ((overflows != 0) != tlc_overflow(Th, Tl, D)) fails = fails + 1;
+        if (!ok) fails = fails + 1;
       end
 
     // ------------------------------------------------------------------ C
@@ -209,6 +271,49 @@ module tb_tla_replay;
           if (!((in_order(6) || tlc_overflow(Th, Tl, D)) && (overflows == 0 || tlc_overflow(Th, Tl, D))))
             fails = fails + 1;
         end
+
+`ifndef PRE_F1_F2
+    // ------------------------------------------------------------------ D
+    $display("D: RX frames arrive while one CMD_RX_FIFO read is open (FIFO runs empty between words)");
+    $display("   TLC (SBB07RxStream, Reserve, Refresh) predicts every word intact and in order");
+    for (D = 1; D <= 3; D = D + 1)
+      for (k = 1; k < 8; k = k + 2) begin
+        Th = TH[k]; Tl = TL[k];
+        do_reset; iter = iter + 1;
+        csr_write(8'h02, 8'h03);                // DMA_CTRL: enable, dir RX, wm 00
+        rx_tagerr = 0;
+        fork
+          rx_read(3, got);
+          begin
+            repeat (30) tick;  rx_frame(rx_pat(0));
+            repeat (95) tick;  rx_frame(rx_pat(1));
+            repeat (160) tick; rx_frame(rx_pat(2));
+          end
+        join
+        ok = (got == 3) && (rx_tagerr == 0);
+        for (i = 0; i < 3; i = i + 1) if (rxw[i] !== rx_pat(i)) ok = 0;
+        $display("    D=%0d beat %0d+%0d: read %0d words %08h %08h %08h, tag errors %0d; TLC: intact -> %s",
+                 D, Th, Tl, got, rxw[0], rxw[1], rxw[2], rx_tagerr, ok ? "match" : "MISMATCH");
+        checks = checks + 1; if (!ok) fails = fails + 1;
+      end
+
+    // ------------------------------------------------------------------ E
+    $display("E: 2 RX frames queued, DREQ-paced host asks for 4 words");
+    $display("   TLC (SBB07RxStream NoUnderflow, Reserve) predicts it reads exactly 2");
+    for (D = 1; D <= 3; D = D + 1)
+      for (k = 1; k < 8; k = k + 2) begin
+        Th = TH[k]; Tl = TL[k];
+        do_reset; iter = iter + 1;
+        csr_write(8'h02, 8'h03);
+        rx_frame(rx_pat(4)); repeat (3) tick; rx_frame(rx_pat(5)); repeat (10) tick;
+        rx_tagerr = 0;
+        rx_read(4, got);
+        ok = (got == 2) && (rx_tagerr == 0) && (rxw[0] === rx_pat(4)) && (rxw[1] === rx_pat(5));
+        $display("    D=%0d beat %0d+%0d: read %0d words (%08h %08h); TLC: exactly 2 -> %s",
+                 D, Th, Tl, got, rxw[0], rxw[1], ok ? "match" : "MISMATCH");
+        checks = checks + 1; if (!ok) fails = fails + 1;
+      end
+`endif
 
     if (fails == 0) $display("RESULT: %0d/%0d checks match the TLC predictions", checks, checks);
     else            $display("RESULT: %0d of %0d checks MISMATCH", fails, checks);

@@ -2,9 +2,9 @@
 // File: rtl/proto_core.sv
 // Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
 // Description: Unified Core Integration & Interconnect Module.
-//              Single-sources all wiring between SBB-01, SBB-03, SBB-05, and
-//              SBB-07, including microcode field slicing, core reset gating,
-//              SRAM boot/core arbitration, and 1-word TX holding register.
+//              Single-sources all wiring between SBB-01, SBB-03, SBB-05,
+//              SBB-06 and SBB-07, including microcode field slicing, core
+//              reset gating, SRAM boot/core arbitration and the SBB-06 FIFOs.
 //              Instantiated identically by ASIC top level and FPGA target.
 // ============================================================================
 
@@ -60,37 +60,24 @@ module proto_core (
   assign mem_wdata = sram_boot_wdata;
 
   // --------------------------------------------------------------------------
-  // 2. 1-Word TX Holding Register (Bridge before full SBB-06 instantiation)
+  // 2. SBB-06 Split TX/RX Staging FIFOs (4 x 32 bit each, instantiated below)
   // --------------------------------------------------------------------------
   wire [63:0] active_ucode;
 
-  reg  [31:0] tx_holding_reg;
-  reg         tx_holding_valid;
-  wire        tx_fifo_push;
+  wire        tx_fifo_push;      // SBB-07 framer: CMD_TX_FIFO word complete
   wire [31:0] tx_fifo_wdata;
+  wire [31:0] tx_fifo_head;
+  wire        tx_fifo_empty;
+  wire        tx_fifo_full;
+  wire [2:0]  tx_fifo_occ;
+  wire        tx_underrun;
 
-  // Clear holding valid when serializer loads the word (SHIFT_LOAD)
-  // or when microcode explicitly pops the TX FIFO (TX_FIFO_POP)
-  wire tx_taken = active_ucode[SHIFT_LOAD_BIT] || active_ucode[TX_FIFO_POP_BIT];
-
-  always_ff @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      tx_holding_reg   <= 32'h0;
-      tx_holding_valid <= 1'b0;
-    end else begin
-      if (tx_fifo_push) begin
-        tx_holding_reg   <= tx_fifo_wdata;
-        tx_holding_valid <= 1'b1;
-      end else if (tx_taken) begin
-        tx_holding_valid <= 1'b0;
-      end
-    end
-  end
-
-  wire [31:0] tx_fifo_head  = tx_holding_reg;
-  wire        tx_fifo_empty = ~tx_holding_valid;
-  wire        tx_fifo_full  = tx_holding_valid;
-  wire [2:0]  tx_fifo_occ   = tx_holding_valid ? 3'd1 : 3'd0;
+  wire        rx_fifo_pop;       // SBB-07 framer: CMD_RX_FIFO word read
+  wire [31:0] rx_fifo_head;
+  wire        rx_fifo_empty;
+  wire        rx_fifo_full;
+  wire [2:0]  rx_fifo_occ;
+  wire        rx_fifo_overflow;
 
   // --------------------------------------------------------------------------
   // 3. Inter-Module Routing Signals
@@ -125,6 +112,7 @@ module proto_core (
   wire        timer1_abort_halt;
   wire [31:0] rx_holding_data;
   wire        rx_fifo_push_req;
+  wire        rx_auto_push;
   wire        rx_frame_done;
   wire        crc_valid;
   wire [31:0] crc_out;
@@ -167,7 +155,10 @@ module proto_core (
   // --------------------------------------------------------------------------
   // SBB-07: Host Interface, DPU Bridge & CSR Bank
   // --------------------------------------------------------------------------
-  sbb07_host u_sbb07 (
+  sbb07_host #(
+      .TX_FIFO_DEPTH        (4),
+      .RX_FIFO_DEPTH        (4)
+  ) u_sbb07 (
       .clk                  (clk),
       .rst_n                (rst_n),
       .ui_in                (ui_in),
@@ -179,17 +170,17 @@ module proto_core (
       .tx_fifo_push         (tx_fifo_push),
       .tx_fifo_wdata        (tx_fifo_wdata),
 
-      .rx_fifo_full         (1'b0),
-      .rx_fifo_empty        (1'b1),
-      .rx_fifo_occ          (3'd0),
-      .rx_fifo_pop          (),
-      .rx_fifo_rdata        (32'h00000000),
+      .rx_fifo_full         (rx_fifo_full),
+      .rx_fifo_empty        (rx_fifo_empty),
+      .rx_fifo_occ          (rx_fifo_occ),
+      .rx_fifo_pop          (rx_fifo_pop),
+      .rx_fifo_rdata        (rx_fifo_head),
 
       .tx_frame_done        (tx_frame_done),
       .rx_frame_done        (rx_frame_done),
       .stuff_err            (1'b0),
-      .rx_overrun           (rx_overrun),
-      .tx_underrun          (1'b0),
+      .rx_overrun           (rx_overrun | rx_fifo_overflow),
+      .tx_underrun          (tx_underrun),
       .rx_framing_err       (rx_framing_err),
 
       .core_trapped         (trapped),
@@ -293,8 +284,8 @@ module proto_core (
       .crc_valid         (crc_valid),
       .tx_fifo_empty     (tx_fifo_empty),
       .tx_fifo_full      (tx_fifo_full),
-      .rx_fifo_empty     (1'b1),
-      .rx_fifo_full      (1'b0),
+      .rx_fifo_empty     (rx_fifo_empty),
+      .rx_fifo_full      (rx_fifo_full),
       .stuff_err         (1'b0),
       .arb_lost          (1'b0),
       .glitch_trig       (glitch_trig),
@@ -385,6 +376,7 @@ module proto_core (
       .tx_fifo_head        (tx_fifo_head),
       .rx_holding_data     (rx_holding_data),
       .rx_fifo_push_req    (rx_fifo_push_req),
+      .rx_auto_push        (rx_auto_push),
       .csr_crc_poly_b0     (csr_crc_poly_b0),
       .csr_crc_poly_b1     (csr_crc_poly_b1),
       .csr_crc_poly_b2     (csr_crc_poly_b2),
@@ -418,6 +410,34 @@ module proto_core (
       .hft_symbol_match    (hft_symbol_match),
       .rx_overrun          (rx_overrun),
       .rx_framing_err      (rx_framing_err)
+  );
+
+  // --------------------------------------------------------------------------
+  // SBB-06: Split TX/RX Staging FIFOs
+  // --------------------------------------------------------------------------
+  sbb06_fifos #(.DEPTH(4)) u_sbb06 (
+      .clk              (clk),
+      .rst_n            (rst_n),
+      .tx_push          (tx_fifo_push),
+      .tx_wdata         (tx_fifo_wdata),
+      .ucode_tx_pop     (active_ucode[TX_FIFO_POP_BIT]),
+      .tx_head          (tx_fifo_head),
+      .tx_empty         (tx_fifo_empty),
+      .tx_full          (tx_fifo_full),
+      .tx_occ           (tx_fifo_occ),
+      .rx_auto_push     (rx_auto_push),
+      .ucode_rx_push    (active_ucode[RX_FIFO_PUSH_BIT]),
+      .ucode_rx_src_sel (active_ucode[RX_SRC_SEL_BIT]),
+      .rx_holding_data  (rx_holding_data),
+      .sync_pins        (sync_uio_in),
+      .host_rx_pop      (rx_fifo_pop),
+      .rx_head          (rx_fifo_head),
+      .rx_empty         (rx_fifo_empty),
+      .rx_full          (rx_fifo_full),
+      .rx_occ           (rx_fifo_occ),
+      .csr_error_clear  (csr_error_clear),
+      .tx_underrun      (tx_underrun),
+      .rx_overflow      (rx_fifo_overflow)
   );
 
   // Default wiring: Channel 0 drives TX serial out

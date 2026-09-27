@@ -1,0 +1,88 @@
+// ============================================================================
+// File: rtl/sbb06_fifo/sbb06_fifo.sv
+// Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13CMOS5L)
+// SBB Block: SBB-06 (Split TX/RX Staging FIFO Subsystem)
+// Description: Synchronous register FIFO, first-word-fall-through.
+//   - rdata is the head entry, valid whenever !empty (combinational read of
+//     the storage at rd_ptr), so a consumer samples it in the same cycle it
+//     asserts pop ("load-then-pop", SBB-01 section 2 / SBB-08 TX_FIFO_POP).
+//   - push and pop in the same cycle: a pop is honoured only when !empty; a
+//     push is honoured when !full or when an honoured pop frees the slot.
+//   - A push that is not honoured is dropped (the stored words are never
+//     overwritten) and reported by a one-cycle overflow pulse; a pop on an
+//     empty FIFO is ignored and reported by a one-cycle underflow pulse.
+//   - Occupancy is exact: occ = number of stored words (0..DEPTH).
+// ============================================================================
+
+`default_nettype none
+
+module sbb06_fifo #(
+    parameter int DEPTH = 4,              // power of two, >= 2
+    parameter int WIDTH = 32
+) (
+    input  wire              clk,
+    input  wire              rst_n,       // synchronous, active low
+
+    input  wire              push,
+    input  wire [WIDTH-1:0]  wdata,
+    input  wire              pop,
+    output wire [WIDTH-1:0]  rdata,       // head word, valid when !empty
+
+    output wire              empty,
+    output wire              full,
+    output wire [2:0]        occ,         // stored words, 0..DEPTH
+    output reg               overflow,    // pulse: push dropped (full, no pop)
+    output reg               underflow    // pulse: pop ignored (empty)
+);
+
+  localparam int AW = $clog2(DEPTH);
+
+  reg [WIDTH-1:0] mem [0:DEPTH-1];
+  reg [AW-1:0]    rd_ptr;
+  reg [AW-1:0]    wr_ptr;
+  reg [AW:0]      count;
+
+  assign empty = (count == '0);
+  assign full  = (count == (AW+1)'(DEPTH));
+  assign occ   = 3'(count);
+  assign rdata = mem[rd_ptr];
+
+  wire do_pop  = pop  && !empty;
+  wire do_push = push && (!full || do_pop);
+
+  always_ff @(posedge clk) begin
+    if (!rst_n) begin
+      rd_ptr    <= '0;
+      wr_ptr    <= '0;
+      count     <= '0;
+      overflow  <= 1'b0;
+      underflow <= 1'b0;
+    end else begin
+      overflow  <= push && !do_push;
+      underflow <= pop  && empty;
+      if (do_push) wr_ptr <= wr_ptr + 1'b1;
+      if (do_pop)  rd_ptr <= rd_ptr + 1'b1;
+      case ({do_push, do_pop})
+        2'b10:   count <= count + 1'b1;
+        2'b01:   count <= count - 1'b1;
+        default: ;
+      endcase
+    end
+  end
+
+  // Storage has no reset (saves area); an entry is only read after it is written.
+  always_ff @(posedge clk) begin
+    if (do_push) mem[wr_ptr] <= wdata;
+  end
+
+`ifdef FORMAL_SBB06
+  // Occupancy bounds and pointer consistency (SBB-06 section 4, depth 4 per ARS REQ-INT-DMA-03)
+  always @(posedge clk) if (rst_n) begin
+    assert (count <= (AW+1)'(DEPTH));
+    assert (AW'(wr_ptr - rd_ptr) == AW'(count));
+  end
+`endif
+
+endmodule
+
+`default_nettype wire

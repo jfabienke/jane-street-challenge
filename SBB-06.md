@@ -1,9 +1,9 @@
 # SBB-06: Split TX/RX Staging FIFO Subsystem
 
-> **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
-> **Assigned Tile Footprint:** 1–2 Tiles (~900 equivalent standard cells)  
+> **Document Status:** Implemented (Release 2.5): `rtl/sbb06_fifo/sbb06_fifo.sv`, `rtl/sbb06_fifo/sbb06_fifos.sv`, instantiated in `rtl/proto_core.sv`  
+> **Assigned Tile Footprint:** 1–2 Tiles (see §3 for measured size)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
-> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
+> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md) (REQ-FR-FIFO-01..03, REQ-INT-DMA-03), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [formal/tla/README.md](formal/tla/README.md)  
 
 ---
 
@@ -13,15 +13,26 @@
 
 *(Note: In accordance with [docs/reviews/REVIEW-1.md](docs/reviews/REVIEW-1.md) §3.2, microcode instruction fetch address generation has been relocated to [SBB-03](SBB-03.md) where it structurally belongs).*
 
-### 1.1 2-Entry 32-Bit Register-Based TX FIFO (~450 standard cells)
-- **Transmit Payload Decoupling:** Buffers outgoing payload words streamed from the host companion MCU over DMA.
-- **Single-Cycle Parallel Unload:** The head 32-bit word is loaded directly into the SBB-01 barrel shifter upon assertion of `SHIFT_LOAD`.
-- **Status Flags:** Emits continuous status flags: `TX_FIFO_EMPTY`, `TX_FIFO_FULL`, and programmable watermark strobes to drive host DMA requests via [SBB-07](SBB-07.md).
+Both channels are instances of one synchronous register FIFO (`sbb06_fifo`, `DEPTH = 4`, `WIDTH = 32`, ARS REQ-INT-DMA-03 Option A), wrapped by `sbb06_fifos`.
 
-### 1.2 2-Entry 32-Bit Register-Based RX FIFO (~450 standard cells)
-- **Receive Ingress Decoupling:** Buffers completed incoming frames from SBB-01 before DMA transfer into MCU memory.
-- **Source Selection (`RX_SRC_SEL`):** Accepts parallel data from either the SBB-01 serial shift register (`0`) or direct multi-pin synchronized inputs (`1`) for logic analysis and glitch capture.
-- **Status Flags:** Emits continuous status flags: `RX_FIFO_EMPTY`, `RX_FIFO_FULL`, and watermark triggers.
+### 1.1 4-Entry 32-Bit Register-Based TX FIFO
+- **Transmit Payload Decoupling:** Buffers outgoing payload words streamed from the host companion MCU (`CMD_TX_FIFO`, pushed by the SBB-07 framer after the 8th nibble).
+- **Head Read / Explicit Pop:** The head word is always presented to the SBB-01 serializer (`tx_fifo_head`, first-word-fall-through). `SHIFT_LOAD` loads it; `TX_FIFO_POP` advances the read pointer. `SHIFT_LOAD` alone never pops, so a load from the CRC source (`CSR_TX_SHIFTER_CTRL[4]`) leaves the FIFO untouched, and a word is consumed with `SHIFT_LOAD | TX_FIFO_POP` in one microcode word (load-then-pop, SBB-01 §2).
+- **Status Flags:** `TX_FIFO_EMPTY`, `TX_FIFO_FULL` (sequencer conditions and `IRQ_STATUS[0]` source), 3-bit occupancy in `CSR_DMA_STATUS[2:0]`; SBB-07 derives `HOST_DREQ` from occupancy plus the word the framer is assembling (SBB-07 §2.5).
+
+### 1.2 4-Entry 32-Bit Register-Based RX FIFO
+- **Receive Ingress Decoupling:** Buffers completed incoming frames from SBB-01 until the host reads them (`CMD_RX_FIFO`, popped by the SBB-07 framer after the 8th nibble).
+- **Push Sources:** a deserializer auto-push (`CSR_RX_SHIFTER_CTRL[4]`, frame complete) or a microcode `RX_FIFO_PUSH`. For a microcode push, `RX_SRC_SEL` selects the data: `0` = SBB-01 RX holding register, `1` = synchronized `uio_in[7:0]` in bits `[7:0]` (upper bits zero) for logic analysis and glitch capture. An auto-push in the same cycle takes precedence (one write port).
+- **Status Flags:** `RX_FIFO_EMPTY`, `RX_FIFO_FULL` (sequencer conditions and `IRQ_STATUS[1]` source), 3-bit occupancy in `CSR_DMA_STATUS[5:3]`.
+
+### 1.3 FIFO Semantics (both channels)
+- A pop is honoured only when the FIFO is not empty; a push is honoured when it is not full, or when an honoured pop frees the slot in the same cycle.
+- A push that cannot be honoured is **dropped**: stored words are never overwritten. A pop of an empty FIFO is ignored.
+- Sticky error flags, cleared by the error acknowledge (`CSR_IRQ_STATUS[3]` W1C, `csr_error_clear`):
+  - `TX_UNDERRUN` (`CSR_DMA_STATUS[7]`): `TX_FIFO_POP` on an empty TX FIFO.
+  - RX overflow: a frame dropped because the RX FIFO was full; ORed with the SBB-01 deserializer overrun into `CSR_DMA_STATUS[6]` (RX overrun) and the core error IRQ.
+- A TX push to a full FIFO is not an error source: a host that obeys `HOST_DREQ` cannot cause one (formal/tla `SBB07TxStream`), and the dropped word is visible in simulation as `u_tx_fifo.overflow`.
+- Storage has no reset; an entry is read only after it has been written. When a FIFO is empty its head output shows a stale entry, which is why the host bridge must not serve it: see SBB-07 §2.3 item 4 (nibble-0 refresh) and §2.5 (RX reservation).
 
 ---
 
@@ -31,30 +42,29 @@ FIFO operations are driven by bits [12:10] of the 64-bit microcode word ([SBB-08
 
 | Bit | Field Name | Function & Architectural Description |
 |---|---|---|
-| `[12]` | `TX_FIFO_POP` | Pops head 32-bit word from TX FIFO into staging registers. |
-| `[11]` | `RX_FIFO_PUSH`| Pushes active received word into RX FIFO. |
-| `[10]` | `RX_SRC_SEL` | Selects RX input source: `0` = SBB-01 Shift Register, `1` = Direct Synchronized Pin Capture. |
+| `[12]` | `TX_FIFO_POP` | Pops the head 32-bit word from the TX FIFO. With `SHIFT_LOAD` in the same word, the load captures the head first. |
+| `[11]` | `RX_FIFO_PUSH`| Pushes a word into the RX FIFO (source per `RX_SRC_SEL`); also clears the SBB-01 sticky `RX_FRAME_DONE`. |
+| `[10]` | `RX_SRC_SEL` | Data for `RX_FIFO_PUSH`: `0` = SBB-01 RX holding register, `1` = direct synchronized pin capture. |
 
 ---
 
 ## 3. Physical Area & Gate Count Breakdown
 
-| Sub-Component | Standard Cells | Implementation Notes |
+| Sub-Component | Flip-Flops | Implementation Notes |
 |---|---|---|
-| **2-Entry 32-Bit TX FIFO** | ~450 cells | 64 storage D-flip-flops, read/write multiplexers, pointer logic. |
-| **2-Entry 32-Bit RX FIFO** | ~450 cells | 64 storage D-flip-flops, read/write multiplexers, pointer logic. |
-| **Status Flags & Comparators** | ~100 cells | Circular pointer difference comparators and watermark gates. |
-| **TOTAL FOR SBB-06** | **~900 cells** | **Comfortably fits in 1 Tiny Tapeout tile (<75% density).** |
+| **4-Entry 32-Bit TX FIFO** | 128 storage + 7 control | Storage without reset, 2-bit pointers, 3-bit count, 4:1 read multiplexer. |
+| **4-Entry 32-Bit RX FIFO** | 128 storage + 7 control | As TX, plus the 2:1 source multiplexer. |
+| **Sticky flags & pulses** | 8 | Overflow/underflow pulses, `TX_UNDERRUN`, RX overflow. |
+| **TOTAL FOR SBB-06** | **278** | Yosys generic synthesis: 590 cells before technology mapping; the hardened total is recorded in `tinytapeout/README.md`. |
 
 ---
 
 ## 4. Formal Verification Invariants
 
 ```systemverilog
-// FIFO occupancy bounds (underflow/overflow impossible):
-assert property (@(posedge clk) (tx_fifo_occupancy <= 2));
-assert property (@(posedge clk) (rx_fifo_occupancy <= 2));
-
-// Push on full raises error:
-assert property (@(posedge clk) (tx_fifo_full && tx_fifo_push && !tx_fifo_pop) |-> error_flag);
+// sbb06_fifo.sv, `ifdef FORMAL_SBB06: occupancy bounds and pointer consistency
+assert (count <= DEPTH);
+assert (wr_ptr - rd_ptr == count);   // modulo DEPTH
 ```
+
+The cross-agent properties (a host that obeys `HOST_DREQ` never overflows the TX FIFO, never reads past the last RX word, and receives every kept frame exactly once, in order and intact) are model-checked with TLA+/TLC in `formal/tla/` (`SBB07TxStream`, `SBB07RxStream`) and replayed on the RTL (`formal/tla/rtl_replay`, tests B–E). Regression coverage: `sim/regress/tb_proto_core.sv` Tests 5–7 (DREQ-paced TX into a full FIFO, UART RX through the RX FIFO with overflow, RX words arriving during an open read).

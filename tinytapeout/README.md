@@ -189,6 +189,33 @@ PDK (the CMOS5L libraries live under `ihp-sg13cmos5l/libs.ref/`), causing
 these paths were corrected to `$(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/...`, allowing
 the gate-level simulation to pass cleanly (2/2) out of the box.
 
+## Fourth harden (2026-09-27, SBB-06 FIFOs + formal/tla fixes F4-F6)
+
+Same flow and versions, with the SBB-06 split FIFOs (4 x 32 bit TX and RX,
+replacing the 1-word TX holding register), the RX read-path fixes from
+`formal/tla` (F4 nibble-0 refresh, F5 RX DREQ reservation) and the gated
+`DMA_REQ_TRIG` request (F6).
+
+| Check | Result |
+|-------|--------|
+| Setup, typ | +5.15 ns (was +5.11) |
+| Setup, slow | +4.25 ns, 0 violations (was +4.00) |
+| Setup, fast | +5.69 ns |
+| Hold | +0.27 typ, +0.10 fast, +0.59 slow, 0 violations |
+| Standard cells | 12,806 (was 11,007), 1,189 flops (was 939), 21.9 % utilisation (30.0 % with the macro) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
+| Max cap | 2 pins over at typ and slow, 3 at fast (was 0): SRAM `A_DOUT[33]` 89 fF and `A_DOUT[3]` 75 fF against 64 fF, `A_DOUT[1]` 64.4 fF at fast |
+| Max slew, slow corner | 16 pins on 4 nets (was 31 on 5), worst 3.04 ns against 2.51 ns |
+| TT precheck | passes (same checks as the third run) |
+| GL test | 2/2 pass |
+
+The 250 extra flops are the FIFO storage (2 x 128 bits, no reset) with its
+pointers and counters, less the 33-flop holding register. The max-cap
+warnings are the first run's issue 3 again: SRAM data outputs that drive a
+long route to the decode logic, now on bits 33 and 3. They are warnings, not
+precheck items, and the paths they sit on have more than 4 ns of setup slack
+at every corner.
+
 ## Before submission
 
 - Rename the top module to include your GitHub handle

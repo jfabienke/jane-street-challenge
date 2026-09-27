@@ -7,7 +7,7 @@ This directory contains the Gowin GW2AR-LV18QN88C8/I7 FPGA prototype implementat
 ## 1. Architectural Architecture & Zero-Fork Strategy
 
 The FPGA implementation maintains a strict **zero-fork policy** with respect to the core ASIC RTL:
-- Core engine-lets (`rtl/sbb01_shift`, `rtl/sbb03_seq`, `rtl/sbb05_time`, `rtl/sbb07_host`) are imported unmodified.
+- Core engine-lets (`rtl/sbb01_shift`, `rtl/sbb03_seq`, `rtl/sbb05_time`, `rtl/sbb06_fifo`, `rtl/sbb07_host`) are imported unmodified.
 - Target-specific adapters are fully isolated in `fpga/rtl/`:
   - [`fpga_sram_macro.sv`](rtl/fpga_sram_macro.sv): Infers 2 Gowin BSRAM blocks (SPX9) with single-cycle synchronous read semantics matching the IHP SG13G2 hard macro.
   - [`fpga_spi_shim.sv`](rtl/fpga_spi_shim.sv): Translates BL616 SPI slave frames into cycle-exact 16-wire SBB-07 host bus beats (`ui_in[7:0]` / `uo_out[7:0]`) with $\ge 4$-cycle beat pacing.
@@ -34,9 +34,9 @@ The FPGA implementation maintains a strict **zero-fork policy** with respect to 
 
 ### 2.4 Frame Atomicity, Busy Pacing, and OVERRUN Bit (Status Bit 6)
 - The SPI status byte carries: `{busy, overrun, 4'b0000, dreq, irq}`:
-  - **Bit 7 (`BUSY`):** Asserted while the shim is executing a host-bus transaction (CSR access or SRAM burst write).
+  - **Bit 7 (`BUSY`):** Asserted while the shim is executing a host-bus transaction (CSR access, SRAM burst write, TX FIFO word write or RX FIFO word read).
   - **Bit 6 (`OVERRUN`):** Sticky error bit asserted if a new command frame arrives while the shim is BUSY.
-  - **Bit 1 (`DREQ`):** Direct hardware DREQ signal from the core.
+  - **Bit 1 (`DREQ`):** Direct hardware DREQ signal from the core. With `CSR_DMA_CTRL` = TX (`0x01`) it means the TX FIFO can take a word; with RX (`0x03`), that a received word is waiting. Check it before every TX word (`0x04`) or RX word (`0x05`) command (SBB-07 §2.5).
   - **Bit 0 (`IRQ`):** Direct hardware IRQ signal from the core.
 - **Driver Obligation:** The companion firmware driver (`SpiHostBus`) must poll `!busy` (via `wait_ready()`) before issuing each new command frame.
 - **Atomic Discard:** If a command frame arrives while BUSY, the shim discards the entire frame until CS is deasserted and latches the sticky `OVERRUN` bit (bit 6). This prevents state corruption and spurious CSR writes from unpaced transfers.
@@ -48,13 +48,24 @@ The FPGA implementation maintains a strict **zero-fork policy** with respect to 
      - **Byte 0 (`status`):** Returns `{busy, overrun, 4'b0, dreq, irq}`. The host driver polls until `status[7] == 0` (BUSY de-asserted).
      - **Byte 1 (`data`):** Returns the unambiguous 8-bit CSR value, guaranteed valid whenever `status[7] == 0`.
 - This eliminates collisions between the BUSY status bit and valid register data with MSB=1 (e.g. `0x80`..`0x83`).
+- **RX FIFO word read (`0x05`):** the same two-frame scheme. The host checks `DREQ` (RX direction), sends `[0x05]`, and the shim runs a `CMD_RX_FIFO` header and 8 read beats, which pop the word from the RX FIFO. The host then transfers `[0x00 x 5]` and receives `[status, w7:0, w15:8, w23:16, w31:24]`, polling until `status[7] == 0`. Any new command discards an unread response.
+
+| Command | Frame | Response |
+|---|---|---|
+| `0x00` | `[0x00]` status query | `[status]` |
+| `0x01` | `[0x01, addr, data]` CSR write | none |
+| `0x02` | `[0x02, addr]` CSR read | next frame `[status, data]` |
+| `0x03` | `[0x03, pc, w7:0 .. w63:56]` SRAM write | none |
+| `0x04` | `[0x04, w7:0 .. w31:24]` TX FIFO word (DREQ, TX) | none |
+| `0x05` | `[0x05]` RX FIFO word (DREQ, RX) | next frame `[status, w7:0 .. w31:24]` |
 
 ### 2.6 Reset & I/O Pinning
 - User button S2 (pin 88, active-low) drives `rst_n` directly into module reset nets without hardware debouncing.
 - External channel pins `ext_uio[7:0]` are routed straight to headers; dynamic crossbar routing and output enables are bypassed pending SBB-04 (I/O Crossbar).
 
 ### 2.7 Staging FIFOs & DMA Verification
-- TX/RX stream bursts and `HOST_DREQ` hardware pacing (`uo_out[6]`) are verified in simulation with SBB-07 stubs, but stay unverified on physical hardware pending delivery of SBB-06 (Split TX/RX FIFOs).
+- SBB-06 provides 4-word TX and RX FIFOs (`rtl/sbb06_fifo`, Release 2.5). DREQ-paced TX was verified on hardware with the earlier 1-word holding register (`scripts/demo_uart_hardware.py`, 328/328 bytes); the SBB-06 build has not been run on hardware yet.
+- RX and full-duplex UART: `scripts/demo_uart_rx_hardware.py` sends bytes out on Pin 25 (`ext_uio[0]`) and reads them back from Pin 26 (`ext_uio[1]`) through the deserializer, the RX FIFO and command `0x05`, then checks RX FIFO overflow. Wiring: a jumper from Pin 25 to Pin 26 (default), or a USB-UART TX (Rusty Probe Lite) to Pin 26 with `--tx-port`. Pin 26 has no pull-up, so keep it driven. The same sequence runs on `fpga_top` in simulation as `sim/regress/tb_fpga_uart_loopback.sv`.
 
 ---
 
@@ -79,6 +90,8 @@ make -C fpga clean
 ```
 
 ### Resource Utilization (Tang Nano 20K)
+With SBB-06 and shim command `0x05`, Yosys `synth_gowin` (before place and route) reports 4,306 LUT4 + 495 ALU, 1,402 DFF, 16 `RAM16SDP4` (the FIFO storage maps to distributed RAM) and 2 `SPX9` (microcode BSRAM). The figures below are from an earlier build; `make -C fpga pnr` gives current utilisation and $F_{\max}$.
+
 - **LUT4 / ALU:** 1,438 / 20,736 (6.9%)
 - **Registers (DFF):** 574 / 15,552 (3.7%)
 - **BSRAM Blocks:** 2 / 46 (4.3%)

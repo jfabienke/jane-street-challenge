@@ -37,7 +37,7 @@ The architecture employs a modern **Data Processing Unit (DPU) co-design pattern
 |  +-------------------------------------+      uo_out[5:0]: ASIC_DATA_OUT[5:0]           |
 |  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, ~8,490 Logic Standard Cells)      |
 |  |                                                                                      |
-|  |  [SBB-07] Host Bus Bridge & 128-CSR <---> [SBB-06] Split TX/RX FIFOs (2x32 each)     |
+|  |  [SBB-07] Host Bus Bridge & 128-CSR <---> [SBB-06] Split TX/RX FIFOs (4x32 each)     |
 |  |  [SBB-05] Dual Timers & Frac-N Baud <---> [SBB-03] Sequencer & Delay Slot Engine     |
 |  |  [SBB-01] Dual Shifter & Galois CRC <---> [SBB-02] Line Coder & Run Stuffer          |
 |  |  [SBB-04] Crossbar Matrix & Filter  <---> 256x64 Single-Port SRAM Macro (4x1)        |
@@ -86,7 +86,7 @@ The silicon architecture is partitioned across the 24-tile layout (6 columns × 
 | **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~740 | 8-bit PC, 1-cycle branch delay slot engine, 16-condition evaluator matrix, zero-overhead hardware loop counter (`LOOP_CTRL` priority). (Synthesized: 738 cells, 10,381 µm²)|
 | **[SBB-04](SBB-04.md)** | I/O Conditioning & Crossbar Matrix | 1 | ~450 | 8-channel DFF synchronizers, 2/4/8-cycle digital glitch filters, 4-channel crossbar with `CSR_CHx_OUT_SRC` (5 options) and `CSR_CHx_OE_SRC` (4 options), latency-matched CAN arb comparator. |
 | **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 2 | ~1,150 | Dual 16-bit down-counters, additive Fractional-N baud accumulator ($N + F/256$, $1/N$ jitter), dual-mode Timer 1 RX pacer/watchdog with Fractional-N, 32-bit timestamp counter, 20 ns glitch generator. (Synthesized: 1,133 cells, 16,361 µm²)|
-| **[SBB-06](SBB-06.md)** | Split TX/RX Staging FIFOs | 2 | ~900 | Dedicated 2-entry 32-bit TX FIFO and 2-entry 32-bit RX FIFO with independent watermark flags. |
+| **[SBB-06](SBB-06.md)** | Split TX/RX Staging FIFOs | 2 | ~900 | Dedicated 4-entry 32-bit TX FIFO and 4-entry 32-bit RX FIFO (first-word-fall-through, drop on full, occupancy counts for the `HOST_DREQ` watermarks). (Yosys generic synthesis: 278 flops, 590 cells before mapping)|
 | **[SBB-07](SBB-07.md)** | DPU Bridge & CSR Subsystem | 3 | ~2,700 | Byte-serial host bus protocol (≥4-cycle beats, registered read data) with dedicated `HOST_DREQ` on `uo_out[6]`, SRAM macro bootloader (`CSR_CORE_CTRL.run = 0`), flat 128-byte CSR map. (Synthesized: 2,696 cells, 45,968 µm²)|
 | **SRAM Macro** | 256×64 Single-Port SRAM Memory | 4 | Macro | Tiny Tapeout IHP 256×64 SRAM macro (4×1 tile footprint) providing 256 64-bit microcode instruction slots. |
 | **Routing / CTS** | Clock Tree & Placement Margins | 7 | Glue | Global routing channels, CTS distribution buffers, and pad-ring I/O level-shifter glue logic. |

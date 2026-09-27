@@ -50,7 +50,8 @@ module sbb07_framer (
 
     // Flow-control / IRQ bookkeeping (formal/tla findings F1, F2)
     output wire        host_csr_rd_take,  // this edge loads csr_read_snapshot from host_csr_raddr
-    output wire        tx_word_open       // a CMD_TX_FIFO word is being assembled or pushed
+    output wire        tx_word_open,      // a CMD_TX_FIFO word is being assembled or pushed
+    output wire        rx_word_open       // a CMD_RX_FIFO word is being read and is not yet popped
 );
 
   // Command type encodings (SBB-07 §2.2)
@@ -123,6 +124,13 @@ module sbb07_framer (
   // F2: a TX word occupies FIFO space from its first nibble until the push lands
   assign tx_word_open     = ((state == ST_DATA_WRITE) && (cmd_type == CMD_TX_FIFO) && (beat_cnt != 4'd0)) ||
                             tx_fifo_push;
+  // RX reservation (mirror of F2): from the fall of beat 0 until the pop at
+  // beat 7 takes effect, the word under read no longer counts as available.
+  reg rx_popped;   // the word under read has been popped; cleared when beat_cnt returns to 0
+  assign rx_word_open     = (state == ST_DATA_READ) && (cmd_type == CMD_RX_FIFO) &&
+                            (beat_cnt != 4'd0) && !rx_popped;
+  wire   rx_between_words = (state == ST_DATA_READ) && (cmd_type == CMD_RX_FIFO) &&
+                            (beat_cnt == 4'd0) && !ui_sync0[7] && !ui_sync1[7] && !ui_sync2[7];
 
   // Combinational next egress nibble calculation
   function automatic [5:0] calc_egress_nibble(
@@ -173,6 +181,7 @@ module sbb07_framer (
       boot_read_next    <= 1'b0;
       tx_fifo_push      <= 1'b0;
       rx_fifo_pop       <= 1'b0;
+      rx_popped         <= 1'b0;
     end else begin
       // Default single-cycle strobes deassert
       host_csr_we     <= 1'b0;
@@ -181,6 +190,18 @@ module sbb07_framer (
       boot_read_next  <= 1'b0;
       tx_fifo_push    <= 1'b0;
       rx_fifo_pop     <= 1'b0;
+
+      if (rx_fifo_pop)            rx_popped <= 1'b1;
+      else if (beat_cnt == 4'd0)  rx_popped <= 1'b0;
+
+      // Nibble 0 of the next RX word is registered at the fall of the previous
+      // word's beat 7 (or of the CMD_RX_FIFO header). If the RX FIFO was empty
+      // then, a word pushed later would be served with a stale nibble 0, so
+      // keep refreshing it while the host is between words (strobe low, no
+      // beat in progress). The fall branch below still takes precedence.
+      if (rx_between_words) begin
+        uo_data_out <= calc_egress_nibble(CMD_RX_FIFO, 4'd0, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
+      end
 
       // ----------------------------------------------------------------------
       // Rising Edge of Host Strobe: Sample Inputs / Execute Writes

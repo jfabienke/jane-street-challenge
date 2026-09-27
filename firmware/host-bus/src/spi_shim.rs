@@ -11,6 +11,8 @@ pub mod cmd {
     pub const CSR_READ: u8      = 0x02;
     pub const SRAM_WRITE: u8    = 0x03;
     pub const TX_FIFO_WRITE: u8 = 0x04;
+    /// One CMD_RX_FIFO word; the next frame returns [status, w7:0 .. w31:24].
+    pub const RX_FIFO_READ: u8  = 0x05;
 }
 
 /// Generic SPI transport trait allowing `SpiHostBus` to be used with Embassy,
@@ -92,9 +94,10 @@ impl<T: SpiTransport> SpiHostBus<T> {
         Err(SpiDriverError::Timeout)
     }
 
-    /// Wait until the shim is idle and `HOST_DREQ` is asserted (the TX
-    /// holding register / FIFO can take another word), with a bounded poll.
-    /// DREQ is only driven while TX flow control is enabled in `CSR_DMA_CTRL`.
+    /// Wait until the shim is idle and `HOST_DREQ` is asserted, with a
+    /// bounded poll. DREQ follows `CSR_DMA_CTRL`: with TX flow control it
+    /// means the TX FIFO can take another word, with RX flow control that a
+    /// received word is waiting; it is low while DMA is disabled.
     pub async fn wait_dreq(&mut self) -> Result<HostStatus, SpiDriverError<T::Error>> {
         // A word drains at the line rate: 4 bytes at 115200 baud are about
         // 350 us, far below this bound at any practical SPI clock.
@@ -186,6 +189,27 @@ impl<T: SpiTransport> HostBus for SpiHostBus<T> {
             frame[0] = cmd::TX_FIFO_WRITE;
             frame[1..5].copy_from_slice(&word.to_le_bytes());
             self.transport.write(&frame).await.map_err(SpiDriverError::Transport)
+        }
+    }
+
+    fn read_rx_fifo(&mut self) -> impl core::future::Future<Output = Result<u32, Self::Error>> {
+        async move {
+            // SBB-07 section 2.5 host rule: start a word only while DREQ
+            // (RX direction) is high; the shim pops the word as it reads it.
+            self.wait_dreq().await?;
+            self.transport.write(&[cmd::RX_FIFO_READ]).await.map_err(SpiDriverError::Transport)?;
+
+            // Poll 5-byte frames [status, w7:0, w15:8, w23:16, w31:24] until
+            // BUSY clears; that frame carries the word.
+            const MAX_READ_POLLS: usize = 10_000;
+            for _ in 0..MAX_READ_POLLS {
+                let mut rx = [0u8; 5];
+                self.transport.transfer(&mut rx, &[0u8; 5]).await.map_err(SpiDriverError::Transport)?;
+                if (rx[0] & 0x80) == 0 {
+                    return Ok(u32::from_le_bytes([rx[1], rx[2], rx[3], rx[4]]));
+                }
+            }
+            Err(SpiDriverError::Timeout)
         }
     }
 
@@ -429,6 +453,37 @@ mod tests {
             let mut expected = vec![cmd::TX_FIFO_WRITE];
             expected.extend_from_slice(&0xDEAD_BEEF_u32.to_le_bytes());
             assert_eq!(bus.transport.frames, vec![expected]);
+        });
+    }
+
+    #[test]
+    fn test_read_rx_fifo_waits_for_dreq_and_decodes_le() {
+        block_on(async {
+            let mut bus = SpiHostBus::new(MockSpiTransport::default());
+            let t = bus.transport_mut();
+            t.rx_queue.push(vec![0x00]);                         // idle, DREQ low: keep waiting
+            t.rx_queue.push(vec![0x02]);                         // idle, DREQ high: start the word
+            t.rx_queue.push(vec![0x00]);                         // (reply to the command frame)
+            t.rx_queue.push(vec![0x80, 0x80, 0x80, 0x80, 0x80]); // still reading: BUSY
+            t.rx_queue.push(vec![0x00, 0x44, 0x33, 0x22, 0x11]); // word, LSB first
+            assert_eq!(bus.read_rx_fifo().await.unwrap(), 0x1122_3344);
+            let w = &bus.transport_mut().written;
+            assert_eq!(w[0], vec![cmd::STATUS_QUERY]);
+            assert_eq!(w[1], vec![cmd::STATUS_QUERY]);
+            assert_eq!(w[2], vec![cmd::RX_FIFO_READ]);
+            assert_eq!(w[3], vec![0u8; 5]);
+            assert_eq!(w[4], vec![0u8; 5]);
+            assert_eq!(w.len(), 5);
+        });
+    }
+
+    #[test]
+    fn test_try_read_rx_fifo_without_dreq_sends_nothing() {
+        block_on(async {
+            let mut bus = SpiHostBus::new(MockSpiTransport::default());
+            bus.transport_mut().rx_queue.push(vec![0x00]); // DREQ low
+            assert_eq!(bus.try_read_rx_fifo().await.unwrap(), None);
+            assert_eq!(bus.transport_mut().written, vec![vec![cmd::STATUS_QUERY]]);
         });
     }
 

@@ -14,7 +14,8 @@
 
 import proto_pkg::*;
 module sbb07_host #(
-    parameter int TX_FIFO_DEPTH = 1   // 1 = proto_core holding register, 4 = SBB-06 FIFO
+    parameter int TX_FIFO_DEPTH = 4,  // SBB-06 TX FIFO depth (1 = legacy holding register)
+    parameter int RX_FIFO_DEPTH = 4   // SBB-06 RX FIFO depth
 ) (
     input  wire        clk,
     input  wire        rst_n,
@@ -156,6 +157,7 @@ module sbb07_host #(
   wire [5:0]  uo_data_out;
   wire        host_csr_rd_take;
   wire        tx_word_open;
+  wire        rx_word_open;
   wire [3:0]  csr_dma_ctrl;
   wire [4:0]  csr_irq_mask;
   wire [4:0]  csr_irq_status;
@@ -185,7 +187,8 @@ module sbb07_host #(
       .rx_fifo_pop      (rx_fifo_pop),
       .rx_fifo_rdata    (rx_fifo_rdata),
       .host_csr_rd_take (host_csr_rd_take),
-      .tx_word_open     (tx_word_open)
+      .tx_word_open     (tx_word_open),
+      .rx_word_open     (rx_word_open)
   );
 
   // --------------------------------------------------------------------------
@@ -321,9 +324,15 @@ module sbb07_host #(
                    (dma_wm == 2'b10) ? (tx_occ_eff <= 3'd1) :
                    (dma_wm == 2'b01) ? (tx_occ_eff <= 3'd2) : 1'b1);
 
-  wire rx_ready = (dma_wm == 2'b11) ? rx_fifo_full :
-                  (dma_wm == 2'b10) ? (rx_fifo_occ >= 3'd3) :
-                  (dma_wm == 2'b01) ? (rx_fifo_occ >= 3'd2) : ~rx_fifo_empty;
+  // RX mirror of F2: the word the host is reading stops counting as available
+  // from its first nibble, so a host that checks DREQ before each word never
+  // starts a word the FIFO does not hold, whatever its beat timing.
+  wire [2:0] rx_occ_eff = (rx_word_open && rx_fifo_occ != 3'd0) ? rx_fifo_occ - 3'd1 : rx_fifo_occ;
+  wire       rx_avail   = ~rx_fifo_empty && !(rx_word_open && rx_fifo_occ <= 3'd1);
+  wire rx_ready = rx_avail &&
+                  ((dma_wm == 2'b11) ? (rx_occ_eff >= 3'(RX_FIFO_DEPTH)) :
+                   (dma_wm == 2'b10) ? (rx_occ_eff >= 3'd3) :
+                   (dma_wm == 2'b01) ? (rx_occ_eff >= 3'd2) : 1'b1);
 
   // Latch microcode DMA trigger until host stream transfer occurs (Defect 5)
   reg  ucode_dma_sticky;
@@ -341,7 +350,10 @@ module sbb07_host #(
     end
   end
 
-  wire host_dreq = (dma_en & (dma_dir ? rx_ready : tx_ready)) | ucode_dma_sticky;
+  // The microcode request forces DREQ only when the transfer it asks for is
+  // possible: TX space, or RX data (retires the SBB-07 section 2.5 microcode rule).
+  wire host_dreq = (dma_en & (dma_dir ? rx_ready : tx_ready)) |
+                   (ucode_dma_sticky & (dma_dir ? rx_avail : tx_space));
 
   // --------------------------------------------------------------------------
   // Edge-Triggered Interrupt Line (IRQ_LINE, uo_out[7]) - SBB-07 §1 & §4
@@ -378,7 +390,13 @@ module sbb07_host #(
       (dma_en && (dma_dir == 1'b0) && (dma_wm == 2'b00) && !ucode_dma_sticky) |-> (host_dreq == tx_space));
 
   assert property (@(posedge clk) disable iff (!rst_n)
-      (dma_en && (dma_dir == 1'b1) && (dma_wm == 2'b00) && !ucode_dma_sticky) |-> (host_dreq == !rx_fifo_empty));
+      (dma_en && (dma_dir == 1'b1) && (dma_wm == 2'b00) && !ucode_dma_sticky) |-> (host_dreq == rx_avail));
+
+  // HOST_DREQ never advertises a transfer the FIFOs cannot take or supply:
+  assert property (@(posedge clk) disable iff (!rst_n)
+      (host_dreq && !dma_dir) |-> tx_space);
+  assert property (@(posedge clk) disable iff (!rst_n)
+      (host_dreq && dma_dir) |-> rx_avail);
   /* verilator lint_on SYNCASYNCNET */
 `endif
 

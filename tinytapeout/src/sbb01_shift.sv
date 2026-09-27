@@ -45,6 +45,7 @@ module sbb01_shift (
     input  wire [31:0] tx_fifo_head,     // From SBB-06: Head of TX FIFO
     output wire [31:0] rx_holding_data,  // To SBB-06: Right-aligned data word for RX FIFO ingress
     output wire        rx_fifo_push_req, // To SBB-06: Push strobe (auto or manual)
+    output wire        rx_auto_push,     // To SBB-06: the auto-push part of rx_fifo_push_req
 
     // ------------------------------------------------------------------------
     // CSR Configuration Subsystem (SBB-07)
@@ -84,8 +85,8 @@ module sbb01_shift (
     output wire        crc_valid,        // To SBB-03 COND_CRC_VALID
     output wire [31:0] crc_out,          // Effective CRC output (also used for TX load)
     output wire        hft_symbol_match, // To SBB-03 / drop filter
-    output wire        rx_overrun,       // To CSR_DMA_STATUS[4]
-    output wire        rx_framing_err    // To CSR_DMA_STATUS[6]
+    output wire        rx_overrun,       // To CSR_DMA_STATUS[6]
+    output wire        rx_framing_err    // To CSR_CORE_STATUS[3]
 );
 
   // --------------------------------------------------------------------------
@@ -175,6 +176,7 @@ module sbb01_shift (
   );
 
   assign rx_fifo_push_req = auto_push_req || rx_fifo_push_ucode;
+  assign rx_auto_push     = auto_push_req;
 
   // --------------------------------------------------------------------------
   // SBB-01.5: 32-Bit Programmable Galois CRC Engine

@@ -10,6 +10,9 @@ pub struct MockHostBus {
     /// IRQ events latched since the host last read `CSR_IRQ_STATUS`
     /// (`irq_since_read` in sbb07_csr_bank.sv); W1C cannot clear these.
     pub irq_since_read: u8,
+    /// RX FIFO (SBB-06): up to `RX_FIFO_DEPTH` received words, oldest first.
+    pub rx_fifo: [u32; MockHostBus::RX_FIFO_DEPTH],
+    pub rx_count: usize,
 }
 
 impl Default for MockHostBus {
@@ -19,6 +22,8 @@ impl Default for MockHostBus {
             ucode_ram: [0u64; 256],
             status: HostStatus::default(),
             irq_since_read: 0,
+            rx_fifo: [0u32; MockHostBus::RX_FIFO_DEPTH],
+            rx_count: 0,
         }
     }
 }
@@ -26,6 +31,33 @@ impl Default for MockHostBus {
 impl MockHostBus {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub const RX_FIFO_DEPTH: usize = 4;
+
+    /// Simulate the deserializer completing a frame: the word is appended to
+    /// the RX FIFO, or dropped with RX overrun (`CSR_DMA_STATUS[6]`) when the
+    /// FIFO is full, as in sbb06_fifo.sv. Returns whether it was kept.
+    pub fn push_rx_word(&mut self, word: u32) -> bool {
+        let kept = self.rx_count < Self::RX_FIFO_DEPTH;
+        if kept {
+            self.rx_fifo[self.rx_count] = word;
+            self.rx_count += 1;
+        } else {
+            self.csrs[csr::CSR_DMA_STATUS as usize] |= csr::DmaStatus::RX_OVERRUN;
+        }
+        self.update_rx_occ();
+        kept
+    }
+
+    fn update_rx_occ(&mut self) {
+        let st = &mut self.csrs[csr::CSR_DMA_STATUS as usize];
+        *st = (*st & !csr::DmaStatus::RX_OCC_MASK) | (((self.rx_count as u8) << 3) & csr::DmaStatus::RX_OCC_MASK);
+    }
+
+    fn rx_flow_control(&self) -> bool {
+        let rx = csr::DmaCtrl::DMA_EN | csr::DmaCtrl::DIR_RX;
+        self.csrs[csr::CSR_DMA_CTRL as usize] & rx == rx
     }
 
     /// Simulate hardware interrupt events latching into `CSR_IRQ_STATUS`.
@@ -71,7 +103,11 @@ impl HostBus for MockHostBus {
     }
 
     fn query_status(&mut self) -> impl core::future::Future<Output = Result<HostStatus, Self::Error>> {
-        let st = self.status;
+        let mut st = self.status;
+        if self.rx_flow_control() {
+            // RX direction, watermark 00: DREQ while a received word is waiting
+            st.dreq = self.rx_count > 0;
+        }
         async move { Ok(st) }
     }
 
@@ -83,6 +119,21 @@ impl HostBus for MockHostBus {
     fn write_tx_fifo(&mut self, _word: u32) -> impl core::future::Future<Output = Result<(), Self::Error>> {
         async move { Ok(()) }
     }
+
+    /// Pops the oldest word. On an empty FIFO the hardware ignores the pop and
+    /// the host reads a stale word (a host-rule violation); the mock returns 0.
+    fn read_rx_fifo(&mut self) -> impl core::future::Future<Output = Result<u32, Self::Error>> {
+        let word = if self.rx_count > 0 {
+            let w = self.rx_fifo[0];
+            self.rx_fifo.copy_within(1.., 0);
+            self.rx_count -= 1;
+            self.update_rx_occ();
+            w
+        } else {
+            0
+        };
+        async move { Ok(word) }
+    }
 }
 
 #[cfg(test)]
@@ -91,6 +142,7 @@ mod tests {
     use futures_lite::future::block_on;
 
     #[test]
+    #[allow(deprecated)]
     fn test_mock_csr_and_control() {
         block_on(async {
             let mut host = MockHostBus::new();
@@ -158,10 +210,37 @@ mod tests {
             host.ack_trap().await.unwrap();
             assert_eq!(host.csrs[csr::CSR_IRQ_STATUS as usize], 0);
 
+            // (see test_rx_fifo_flow_control for the RX path)
             // init() clears everything latched before it runs
             host.raise_irq(csr::IrqFlags::TX_EMPTY | csr::IrqFlags::RX_READY);
             host.init().await.unwrap();
             assert_eq!(host.csrs[csr::CSR_IRQ_STATUS as usize], 0);
         });
     }
+    #[test]
+    fn test_rx_fifo_flow_control() {
+        block_on(async {
+            let mut host = MockHostBus::new();
+            host.enable_rx_flow_control().await.unwrap();
+            assert_eq!(host.try_read_rx_fifo().await.unwrap(), None);
+
+            for w in 1..=5u32 {
+                host.push_rx_word(w * 0x1111_1111);
+            }
+            let st = host.read_csr(csr::CSR_DMA_STATUS).await.unwrap();
+            assert_eq!(st & csr::DmaStatus::RX_OCC_MASK, 4 << 3);
+            assert_ne!(st & csr::DmaStatus::RX_OVERRUN, 0, "fifth word dropped and flagged");
+
+            let mut got = [0u32; 4];
+            let mut n = 0;
+            while let Some(w) = host.try_read_rx_fifo().await.unwrap() {
+                got[n] = w;
+                n += 1;
+            }
+            assert_eq!(n, 4);
+            assert_eq!(got, [0x1111_1111, 0x2222_2222, 0x3333_3333, 0x4444_4444]);
+            assert!(!host.query_status().await.unwrap().dreq);
+        });
+    }
 }
+

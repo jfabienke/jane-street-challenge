@@ -80,6 +80,18 @@ def raw_frame(h, data):
     poke(h, FIFO0, fifo)
     return reply
 
+# UART TX microcode (SBB-08 words, loaded at PC 0..6; see main() for the listing).
+UART_TX_MICROCODE = [
+    (0 << 56) | (2 << 54) | (2 << 38) | (6 << 34),   # PC 0: Branch ABS 0 if COND_TX_FIFO_EMPTY
+    0,                                               # PC 1: NOP (delay slot)
+    (1 << 46) | (1 << 17) | (1 << 14) | (1 << 12),   # PC 2: shift_load | timer_start | periodic | tx_fifo_pop
+    (3 << 56) | (2 << 54) | (2 << 38) | (14 << 34),  # PC 3: Branch ABS 3 if COND_TX_FRAME_BUSY
+    0,                                               # PC 4: NOP (delay slot)
+    (0 << 56) | (2 << 54) | (2 << 38) | (0 << 34),   # PC 5: Branch ABS 0 if COND_ALWAYS
+    0,                                               # PC 6: NOP (delay slot)
+]
+
+
 class EmulatorDriver:
     def __init__(self, h):
         self.h = h
@@ -96,10 +108,14 @@ class EmulatorDriver:
         raise TimeoutError("Timeout waiting for FPGA shim ready")
 
     def wait_dreq(self, max_polls=2000):
-        """Paces TX streaming via hardware flow control (HOST_DREQ, bit 1 of status byte)."""
+        """Paces FIFO streaming via hardware flow control (HOST_DREQ, bit 1 of status byte).
+
+        CSR_DMA_CTRL selects the direction: 0x01 = TX (the TX FIFO has room for a
+        word), 0x03 = RX (a whole received word is waiting).
+        """
         for _ in range(max_polls):
             st = self.query_status()
-            # Bit 7 = BUSY (0 = ready), Bit 1 = HOST_DREQ (1 = holding reg ready for next word)
+            # Bit 7 = BUSY (0 = ready), Bit 1 = HOST_DREQ (TX room / RX word, per CSR_DMA_CTRL)
             if (st & 0x80) == 0 and (st & 0x02) != 0:
                 return st
             time.sleep(0.00005)
@@ -127,6 +143,27 @@ class EmulatorDriver:
         self.wait_dreq()
         payload = [0x04] + list(word32.to_bytes(4, "little"))
         raw_frame(self.h, payload)
+
+    def read_rx_word(self, max_polls=2000):
+        """Reads and pops one RX FIFO word (shim command 0x05), paced by HOST_DREQ.
+
+        RX flow control must be enabled first (CSR_DMA_CTRL = 0x03). The word is
+        returned in the next frame: [status, w7:0, w15:8, w23:16, w31:24].
+        """
+        self.wait_dreq(max_polls)
+        raw_frame(self.h, [0x05])
+        for _ in range(100):
+            rep = raw_frame(self.h, [0x00] * 5)
+            if len(rep) >= 5 and (rep[0] & 0x80) == 0:
+                return int.from_bytes(bytes(rep[1:5]), "little")
+        raise TimeoutError("Timeout waiting for the RX FIFO read")
+
+    def try_read_rx_word(self):
+        """Returns the next RX word if HOST_DREQ says one is waiting, else None."""
+        st = self.query_status()
+        if (st & 0x80) == 0 and (st & 0x02) != 0:
+            return self.read_rx_word()
+        return None
 
     def send_uart_char(self, char_code):
         # 8N1 UART framing: Start bit = 0 (bit 0), Data bits = 8 (bits 1..8), Stop bit = 1 (bit 9)
@@ -189,7 +226,7 @@ def main():
 
     # Configure DMA Flow Control: Enable TX DMA flow control (dma_en=1, dir=0, wm=00)
     drv.write_csr(0x02, 0x01) # CSR_DMA_CTRL
-    print("      DMA Flow Control: Enabled for TX pacing (HOST_DREQ asserted when holding reg empty).")
+    print("      DMA Flow Control: Enabled for TX pacing (HOST_DREQ asserted while the TX FIFO has room).")
 
     # Reset and halt core before loading microcode
     drv.write_csr(0x00, 0x04) # CSR_CORE_CTRL = RESET
@@ -208,22 +245,15 @@ def main():
     #
     # PC 0: Branch to PC 0 while tx_fifo_empty == 1 (spin awaiting host data)
     # PC 1: NOP (delay slot for PC 0)
-    # PC 2: Load TX serializer from tx_fifo_head, start Timer 0 periodic
+    # PC 2: Load TX serializer from tx_fifo_head and pop it, start Timer 0 periodic
+    #       (SBB-06: SHIFT_LOAD alone does not pop the TX FIFO; TX_FIFO_POP does)
     # PC 3: Branch to PC 3 while tx_frame_busy == 1 (spin awaiting wire completion)
     # PC 4: NOP (delay slot for PC 3)
     # PC 5: Branch to PC 0 (always, loop back for next word)
     # PC 6: NOP (delay slot for PC 5)
 
-    w0 = (0 << 56) | (2 << 54) | (2 << 38) | (6 << 34)   # PC 0: Branch ABS 0 if COND_TX_FIFO_EMPTY
-    w1 = 0                                                # PC 1: NOP
-    w2 = (1 << 46) | (1 << 17) | (1 << 14)                # PC 2: shift_load | timer_start | periodic
-    w3 = (3 << 56) | (2 << 54) | (2 << 38) | (14 << 34)  # PC 3: Branch ABS 3 if COND_TX_FRAME_BUSY
-    w4 = 0                                                # PC 4: NOP
-    w5 = (0 << 56) | (2 << 54) | (2 << 38) | (0 << 34)   # PC 5: Branch ABS 0 if COND_ALWAYS
-    w6 = 0                                                # PC 6: NOP
-
     print("      Loading 7-instruction delay-slot-safe UART microcode into SRAM...")
-    ucode_words = [w0, w1, w2, w3, w4, w5, w6]
+    ucode_words = UART_TX_MICROCODE
     for pc, w in enumerate(ucode_words):
         drv.write_sram_word(pc, w)
     print("      Microcode loaded at PC 0..6 (no dummy NOP at PC 0!).")
@@ -269,7 +299,7 @@ def main():
         print(f"      Listening on {args.rx_port} at {args.rx_baud} baud...")
 
     drv.send_uart_string(message)
-    print(f"      Transmitted {len(message)} characters via double-buffered TX holding register.")
+    print(f"      Transmitted {len(message)} characters through the 4-word TX FIFO.")
     print("      Wire output on Pin 25 (ext_uio[0]) active at 115200 baud.")
 
     if args.rx_port:

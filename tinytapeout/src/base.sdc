@@ -36,13 +36,9 @@ set input_min [expr $period * 0.20]
 set_input_delay -clock $clk_name -max $input_max {ui_in uio_in}
 set_input_delay -clock $clk_name -min $input_min {ui_in uio_in}
 
-# Outputs: uo_out is flop-driven (uo_data_out, host_dreq_reg, irq_line_reg)
-# and uio_oe is constant, so a tight max delay costs nothing and keeps each
-# bus coherent within a beat. NOTE: uio_out[0] (tx_serial_out) is currently
-# combinational from the SRAM's A_DOUT (sbb01_tx_serializer.sv eff_dir
-# depends on the microcode's SHIFT_EN/SHIFT_DIR), so it is the worst setup
-# path of the first harden (SRAM clk->Q + ~1.8 ns of logic against 7 ns).
-# Registering the TX pin fixes both the timing and the pin glitch.
+# Outputs: all outputs are flop-driven (uo_data_out, host_dreq_reg,
+# irq_line_reg, the TX serializer, a constant uio_oe), so a tight max delay
+# costs nothing and keeps each bus coherent within a beat.
 set output_max [expr $period * 0.65]
 set output_min 1
 set_output_delay -clock $clk_name -max $output_max {uo_out uio_out uio_oe}

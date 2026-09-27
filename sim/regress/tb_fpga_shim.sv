@@ -8,6 +8,8 @@
 //              3. Tagged CSR writes and reads with BUSY readiness polling.
 //              4. 64-bit microcode word SRAM writes via 19-beat host bursts.
 //              5. Chip ID signature (0x53) verification.
+//              6. RX FIFO word reads via command 0x05, paced by HOST_DREQ
+//                 (CSR_DMA_CTRL = RX), against an SBB-06 RX FIFO.
 // ============================================================================
 
 `timescale 1ns/1ps
@@ -70,6 +72,28 @@ module tb_fpga_shim;
     end
   end
 
+  // RX FIFO (SBB-06) behind the host bridge; the tb pushes received words
+  reg         rx_push;
+  reg  [31:0] rx_wdata;
+  wire        rx_fifo_pop;
+  wire [31:0] rx_fifo_rdata;
+  wire        rx_fifo_empty, rx_fifo_full;
+  wire [2:0]  rx_fifo_occ;
+
+  sbb06_fifo #(.DEPTH(4), .WIDTH(32)) u_rx_fifo (
+      .clk       (clk),
+      .rst_n     (rst_n),
+      .push      (rx_push),
+      .wdata     (rx_wdata),
+      .pop       (rx_fifo_pop),
+      .rdata     (rx_fifo_rdata),
+      .empty     (rx_fifo_empty),
+      .full      (rx_fifo_full),
+      .occ       (rx_fifo_occ),
+      .overflow  (),
+      .underflow ()
+  );
+
   // Synchronous SRAM macro read model
   always_ff @(posedge clk) begin
     if (sram_boot_en && sram_boot_we) begin
@@ -103,10 +127,11 @@ module tb_fpga_shim;
       .tx_fifo_occ          (2'd0),
       .tx_fifo_push         (tx_fifo_push),
       .tx_fifo_wdata        (tx_fifo_wdata),
-      .rx_fifo_full         (1'b0),
-      .rx_fifo_empty        (1'b1),
-      .rx_fifo_occ          (2'd0),
-      .rx_fifo_rdata        (32'h00000000),
+      .rx_fifo_full         (rx_fifo_full),
+      .rx_fifo_empty        (rx_fifo_empty),
+      .rx_fifo_occ          (rx_fifo_occ),
+      .rx_fifo_pop          (rx_fifo_pop),
+      .rx_fifo_rdata        (rx_fifo_rdata),
 
       .tx_frame_done        (1'b0),
       .rx_frame_done        (1'b0),
@@ -346,6 +371,44 @@ module tb_fpga_shim;
     end
   endtask
 
+  // RX FIFO read (command 0x05): one-byte command frame, then poll 5-byte
+  // frames [status][w7:0][w15:8][w23:16][w31:24] until BUSY clears.
+  task spi_read_rx_word(output [31:0] word);
+    reg [7:0] rx_dummy;
+    reg [7:0] status_val;
+    reg [7:0] b0, b1, b2, b3;
+    begin
+      spi_cs_n = 1'b0;
+      #150;
+      spi_transfer_byte(8'h05, rx_dummy); // CMD_RX_FIFO_READ
+      #100;
+      spi_cs_n = 1'b1;
+      #200;
+      do begin
+        spi_cs_n = 1'b0;
+        #150;
+        spi_transfer_byte(8'h00, status_val);
+        spi_transfer_byte(8'h00, b0);
+        spi_transfer_byte(8'h00, b1);
+        spi_transfer_byte(8'h00, b2);
+        spi_transfer_byte(8'h00, b3);
+        #100;
+        spi_cs_n = 1'b1;
+        #200;
+      end while (status_val[7] == 1'b1);
+      word = {b3, b2, b1, b0};
+    end
+  endtask
+
+  task rx_push_word(input [31:0] w);
+    begin
+      @(posedge clk); #1;
+      rx_wdata = w; rx_push = 1'b1;
+      @(posedge clk); #1;
+      rx_push = 1'b0;
+    end
+  endtask
+
   // --------------------------------------------------------------------------
   // Main Verification Flow
   // --------------------------------------------------------------------------
@@ -353,8 +416,13 @@ module tb_fpga_shim;
   reg [7:0] rdata;
   reg [7:0] st;
   reg [7:0] s0, s1;
+  reg [31:0] rx_got [0:7];
+  reg [31:0] rword;
+  integer    nread;
 
   initial begin
+    rx_push = 1'b0;
+    rx_wdata = 32'h0;
     clk = 1'b0;
     rst_n = 1'b0;
     spi_sclk = 1'b0;
@@ -595,7 +663,60 @@ module tb_fpga_shim;
       $finish(1);
     end
 
-    $display("=== All tb_fpga_shim tests passed successfully (%0d/8) ===", pass_count);
+    // ------------------------------------------------------------------------
+    // Test 9: RX FIFO Word Reads via SPI Command 0x05, Paced by HOST_DREQ
+    // The MCU checks DREQ (status bit 1, CSR_DMA_CTRL = RX) before every
+    // word and reads until DREQ drops (SBB-07 section 2.5 host rule).
+    // ------------------------------------------------------------------------
+    spi_write_csr(CSR_DMA_CTRL, 8'h03);           // DMA enable, dir RX, wm 00
+    spi_query_status(st);
+    if (st[1] !== 1'b0) begin
+      $display("[FAIL] Test 9: DREQ high with an empty RX FIFO, status=0x%02X", st);
+      $finish(1);
+    end
+    rx_push_word(32'h1122_3344);
+    rx_push_word(32'hA5A5_5A5A);
+    rx_push_word(32'hCAFE_F00D);
+    nread = 0;
+    spi_query_status(st);
+    while (st[1] === 1'b1 && nread < 8) begin
+      spi_read_rx_word(rword);
+      rx_got[nread] = rword;
+      nread = nread + 1;
+      spi_query_status(st);
+    end
+    if (nread != 3 || rx_got[0] !== 32'h1122_3344 || rx_got[1] !== 32'hA5A5_5A5A || rx_got[2] !== 32'hCAFE_F00D) begin
+      $display("[FAIL] Test 9: read %0d words 0x%08X 0x%08X 0x%08X (want 3: 11223344 A5A55A5A CAFEF00D)",
+               nread, rx_got[0], rx_got[1], rx_got[2]);
+      $finish(1);
+    end
+    if (!rx_fifo_empty || st[6] !== 1'b0) begin
+      $display("[FAIL] Test 9: after reading, RX FIFO empty=%0d status=0x%02X", rx_fifo_empty, st);
+      $finish(1);
+    end
+    // A word that arrives after DREQ dropped is read on the next DREQ
+    rx_push_word(32'h0BAD_C0DE);
+    spi_query_status(st);
+    if (st[1] !== 1'b1) begin
+      $display("[FAIL] Test 9: DREQ low after a new RX word, status=0x%02X", st);
+      $finish(1);
+    end
+    spi_read_rx_word(rword);
+    spi_query_status(st);
+    if (rword !== 32'h0BAD_C0DE || st[1] !== 1'b0) begin
+      $display("[FAIL] Test 9: late word read 0x%08X, status=0x%02X (want 0BADC0DE, DREQ low)", rword, st);
+      $finish(1);
+    end
+    // A CSR read after an RX read returns the CSR byte, not RX data
+    spi_read_csr(8'h7F, rdata);
+    if (rdata !== 8'h53) begin
+      $display("[FAIL] Test 9: Chip ID after RX reads = 0x%02X", rdata);
+      $finish(1);
+    end
+    $display("[PASS] Test 9: RX FIFO words read in order via command 0x05, paced by HOST_DREQ");
+    pass_count = pass_count + 1;
+
+    $display("=== All tb_fpga_shim tests passed successfully (%0d/9) ===", pass_count);
     $display("REGRESS PASS: tb_fpga_shim");
     $finish(0);
   end

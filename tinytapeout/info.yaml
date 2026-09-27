@@ -37,6 +37,8 @@ project:
     - "sbb05_glitch_gen.sv"
     - "sbb05_timestamp.sv"
     - "sbb05_time.sv"
+    - "sbb06_fifo.sv"
+    - "sbb06_fifos.sv"
     - "sbb07_csr_bank.sv"
     - "sbb07_framer.sv"
     - "sbb07_sram_boot.sv"

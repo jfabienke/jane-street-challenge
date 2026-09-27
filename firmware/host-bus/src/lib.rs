@@ -46,20 +46,57 @@ pub trait HostBus {
     /// Load a single 64-bit microcode instruction word into the SRAM macro at `pc`.
     fn write_microcode_word(&mut self, pc: u8, word: u64) -> impl core::future::Future<Output = Result<(), Self::Error>>;
 
-    /// Write one 32-bit word to the TX FIFO / holding register.
+    /// Write one 32-bit word to the TX FIFO (SBB-06, 4 words).
     ///
     /// Hardware drivers pace this on `HOST_DREQ`: they wait until DREQ is
     /// asserted before sending the word, so TX flow control must be enabled
     /// first (`enable_tx_flow_control()`, `CSR_DMA_CTRL` = DMA_EN, dir TX).
-    /// Without DREQ pacing a word that arrives while the holding register is
-    /// still full overwrites it (formal/tla finding F3).
+    /// Without DREQ pacing a word sent to a full FIFO is dropped (formal/tla
+    /// finding F3; before SBB-06 it overwrote the holding register).
     fn write_tx_fifo(&mut self, word: u32) -> impl core::future::Future<Output = Result<(), Self::Error>>;
+
+    /// Read (and pop) one 32-bit word from the RX FIFO (SBB-06, 4 words).
+    ///
+    /// Hardware drivers pace this on `HOST_DREQ` like `write_tx_fifo`: they
+    /// wait until DREQ is asserted before starting the word, so RX flow
+    /// control must be enabled first (`enable_rx_flow_control()`,
+    /// `CSR_DMA_CTRL` = DMA_EN, dir RX). DREQ then means "a whole received
+    /// word is waiting" (SBB-07 section 2.5); reading without it returns a
+    /// stale word. Use `try_read_rx_fifo()` to poll without waiting.
+    fn read_rx_fifo(&mut self) -> impl core::future::Future<Output = Result<u32, Self::Error>>;
+
+    /// Read one RX word if `HOST_DREQ` says one is waiting, else `None`.
+    /// Requires RX flow control (`enable_rx_flow_control()`).
+    fn try_read_rx_fifo(&mut self) -> impl core::future::Future<Output = Result<Option<u32>, Self::Error>> {
+        async move {
+            let status = self.query_status().await?;
+            if status.dreq && !status.busy {
+                Ok(Some(self.read_rx_fifo().await?))
+            } else {
+                Ok(None)
+            }
+        }
+    }
 
     /// Enable HOST_DREQ flow control for host-to-ASIC streaming
     /// (`CSR_DMA_CTRL` = DMA_EN, direction TX, watermark 00).
     fn enable_tx_flow_control(&mut self) -> impl core::future::Future<Output = Result<(), Self::Error>> {
         async move {
             self.write_csr(csr::CSR_DMA_CTRL, csr::DmaCtrl::DMA_EN | csr::DmaCtrl::WM_NOT_FULL_EMPTY).await
+        }
+    }
+
+    /// Enable HOST_DREQ flow control for ASIC-to-host streaming
+    /// (`CSR_DMA_CTRL` = DMA_EN, direction RX, watermark 00: DREQ while at
+    /// least one received word is waiting). DREQ reports one direction at a
+    /// time; switch back with `enable_tx_flow_control()` before sending.
+    fn enable_rx_flow_control(&mut self) -> impl core::future::Future<Output = Result<(), Self::Error>> {
+        async move {
+            self.write_csr(
+                csr::CSR_DMA_CTRL,
+                csr::DmaCtrl::DMA_EN | csr::DmaCtrl::DIR_RX | csr::DmaCtrl::WM_NOT_FULL_EMPTY,
+            )
+            .await
         }
     }
 
@@ -145,11 +182,13 @@ pub trait HostBus {
         }
     }
 
-    /// Read current execution program counter from active ucode field in `CSR_CORE_STATUS`.
+    /// Deprecated: Execution PC is no longer mirrored in `CSR_CORE_STATUS` under Option A.
+    /// Under Option A (since commit e9fc44f), bits [7:4] read zero; bit 3 is `rx_framing_err`.
+    #[deprecated(note = "PC is no longer mirrored in CSR_CORE_STATUS under Option A; bits [7:4] read zero")]
     fn read_exec_pc(&mut self) -> impl core::future::Future<Output = Result<u8, Self::Error>> {
         async move {
-            let status = self.read_csr(csr::CSR_CORE_STATUS).await?;
-            Ok((status >> 3) & 0x1F)
+            let _status = self.read_csr(csr::CSR_CORE_STATUS).await?;
+            Ok(0)
         }
     }
 

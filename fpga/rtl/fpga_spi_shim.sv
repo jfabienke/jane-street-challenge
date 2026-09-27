@@ -4,6 +4,19 @@
 // Description: SPI-to-Host-Bus hardware bridge shim.
 //              Converts BL616 SPI slave frames into cycle-exact 16-wire
 //              host bus transactions (ui_in/uo_out) with >= 4-cycle beat timing.
+//
+// SPI commands (byte 0, low nibble); byte 0 of every frame returns the
+// status byte {BUSY, OVERRUN, 0000, HOST_DREQ, IRQ_LINE}:
+//   0x00  status query; after a read command, the next frame's bytes 1..n
+//         return the read data once BUSY is clear ([status][data] for 0x02,
+//         [status][w7:0][w15:8][w23:16][w31:24] for 0x05)
+//   0x01  CSR write      [0x01, addr, data]
+//   0x02  CSR read       [0x02, addr]
+//   0x03  SRAM write     [0x03, pc, w7:0 .. w63:56]
+//   0x04  TX FIFO write  [0x04, w7:0, w15:8, w23:16, w31:24]
+//   0x05  RX FIFO read   [0x05]: one CMD_RX_FIFO word (header + 8 read beats).
+//         Send it only while HOST_DREQ is high with CSR_DMA_CTRL = RX
+//         (SBB-07 section 2.5 host rule); the word is popped by the read.
 // ============================================================================
 
 `default_nettype none
@@ -72,7 +85,8 @@ module fpga_spi_shim (
     ST_SRAM_DATA    = 4'd7,
     ST_SRAM_EXEC    = 4'd8,
     ST_TX_DATA      = 4'd9,
-    ST_TX_EXEC      = 4'd10
+    ST_TX_EXEC      = 4'd10,
+    ST_RX_EXEC      = 4'd11
   } spi_state_t;
 
   spi_state_t state;
@@ -86,6 +100,7 @@ module fpga_spi_shim (
   // Parser -> Serializer handshake signals
   reg [7:0] csr_rdata_in;
   reg       csr_rdata_load;
+  reg        rx_resp_load;    // rx_resp_reg holds a new RX FIFO word (command 0x05)
 
   // Frame control & atomicity
   reg frame_started_busy;
@@ -115,7 +130,14 @@ module fpga_spi_shim (
   reg [7:0] tx_shift;
   reg [7:0] csr_rdata_reg;
   reg       csr_rdata_valid;
+  reg [31:0] rx_resp_reg;     // RX FIFO word to return in bytes 1..4 (written by the parser)
+  reg        rx_resp_valid;
+  reg        rx_resp_pending; // return rx_resp_reg in the current frame
+  reg        rx_resp_active;  // bytes 2..4 of the current frame come from rx_resp_reg
+  reg [1:0]  rx_resp_idx;
   wire [7:0] next_rx_byte = {rx_shift[6:0], mosi_sync[1]};
+  wire [7:0] rx_resp_byte = (rx_resp_idx == 2'd1) ? rx_resp_reg[15:8]  :
+                            (rx_resp_idx == 2'd2) ? rx_resp_reg[23:16] : rx_resp_reg[31:24];
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -128,6 +150,10 @@ module fpga_spi_shim (
       tx_shift           <= 8'h00;
       csr_rdata_reg      <= 8'h00;
       csr_rdata_valid    <= 1'b0;
+      rx_resp_valid      <= 1'b0;
+      rx_resp_pending    <= 1'b0;
+      rx_resp_active     <= 1'b0;
+      rx_resp_idx        <= 2'd0;
       frame_started_busy <= 1'b0;
       frame_discard      <= 1'b0;
       status_overrun     <= 1'b0;
@@ -139,11 +165,16 @@ module fpga_spi_shim (
         csr_rdata_reg   <= csr_rdata_in;
         csr_rdata_valid <= 1'b1;
       end
+      if (rx_resp_load) begin
+        rx_resp_valid <= 1'b1;
+      end
 
       // Invalidate pending read if a new write or new read request begins
       if (rx_byte_valid && !frame_discard && state == ST_SPI_IDLE && rx_byte[3:0] != 4'h0) begin
         csr_rdata_valid <= 1'b0;
         read_pending    <= 1'b0;
+        rx_resp_valid   <= 1'b0;
+        rx_resp_pending <= 1'b0;
       end
 
       // Clear overrun on CSR_IRQ_STATUS write acknowledge
@@ -162,6 +193,8 @@ module fpga_spi_shim (
         frame_discard      <= 1'b0;
         frame_started_busy <= 1'b0;
         read_pending       <= (csr_rdata_valid && !busy);
+        rx_resp_pending    <= (rx_resp_valid && !busy);
+        rx_resp_active     <= 1'b0;
         // Byte 0 is always status_byte
         tx_shift           <= status_byte;
       end else begin
@@ -190,13 +223,25 @@ module fpga_spi_shim (
                 tx_shift        <= csr_rdata_reg;
                 csr_rdata_valid <= 1'b0;
                 read_pending    <= 1'b0;
+              end else if (rx_resp_pending) begin
+                tx_shift        <= rx_resp_reg[7:0];
+                rx_resp_valid   <= 1'b0;
+                rx_resp_pending <= 1'b0;
+                rx_resp_active  <= 1'b1;
+                rx_resp_idx     <= 2'd1;
               end else begin
                 tx_shift        <= status_byte;
               end
             end else begin
-              // Subsequent bytes (Byte 2+)
-              tx_shift <= status_byte;
-              if (state == ST_CSR_W_EXEC || state == ST_CSR_R_EXEC || state == ST_SRAM_EXEC || state == ST_TX_EXEC) begin
+              // Subsequent bytes (Byte 2+): the rest of an RX word, then status
+              if (rx_resp_active) begin
+                tx_shift    <= rx_resp_byte;
+                rx_resp_idx <= rx_resp_idx + 2'd1;
+                if (rx_resp_idx == 2'd3) rx_resp_active <= 1'b0;
+              end else begin
+                tx_shift <= status_byte;
+              end
+              if (state == ST_CSR_W_EXEC || state == ST_CSR_R_EXEC || state == ST_SRAM_EXEC || state == ST_TX_EXEC || state == ST_RX_EXEC) begin
                 frame_discard  <= 1'b1;
                 status_overrun <= 1'b1;
               end
@@ -299,6 +344,7 @@ module fpga_spi_shim (
   reg [2:0]   sram_byte_cnt;
   reg [31:0]  tx_fifo_buf;
   reg [1:0]   tx_fifo_byte_cnt;
+  reg [27:0]  rx_word_buf;      // nibbles 0..6 of the RX word being read, shifted in from the top
 
   always_ff @(posedge clk or negedge rst_n) begin
     if (!rst_n) begin
@@ -311,6 +357,9 @@ module fpga_spi_shim (
       sram_byte_cnt    <= 3'd0;
       tx_fifo_buf      <= 32'd0;
       tx_fifo_byte_cnt <= 2'd0;
+      rx_word_buf      <= 28'd0;
+      rx_resp_reg      <= 32'd0;
+      rx_resp_load     <= 1'b0;
       beat_start       <= 1'b0;
       beat_cmd_n           <= 1'b0;
       beat_payload         <= 6'd0;
@@ -320,10 +369,12 @@ module fpga_spi_shim (
     end else begin
       beat_start           <= 1'b0;
       csr_rdata_load       <= 1'b0;
+      rx_resp_load         <= 1'b0;
       clear_overrun_strobe <= 1'b0;
 
       // Abort idle/address gathering if CS drops, but allow active execution to finish
-      if (!cs_active && state != ST_CSR_W_EXEC && state != ST_CSR_R_EXEC && state != ST_SRAM_EXEC && state != ST_TX_EXEC) begin
+      if (!cs_active && state != ST_CSR_W_EXEC && state != ST_CSR_R_EXEC && state != ST_SRAM_EXEC && state != ST_TX_EXEC &&
+          state != ST_RX_EXEC) begin
         state    <= ST_SPI_IDLE;
         sub_beat <= 5'd0;
       end else begin
@@ -339,6 +390,10 @@ module fpga_spi_shim (
                 4'h4: begin
                   tx_fifo_byte_cnt <= 2'd0;
                   state            <= ST_TX_DATA;
+                end
+                4'h5: begin
+                  sub_beat <= 5'd0;
+                  state    <= ST_RX_EXEC;
                 end
                 default: ;
               endcase
@@ -498,6 +553,32 @@ module fpga_spi_shim (
                   end
                 end
               endcase
+            end
+          end
+
+          // RX FIFO Read Flow (0x05): CMD_RX_FIFO header, then 8 read beats.
+          // beat_rdata holds the nibble sampled at the end of the beat just
+          // finished (read beat k returns nibble k, LSB first), as for CSR reads.
+          ST_RX_EXEC: begin
+            if (!beat_busy && !beat_start) begin
+              if (sub_beat == 5'd0) begin // Header: TYPE=00011 (CMD_RX_FIFO)
+                beat_start   <= 1'b1;
+                beat_cmd_n   <= 1'b1;
+                beat_payload <= 6'b0_00011;
+                sub_beat     <= 5'd1;
+              end else if (sub_beat <= 5'd8) begin
+                // issue read beat (sub_beat - 1); from sub_beat 2 on, beat_rdata
+                // is nibble (sub_beat - 2): after 7 shifts rx_word_buf = n6..n0
+                if (sub_beat >= 5'd2) rx_word_buf <= {beat_rdata[3:0], rx_word_buf[27:4]};
+                beat_start   <= 1'b1;
+                beat_cmd_n   <= 1'b0;
+                beat_payload <= {1'b0, ~sub_beat[0], 4'b0000};   // tag = parity of beat (sub_beat - 1)
+                sub_beat     <= sub_beat + 5'd1;
+              end else begin              // nibble 7 returned: word complete
+                rx_resp_reg  <= {beat_rdata[3:0], rx_word_buf};
+                rx_resp_load <= 1'b1;
+                state        <= ST_SPI_IDLE;
+              end
             end
           end
 

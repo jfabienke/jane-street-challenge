@@ -160,7 +160,7 @@ module tb_proto_core;
 
   int tx_overflows = 0;
   always @(posedge clk)
-    if (rst_n && dut.tx_fifo_push && dut.tx_holding_valid && !dut.tx_taken)
+    if (rst_n && dut.u_sbb06.u_tx_fifo.overflow)          // a CMD_TX_FIFO word was dropped
       tx_overflows = tx_overflows + 1;
 
   task automatic paced_beat(input logic cmd_data_n, input logic [5:0] payload);
@@ -187,6 +187,50 @@ module tb_proto_core;
         for (b = 0; b < 8; b = b + 1)
           paced_beat(1'b0, {b[0] ? 2'b01 : 2'b00, 4'(w + 1)});
         sent = sent + 1;
+      end
+      repeat (20) @(posedge clk); #1;
+    end
+  endtask
+
+  // UART transmitter on uio_in[1] (8N1, LSB first)
+  task automatic uart_send_pin1(input logic [7:0] ch, input int clocks_per_bit);
+    int i;
+    begin
+      uio_in[1] = 1'b0; repeat (clocks_per_bit) @(posedge clk);
+      for (i = 0; i < 8; i = i + 1) begin uio_in[1] = ch[i]; repeat (clocks_per_bit) @(posedge clk); end
+      uio_in[1] = 1'b1; repeat (clocks_per_bit) @(posedge clk);
+      #1;
+    end
+  endtask
+
+  // DREQ-paced CMD_RX_FIFO reader: same host as paced_stream (2-FF sync,
+  // registered decision, 4+4 beat). Samples uo_out[5:0] just before it drops
+  // the strobe of each beat and checks the tag sequence 00,01,...
+  logic [31:0] rx_words [0:7];
+  task automatic rx_read_words(input int max_words, output int got);
+    int w, b, waitc;
+    logic [5:0] nib;
+    begin
+      got = 0;
+      @(posedge clk); #1;
+      paced_beat(1'b1, 6'b000011);                        // CMD_RX_FIFO header
+      for (w = 0; w < max_words; w = w + 1) begin
+        waitc = 0;
+        while (!dreq_sync[2] && waitc < 400) begin @(posedge clk); #1; waitc = waitc + 1; end
+        if (!dreq_sync[2]) break;
+        for (b = 0; b < 8; b = b + 1) begin
+          ui_in = {1'b1, 1'b0, 6'b000000};
+          repeat (4) @(posedge clk); #1;
+          nib = uo_out[5:0];
+          if (nib[5:4] !== (b[0] ? 2'b01 : 2'b00)) begin
+            $display("FAIL tb_proto_core: RX read word %0d beat %0d tag %b", w, b, nib[5:4]);
+            $finish(1);
+          end
+          rx_words[w][b*4 +: 4] = nib[3:0];
+          ui_in[7] = 1'b0;
+          repeat (4) @(posedge clk); #1;
+        end
+        got = got + 1;
       end
       repeat (20) @(posedge clk); #1;
     end
@@ -350,14 +394,14 @@ module tb_proto_core;
     // Microcode Program:
     // PC 0: Branch ABS 0 if COND_TX_FIFO_EMPTY (spin awaiting host push)
     // PC 1: NOP delay slot
-    // PC 2: SHIFT_LOAD | TIMER_START | PERIODIC
+    // PC 2: SHIFT_LOAD | TX_FIFO_POP | TIMER_START | PERIODIC (load-then-pop, SBB-08)
     // PC 3: Branch ABS 3 if COND_TX_FRAME_BUSY (spin awaiting frame completion)
     // PC 4: NOP delay slot
     // PC 5: Branch ABS 0 (always, loop back for next word)
     // PC 6: NOP delay slot
     host_write_sram(8'h00, (64'd0 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6 << 34));
     host_write_sram(8'h01, 64'd0);
-    host_write_sram(8'h02, (64'd1 << 46) | (64'd1 << 17) | (64'd1 << 14));
+    host_write_sram(8'h02, (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 17) | (64'd1 << 14));
     host_write_sram(8'h03, (64'd3 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd14 << 34));
     host_write_sram(8'h04, 64'd0);
     host_write_sram(8'h05, (64'd0 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0 << 34));
@@ -398,12 +442,12 @@ module tb_proto_core;
     wait (tx_frame_busy == 1'b1);
     $display("      Character 'A' loaded into serializer (tx_frame_busy=1).");
 
-    // Check that tx_holding_valid cleared immediately on shift_load!
-    if (dut.tx_holding_valid !== 1'b0) begin
-      $display("FAIL tb_proto_core: tx_holding_valid did not clear on shift_load!");
+    // SHIFT_LOAD | TX_FIFO_POP consumed the word: the TX FIFO is empty again
+    if (dut.tx_fifo_empty !== 1'b1) begin
+      $display("FAIL tb_proto_core: TX FIFO not empty after SHIFT_LOAD | TX_FIFO_POP!");
       $finish(1);
     end
-    $display("      tx_holding_valid cleanly cleared on shift_load (staging register ready).");
+    $display("      TX FIFO empty after SHIFT_LOAD | TX_FIFO_POP (ready for the next word).");
 
     // WHILE 'A' IS ACTIVELY TRANSMITTING ON THE WIRE, PUSH 'B' (0x42)!
     // Framed value: (0x42 << 1) | (1 << 9) = 0x084 | 0x200 = 0x0284
@@ -455,11 +499,12 @@ module tb_proto_core;
     pass_count = pass_count + 1;
 
     // ========================================================================
-    // Test 5: HOST_DREQ-Paced Streaming Never Overflows the Holding Register
-    // (formal/tla SBB07TxStream NoOverflow, finding F2: before the fix the
-    // second word overwrote the first at this host latency and beat)
+    // Test 5: HOST_DREQ-Paced TX Streaming Never Overflows the TX FIFO
+    // (formal/tla SBB07TxStream NoOverflow, finding F2): a PIO-style host
+    // with a 2-FF synchronizer and registered decision streams 6 words at
+    // the 4+4 beat into a halted core; DREQ must stop it after exactly 4.
     // ========================================================================
-    $display("\n[Test 5] Testing HOST_DREQ-paced TX streaming (2-FF host sync, 4+4 beat)...");
+    $display("\n[Test 5] Testing HOST_DREQ-paced TX streaming into the depth-4 TX FIFO...");
     rst_n = 1'b0; ui_in = 8'h00;
     repeat (5) @(posedge clk);
     rst_n = 1'b1;
@@ -467,25 +512,116 @@ module tb_proto_core;
     host_write_csr(CSR_DMA_CTRL, 8'h01);                  // DMA enable, dir TX, wm 00; core halted
     repeat (8) @(posedge clk); #1;
     if (uo_out[6] !== 1'b1) begin
-      $display("FAIL tb_proto_core: HOST_DREQ not asserted with an empty holding register!");
+      $display("FAIL tb_proto_core: HOST_DREQ not asserted with an empty TX FIFO!");
       $finish(1);
     end
     tx_overflows = 0;
-    paced_stream(2, cyc);
-    if (tx_overflows != 0 || cyc != 1 || dut.tx_holding_valid !== 1'b1 || dut.tx_holding_reg !== 32'h1111_1111) begin
-      $display("FAIL tb_proto_core: DREQ-paced stream overflowed! words sent=%0d, overflows=%0d, holding=0x%08X",
-               cyc, tx_overflows, dut.tx_holding_reg);
+    paced_stream(6, cyc);
+    if (tx_overflows != 0 || cyc != 4 || dut.tx_fifo_occ !== 3'd4 || dut.tx_fifo_head !== 32'h1111_1111) begin
+      $display("FAIL tb_proto_core: DREQ-paced stream: words sent=%0d (want 4), overflows=%0d, occ=%0d, head=0x%08X",
+               cyc, tx_overflows, dut.tx_fifo_occ, dut.tx_fifo_head);
       $finish(1);
     end
     if (uo_out[6] !== 1'b0) begin
-      $display("FAIL tb_proto_core: HOST_DREQ asserted while the holding register is full!");
+      $display("FAIL tb_proto_core: HOST_DREQ asserted while the TX FIFO is full!");
       $finish(1);
     end
-    $display("[PASS] Test 5: DREQ held the host after 1 word (holding=0x%08X, 0 overflows)", dut.tx_holding_reg);
+    host_read_csr(CSR_DMA_STATUS, rdata);
+    if (rdata[2:0] !== 3'd4 || rdata[7] !== 1'b0) begin
+      $display("FAIL tb_proto_core: CSR_DMA_STATUS=0x%02X (want TX occupancy 4, no underrun)", rdata);
+      $finish(1);
+    end
+    $display("[PASS] Test 5: DREQ held the host after 4 words (FIFO full, head=0x%08X, 0 overflows)", dut.tx_fifo_head);
+    pass_count = pass_count + 1;
+
+    // ========================================================================
+    // Test 6: UART RX End to End Through the RX FIFO, DREQ-Paced Host Reads
+    // A tb UART drives uio_in[1] (8N1, 16 clk/bit); SBB-01 deserializes with
+    // auto-arm / auto-push; the host reads CMD_RX_FIFO words, checking its
+    // synchronized DREQ (RX direction) before each word. Then 6 more bytes
+    // arrive unread: 4 are kept, 2 are dropped and RX overrun is flagged.
+    // ========================================================================
+    $display("\n[Test 6] Testing UART RX -> RX FIFO -> CMD_RX_FIFO host reads...");
+    rst_n = 1'b0; ui_in = 8'h00; uio_in = 8'hFF;
+    repeat (5) @(posedge clk);
+    rst_n = 1'b1;
+    repeat (5) @(posedge clk); #1;
+    host_write_sram(8'h00, (64'd0 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0 << 34)); // PC 0: branch_abs 0 always
+    host_write_sram(8'h01, 64'd0);                                                         // PC 1: delay slot
+    host_write_csr(CSR_TIMER1_RELOAD_LO, 8'd16);
+    host_write_csr(CSR_TIMER1_RELOAD_HI, 8'd0);
+    host_write_csr(CSR_TIMER1_FRAC, 8'd0);
+    host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h3A);   // Timer 1 clock, LSB first, auto-arm, auto-push, framing check
+    host_write_csr(CSR_RX_FRAME_LEN, 8'd10);
+    host_write_csr(CSR_DESER_IN_PIN, 8'd1);
+    host_write_csr(CSR_DMA_CTRL, 8'h03);          // DMA enable, dir RX, wm 00
+    host_write_csr(CSR_CORE_CTRL, 8'h01);         // RUN (timers run only while the core runs)
+    repeat (20) @(posedge clk); #1;
+
+    uart_send_pin1(8'h55, 16);
+    uart_send_pin1(8'hA3, 16);
+    uart_send_pin1(8'h0F, 16);
+    repeat (40) @(posedge clk); #1;
+    rx_read_words(5, cyc);
+    if (cyc != 3 || rx_words[0] !== 32'h55 || rx_words[1] !== 32'hA3 || rx_words[2] !== 32'h0F) begin
+      $display("FAIL tb_proto_core: RX read %0d words: 0x%08X 0x%08X 0x%08X (want 3: 55 A3 0F)",
+               cyc, rx_words[0], rx_words[1], rx_words[2]);
+      $finish(1);
+    end
+    host_read_csr(CSR_DMA_STATUS, rdata);
+    if (rdata[5:3] !== 3'd0 || rdata[6] !== 1'b0) begin
+      $display("FAIL tb_proto_core: CSR_DMA_STATUS=0x%02X after draining (want RX occupancy 0, no overrun)", rdata);
+      $finish(1);
+    end
+    $display("      Host read 3 words in order (0x55 0xA3 0x0F); DREQ stopped it at an empty FIFO.");
+
+    for (int i = 0; i < 6; i = i + 1) uart_send_pin1(8'h30 + 8'(i), 16);
+    repeat (40) @(posedge clk); #1;
+    host_read_csr(CSR_DMA_STATUS, rdata);
+    if (rdata[5:3] !== 3'd4 || rdata[6] !== 1'b1) begin
+      $display("FAIL tb_proto_core: CSR_DMA_STATUS=0x%02X after 6 unread bytes (want RX occupancy 4, overrun)", rdata);
+      $finish(1);
+    end
+    rx_read_words(6, cyc);
+    if (cyc != 4 || rx_words[0] !== 32'h30 || rx_words[3] !== 32'h33) begin
+      $display("FAIL tb_proto_core: after overflow read %0d words, first 0x%08X last 0x%08X (want 4: 30..33)",
+               cyc, rx_words[0], rx_words[3]);
+      $finish(1);
+    end
+    $display("[PASS] Test 6: UART RX through the RX FIFO in order; overflow kept the oldest 4 and flagged RX overrun");
+    pass_count = pass_count + 1;
+
+    // ========================================================================
+    // Test 7: RX Words Trickling Into an Empty FIFO During One Open Read
+    // (formal/tla SBB07RxStream InOrderRx, Refresh): the host opens
+    // CMD_RX_FIFO while the RX FIFO is empty and reads each frame as it
+    // arrives, so nibble 0 of every word was first registered from an empty
+    // FIFO. The framer must re-register it when the word lands.
+    // ========================================================================
+    $display("\n[Test 7] Testing RX reads that wait on an empty FIFO inside one CMD_RX_FIFO...");
+    host_write_csr(CSR_IRQ_STATUS, 8'hFF);        // (error acknowledge also clears the overrun from Test 6)
+    rx_read_words(1, cyc);                        // drop any leftover word
+    fork
+      rx_read_words(3, cyc);
+      begin
+        repeat (60) @(posedge clk); #1;
+        uart_send_pin1(8'hC4, 16);
+        repeat (37) @(posedge clk); #1;
+        uart_send_pin1(8'h1B, 16);
+        repeat (90) @(posedge clk); #1;
+        uart_send_pin1(8'h7E, 16);
+      end
+    join
+    if (cyc != 3 || rx_words[0] !== 32'hC4 || rx_words[1] !== 32'h1B || rx_words[2] !== 32'h7E) begin
+      $display("FAIL tb_proto_core: trickled RX read %0d words: 0x%08X 0x%08X 0x%08X (want 3: C4 1B 7E)",
+               cyc, rx_words[0], rx_words[1], rx_words[2]);
+      $finish(1);
+    end
+    $display("[PASS] Test 7: every word read intact although each arrived after the read was open");
     pass_count = pass_count + 1;
 
     $display("\n========================================================");
-    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/6)", pass_count);
+    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/8)", pass_count);
     $display("========================================================");
     $display("REGRESS PASS: tb_proto_core");
     $finish(0);
