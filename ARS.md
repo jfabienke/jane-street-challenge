@@ -22,7 +22,7 @@ Traditional embedded systems execute serial communication protocols using either
 
 The ASIC employs a **Data Processing Unit (DPU) co-design pattern**: high-frequency, cycle-accurate physical layer transformations, line coding, and serialization are executed entirely in ASIC hardware engine-lets (Solution Building Blocks [SBB-01](SBB-01.md) through [SBB-06](SBB-06.md)), while high-level framing, session states, and packet buffers are orchestrated asynchronously by an on-board RP2040/RP2350 microcontroller executing Embassy async Rust via PIO-assisted DMA over the Tiny Tapeout pad frame ([SBB-07](SBB-07.md)).
 
-In accordance with [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md), the architecture establishes a **disciplined four-phase delivery roadmap**:
+In accordance with [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md) and [ROADMAP.md](ROADMAP.md), the architecture establishes a **disciplined four-phase delivery roadmap**:
 1. **Phase 1 (Core MVP):** Baseline UART, SPI, and I2C end-to-end (DSL $\rightarrow$ Microcode $\rightarrow$ Verilator $\rightarrow$ FPGA + Pico demo).
 2. **Phase 2 (Official Stretch):** USB Low-Speed (1.5 Mbit/s @ 48 MHz) and 10BASE-T Ethernet (10 Mbit/s @ 40/60 MHz).
 3. **Phase 3 (Novel Capability):** 20 ns Cycle-Exact Hardware Glitcher / Fault Injector and HFT Binary Stream Filter.
