@@ -170,7 +170,6 @@ mod tests {
 
             // Execution control
             host.reset_core().await.unwrap();
-            assert_eq!(host.read_exec_pc().await.unwrap(), 0);
             assert_eq!(host.read_core_status().await.unwrap() & csr::CoreStatus::HALTED, csr::CoreStatus::HALTED);
 
             host.run_core().await.unwrap();

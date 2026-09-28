@@ -182,15 +182,6 @@ pub trait HostBus {
         }
     }
 
-    /// Deprecated: Execution PC is no longer mirrored in `CSR_CORE_STATUS` under Option A.
-    /// Under Option A (since commit e9fc44f), bits [7:4] read zero; bit 3 is `rx_framing_err`.
-    #[deprecated(note = "PC is no longer mirrored in CSR_CORE_STATUS under Option A; bits [7:4] read zero")]
-    fn read_exec_pc(&mut self) -> impl core::future::Future<Output = Result<u8, Self::Error>> {
-        async move {
-            let _status = self.read_csr(csr::CSR_CORE_STATUS).await?;
-            Ok(0)
-        }
-    }
 
     /// Acknowledge a trap and clear the trap IRQ sticky bit (W1C on `CSR_IRQ_STATUS[3]`).
     ///

@@ -23,7 +23,7 @@ pub enum Op {
     Imm { val: i128, dest: ImmDest },
 
     // SBB-01
-    ShiftLoad,
+    ShiftLoad(Option<bool>),
     ShiftRight(u8),
     ShiftLeft(u8),
     ShiftEn,
@@ -40,9 +40,7 @@ pub enum Op {
     BranchRel { target: TargetExpr, cond: CondCode },
     LoopLoad(TargetExpr),
     LoopDecrBranch(TargetExpr),
-    LoopPop,
-    LoopRet,
-    Trap,
+    Trap(CondCode),
 
     // SBB-04
     PinOut(u8),
@@ -219,7 +217,23 @@ impl Parser {
                     "nop" => Ok(Op::Nop),
 
                     // SBB-01
-                    "shift_load" => Ok(Op::ShiftLoad),
+                    "shift_load" => {
+                        let dir = if let TokenKind::Ident(d) = &self.peek().kind {
+                            let dl = d.to_lowercase();
+                            if dl == "left" || dl == "l" {
+                                self.advance();
+                                Some(true)
+                            } else if dl == "right" || dl == "r" {
+                                self.advance();
+                                Some(false)
+                            } else {
+                                None
+                            }
+                        } else {
+                            None
+                        };
+                        Ok(Op::ShiftLoad(dir))
+                    }
                     "shift_en" => Ok(Op::ShiftEn),
                     "shift_right" | "shift_r" => {
                         let amt = self.parse_optional_number(1)?;
@@ -300,9 +314,22 @@ impl Parser {
                         let target = self.parse_target_expr()?;
                         Ok(Op::LoopDecrBranch(target))
                     }
-                    "loop_pop" => Ok(Op::LoopPop),
-                    "loop_ret" => Ok(Op::LoopRet),
-                    "trap" => Ok(Op::Trap),
+                    "loop_pop" => {
+                        Err(format!(
+                            "'loop_pop' is not supported: hardware has no loop stack at line {}:{}",
+                            tok.span.line, tok.span.col
+                        ))
+                    }
+                    "loop_ret" => {
+                        Err(format!(
+                            "'loop_ret' is not supported: hardware has no return address stack (evaluates as infinite loop) at line {}:{}",
+                            tok.span.line, tok.span.col
+                        ))
+                    }
+                    "trap" => {
+                        let cond = self.parse_optional_cond()?;
+                        Ok(Op::Trap(cond))
+                    }
 
                     // SBB-04 Pins
                     "pin_out" => {
@@ -601,6 +628,7 @@ fn validate_bundle(inst: &InstructionLine) -> Result<(), String> {
     let mut branch_target_driver: Option<(&'static str, &Span)> = None;
     let mut shift_driver: Option<(&'static str, &Span)> = None;
     let mut shift_load_driver: Option<&Span> = None;
+    let mut shift_dir_driver: Option<(bool, &'static str, &Span)> = None;
     let mut crc_en_driver: Option<&Span> = None;
     let mut crc_reset_driver: Option<&Span> = None;
     let mut line_mod_driver: Option<&Span> = None;
@@ -665,16 +693,7 @@ fn validate_bundle(inst: &InstructionLine) -> Result<(), String> {
                 }
                 branch_target_driver = Some(("branch_rel", &sop.span));
             }
-            Op::LoopRet => {
-                if let Some((prev_op, prev_span)) = next_addr_driver {
-                    return Err(format!(
-                        "Conflict in instruction bundle at line {}:{}: Operation 'loop_ret' conflicts with '{}' at line {}:{} (multiple control transfer operations)",
-                        sop.span.line, sop.span.col, prev_op, prev_span.line, prev_span.col
-                    ));
-                }
-                next_addr_driver = Some(("loop_ret", &sop.span));
-            }
-            Op::Trap => {
+            Op::Trap(_) => {
                 if let Some((prev_op, prev_span)) = next_addr_driver {
                     return Err(format!(
                         "Conflict in instruction bundle at line {}:{}: Operation 'trap' conflicts with '{}' at line {}:{} (multiple control transfer operations)",
@@ -717,16 +736,7 @@ fn validate_bundle(inst: &InstructionLine) -> Result<(), String> {
                 }
                 branch_target_driver = Some(("loop_decr", &sop.span));
             }
-            Op::LoopPop => {
-                if let Some((prev_op, prev_span)) = loop_ctrl_driver {
-                    return Err(format!(
-                        "Conflict in instruction bundle at line {}:{}: Operation 'loop_pop' conflicts with '{}' at line {}:{} (multiple loop control operations)",
-                        sop.span.line, sop.span.col, prev_op, prev_span.line, prev_span.col
-                    ));
-                }
-                loop_ctrl_driver = Some(("loop_pop", &sop.span));
-            }
-            Op::ShiftLoad => {
+            Op::ShiftLoad(dir) => {
                 if let Some(prev_span) = shift_load_driver {
                     return Err(format!(
                         "Conflict in instruction bundle at line {}:{}: Duplicate 'shift_load' (previously at line {}:{})",
@@ -734,6 +744,17 @@ fn validate_bundle(inst: &InstructionLine) -> Result<(), String> {
                     ));
                 }
                 shift_load_driver = Some(&sop.span);
+
+                if let Some(load_dir) = dir {
+                    if let Some((prev_dir, prev_op, prev_span)) = shift_dir_driver
+                        && prev_dir != *load_dir {
+                            return Err(format!(
+                                "Conflict in instruction bundle at line {}:{}: Shift direction in 'shift_load' conflicts with '{}' at line {}:{} (conflicting shift directions)",
+                                sop.span.line, sop.span.col, prev_op, prev_span.line, prev_span.col
+                            ));
+                        }
+                    shift_dir_driver = Some((*load_dir, "shift_load", &sop.span));
+                }
             }
             Op::ShiftRight(_) => {
                 if let Some((prev_op, prev_span)) = shift_driver {
@@ -743,6 +764,15 @@ fn validate_bundle(inst: &InstructionLine) -> Result<(), String> {
                     ));
                 }
                 shift_driver = Some(("shift_right", &sop.span));
+
+                if let Some((prev_dir, prev_op, prev_span)) = shift_dir_driver
+                    && prev_dir {
+                        return Err(format!(
+                            "Conflict in instruction bundle at line {}:{}: Operation 'shift_right' conflicts with '{}' at line {}:{} (conflicting shift directions)",
+                            sop.span.line, sop.span.col, prev_op, prev_span.line, prev_span.col
+                        ));
+                    }
+                shift_dir_driver = Some((false, "shift_right", &sop.span));
             }
             Op::ShiftLeft(_) => {
                 if let Some((prev_op, prev_span)) = shift_driver {
@@ -752,6 +782,15 @@ fn validate_bundle(inst: &InstructionLine) -> Result<(), String> {
                     ));
                 }
                 shift_driver = Some(("shift_left", &sop.span));
+
+                if let Some((prev_dir, prev_op, prev_span)) = shift_dir_driver
+                    && !prev_dir {
+                        return Err(format!(
+                            "Conflict in instruction bundle at line {}:{}: Operation 'shift_left' conflicts with '{}' at line {}:{} (conflicting shift directions)",
+                            sop.span.line, sop.span.col, prev_op, prev_span.line, prev_span.col
+                        ));
+                    }
+                shift_dir_driver = Some((true, "shift_left", &sop.span));
             }
             Op::ShiftEn => {
                 if let Some((prev_op, prev_span)) = shift_driver {
@@ -1052,8 +1091,11 @@ impl Assembler {
                         word.imm = (*val & 0xFF) as u8;
                         word.imm_dest = *dest;
                     }
-                    Op::ShiftLoad => {
+                    Op::ShiftLoad(dir) => {
                         word.shift_load = true;
+                        if let Some(d) = dir {
+                            word.shift_dir = *d;
+                        }
                     }
                     Op::ShiftRight(amt) => {
                         word.shift_dir = false;
@@ -1131,14 +1173,9 @@ impl Assembler {
                         word.loop_ctrl = LoopCtrl::DecrBranch;
                         word.branch_target = offset as i8;
                     }
-                    Op::LoopPop => {
-                        word.loop_ctrl = LoopCtrl::Pop;
-                    }
-                    Op::LoopRet => {
-                        word.next_addr_sel = NextAddrSel::LoopRet;
-                    }
-                    Op::Trap => {
+                    Op::Trap(cond) => {
                         word.next_addr_sel = NextAddrSel::TrapVec;
+                        word.cond_code = *cond;
                     }
                     Op::PinOut(val) => {
                         word.pin_out = *val & 0x0F;
@@ -1197,6 +1234,17 @@ impl Assembler {
             compiled_words.push((*pc, word));
         }
 
+        // Pass 2.5: Auto-append NOP delay slot if last instruction is a control transfer
+        if let Some(&(last_pc, ref last_word)) = compiled_words.last()
+            && last_word.is_control_transfer() {
+                if last_pc >= 255 {
+                    return Err(
+                        "Fatal architectural violation: Control transfer instruction at maximum PC 255 cannot execute delay slot (PC 256 exceeds 8-bit memory space)".to_string()
+                    );
+                }
+                compiled_words.push((last_pc + 1, Word64::NOP));
+            }
+
         // --------------------------------------------------------------------
         // Pass 3: Strict Architectural Branch Delay-Slot Safety Enforcement
         // --------------------------------------------------------------------
@@ -1208,7 +1256,9 @@ impl Assembler {
                 // The instruction immediately following (PC + 1) is the delay slot
                 if let Some((next_pc, next_word)) = compiled_words.get(i + 1)
                     && *next_pc == pc + 1 && next_word.is_control_transfer() {
-                        let span = &raw_instructions[i + 1].1.span;
+                        let span = raw_instructions.get(i + 1)
+                            .map(|(_, inst)| &inst.span)
+                            .unwrap_or(&raw_instructions[i].1.span);
                         return Err(format!(
                             "Fatal architectural violation: Branch instruction at PC {} (line {}:{}) is scheduled within the branch delay slot of PC {}!",
                             next_pc, span.line, span.col, pc

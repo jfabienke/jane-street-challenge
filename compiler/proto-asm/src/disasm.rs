@@ -17,11 +17,12 @@ pub fn disassemble_word(val: u64) -> String {
     match w.next_addr_sel {
         NextAddrSel::PcPlus1 => {}
         NextAddrSel::BranchAbs => {
+            let target = if w.imm_dest == ImmDest::BranchAbs { w.imm } else { 0 };
             let cond_str = cond_to_string(w.cond_code);
             if w.cond_code == CondCode::Always {
-                parts.push(format!("branch_abs {}", w.imm));
+                parts.push(format!("branch_abs {}", target));
             } else {
-                parts.push(format!("branch_abs {} if {}", w.imm, cond_str));
+                parts.push(format!("branch_abs {} if {}", target, cond_str));
             }
         }
         NextAddrSel::BranchRel => {
@@ -33,20 +34,33 @@ pub fn disassemble_word(val: u64) -> String {
             }
         }
         NextAddrSel::LoopRet => parts.push("loop_ret".to_string()),
-        NextAddrSel::TrapVec => parts.push("trap".to_string()),
+        NextAddrSel::TrapVec => {
+            if w.cond_code == CondCode::Always {
+                parts.push("trap".to_string());
+            } else {
+                parts.push(format!("trap if {}", cond_to_string(w.cond_code)));
+            }
+        }
         NextAddrSel::Reserved5 | NextAddrSel::Reserved6 | NextAddrSel::Reserved7 => {}
     }
 
     match w.loop_ctrl {
         LoopCtrl::Nop => {}
-        LoopCtrl::Load => parts.push(format!("loop_load {}", w.imm)),
+        LoopCtrl::Load => {
+            let count = if w.imm_dest == ImmDest::LoopCount { w.imm } else { 0 };
+            parts.push(format!("loop_load {}", count));
+        }
         LoopCtrl::DecrBranch => parts.push(format!("loop_decr {:+}", w.branch_target)),
         LoopCtrl::Pop => parts.push("loop_pop".to_string()),
     }
 
     // SBB-01 Shifter / CRC
     if w.shift_load {
-        parts.push("shift_load".to_string());
+        if w.shift_dir && !w.shift_en {
+            parts.push("shift_load left".to_string());
+        } else {
+            parts.push("shift_load".to_string());
+        }
     }
     if w.shift_en {
         let dir = if w.shift_dir { "left" } else { "right" };
@@ -123,8 +137,8 @@ pub fn disassemble_word(val: u64) -> String {
             parts.push(format!("csr_addr 0x{:02X}", w.csr_addr));
         }
         if (w.imm != 0 || w.imm_dest != ImmDest::LoopCount)
-            && w.next_addr_sel != NextAddrSel::BranchAbs
-            && w.loop_ctrl != LoopCtrl::Load
+            && !(w.next_addr_sel == NextAddrSel::BranchAbs && w.imm_dest == ImmDest::BranchAbs)
+            && !(w.loop_ctrl == LoopCtrl::Load && w.imm_dest == ImmDest::LoopCount)
         {
             let dest_str = match w.imm_dest {
                 ImmDest::LoopCount => "loop_count",
@@ -136,10 +150,22 @@ pub fn disassemble_word(val: u64) -> String {
         }
     }
 
-    if parts.is_empty() {
+    let candidate = if parts.is_empty() {
         "nop".to_string()
     } else {
         parts.join(", ")
+    };
+
+    // Self-check safeguard: verify that candidate reassembles to the exact original word
+    match crate::assemble(&candidate) {
+        Ok(compiled) if !compiled.is_empty() && compiled[0].1.to_u64() == val => candidate,
+        _ => {
+            if candidate.is_empty() || candidate == "nop" {
+                format!(".raw 0x{:016X}", val)
+            } else {
+                format!(".raw 0x{:016X} // {}", val, candidate)
+            }
+        }
     }
 }
 

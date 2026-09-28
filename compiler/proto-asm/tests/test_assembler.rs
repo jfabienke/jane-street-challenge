@@ -334,11 +334,100 @@ fn test_disassembler_assembler_round_trip() {
         let dis = disassemble_word(w);
         let compiled = assemble(&dis)
             .unwrap_or_else(|e| panic!("Failed to re-assemble disassembled text '{}' (word 0x{:016X}): {}", dis, w, e));
-        assert_eq!(compiled.len(), 1, "Expected 1 word from disassembled string '{}'", dis);
+        let is_ct = Word64::from_u64(w).is_control_transfer();
+        let expected_len = if is_ct { 2 } else { 1 };
+        assert_eq!(
+            compiled.len(), expected_len,
+            "Expected {} words from disassembled string '{}'", expected_len, dis
+        );
+        if is_ct {
+            assert_eq!(compiled[1].1, Word64::NOP, "Expected NOP in delay slot for '{}'", dis);
+        }
         let re_encoded = compiled[0].1.to_u64();
         assert_eq!(
             re_encoded, w,
             "Disassembler round-trip bit mismatch:\n  Disasm:      '{}'\n  Original:    0x{:016X}\n  Re-encoded:  0x{:016X}",
+            dis, w, re_encoded
+        );
+    }
+}
+
+#[test]
+fn test_loop_ret_and_loop_pop_rejection() {
+    let res_ret = assemble("loop_ret\n");
+    assert!(res_ret.is_err(), "Must reject loop_ret");
+    let err_ret = res_ret.unwrap_err();
+    assert!(err_ret.contains("loop_ret") && err_ret.contains("stack"), "{}", err_ret);
+
+    let res_pop = assemble("loop_pop\n");
+    assert!(res_pop.is_err(), "Must reject loop_pop");
+    let err_pop = res_pop.unwrap_err();
+    assert!(err_pop.contains("loop_pop") && err_pop.contains("stack"), "{}", err_pop);
+}
+
+#[test]
+fn test_conditional_trap() {
+    let source = "trap if timer0_zero\n";
+    let compiled = assemble(source).expect("Conditional trap should assemble");
+    assert_eq!(compiled.len(), 2, "Trailing trap should have auto-appended NOP delay slot");
+    assert_eq!(compiled[0].1.next_addr_sel, NextAddrSel::TrapVec);
+    assert_eq!(compiled[0].1.cond_code, CondCode::Timer0Zero);
+    assert_eq!(compiled[1].1, Word64::NOP);
+
+    let dis = disassemble_word(compiled[0].1.to_u64());
+    assert_eq!(dis, "trap if timer0_zero");
+}
+
+#[test]
+fn test_shift_load_direction() {
+    let source = "shift_load left\n";
+    let compiled = assemble(source).expect("shift_load left should assemble");
+    assert!(compiled[0].1.shift_load);
+    assert!(compiled[0].1.shift_dir);
+
+    let dis = disassemble_word(compiled[0].1.to_u64());
+    assert_eq!(dis, "shift_load left");
+}
+
+#[test]
+fn test_trailing_jump_appends_nop() {
+    let source = "branch_abs 0\n";
+    let compiled = assemble(source).expect("Trailing jump should assemble with auto-appended NOP");
+    assert_eq!(compiled.len(), 2);
+    assert_eq!(compiled[0].0, 0);
+    assert_eq!(compiled[1].0, 1);
+    assert_eq!(compiled[1].1, Word64::NOP);
+}
+
+#[test]
+fn test_jump_at_pc_255_rejected() {
+    let source = ".org 255\nbranch_abs 0\n";
+    let res = assemble(source);
+    assert!(res.is_err());
+    let err = res.unwrap_err();
+    assert!(err.contains("PC 255") || err.contains("delay slot"), "Error should explain PC 255 delay slot: {}", err);
+}
+
+#[test]
+fn test_randomized_roundtrip_fidelity() {
+    // 64-bit LCG pseudo-random generator with fixed seed for deterministic reproducibility
+    let mut state: u64 = 0xDEADBEEFCAFE1234;
+    for _ in 0..10_000 {
+        state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        let w = state;
+        let dis = disassemble_word(w);
+        let compiled = assemble(&dis)
+            .unwrap_or_else(|e| panic!("Failed to re-assemble disassembled text '{}' for word 0x{:016X}: {}", dis, w, e));
+        let is_ct = Word64::from_u64(w).is_control_transfer();
+        let expected_len = if is_ct { 2 } else { 1 };
+        assert_eq!(compiled.len(), expected_len, "Expected {} words from disassembled string '{}'", expected_len, dis);
+        if is_ct {
+            assert_eq!(compiled[1].1, Word64::NOP);
+        }
+        let re_encoded = compiled[0].1.to_u64();
+        assert_eq!(
+            re_encoded, w,
+            "Random word bit mismatch!\n  Disasm:      {}\n  Original:    0x{:016X}\n  Re-encoded:  0x{:016X}",
             dis, w, re_encoded
         );
     }
