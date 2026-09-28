@@ -18,7 +18,7 @@
   - **PC + 1 (`000`):** Sequential increment.
   - **Branch Relative (`001`):** Signed 6-bit offset ($-32\dots+31$) measured from the address of the branch word itself (offset `0` = branch to self; the delay slot is always at `+1`).
   - **Branch Absolute (`010`):** Direct 8-bit destination ($0\dots 255$) loaded from the `IMM` field when `IMM_DEST = 10` ([SBB-08.md](SBB-08.md)).
-  - **Loop Return (`011`):** Hardware loop return target.
+  - **Reserved (`011`):** Reserved for future call/return stack extension (currently evaluates in hardware as relative branch by offset; rejected by assembler).
   - **Trap Vector (`100`):** Redirects execution to `CSR_TRAP_VECTOR` ([SBB-07.md](SBB-07.md)) with ordinary branch (delay-slot) semantics.
 - **`PACE_WAIT` Stall Semantics:** A word with `PACE_WAIT` set is captured into a 64-bit hold register on the first stalled cycle (the synchronous SRAM keeps presenting the *next* word while `pc` is held) and is masked to NOP while the selected timer is non-zero. In the cycle the timer reaches zero the held word executes **exactly once** with all of its other fields active, and `pc` advances; the following word executes once, with `exec_pc` correct for relative branches.
 - **Hardware Exception Traps (REQ-FR-SEQ-05):** External exception requests (`stuff_err`, latched in SBB-02) are **edge-triggered**: a rising edge immediately redirects execution by setting `exec_pc <= CSR_TRAP_VECTOR`, `pc_reg <= CSR_TRAP_VECTOR + 1`, sets `trapped` (`CSR_CORE_STATUS[1]`), and runs a **1-cycle bubble** (`trap_bubble`) addressing the synchronous SRAM directly from `exec_pc`. All instruction decode fields and side effects (branch evaluation, loop counters, immediate routing) are gated by `issue_valid` (driven directly from `active_ucode`), guaranteeing that the word fetched from the interrupted stream is completely discarded and cannot hijack `pc_reg`. Further hardware traps are **masked while `trapped` is set** and re-enabled by acknowledge (`trap_ack`, i.e. writing `1` to `CSR_IRQ_STATUS[3]`). A hardware trap is taken even while the sequencer is stalled in `PACE_WAIT`; the abandoned waiting word does not execute. The illegal-delay-slot trap and the explicit `NEXT_ADDR_SEL = 100` trap keep branch semantics (the delay slot executes).
@@ -66,9 +66,9 @@ Control flow is driven by bits [40:26] of the 64-bit microcode word ([SBB-08.md]
 
 | Bit Range | Field Name | Width | Function & Architectural Description |
 |---|---|---|---|
-| `[40:38]` | `NEXT_ADDR_SEL` | 3 bits | `000` = PC + 1, `001` = Relative Branch, `010` = Absolute Branch (`IMM`), `011` = Loop Return, `100` = Trap Vector (`CSR_TRAP_VECTOR`). |
+| `[40:38]` | `NEXT_ADDR_SEL` | 3 bits | `000` = PC + 1, `001` = Relative Branch, `010` = Absolute Branch (`IMM`), `011` = Reserved (hardware relative branch; rejected by assembler), `100` = Trap Vector (`CSR_TRAP_VECTOR`). |
 | `[37:34]` | `COND_CODE` | 4 bits | 16-condition branch predicate selector. |
-| `[33:32]` | `LOOP_CTRL` | 2 bits | `00` = NOP, `01` = Load Counter (`IMM`), `10` = Decrement & Branch if $\ne 0$, `11` = Pop Stack. |
+| `[33:32]` | `LOOP_CTRL` | 2 bits | `00` = NOP, `01` = Load Counter (`IMM`), `10` = Decrement & Branch if $\ne 0$, `11` = Reserved (hardware NOP; rejected by assembler). |
 | `[31:26]` | `BRANCH_TARGET` | 6 bits | Signed relative branch offset ($-32\dots+31$), measured from the branch word's own address. |
 
 ---

@@ -3,7 +3,7 @@
 // Description: Comprehensive Integration Tests for SBB-08/09 Microcode Assembler
 // ============================================================================
 
-use proto_asm::{assemble, disassemble_word, Word64, Emitter, EmitFormat, CondCode, TimerMode, ImmDest, NextAddrSel, LoopCtrl};
+use proto_asm::{assemble, disassemble_word, disassemble_program, Word64, Emitter, EmitFormat, CondCode, TimerMode, ImmDest, NextAddrSel, LoopCtrl};
 
 #[test]
 fn test_uart_demo_golden_bit_equivalence() {
@@ -450,4 +450,34 @@ fn test_emitter_formats() {
     let json_bytes = Emitter::emit(&compiled, EmitFormat::Json).unwrap();
     let json_str = String::from_utf8(json_bytes).unwrap();
     assert!(json_str.contains("\"pc\": 0"));
+}
+
+#[test]
+fn test_disassemble_program_reassembles() {
+    let source = r#"
+poll_tx:
+    branch_abs poll_tx if tx_fifo_empty
+    nop
+    shift_load, tx_pop, timer0 start periodic
+wait_wire:
+    branch_abs wait_wire if tx_frame_busy
+    nop
+    branch_abs poll_tx always
+    nop
+"#;
+    let compiled = assemble(source).unwrap();
+    let words: Vec<u64> = compiled.iter().map(|(_, w)| w.to_u64()).collect();
+    let dis_prog = disassemble_program(&words);
+
+    // Verify trailing comment format (e.g. " // 0x00")
+    assert!(dis_prog.contains("// 0x00"));
+    assert!(dis_prog.contains("// 0x01"));
+
+    // Ensure dis_prog can be reassembled directly without stripping anything!
+    let re_compiled = assemble(&dis_prog).expect("disassemble_program output must reassemble cleanly");
+    assert_eq!(re_compiled.len(), compiled.len());
+    for i in 0..compiled.len() {
+        assert_eq!(re_compiled[i].0, compiled[i].0);
+        assert_eq!(re_compiled[i].1.to_u64(), compiled[i].1.to_u64());
+    }
 }

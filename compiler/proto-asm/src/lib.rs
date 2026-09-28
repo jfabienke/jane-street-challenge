@@ -20,12 +20,16 @@ pub fn assemble(source: &str) -> Result<Vec<(usize, Word64)>, String> {
     parser::Assembler::assemble_tokens(tokens)
 }
 
-/// Disassembles a slice of 64-bit microcode words into human-readable assembly lines with PC addresses.
+/// Disassembles a slice of 64-bit microcode words into human-readable assembly lines with trailing PC comments.
 pub fn disassemble_program(words: &[u64]) -> String {
     let mut out = String::new();
     for (pc, &w) in words.iter().enumerate() {
         let dis = disasm::disassemble_word(w);
-        out.push_str(&format!("{:3}: {}\n", pc, dis));
+        if let Some((code, comment)) = dis.split_once("//") {
+            out.push_str(&format!("{} // 0x{:02X} ({})\n", code.trim_end(), pc, comment.trim()));
+        } else {
+            out.push_str(&format!("{} // 0x{:02X}\n", dis, pc));
+        }
     }
     out
 }
