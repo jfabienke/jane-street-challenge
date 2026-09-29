@@ -59,11 +59,11 @@ tests/
   | **2** | `1` (Idle High) | `0` | Falling (Sample) | Rising (Shift) |
   | **3** | `1` (Idle High) | `1` | Falling (Shift) | Rising (Sample) |
 * **Framing Invariants:** Active-low Chip Select (`CS_N`) asserted at least 1/2 bit time prior to first active clock edge, and held low until trailing edge completion.
-* **Hardware Engine Mapping:** `SBB-02` Phase Splitter & `SBB-04` Pin Driver.
+* **Hardware Engine Mapping:** `SBB-01` TX serializer (MOSI, paced by Timer 0) and RX deserializer (MISO, clocked by the SCK pad on the sampling edge); `SBB-04` SPI clock source (`CSR_CHx_OUT_SRC = 101`, mode in `CSR_IO_SPI_MODE`, [SBB-04](../../SBB-04.md) §1.7) and a pin latch channel for `CS_N`.
 
 ### 3.3 I2C (Inter-Integrated Circuit)
 * **Reference:** NXP UM10204 I2C-bus Specification Rev 7.0.
-* **Electrical Representation:** Open-drain wired-AND topology. Logic `0` is actively driven low (`PIN_OE_EN = 1, PIN_OUT_VAL = 0`). Logic `1` is passive pull-up (`PIN_OE_EN = 0`).
+* **Electrical Representation:** Open-drain wired-AND topology. Logic `0` is actively driven low (pin latch command drive 0: `PIN_OE_EN = 1, PIN_OUT_VAL = 0`, or channel OE source open drain). Logic `1` is passive pull-up (command release: `PIN_OE_EN = 0, PIN_OUT_VAL = 1`; see SBB-04 §1.3).
 * **Key Framing Conditions:**
   * **START Condition:** SDA transitions High-to-Low while SCL remains High.
   * **STOP Condition:** SDA transitions Low-to-High while SCL remains High.

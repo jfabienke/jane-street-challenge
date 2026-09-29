@@ -124,19 +124,21 @@ module sbb07_host #(
 
     // SBB-04 I/O Crossbar CSRs
     output wire [2:0]  csr_ch0_out_src,      // 0x30
-    output wire [1:0]  csr_ch0_oe_src,       // 0x31
+    output wire [2:0]  csr_ch0_oe_src,       // 0x31
     output wire [2:0]  csr_ch1_out_src,      // 0x32
-    output wire [1:0]  csr_ch1_oe_src,       // 0x33
+    output wire [2:0]  csr_ch1_oe_src,       // 0x33
     output wire [2:0]  csr_ch2_out_src,      // 0x34
-    output wire [1:0]  csr_ch2_oe_src,       // 0x35
+    output wire [2:0]  csr_ch2_oe_src,       // 0x35
     output wire [2:0]  csr_ch3_out_src,      // 0x36
-    output wire [1:0]  csr_ch3_oe_src,       // 0x37
+    output wire [2:0]  csr_ch3_oe_src,       // 0x37
     output wire [2:0]  csr_io_crossbar_ch0,  // 0x38
     output wire [2:0]  csr_io_crossbar_ch1,  // 0x39
     output wire [2:0]  csr_io_crossbar_ch2,  // 0x3A
     output wire [2:0]  csr_io_crossbar_ch3,  // 0x3B
     output wire        csr_io_sync_stages,   // 0x3C
-    output wire [1:0]  csr_io_glitch_cfg     // 0x3D
+    output wire [1:0]  csr_io_glitch_cfg,    // 0x3D
+    output wire [2:0]  csr_io_arb_ctrl,      // 0x3E
+    output wire [1:0]  csr_io_spi_mode       // 0x3F
 );
 
   // Internal interconnects between Framer, CSR Bank, and Bootloader
@@ -304,7 +306,9 @@ module sbb07_host #(
       .csr_io_crossbar_ch2  (csr_io_crossbar_ch2),
       .csr_io_crossbar_ch3  (csr_io_crossbar_ch3),
       .csr_io_sync_stages   (csr_io_sync_stages),
-      .csr_io_glitch_cfg    (csr_io_glitch_cfg)
+      .csr_io_glitch_cfg    (csr_io_glitch_cfg),
+      .csr_io_arb_ctrl      (csr_io_arb_ctrl),
+      .csr_io_spi_mode      (csr_io_spi_mode)
   );
 
   // --------------------------------------------------------------------------

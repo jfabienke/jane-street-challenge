@@ -163,14 +163,14 @@ pub struct PinChannel<Mode> {
 
 impl PinChannel<BusInput> {
     pub fn drive_output(self, level: LogicLevel) -> PinChannel<BusOutputActive> {
-        // Generates PIN_OE_EN = 1 and sets output drive in microcode bundle
+        // Emits a drive command ({PIN_OE_EN, PIN_OUT_VAL} = 1x) for the channel; the pin latch holds it
         PinChannel { channel_id: self.channel_id, _marker: PhantomData }
     }
 }
 
 impl PinChannel<BusOutputActive> {
     pub fn release_to_input(self) -> PinChannel<BusInput> {
-        // Generates PIN_OE_EN = 0 (high-Z)
+        // Emits a release command ({PIN_OE_EN, PIN_OUT_VAL} = 01, high-Z)
         PinChannel { channel_id: self.channel_id, _marker: PhantomData }
     }
 }

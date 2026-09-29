@@ -15,7 +15,7 @@
 - **Timer 0 (TX Bit-Rate Pacing Down-Counter):**
   - Reloaded from `CSR_TIMER0_RELOAD_LO/HI` (`0x08`/`0x09`) via SBB-07 CSR writes (or microcode `IMM` mapped to CSR).
   - Emits a single-cycle strobe upon reaching terminal count (`TIMER0_ZERO`), which can branch execution, gate the sequencer via `PACE_WAIT`, or clock the SBB-01 TX serializer autonomously.
-  - Emits `TIMER0_SAMPLE_STROBE` when the down-counter matches `CSR_TIMER_SAMPLE_PT` (`0x0E`), providing a programmable intermediate strobe (e.g. at remaining count $t = N - 1 - e$ for an $e$-cycle sample point) to qualify CAN arbitration checks or pin sampling.
+  - Emits `TIMER0_SAMPLE_STROBE` when the down-counter matches `CSR_TIMER_SAMPLE_PT` (`0x0E`), providing a programmable intermediate strobe (e.g. at remaining count $t = N - 1 - e$ for an $e$-cycle sample point) to qualify CAN arbitration checks or pin sampling. SBB-04 also places the sampling edge of its SPI clock output at this strobe ([SBB-04.md](SBB-04.md) §1.7).
 - **Timer 1 (Dual-Mode: RX Bit Clock / Watchdog Counter):**
   - Reloaded from `CSR_TIMER1_RELOAD_LO/HI` (`0x0B`/`0x0C`).
   - **Mode A (Asynchronous RX Bit Clock):** When armed by the SBB-01 start-edge detector on a falling RX edge, Timer 1 initializes with a half-bit delay:
@@ -56,7 +56,7 @@ $$\text{Average Bit Period } T = N + \frac{F}{256}\text{ clock cycles}$$
   - `5`: CAN sample point strobe (`timer0_sample_strobe`)
   - `6`: HFT symbol hash match (`hft_match`)
   - `7`: Reserved
-- Routes directly to physical pins via Channel 3 crossbar ([SBB-04.md](SBB-04.md)).
+- Routes to a pad through any crossbar channel with `CSR_CHx_OUT_SRC = 100` ([SBB-04.md](SBB-04.md) §1.4).
 
 ### 1.5 Host RP2040 Reference Clock Settings
 To ensure exact integer division, the companion RP2040 PLL is configured to integer multiples:

@@ -105,19 +105,21 @@ module sbb07_csr_bank (
 
     // SBB-04 I/O Crossbar CSRs
     output reg  [2:0]  csr_ch0_out_src,
-    output reg  [1:0]  csr_ch0_oe_src,
+    output reg  [2:0]  csr_ch0_oe_src,
     output reg  [2:0]  csr_ch1_out_src,
-    output reg  [1:0]  csr_ch1_oe_src,
+    output reg  [2:0]  csr_ch1_oe_src,
     output reg  [2:0]  csr_ch2_out_src,
-    output reg  [1:0]  csr_ch2_oe_src,
+    output reg  [2:0]  csr_ch2_oe_src,
     output reg  [2:0]  csr_ch3_out_src,
-    output reg  [1:0]  csr_ch3_oe_src,
+    output reg  [2:0]  csr_ch3_oe_src,
     output reg  [2:0]  csr_io_crossbar_ch0,
     output reg  [2:0]  csr_io_crossbar_ch1,
     output reg  [2:0]  csr_io_crossbar_ch2,
     output reg  [2:0]  csr_io_crossbar_ch3,
     output reg         csr_io_sync_stages,
-    output reg  [1:0]  csr_io_glitch_cfg
+    output reg  [1:0]  csr_io_glitch_cfg,
+    output reg  [2:0]  csr_io_arb_ctrl,       // 0x3E: [0] enable, [2:1] channel
+    output reg  [1:0]  csr_io_spi_mode        // 0x3F: [0] CPHA, [1] CPOL
 );
 
   // Status computation
@@ -228,20 +230,24 @@ module sbb07_csr_bank (
       csr_hft_cfg_upper    <= 1'b0;
       csr_line_mod_config  <= 8'h00;
       csr_stuffer_config   <= 8'h00;
-      csr_ch0_out_src      <= 3'd0;
-      csr_ch0_oe_src       <= 2'd0;
+      // SBB-04 reset: CH0 = TX serializer, always driven (uio[0], as before
+      // SBB-04); CH1-3 = pin latch, fixed input.
+      csr_ch0_out_src      <= 3'd1;
+      csr_ch0_oe_src       <= 3'd4;
       csr_ch1_out_src      <= 3'd0;
-      csr_ch1_oe_src       <= 2'd0;
+      csr_ch1_oe_src       <= 3'd1;
       csr_ch2_out_src      <= 3'd0;
-      csr_ch2_oe_src       <= 2'd0;
+      csr_ch2_oe_src       <= 3'd1;
       csr_ch3_out_src      <= 3'd0;
-      csr_ch3_oe_src       <= 2'd0;
+      csr_ch3_oe_src       <= 3'd1;
       csr_io_crossbar_ch0  <= 3'd0;
       csr_io_crossbar_ch1  <= 3'd1;
       csr_io_crossbar_ch2  <= 3'd2;
       csr_io_crossbar_ch3  <= 3'd3;
       csr_io_sync_stages   <= 1'b0;
       csr_io_glitch_cfg    <= 2'd0;
+      csr_io_arb_ctrl      <= 3'd0;
+      csr_io_spi_mode      <= 2'd0;
     end else begin
       // Default single-cycle strobes deassert
       core_step            <= 1'b0;
@@ -304,19 +310,21 @@ module sbb07_csr_bank (
           CSR_CRC_EXPECT_B2:    csr_crc_expect_b2    <= ucode_imm;
           CSR_CRC_EXPECT_B3:    csr_crc_expect_b3    <= ucode_imm;
           CSR_CH0_OUT_SRC:      csr_ch0_out_src      <= ucode_imm[2:0];
-          CSR_CH0_OE_SRC:       csr_ch0_oe_src       <= ucode_imm[1:0];
+          CSR_CH0_OE_SRC:       csr_ch0_oe_src       <= ucode_imm[2:0];
           CSR_CH1_OUT_SRC:      csr_ch1_out_src      <= ucode_imm[2:0];
-          CSR_CH1_OE_SRC:       csr_ch1_oe_src       <= ucode_imm[1:0];
+          CSR_CH1_OE_SRC:       csr_ch1_oe_src       <= ucode_imm[2:0];
           CSR_CH2_OUT_SRC:      csr_ch2_out_src      <= ucode_imm[2:0];
-          CSR_CH2_OE_SRC:       csr_ch2_oe_src       <= ucode_imm[1:0];
+          CSR_CH2_OE_SRC:       csr_ch2_oe_src       <= ucode_imm[2:0];
           CSR_CH3_OUT_SRC:      csr_ch3_out_src      <= ucode_imm[2:0];
-          CSR_CH3_OE_SRC:       csr_ch3_oe_src       <= ucode_imm[1:0];
+          CSR_CH3_OE_SRC:       csr_ch3_oe_src       <= ucode_imm[2:0];
           CSR_IO_CROSSBAR_CH0:  csr_io_crossbar_ch0  <= ucode_imm[2:0];
           CSR_IO_CROSSBAR_CH1:  csr_io_crossbar_ch1  <= ucode_imm[2:0];
           CSR_IO_CROSSBAR_CH2:  csr_io_crossbar_ch2  <= ucode_imm[2:0];
           CSR_IO_CROSSBAR_CH3:  csr_io_crossbar_ch3  <= ucode_imm[2:0];
           CSR_IO_SYNC_STAGES:   csr_io_sync_stages   <= ucode_imm[0];
           CSR_IO_GLITCH_CFG:    csr_io_glitch_cfg    <= ucode_imm[1:0];
+          CSR_IO_ARB_CTRL:      csr_io_arb_ctrl      <= ucode_imm[2:0];
+          CSR_IO_SPI_MODE:      csr_io_spi_mode      <= ucode_imm[1:0];
           CSR_GLITCH_WIDTH:     csr_glitch_width     <= ucode_imm;
           CSR_GLITCH_TRIGGER:   csr_glitch_trigger   <= ucode_imm;
           CSR_TIMESTAMP_CFG:    csr_timestamp_cfg    <= ucode_imm;
@@ -379,19 +387,21 @@ module sbb07_csr_bank (
           CSR_CRC_EXPECT_B2:    csr_crc_expect_b2    <= host_csr_wdata;
           CSR_CRC_EXPECT_B3:    csr_crc_expect_b3    <= host_csr_wdata;
           CSR_CH0_OUT_SRC:      csr_ch0_out_src      <= host_csr_wdata[2:0];
-          CSR_CH0_OE_SRC:       csr_ch0_oe_src       <= host_csr_wdata[1:0];
+          CSR_CH0_OE_SRC:       csr_ch0_oe_src       <= host_csr_wdata[2:0];
           CSR_CH1_OUT_SRC:      csr_ch1_out_src      <= host_csr_wdata[2:0];
-          CSR_CH1_OE_SRC:       csr_ch1_oe_src       <= host_csr_wdata[1:0];
+          CSR_CH1_OE_SRC:       csr_ch1_oe_src       <= host_csr_wdata[2:0];
           CSR_CH2_OUT_SRC:      csr_ch2_out_src      <= host_csr_wdata[2:0];
-          CSR_CH2_OE_SRC:       csr_ch2_oe_src       <= host_csr_wdata[1:0];
+          CSR_CH2_OE_SRC:       csr_ch2_oe_src       <= host_csr_wdata[2:0];
           CSR_CH3_OUT_SRC:      csr_ch3_out_src      <= host_csr_wdata[2:0];
-          CSR_CH3_OE_SRC:       csr_ch3_oe_src       <= host_csr_wdata[1:0];
+          CSR_CH3_OE_SRC:       csr_ch3_oe_src       <= host_csr_wdata[2:0];
           CSR_IO_CROSSBAR_CH0:  csr_io_crossbar_ch0  <= host_csr_wdata[2:0];
           CSR_IO_CROSSBAR_CH1:  csr_io_crossbar_ch1  <= host_csr_wdata[2:0];
           CSR_IO_CROSSBAR_CH2:  csr_io_crossbar_ch2  <= host_csr_wdata[2:0];
           CSR_IO_CROSSBAR_CH3:  csr_io_crossbar_ch3  <= host_csr_wdata[2:0];
           CSR_IO_SYNC_STAGES:   csr_io_sync_stages   <= host_csr_wdata[0];
           CSR_IO_GLITCH_CFG:    csr_io_glitch_cfg    <= host_csr_wdata[1:0];
+          CSR_IO_ARB_CTRL:      csr_io_arb_ctrl      <= host_csr_wdata[2:0];
+          CSR_IO_SPI_MODE:      csr_io_spi_mode      <= host_csr_wdata[1:0];
           CSR_GLITCH_WIDTH:     csr_glitch_width     <= host_csr_wdata;
           CSR_GLITCH_TRIGGER:   csr_glitch_trigger   <= host_csr_wdata;
           CSR_TIMESTAMP_CFG:    csr_timestamp_cfg    <= host_csr_wdata;
@@ -445,19 +455,21 @@ module sbb07_csr_bank (
       CSR_CRC_EXPECT_B2:     host_csr_rdata = csr_crc_expect_b2;
       CSR_CRC_EXPECT_B3:     host_csr_rdata = csr_crc_expect_b3;
       CSR_CH0_OUT_SRC:       host_csr_rdata = {5'b00000, csr_ch0_out_src};
-      CSR_CH0_OE_SRC:        host_csr_rdata = {6'b000000, csr_ch0_oe_src};
+      CSR_CH0_OE_SRC:        host_csr_rdata = {5'b00000, csr_ch0_oe_src};
       CSR_CH1_OUT_SRC:       host_csr_rdata = {5'b00000, csr_ch1_out_src};
-      CSR_CH1_OE_SRC:        host_csr_rdata = {6'b000000, csr_ch1_oe_src};
+      CSR_CH1_OE_SRC:        host_csr_rdata = {5'b00000, csr_ch1_oe_src};
       CSR_CH2_OUT_SRC:       host_csr_rdata = {5'b00000, csr_ch2_out_src};
-      CSR_CH2_OE_SRC:        host_csr_rdata = {6'b000000, csr_ch2_oe_src};
+      CSR_CH2_OE_SRC:        host_csr_rdata = {5'b00000, csr_ch2_oe_src};
       CSR_CH3_OUT_SRC:       host_csr_rdata = {5'b00000, csr_ch3_out_src};
-      CSR_CH3_OE_SRC:        host_csr_rdata = {6'b000000, csr_ch3_oe_src};
+      CSR_CH3_OE_SRC:        host_csr_rdata = {5'b00000, csr_ch3_oe_src};
       CSR_IO_CROSSBAR_CH0:   host_csr_rdata = {5'b00000, csr_io_crossbar_ch0};
       CSR_IO_CROSSBAR_CH1:   host_csr_rdata = {5'b00000, csr_io_crossbar_ch1};
       CSR_IO_CROSSBAR_CH2:   host_csr_rdata = {5'b00000, csr_io_crossbar_ch2};
       CSR_IO_CROSSBAR_CH3:   host_csr_rdata = {5'b00000, csr_io_crossbar_ch3};
       CSR_IO_SYNC_STAGES:    host_csr_rdata = {7'b0000000, csr_io_sync_stages};
       CSR_IO_GLITCH_CFG:     host_csr_rdata = {6'b000000, csr_io_glitch_cfg};
+      CSR_IO_ARB_CTRL:       host_csr_rdata = {5'b00000, csr_io_arb_ctrl};
+      CSR_IO_SPI_MODE:       host_csr_rdata = {6'b000000, csr_io_spi_mode};
       CSR_GLITCH_WIDTH:      host_csr_rdata = csr_glitch_width;
       CSR_GLITCH_TRIGGER:    host_csr_rdata = csr_glitch_trigger;
       CSR_TIMESTAMP_B0:      host_csr_rdata = csr_timestamp_b0;

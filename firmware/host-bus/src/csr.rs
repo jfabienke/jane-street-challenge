@@ -42,19 +42,21 @@ pub const CSR_CRC_EXPECT_B1         : u8 = 0x2A; // RW: expected residue [15:8]
 pub const CSR_CRC_EXPECT_B2         : u8 = 0x2B; // RW: expected residue [23:16]
 pub const CSR_CRC_EXPECT_B3         : u8 = 0x2C; // RW: expected residue [31:24]
 pub const CSR_CH0_OUT_SRC           : u8 = 0x30; // RW: [2:0] channel 0 out mux
-pub const CSR_CH0_OE_SRC            : u8 = 0x31; // RW: [1:0] channel 0 oe mux
+pub const CSR_CH0_OE_SRC            : u8 = 0x31; // RW: [2:0] channel 0 oe mux
 pub const CSR_CH1_OUT_SRC           : u8 = 0x32; // RW: [2:0] channel 1 out mux
-pub const CSR_CH1_OE_SRC            : u8 = 0x33; // RW: [1:0] channel 1 oe mux
+pub const CSR_CH1_OE_SRC            : u8 = 0x33; // RW: [2:0] channel 1 oe mux
 pub const CSR_CH2_OUT_SRC           : u8 = 0x34; // RW: [2:0] channel 2 out mux
-pub const CSR_CH2_OE_SRC            : u8 = 0x35; // RW: [1:0] channel 2 oe mux
+pub const CSR_CH2_OE_SRC            : u8 = 0x35; // RW: [2:0] channel 2 oe mux
 pub const CSR_CH3_OUT_SRC           : u8 = 0x36; // RW: [2:0] channel 3 out mux
-pub const CSR_CH3_OE_SRC            : u8 = 0x37; // RW: [1:0] channel 3 oe mux
+pub const CSR_CH3_OE_SRC            : u8 = 0x37; // RW: [2:0] channel 3 oe mux
 pub const CSR_IO_CROSSBAR_CH0       : u8 = 0x38; // RW: [2:0] pin for logical ch0
 pub const CSR_IO_CROSSBAR_CH1       : u8 = 0x39; // RW: [2:0] pin for logical ch1
 pub const CSR_IO_CROSSBAR_CH2       : u8 = 0x3A; // RW: [2:0] pin for logical ch2
 pub const CSR_IO_CROSSBAR_CH3       : u8 = 0x3B; // RW: [2:0] pin for logical ch3
 pub const CSR_IO_SYNC_STAGES        : u8 = 0x3C; // RW: [0]=stages (0=2-stage, 1=3-stage)
 pub const CSR_IO_GLITCH_CFG         : u8 = 0x3D; // RW: [1:0]=glitch filter depth
+pub const CSR_IO_ARB_CTRL           : u8 = 0x3E; // RW: [0]=CAN arbitration enable, [2:1]=arbitration channel
+pub const CSR_IO_SPI_MODE           : u8 = 0x3F; // RW: [0]=CPHA, [1]=CPOL of the SPI clock output source
 pub const CSR_GLITCH_WIDTH          : u8 = 0x40; // RW: glitch pulse width in cycles
 pub const CSR_GLITCH_TRIGGER        : u8 = 0x41; // RW: glitch trigger condition
 pub const CSR_TIMESTAMP_B0          : u8 = 0x42; // RO: timestamp [7:0]

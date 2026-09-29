@@ -48,12 +48,14 @@ run_one() {
 }
 SHIM=../fpga/rtl/fpga_spi_shim.sv
 BIST="$RTL/sbb01_shift/sbb01_galois_crc.sv $RTL/sbb05_time/sbb05_down_counter.sv $RTL/sbb05_time/sbb05_frac_baud.sv ../fpga/rtl/fpga_oracle_bist.sv"
+SBB04="$RTL/sbb04_io/sbb04_io.sv"
 SBB06="$RTL/sbb06_fifo/sbb06_fifo.sv $RTL/sbb06_fifo/sbb06_fifos.sv"
-CORE="$SBB01 $SBB03 $SBB05 $SBB06 $SBB07 $RTL/proto_core.sv"
+CORE="$SBB01 $SBB03 $SBB04 $SBB05 $SBB06 $SBB07 $RTL/proto_core.sv"
 run_one tb_sbb01_uart     $SBB01
 run_one tb_sbb01_spi_crc  $SBB01
 run_one tb_sbb03_pace_trap $SBB03
 run_one tb_sbb03_pause     $SBB03
+run_one tb_sbb04_io        "$SBB04"
 run_one tb_sbb05_time      $SBB05
 run_one tb_sbb05_modes     $SBB05
 run_one tb_sbb07_host      $SBB07

@@ -132,3 +132,26 @@ Same flow and PDK versions, with the SBB-06 split FIFOs (4 x 32-bit TX and RX, r
 
 The FIFOs add 250 flops net (256 storage bits without reset, pointers and counters, less the 33-flop holding register). Utilisation stays low enough for SBB-04 and SBB-02. The max-cap warnings are SRAM data outputs driving long routes, as in the first run; they are not precheck items and the affected paths keep more than 4 ns of setup slack.
 
+## 7. Fifth Harden Run (2026-09-28, SBB-04 I/O Crossbar)
+
+Same flow and PDK versions, with SBB-04 (`rtl/sbb04_io`: synchronizers and glitch filters on all eight `uio` inputs, microcode pin latch, four output channels with data/OE sources including the SPI clock, crossbar, CAN arbitration comparator) and the new CSRs `CSR_IO_ARB_CTRL` (`0x3E`) and `CSR_IO_SPI_MODE` (`0x3F`).
+
+**Finding (same class as §2.1).** The first SBB-04 run drove `uio_out`/`uio_oe` combinationally through the source, open-drain OE and channel-priority logic. It routed clean but closed the slow corner at **+0.03 ns** on `uio_out[0]` (typ +2.49 ns), because `src/base.sdc` leaves only 35 % of the 20 ns period (6.75 ns) for clock-to-pad on the premise that every output is a flop. **Fix:** SBB-04 registers the pads (16 flops, reset to `uio_oe = 0x01`, `uio_out[0] = 1`); every output moves by one cycle, so MOSI/SCK/CS alignment and glitch-pulse width are unchanged, and the CAN comparator's delay tap moved from `L - 1` to `L` (12-stage line).
+
+| Check | Result |
+|---|---|
+| Setup, typ | +5.62 ns (was +5.15 ns) |
+| Setup, slow | +3.76 ns, 0 violations (was +4.25 ns) |
+| Setup, fast | +6.00 ns (was +5.69 ns) |
+| Hold | +0.29 typ, +0.11 fast, +0.47 slow, 0 violations |
+| Standard cells | 13,786 (was 12,806), 1,303 flops (was 1,189), 23.8% utilisation (31.7% with the macro) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
+| Max cap | 7 pins at every corner (was 2-3), all SRAM `A_DOUT` bits (worst `A_DOUT[44]` 89 fF against 64 fF) (warning only) |
+| Max slew, slow corner | 22 pins (was 16), worst 3.18 ns against 2.51 ns on one internal 16-load net (warning only) |
+| TT precheck | passes |
+| GL test | 3/3 pass (new `test_io_crossbar` exercises SBB-04 on the pins) |
+
+The worst slow-corner path is internal (SRAM read to a Timer 1 counter bit); the 0.5 ns lost against the fourth run is on SRAM-to-sequencer paths outside SBB-04's logic, most likely from the larger placement. The extra flops are SBB-04 (104), the two CSRs, and the SBB-05 glitch generator, which synthesis removed while no pad could carry its pulse. Utilisation still leaves room for SBB-02.
+
+The Gowin build (open-source flow in the cloud workspace, `yowasp` Yosys and nextpnr-himbaechel, 3 placement seeds) reports **97-102 MHz** Fmax with SBB-04 against **123-135 MHz** for the same flow on the pre-SBB-04 RTL. The critical path is SRAM read → sequencer issue mask → TX shifter/CRC → `tx_shift_reg` (about 4.5 ns logic, 5.8 ns routing), none of it SBB-04 logic; tying SBB-04's microcode inputs or `ARB_LOST` off does not recover it, so it looks like placement rather than a new logic path. It is still over 3.5× the 27 MHz board clock, but below the 120 MHz of REQ-PROT-FPGA-01.
+

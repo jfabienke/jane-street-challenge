@@ -2,9 +2,10 @@
 // File: rtl/proto_core.sv
 // Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
 // Description: Unified Core Integration & Interconnect Module.
-//              Single-sources all wiring between SBB-01, SBB-03, SBB-05,
-//              SBB-06 and SBB-07, including microcode field slicing, core
-//              reset gating, SRAM boot/core arbitration and the SBB-06 FIFOs.
+//              Single-sources all wiring between SBB-01, SBB-03, SBB-04,
+//              SBB-05, SBB-06 and SBB-07, including microcode field slicing,
+//              core reset gating, SRAM boot/core arbitration, the SBB-04 pad
+//              interface and the SBB-06 FIFOs.
 //              Instantiated identically by ASIC top level and FPGA target.
 // ============================================================================
 
@@ -152,6 +153,17 @@ module proto_core (
   wire [7:0]  csr_hft_hash_lo, csr_hft_hash_hi;
   wire        csr_hft_cfg_upper;
 
+  // SBB-04 CSRs (channel x in bits [3x+2:3x])
+  wire [11:0] csr_out_src;
+  wire [11:0] csr_oe_src;
+  wire [11:0] csr_xbar;
+  wire        csr_io_sync_stages;
+  wire [1:0]  csr_io_glitch_cfg;
+  wire [2:0]  csr_io_arb_ctrl;
+  wire [1:0]  csr_io_spi_mode;
+  wire        arb_lost;
+  wire        tx_last_bit;
+
   // --------------------------------------------------------------------------
   // SBB-07: Host Interface, DPU Bridge & CSR Bank
   // --------------------------------------------------------------------------
@@ -238,6 +250,22 @@ module proto_core (
       .csr_hft_hash_lo      (csr_hft_hash_lo),
       .csr_hft_hash_hi      (csr_hft_hash_hi),
       .csr_hft_cfg_upper    (csr_hft_cfg_upper),
+      .csr_ch0_out_src      (csr_out_src[2:0]),
+      .csr_ch0_oe_src       (csr_oe_src[2:0]),
+      .csr_ch1_out_src      (csr_out_src[5:3]),
+      .csr_ch1_oe_src       (csr_oe_src[5:3]),
+      .csr_ch2_out_src      (csr_out_src[8:6]),
+      .csr_ch2_oe_src       (csr_oe_src[8:6]),
+      .csr_ch3_out_src      (csr_out_src[11:9]),
+      .csr_ch3_oe_src       (csr_oe_src[11:9]),
+      .csr_io_crossbar_ch0  (csr_xbar[2:0]),
+      .csr_io_crossbar_ch1  (csr_xbar[5:3]),
+      .csr_io_crossbar_ch2  (csr_xbar[8:6]),
+      .csr_io_crossbar_ch3  (csr_xbar[11:9]),
+      .csr_io_sync_stages   (csr_io_sync_stages),
+      .csr_io_glitch_cfg    (csr_io_glitch_cfg),
+      .csr_io_arb_ctrl      (csr_io_arb_ctrl),
+      .csr_io_spi_mode      (csr_io_spi_mode),
 
       .ucode_imm_dest       (active_ucode[IMM_DEST_MSB:IMM_DEST_LSB]),
       .ucode_imm            (active_ucode[IMM_MSB:IMM_LSB]),
@@ -248,27 +276,45 @@ module proto_core (
   );
 
   // --------------------------------------------------------------------------
-  // SBB-04 Input Stage: 2-FF Synchronizers for Protocol Channels (uio_in)
+  // SBB-04: I/O Conditioning & Crossbar (synchronized, filtered pins in;
+  // 4 logical channels out to uio[7:0])
   // --------------------------------------------------------------------------
-  reg [7:0] uio_in_sync_q1;
-  reg [7:0] uio_in_sync_q2;
+  wire [7:0] sync_uio_in;
+  wire core_rst_n = rst_n & ~core_reset;
 
-  always @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      uio_in_sync_q1 <= 8'h00;
-      uio_in_sync_q2 <= 8'h00;
-    end else begin
-      uio_in_sync_q1 <= uio_in;
-      uio_in_sync_q2 <= uio_in_sync_q1;
-    end
-  end
-
-  wire [7:0] sync_uio_in = uio_in_sync_q2;
+  sbb04_io u_sbb04 (
+      .clk                  (clk),
+      .rst_n                (rst_n),
+      .core_rst_n           (core_rst_n),
+      .uio_in               (uio_in),
+      .uio_out              (uio_out),
+      .uio_oe               (uio_oe),
+      .pins_in              (sync_uio_in),
+      .csr_io_sync_stages   (csr_io_sync_stages),
+      .csr_io_glitch_cfg    (csr_io_glitch_cfg),
+      .csr_out_src          (csr_out_src),
+      .csr_oe_src           (csr_oe_src),
+      .csr_xbar             (csr_xbar),
+      .csr_io_arb_ctrl      (csr_io_arb_ctrl),
+      .csr_io_spi_mode      (csr_io_spi_mode),
+      .csr_deser_in_pin     (csr_deser_in_pin),
+      .ucode_pin_out        (active_ucode[PIN_OUT_MSB:PIN_OUT_LSB]),
+      .ucode_pin_oe         (active_ucode[PIN_OE_MSB:PIN_OE_LSB]),
+      .ucode_shift_load     (active_ucode[SHIFT_LOAD_BIT]),
+      .ucode_timer0_start   (active_ucode[TIMER_START_BIT] & ~active_ucode[TIMER_SEL_BIT]),
+      .tx_serial_out        (tx_serial_out),
+      .line_coder_out       (tx_serial_out),      // SBB-02 not implemented: NRZ pass-through
+      .tx_frame_busy        (tx_frame_busy),
+      .tx_last_bit          (tx_last_bit),
+      .timer0_strobe        (timer0_zero),
+      .glitch_pulse         (glitch_pulse_out),
+      .timer0_sample_strobe (timer0_sample_strobe),
+      .arb_lost             (arb_lost)
+  );
 
   // --------------------------------------------------------------------------
   // SBB-03: Sequencer & Microcode Execution Engine
   // --------------------------------------------------------------------------
-  wire core_rst_n = rst_n & ~core_reset;
 
   sbb03_seq u_sbb03 (
       .clk               (clk),
@@ -287,7 +333,7 @@ module proto_core (
       .rx_fifo_empty     (rx_fifo_empty),
       .rx_fifo_full      (rx_fifo_full),
       .stuff_err         (1'b0),
-      .arb_lost          (1'b0),
+      .arb_lost          (arb_lost),
       .glitch_trig       (glitch_trig),
       .tx_frame_done     (tx_frame_done),
       .tx_frame_busy     (tx_frame_busy),
@@ -404,6 +450,7 @@ module proto_core (
       .tx_serial_out       (tx_serial_out),
       .tx_frame_busy       (tx_frame_busy),
       .tx_frame_done       (tx_frame_done),
+      .tx_last_bit         (tx_last_bit),
       .rx_frame_done       (rx_frame_done),
       .crc_valid           (crc_valid),
       .crc_out             (crc_out),
@@ -440,9 +487,6 @@ module proto_core (
       .rx_overflow      (rx_fifo_overflow)
   );
 
-  // Default wiring: Channel 0 drives TX serial out
-  assign uio_out = {7'b0000000, tx_serial_out};
-  assign uio_oe  = 8'b0000_0001; // Channel 0 output enabled; Channels 1-7 inputs
 
 endmodule
 `default_nettype wire

@@ -61,7 +61,7 @@ The FPGA implementation maintains a strict **zero-fork policy** with respect to 
 
 ### 2.6 Reset & I/O Pinning
 - User button S2 (pin 88, active-low) drives `rst_n` directly into module reset nets without hardware debouncing.
-- External channel pins `ext_uio[7:0]` are routed straight to headers; dynamic crossbar routing and output enables are bypassed pending SBB-04 (I/O Crossbar).
+- External channel pins `ext_uio[7:0]` are routed straight to headers as tri-state pads (`fpga_top` drives each from `uio_out`/`uio_oe`). SBB-04 decides per pad what drives it: after reset only `ext_uio[0]` (Pin 25, TX serializer) is an output and the other seven are inputs, as before; the crossbar, open-drain and pin-latch settings are described in [SBB-04.md](../SBB-04.md). The header pins have no pull-ups (`PULL_MODE=NONE`), so an open-drain bus (I2C) needs external pull-up resistors.
 
 ### 2.7 Staging FIFOs & DMA Verification
 - SBB-06 provides 4-word TX and RX FIFOs (`rtl/sbb06_fifo`, Release 2.5). DREQ-paced TX was verified on hardware with the earlier 1-word holding register (`scripts/demo_uart_hardware.py`, 328/328 bytes); the SBB-06 build has not been run on hardware yet.
@@ -90,7 +90,7 @@ make -C fpga clean
 ```
 
 ### Resource Utilization (Tang Nano 20K)
-With SBB-06 and shim command `0x05`, Yosys `synth_gowin` (before place and route) reports 4,306 LUT4 + 495 ALU, 1,402 DFF, 16 `RAM16SDP4` (the FIFO storage maps to distributed RAM) and 2 `SPX9` (microcode BSRAM). The figures below are from an earlier build; `make -C fpga pnr` gives current utilisation and $F_{\max}$.
+With SBB-04 (I/O crossbar) and SBB-06, Yosys `synth_gowin` (before place and route) reports 5,390 LUT4 + 603 ALU, 1,516 DFF, 16 `RAM16SDP4` (the FIFO storage maps to distributed RAM) and 2 `SPX9` (microcode BSRAM); before SBB-04 it was 4,306 LUT4 + 495 ALU and 1,402 DFF. With the open-source nextpnr-himbaechel (3 placement seeds), $F_{\max}$ is 97-102 MHz, against 123-135 MHz for the same flow before SBB-04; the critical path is the SRAM read through the sequencer issue mask into the TX shifter/CRC (routing-dominated), not SBB-04 logic, and the board clock is 27 MHz. The figures below are from an earlier build; `make -C fpga pnr` gives current utilisation and $F_{\max}$.
 
 - **LUT4 / ALU:** 1,438 / 20,736 (6.9%)
 - **Registers (DFF):** 574 / 15,552 (3.7%)

@@ -136,10 +136,11 @@ async def test_host_bus_and_sram(dut):
 
 
 def ucode(imm=0, imm_dest=0, next_sel=0, cond=0, loop=0, branch=0,
-          csr_strobe=0, csr_addr=0):
+          pin_out=0, pin_oe=0, csr_strobe=0, csr_addr=0):
     """Assemble one 64-bit microcode word (field positions from proto_pkg.sv)."""
     return ((imm & 0xFF) << 56 | (imm_dest & 0x3) << 54 | (next_sel & 0x7) << 38
             | (cond & 0xF) << 34 | (loop & 0x3) << 32 | (branch & 0x3F) << 26
+            | (pin_out & 0xF) << 22 | (pin_oe & 0xF) << 18
             | (csr_strobe & 1) << 7 | (csr_addr & 0x7F))
 
 
@@ -172,3 +173,64 @@ async def test_microcode_fetch(dut):
     assert await csr_read(dut, CSR_TIMER1_FRAC) == 0x11, "PC 0 not executed"
     assert await csr_read(dut, CSR_TIMER1_RELOAD_LO) == 0x22, "PC 1 not executed"
     dut._log.info("microcode fetched from the SRAM macro and executed")
+
+
+CSR_CH1_OUT_SRC = 0x32
+CSR_CH1_OE_SRC = 0x33
+CSR_CH2_OE_SRC = 0x35
+CSR_IO_CROSSBAR_CH0 = 0x38
+CSR_IO_CROSSBAR_CH1 = 0x39
+CSR_IO_CROSSBAR_CH2 = 0x3A
+CSR_IO_SPI_MODE = 0x3F
+
+
+def pads(dut):
+    return dut.uio_oe.value.to_unsigned(), dut.uio_out.value.to_unsigned()
+
+
+@cocotb.test()
+async def test_io_crossbar(dut):
+    """SBB-04 on the pins: the registered pads' reset state, a crossbar remap
+    of the TX channel, microcode pin commands (push-pull and open drain) held
+    after the core halts and released by a core reset, and the SPI clock's
+    idle level for CPOL 0 and 1."""
+    await reset(dut)
+    oe, out = pads(dut)
+    assert oe == 0x01 and out & 1 == 1, f"reset pads oe=0x{oe:02X} out=0x{out:02X}"
+
+    await csr_write(dut, CSR_IO_CROSSBAR_CH0, 3)
+    await ClockCycles(dut.clk, 4)
+    oe, out = pads(dut)
+    assert oe == 0x08 and (out >> 3) & 1 == 1, f"TX on uio[3]: oe=0x{oe:02X} out=0x{out:02X}"
+    await csr_write(dut, CSR_IO_CROSSBAR_CH0, 0)
+
+    await csr_write(dut, CSR_CH1_OE_SRC, 0)        # CH1: pin latch, push-pull
+    await csr_write(dut, CSR_IO_CROSSBAR_CH1, 5)
+    await csr_write(dut, CSR_CH2_OE_SRC, 3)        # CH2: pin latch, open drain
+    await csr_write(dut, CSR_IO_CROSSBAR_CH2, 7)
+    program = [
+        ucode(pin_oe=0b0110, pin_out=0b0010),                # CH1 drive 1, CH2 drive 0
+        ucode(imm=0x00, csr_strobe=1, csr_addr=CSR_CORE_CTRL),  # halt
+    ]
+    for pc, word in enumerate(program):
+        await sram_write(dut, pc, word)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 50)
+    oe, out = pads(dut)
+    assert oe == 0xA1 and (out >> 5) & 1 == 1 and (out >> 7) & 1 == 0, \
+        f"pin commands: oe=0x{oe:02X} out=0x{out:02X} (want oe 0xA1, uio[5]=1, uio[7]=0)"
+    await csr_write(dut, CSR_CORE_CTRL, 0x04)      # core reset releases the latch
+    await csr_write(dut, CSR_CORE_CTRL, 0x00)
+    await ClockCycles(dut.clk, 4)
+    oe, out = pads(dut)
+    assert oe == 0x01, f"after core reset oe=0x{oe:02X}"
+
+    await csr_write(dut, CSR_CH1_OUT_SRC, 5)       # CH1: SPI clock, fixed output
+    await csr_write(dut, CSR_CH1_OE_SRC, 4)
+    for mode, idle in ((0, 0), (2, 1), (3, 1), (1, 0)):
+        await csr_write(dut, CSR_IO_SPI_MODE, mode)
+        await ClockCycles(dut.clk, 4)
+        oe, out = pads(dut)
+        assert oe == 0x21 and (out >> 5) & 1 == idle, \
+            f"SPI mode {mode}: oe=0x{oe:02X} SCK={(out >> 5) & 1} (want idle {idle})"
+    dut._log.info("crossbar, pin commands, open drain, core reset and SPI idle levels OK on the pins")

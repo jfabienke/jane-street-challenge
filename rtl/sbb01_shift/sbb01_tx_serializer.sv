@@ -39,6 +39,7 @@ module sbb01_tx_serializer (
     output reg         tx_frame_busy,     // Active-high while transmission active
     output reg         tx_frame_done,     // 1-cycle terminal strobe
     output wire        tx_shift_strobe,   // 1-cycle pulse on each TX shift step (for CRC auto-step)
+    output wire        tx_last_bit,       // Final bit of the frame on the line (next auto shift ends it)
     output reg  [31:0] tx_shift_reg       // Current internal shift register value
 );
 
@@ -61,6 +62,7 @@ module sbb01_tx_serializer (
   wire is_auto_shift   = (csr_tx_clk_sel != SHIFT_CLK_UCODE) && auto_shift_strobe && tx_frame_busy;
 
   assign tx_shift_strobe = is_auto_shift;
+  assign tx_last_bit     = (tx_bit_cnt <= 6'd1);   // SBB-04 SPI clock (CPHA = 1)
 
   // Effective direction: latched during active transmission to prevent glitching
   reg latched_dir;

@@ -81,6 +81,7 @@ module sbb01_shift (
     output wire        tx_serial_out,    // Serial bit to line coder / crossbar (idles 1'b1)
     output wire        tx_frame_busy,    // To SBB-03 COND_TX_FRAME_BUSY
     output wire        tx_frame_done,    // To SBB-03 COND_TX_FRAME_DONE
+    output wire        tx_last_bit,      // To SBB-04 SPI clock (final bit of the frame)
     output wire        rx_frame_done,    // To SBB-03 COND_RX_FRAME_DONE
     output wire        crc_valid,        // To SBB-03 COND_CRC_VALID
     output wire [31:0] crc_out,          // Effective CRC output (also used for TX load)
@@ -136,6 +137,7 @@ module sbb01_shift (
       .tx_frame_busy      (tx_frame_busy),
       .tx_frame_done      (tx_frame_done),
       .tx_shift_strobe    (tx_shift_strobe),
+      .tx_last_bit        (tx_last_bit),
       .tx_shift_reg       (tx_shift_val)
   );
 

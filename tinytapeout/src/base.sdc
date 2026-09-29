@@ -37,8 +37,8 @@ set_input_delay -clock $clk_name -max $input_max {ui_in uio_in}
 set_input_delay -clock $clk_name -min $input_min {ui_in uio_in}
 
 # Outputs: all outputs are flop-driven (uo_data_out, host_dreq_reg,
-# irq_line_reg, the TX serializer, a constant uio_oe), so a tight max delay
-# costs nothing and keeps each bus coherent within a beat.
+# irq_line_reg, and the SBB-04 pad registers for uio_out / uio_oe), so a
+# tight max delay costs nothing and keeps each bus coherent within a beat.
 set output_max [expr $period * 0.65]
 set output_min 1
 set_output_delay -clock $clk_name -max $output_max {uo_out uio_out uio_oe}

@@ -170,8 +170,8 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 | `0x2A` | `CSR_CRC_EXPECT_B1` | R/W | 8 bits | CRC expected residue bits [15:8]. |
 | `0x2B` | `CSR_CRC_EXPECT_B2` | R/W | 8 bits | CRC expected residue bits [23:16]. |
 | `0x2C` | `CSR_CRC_EXPECT_B3` | R/W | 8 bits | CRC expected residue bits [31:24]. |
-| `0x30` | `CSR_CH0_OUT_SRC` | R/W | 8 bits | `[2:0]`: 0=Literal, 1=TX Shift, 2=LineCoder, 3=TimerStrobe, 4=Glitch. |
-| `0x31` | `CSR_CH0_OE_SRC` | R/W | 8 bits | `[1:0]`: 0=Literal, 1=Fixed Input, 2=TX Frame Active, 3=Open-Drain Active-Low. |
+| `0x30` | `CSR_CH0_OUT_SRC` | R/W | 8 bits | `[2:0]`: 0=Pin Latch, 1=TX Shift, 2=LineCoder, 3=Timer Clock (toggles on each Timer 0 strobe), 4=Glitch, 5=SPI Clock (CPOL/CPHA from `0x3F`: bit change at the Timer 0 strobe, sampling edge at the Timer 0 sample point, idle level outside TX frames), 6-7 reserved (0). Reset: CH0 = 1, CH1-3 = 0. |
+| `0x31` | `CSR_CH0_OE_SRC` | R/W | 8 bits | `[2:0]`: 0=Pin Latch, 1=Fixed Input, 2=TX Frame Active, 3=Open-Drain Active-Low, 4=Fixed Output. Reset: CH0 = 4, CH1-3 = 1 ([SBB-04](SBB-04.md) §1.4-1.5). |
 | `0x32` | `CSR_CH1_OUT_SRC` | R/W | 8 bits | Channel 1 (Clock / SCL / SCK) output source. |
 | `0x33` | `CSR_CH1_OE_SRC` | R/W | 8 bits | Channel 1 output enable source. |
 | `0x34` | `CSR_CH2_OUT_SRC` | R/W | 8 bits | Channel 2 (Chip Select / Control) output source. |
@@ -184,6 +184,8 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 | `0x3B` | `CSR_IO_CROSSBAR_CH3` | R/W | 8 bits | `[2:0]`: Physical pin in `uio[7:0]` assigned to Logical Channel 3. |
 | `0x3C` | `CSR_IO_SYNC_STAGES` | R/W | 8 bits | `[0]`: Synchronizer stages (`0`=2-stage, `1`=3-stage). |
 | `0x3D` | `CSR_IO_GLITCH_CFG` | R/W | 8 bits | `[1:0]`: Glitch filter depth (`00`=Bypass, `01`=2-cycle, `10`=4-cycle, `11`=8-cycle). |
+| `0x3E` | `CSR_IO_ARB_CTRL` | R/W | 8 bits | `[0]`: CAN arbitration comparator enable (reset 0), `[2:1]`: arbitration channel ([SBB-04](SBB-04.md) §1.6). |
+| `0x3F` | `CSR_IO_SPI_MODE` | R/W | 8 bits | `[0]`: CPHA, `[1]`: CPOL of the SPI clock output source `CSR_CHx_OUT_SRC = 5`; reset 0 (mode 0) ([SBB-04](SBB-04.md) §1.7). |
 | `0x40` | `CSR_GLITCH_WIDTH` | R/W | 8 bits | Glitch pulse width down-counter in clock cycles (1 to 255). |
 | `0x41` | `CSR_GLITCH_TRIGGER` | R/W | 8 bits | `[2:0]`: Trigger condition index arming the glitch strobe (0=Off, 1=Manual/SW Strobe, 2=`timer0_zero`, 3=`timer1_zero`, 4=Pin Edge on `CSR_COND_PIN_SEL`, 5=`timer0_sample_strobe`, 6=`hft_match`). |
 | `0x42` | `CSR_TIMESTAMP_B0` | RO | 8 bits | Captured 32-bit hardware timestamp bits [7:0]. |

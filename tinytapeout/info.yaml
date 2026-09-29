@@ -32,6 +32,7 @@ project:
     - "sbb03_loop_engine.sv"
     - "sbb03_pc_gen.sv"
     - "sbb03_seq.sv"
+    - "sbb04_io.sv"
     - "sbb05_down_counter.sv"
     - "sbb05_frac_baud.sv"
     - "sbb05_glitch_gen.sv"

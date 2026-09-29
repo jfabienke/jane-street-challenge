@@ -7,6 +7,11 @@
 //              3. Double-buffered TX holding register with back-to-back UART streaming.
 //              4. Halt (pause) and resume without losing or duplicating instructions.
 //              5. Unidirectional port verification (uio_in, uio_out, uio_oe).
+//              Tests 5-7: SBB-06 FIFOs (DREQ-paced TX, UART RX, trickling RX).
+//              Tests 8-12: SBB-04 (glitch filter on the UART RX pin, CSR
+//              defaults, microcode pin latch through pace_wait / halt /
+//              reset, crossbar remap of the TX pin, SPI mode 0 master with
+//              an external loopback).
 // ============================================================================
 
 `timescale 1ns/1ps
@@ -192,6 +197,29 @@ module tb_proto_core;
     end
   endtask
 
+  // UART transmitter on uio_in[1] (8N1, LSB first) with an optional glitch:
+  // data bit glitch_bit is inverted for glitch_len clocks from clock
+  // clocks_per_bit/2 - 1 of the bit. At 16 clk/bit the SBB-01 start-bit
+  // detector samples the pin about 11 clocks into each bit, so a 6-clock
+  // glitch covers the sample point with margin on both sides.
+  task automatic uart_send_pin1_glitch(input logic [7:0] ch, input int clocks_per_bit,
+                                       input int glitch_bit, input int glitch_len);
+    int i, t;
+    begin
+      uio_in[1] = 1'b0; repeat (clocks_per_bit) @(posedge clk);
+      for (i = 0; i < 8; i = i + 1) begin
+        for (t = 0; t < clocks_per_bit; t = t + 1) begin
+          if (i == glitch_bit && t >= clocks_per_bit / 2 - 1 && t < clocks_per_bit / 2 - 1 + glitch_len)
+            uio_in[1] = ~ch[i];
+          else
+            uio_in[1] = ch[i];
+          @(posedge clk);
+        end
+      end
+      uio_in[1] = 1'b1; repeat (clocks_per_bit) @(posedge clk);
+    end
+  endtask
+
   // UART transmitter on uio_in[1] (8N1, LSB first)
   task automatic uart_send_pin1(input logic [7:0] ch, input int clocks_per_bit);
     int i;
@@ -266,6 +294,45 @@ module tb_proto_core;
       end
     end
   endtask
+
+  // --------------------------------------------------------------------------
+  // Test 12 SPI slave model and loopback: uio[4] = SCK, uio[0] = MOSI,
+  // uio[6] = CS. Values are sampled at clk edges (before that edge's update).
+  // The sampling edge is the one that goes to level ~(CPOL ^ CPHA).
+  // --------------------------------------------------------------------------
+  reg        spi_on = 1'b0, spi_loop = 1'b0;
+  reg  [1:0] spi_mode_tb = 2'b00;                         // {CPOL, CPHA}
+  wire       spi_edge_lvl = ~(spi_mode_tb[1] ^ spi_mode_tb[0]);
+  reg        spi_prev_sck = 1'b0, spi_prev_mosi = 1'b1;
+  int        spi_edges, spi_toggles, spi_cs_err;
+  int        spi_since_mosi, spi_setup_min, spi_since_edge, spi_hold_min, spi_cs_since, spi_css_min;
+  reg [31:0] spi_slave_bits;
+  always @(posedge clk) begin
+    if (spi_on) begin
+      spi_since_mosi = (uio_out[0] !== spi_prev_mosi) ? 0 : spi_since_mosi + 1;
+      spi_since_edge = spi_since_edge + 1;
+      spi_cs_since   = (uio_oe[6] === 1'b1 && uio_out[6] === 1'b0) ? spi_cs_since + 1 : 0;
+      if (uio_out[0] !== spi_prev_mosi && spi_since_edge < spi_hold_min)
+        spi_hold_min = spi_since_edge;                     // MOSI hold after the sampling edge
+      if (uio_out[4] !== spi_prev_sck) begin
+        spi_toggles = spi_toggles + 1;
+        if (spi_cs_since < spi_css_min) spi_css_min = spi_cs_since;   // CS low before each SCK edge
+        if (uio_out[6] !== 1'b0 || uio_oe[6] !== 1'b1) spi_cs_err = spi_cs_err + 1;
+        if (uio_out[4] === spi_edge_lvl) begin             // sampling edge
+          if (spi_since_mosi < spi_setup_min) spi_setup_min = spi_since_mosi;
+          spi_edges      = spi_edges + 1;
+          spi_slave_bits = {spi_slave_bits[30:0], uio_out[0]};
+          spi_since_edge = 0;
+        end
+      end
+    end
+    spi_prev_sck  = uio_out[4];
+    spi_prev_mosi = uio_out[0];
+  end
+  always @(*) if (spi_loop) begin                         // pads: uio[4] reads back SCK,
+    uio_in[4] = uio_out[4];                               // uio[5] (MISO) wired to MOSI
+    uio_in[5] = uio_out[0];
+  end
 
   // Test tracking
   int pass_count = 0;
@@ -620,8 +687,252 @@ module tb_proto_core;
     $display("[PASS] Test 7: every word read intact although each arrived after the read was open");
     pass_count = pass_count + 1;
 
+    // ========================================================================
+    // Test 8: SBB-04 Glitch Filter on the UART RX Pin
+    // A 6-clock inverted pulse in the middle of a '1' data bit corrupts the
+    // byte when the filter is bypassed and is removed by the 8-cycle filter
+    // (with 3-stage synchronizers: 11 cycles input latency, 16 clk/bit).
+    // ========================================================================
+    $display("\n[Test 8] Testing the SBB-04 glitch filter on the UART RX pin...");
+    host_write_csr(CSR_IRQ_STATUS, 8'hFF);
+    rx_read_words(4, cyc);                        // drain
+    uart_send_pin1_glitch(8'hF0, 16, 5, 6);
+    repeat (40) @(posedge clk); #1;
+    rx_read_words(2, cyc);
+    if (cyc != 1 || rx_words[0][7:0] === 8'hF0) begin
+      $display("FAIL tb_proto_core: unfiltered glitch read %0d words 0x%08X (want 1, corrupted)", cyc, rx_words[0]);
+      $finish(1);
+    end
+    host_write_csr(CSR_IO_SYNC_STAGES, 8'h01);
+    host_write_csr(CSR_IO_GLITCH_CFG, 8'h03);
+    repeat (20) @(posedge clk); #1;
+    uart_send_pin1_glitch(8'hF0, 16, 5, 6);
+    uart_send_pin1_glitch(8'h3C, 16, 7, 6);
+    repeat (40) @(posedge clk); #1;
+    rx_read_words(3, cyc);
+    if (cyc != 2 || rx_words[0] !== 32'hF0 || rx_words[1] !== 32'h3C) begin
+      $display("FAIL tb_proto_core: filtered RX read %0d words 0x%08X 0x%08X (want F0 3C)", cyc, rx_words[0], rx_words[1]);
+      $finish(1);
+    end
+    host_write_csr(CSR_IO_SYNC_STAGES, 8'h00);
+    host_write_csr(CSR_IO_GLITCH_CFG, 8'h00);
+    $display("[PASS] Test 8: 6-clock glitch corrupts the byte unfiltered, removed by the 8-cycle filter");
+    pass_count = pass_count + 1;
+
+    // ========================================================================
+    // Test 9: SBB-04 CSR Reset Defaults and Readback
+    // ========================================================================
+    $display("\n[Test 9] Testing SBB-04 CSR defaults and readback...");
+    rst_n = 1'b0; ui_in = 8'h00; uio_in = 8'hFF;
+    repeat (5) @(posedge clk);
+    rst_n = 1'b1;
+    repeat (5) @(posedge clk); #1;
+    begin : t9
+      logic [7:0] want [0:15];
+      int a;
+      want[0] = 8'd1; want[1] = 8'd4;             // CH0: TX serializer, fixed output
+      want[2] = 8'd0; want[3] = 8'd1;             // CH1-3: pin latch, fixed input
+      want[4] = 8'd0; want[5] = 8'd1;
+      want[6] = 8'd0; want[7] = 8'd1;
+      want[8] = 8'd0; want[9] = 8'd1; want[10] = 8'd2; want[11] = 8'd3;   // crossbar identity
+      want[12] = 8'd0; want[13] = 8'd0; want[14] = 8'd0;                  // 2-stage, bypass, arbitration off
+      want[15] = 8'd0;                                                      // SPI mode 0
+      for (a = 0; a < 16; a = a + 1) begin
+        host_read_csr(7'(8'h30 + a), rdata);
+        if (rdata !== want[a]) begin
+          $display("FAIL tb_proto_core: CSR 0x%02X reset value 0x%02X, want 0x%02X", 8'h30 + a, rdata, want[a]);
+          $finish(1);
+        end
+      end
+    end
+    host_write_csr(CSR_CH2_OE_SRC, 8'hFD);        // 3-bit field
+    host_read_csr(CSR_CH2_OE_SRC, rdata);
+    if (rdata !== 8'h05) begin $display("FAIL tb_proto_core: CH2_OE_SRC readback 0x%02X", rdata); $finish(1); end
+    host_write_csr(CSR_IO_ARB_CTRL, 8'hFF);
+    host_read_csr(CSR_IO_ARB_CTRL, rdata);
+    if (rdata !== 8'h07) begin $display("FAIL tb_proto_core: IO_ARB_CTRL readback 0x%02X", rdata); $finish(1); end
+    host_write_csr(CSR_IO_SPI_MODE, 8'hFF);
+    host_read_csr(CSR_IO_SPI_MODE, rdata);
+    if (rdata !== 8'h03) begin $display("FAIL tb_proto_core: IO_SPI_MODE readback 0x%02X", rdata); $finish(1); end
+    host_write_csr(CSR_CH2_OE_SRC, 8'h01);
+    host_write_csr(CSR_IO_ARB_CTRL, 8'h00);
+    host_write_csr(CSR_IO_SPI_MODE, 8'h00);
+    if (uio_oe !== 8'h01 || uio_out[0] !== 1'b1) begin
+      $display("FAIL tb_proto_core: default pads uio_oe=0x%02X uio_out[0]=%b", uio_oe, uio_out[0]);
+      $finish(1);
+    end
+    $display("[PASS] Test 9: SBB-04 CSR defaults (uio[0] = TX, driven) and 3-bit OE / arbitration / SPI mode readback");
+    pass_count = pass_count + 1;
+
+    // ========================================================================
+    // Test 10: Microcode Pin Latch Through pace_wait, Halt and Core Reset
+    // CH1 = pin latch push-pull on uio[6]; CH2 = pin latch open-drain on uio[7].
+    // PC0 drives CH1 high and CH2 low and starts Timer 0; PC1 waits for Timer 0
+    // (masked meanwhile) and then drives CH1 low and releases CH2.
+    // ========================================================================
+    $display("\n[Test 10] Testing microcode pin commands through the crossbar...");
+    host_write_csr(CSR_TIMER0_RELOAD_LO, 8'd40);
+    host_write_csr(CSR_TIMER0_RELOAD_HI, 8'd0);
+    host_write_csr(CSR_TIMER0_FRAC, 8'd0);
+    host_write_csr(CSR_CH1_OUT_SRC, 8'd0);
+    host_write_csr(CSR_CH1_OE_SRC, 8'd0);          // pin latch
+    host_write_csr(CSR_IO_CROSSBAR_CH1, 8'd6);
+    host_write_csr(CSR_CH2_OUT_SRC, 8'd0);
+    host_write_csr(CSR_CH2_OE_SRC, 8'd3);          // open drain
+    host_write_csr(CSR_IO_CROSSBAR_CH2, 8'd7);
+    host_write_sram(8'h00, (64'd1 << (PIN_OUT_LSB + 1)) | (64'd1 << (PIN_OE_LSB + 1)) |  // CH1 drive 1
+                           (64'd1 << (PIN_OE_LSB + 2)) |                                    // CH2 drive 0
+                           (64'd1 << TIMER_START_BIT) | (64'd1 << TIMER_MODE_LSB));        // Timer 0 periodic
+    host_write_sram(8'h01, (64'd1 << PACE_WAIT_BIT) |
+                           (64'd1 << (PIN_OE_LSB + 1)) |                                    // CH1 drive 0
+                           (64'd1 << (PIN_OUT_LSB + 2)));                                   // CH2 release
+    host_write_sram(8'h02, (64'd2 << 56) | (64'd2 << 54) | (64'd2 << 38));                 // PC2: branch_abs 2 always
+    host_write_sram(8'h03, 64'd0);
+    if (uio_oe[7:6] !== 2'b00) begin $display("FAIL tb_proto_core: pins driven before RUN"); $finish(1); end
+    host_write_csr(CSR_CORE_CTRL, 8'h01);          // RUN
+    repeat (6) @(posedge clk); #1;
+    if (uio_oe[7:6] !== 2'b11 || uio_out[6] !== 1'b1 || uio_out[7] !== 1'b0) begin
+      $display("FAIL tb_proto_core: after PC0 uio_oe[7:6]=%b uio_out[7:6]=%b (want 11, 01)", uio_oe[7:6], uio_out[7:6]);
+      $finish(1);
+    end
+    repeat (20) @(posedge clk); #1;                 // PC1 is waiting on Timer 0: masked, pins held
+    if (uio_oe[7:6] !== 2'b11 || uio_out[6] !== 1'b1) begin
+      $display("FAIL tb_proto_core: pins not held during pace_wait (oe %b out %b)", uio_oe[7:6], uio_out[7:6]);
+      $finish(1);
+    end
+    repeat (60) @(posedge clk); #1;
+    if (uio_oe[7:6] !== 2'b01 || uio_out[6] !== 1'b0) begin
+      $display("FAIL tb_proto_core: after PC1 uio_oe[7:6]=%b uio_out[6]=%b (want 01, 0)", uio_oe[7:6], uio_out[6]);
+      $finish(1);
+    end
+    host_write_csr(CSR_CORE_CTRL, 8'h00);          // HALT: words masked, pins held
+    repeat (20) @(posedge clk); #1;
+    if (uio_oe[7:6] !== 2'b01 || uio_out[6] !== 1'b0) begin
+      $display("FAIL tb_proto_core: pins not held while halted"); $finish(1);
+    end
+    host_write_csr(CSR_CORE_CTRL, 8'h04);          // core reset: pin latch released
+    host_write_csr(CSR_CORE_CTRL, 8'h00);
+    repeat (5) @(posedge clk); #1;
+    if (uio_oe !== 8'h01) begin $display("FAIL tb_proto_core: core reset left uio_oe=0x%02X", uio_oe); $finish(1); end
+    $display("[PASS] Test 10: pin commands held through pace_wait and halt, open drain, released by core reset");
+    pass_count = pass_count + 1;
+
+    // ========================================================================
+    // Test 11: Crossbar Remap of the TX Pin
+    // ========================================================================
+    $display("\n[Test 11] Testing a crossbar remap of the UART TX channel...");
+    host_write_csr(CSR_IO_CROSSBAR_CH0, 8'd3);
+    repeat (3) @(posedge clk); #1;
+    if (uio_oe !== 8'h08 || uio_out[3] !== 1'b1) begin
+      $display("FAIL tb_proto_core: TX remap uio_oe=0x%02X uio_out[3]=%b (want 0x08, idle 1)", uio_oe, uio_out[3]);
+      $finish(1);
+    end
+    host_write_csr(CSR_IO_CROSSBAR_CH0, 8'd0);
+    host_write_csr(CSR_CH1_OE_SRC, 8'd1);
+    host_write_csr(CSR_CH2_OE_SRC, 8'd1);
+    host_write_csr(CSR_IO_CROSSBAR_CH1, 8'd1);
+    host_write_csr(CSR_IO_CROSSBAR_CH2, 8'd2);
+    repeat (3) @(posedge clk); #1;
+    if (uio_oe !== 8'h01) begin $display("FAIL tb_proto_core: restore uio_oe=0x%02X", uio_oe); $finish(1); end
+    $display("[PASS] Test 11: TX channel remapped to uio[3] and back");
+    pass_count = pass_count + 1;
+
+    // ========================================================================
+    // Test 12: SPI Master in Modes 0-3 Through the Crossbar, External Loopback
+    // CH0 = MOSI (TX serializer, Timer 0, MSB first, 8 bits) on uio[0];
+    // CH1 = SCK (OUT_SRC 101, CSR_IO_SPI_MODE) on uio[4]; CH2 = CS (pin latch)
+    // on uio[6]. The tb wires MOSI to uio[5] (MISO); the RX deserializer is
+    // clocked by the SCK pad (external clock, on the mode's sampling edge) and
+    // samples uio[5]. A tb slave checks, per mode: the bits at each sampling
+    // edge, 16 sampling edges and 32 SCK transitions for two bytes, all with
+    // CS low (asserted a word before SHIFT_LOAD, since with CPHA = 1 the first
+    // SCK edge comes with SHIFT_LOAD), MOSI setup and hold of at least 6 clocks (half bit = 8) around
+    // each sampling edge, and the idle level CPOL. Odd modes run with 3-stage
+    // synchronizers and the 4-cycle filter: SCK and MISO share the input
+    // path, so the capture does not depend on the latency.
+    // ========================================================================
+    $display("\n[Test 12] Testing an SPI master in modes 0-3 with the SPI clock source...");
+    for (int mode = 0; mode < 4; mode = mode + 1) begin
+      logic [7:0] b0, b1;
+      b0 = (mode == 0) ? 8'hA5 : (mode == 1) ? 8'h5A : (mode == 2) ? 8'h96 : 8'h81;
+      b1 = (mode == 0) ? 8'h3C : (mode == 1) ? 8'hC3 : (mode == 2) ? 8'h0F : 8'h7E;
+      rst_n = 1'b0; ui_in = 8'h00; uio_in = 8'hFF; spi_on = 1'b0; spi_loop = 1'b0;
+      repeat (5) @(posedge clk);
+      rst_n = 1'b1;
+      repeat (5) @(posedge clk); #1;
+      spi_loop = 1'b1;
+      spi_mode_tb = 2'(mode);
+      host_write_csr(CSR_IO_SPI_MODE, 8'(mode));
+      if (mode[0]) begin
+        host_write_csr(CSR_IO_SYNC_STAGES, 8'd1);
+        host_write_csr(CSR_IO_GLITCH_CFG, 8'd2);      // latency 3 + 4 = 7 cycles
+      end
+      host_write_csr(CSR_TIMER0_RELOAD_LO, 8'd16);
+      host_write_csr(CSR_TIMER0_RELOAD_HI, 8'd0);
+      host_write_csr(CSR_TIMER0_FRAC, 8'd0);
+      host_write_csr(CSR_TIMER_SAMPLE_PT, 8'd8);      // slave samples mid-bit
+      host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h05);     // Timer 0, MSB first
+      host_write_csr(CSR_TX_FRAME_LEN, 8'd8);
+      host_write_csr(CSR_RX_FRAME_LEN, 8'd8);
+      host_write_csr(CSR_DESER_IN_PIN, 8'd5);
+      host_write_csr(CSR_DMA_CTRL, 8'h03);            // DMA enable, dir RX
+      host_write_csr(CSR_CH1_OUT_SRC, 8'd5);          // SPI clock
+      host_write_csr(CSR_CH1_OE_SRC, 8'd4);           // fixed output
+      host_write_csr(CSR_IO_CROSSBAR_CH1, 8'd4);
+      host_write_csr(CSR_CH2_OUT_SRC, 8'd0);          // CS: pin latch
+      host_write_csr(CSR_CH2_OE_SRC, 8'd0);
+      host_write_csr(CSR_IO_CROSSBAR_CH2, 8'd6);
+      // PC0: branch_abs 0 if TX FIFO empty | PC2: CS low (a word ahead of the first SCK edge)
+      // PC3: SHIFT_LOAD, pop, Timer 0 periodic | PC4: branch_abs 4 while TX frame busy
+      // PC6: CS released, branch_abs 0
+      host_write_sram(8'h00, (64'd0 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6 << 34));
+      host_write_sram(8'h01, 64'd0);
+      host_write_sram(8'h02, (64'd1 << (PIN_OE_LSB + 2)));
+      host_write_sram(8'h03, (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 17) | (64'd1 << 14));
+      host_write_sram(8'h04, (64'd4 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd14 << 34));
+      host_write_sram(8'h05, 64'd0);
+      host_write_sram(8'h06, (64'd0 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0 << 34) |
+                             (64'd1 << (PIN_OUT_LSB + 2)));
+      host_write_sram(8'h07, 64'd0);
+      repeat (20) @(posedge clk); #1;                 // SCK pad settled at CPOL before the RX clock is armed
+      host_write_csr(CSR_SHIFT_CLK_PIN, (mode == 1 || mode == 2) ? 8'h0C : 8'h04);  // uio[4], sampling edge
+      host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h17);     // external clock, MSB first, auto-push
+      spi_edges = 0; spi_toggles = 0; spi_cs_err = 0; spi_slave_bits = 32'h0;
+      spi_since_mosi = 0; spi_setup_min = 1000; spi_since_edge = 1000; spi_hold_min = 1000;
+      spi_cs_since = 0; spi_css_min = 1000;
+      spi_on = 1'b1;
+      host_write_csr(CSR_CORE_CTRL, 8'h01);           // RUN
+      repeat (10) @(posedge clk); #1;
+      if (uio_oe !== 8'h11 || uio_out[4] !== mode[1]) begin
+        $display("FAIL tb_proto_core: SPI mode %0d idle uio_oe=0x%02X SCK=%b (want 0x11, SCK = CPOL)", mode, uio_oe, uio_out[4]);
+        $finish(1);
+      end
+      host_stream_tx_word({b0, 24'h0});
+      host_stream_tx_word({b1, 24'h0});
+      repeat (500) @(posedge clk); #1;
+      rx_read_words(3, cyc);
+      if (cyc != 2 || rx_words[0] !== {24'h0, b0} || rx_words[1] !== {24'h0, b1}) begin
+        $display("FAIL tb_proto_core: SPI mode %0d read %0d words 0x%08X 0x%08X (want %02X %02X)",
+                 mode, cyc, rx_words[0], rx_words[1], b0, b1);
+        $finish(1);
+      end
+      if (spi_slave_bits[15:0] !== {b0, b1} || spi_edges != 16 || spi_toggles != 32 || spi_cs_err != 0 ||
+          spi_setup_min < 6 || spi_hold_min < 6 || spi_css_min < 2 || uio_out[4] !== mode[1] || uio_oe[6] !== 1'b0) begin
+        $display("FAIL tb_proto_core: SPI mode %0d slave saw 0x%04X, %0d sampling edges (want 16), %0d SCK transitions (want 32), %0d without CS, setup %0d hold %0d clk (want >= 6), CS lead %0d (want >= 2), SCK=%b CS oe=%b",
+                 mode, spi_slave_bits[15:0], spi_edges, spi_toggles, spi_cs_err, spi_setup_min, spi_hold_min, spi_css_min, uio_out[4], uio_oe[6]);
+        $finish(1);
+      end
+      $display("      Mode %0d: slave and RX FIFO saw %02X %02X; setup %0d / hold %0d clk around the sampling edges; CS low %0d clk before the first SCK edge.",
+               mode, b0, b1, spi_setup_min, spi_hold_min, spi_css_min - 1);
+      spi_on = 1'b0;
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
+    end
+    spi_loop = 1'b0; uio_in = 8'hFF;
+    $display("[PASS] Test 12: SPI modes 0-3: 16 sampling edges and 32 SCK transitions per 2 bytes, only inside CS, setup/hold >= 6 clk");
+    pass_count = pass_count + 1;
+
     $display("\n========================================================");
-    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/8)", pass_count);
+    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/13)", pass_count);
     $display("========================================================");
     $display("REGRESS PASS: tb_proto_core");
     $finish(0);

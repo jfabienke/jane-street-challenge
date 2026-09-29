@@ -177,19 +177,21 @@ package proto_pkg;
   localparam logic [6:0] CSR_CRC_EXPECT_B2     = 7'h2B; // RW: expected residue [23:16]
   localparam logic [6:0] CSR_CRC_EXPECT_B3     = 7'h2C; // RW: expected residue [31:24]
   localparam logic [6:0] CSR_CH0_OUT_SRC       = 7'h30; // RW: [2:0] channel 0 out mux
-  localparam logic [6:0] CSR_CH0_OE_SRC        = 7'h31; // RW: [1:0] channel 0 oe mux
+  localparam logic [6:0] CSR_CH0_OE_SRC        = 7'h31; // RW: [2:0] channel 0 oe mux
   localparam logic [6:0] CSR_CH1_OUT_SRC       = 7'h32; // RW: [2:0] channel 1 out mux
-  localparam logic [6:0] CSR_CH1_OE_SRC        = 7'h33; // RW: [1:0] channel 1 oe mux
+  localparam logic [6:0] CSR_CH1_OE_SRC        = 7'h33; // RW: [2:0] channel 1 oe mux
   localparam logic [6:0] CSR_CH2_OUT_SRC       = 7'h34; // RW: [2:0] channel 2 out mux
-  localparam logic [6:0] CSR_CH2_OE_SRC        = 7'h35; // RW: [1:0] channel 2 oe mux
+  localparam logic [6:0] CSR_CH2_OE_SRC        = 7'h35; // RW: [2:0] channel 2 oe mux
   localparam logic [6:0] CSR_CH3_OUT_SRC       = 7'h36; // RW: [2:0] channel 3 out mux
-  localparam logic [6:0] CSR_CH3_OE_SRC        = 7'h37; // RW: [1:0] channel 3 oe mux
+  localparam logic [6:0] CSR_CH3_OE_SRC        = 7'h37; // RW: [2:0] channel 3 oe mux
   localparam logic [6:0] CSR_IO_CROSSBAR_CH0   = 7'h38; // RW: [2:0] pin for logical ch0
   localparam logic [6:0] CSR_IO_CROSSBAR_CH1   = 7'h39; // RW: [2:0] pin for logical ch1
   localparam logic [6:0] CSR_IO_CROSSBAR_CH2   = 7'h3A; // RW: [2:0] pin for logical ch2
   localparam logic [6:0] CSR_IO_CROSSBAR_CH3   = 7'h3B; // RW: [2:0] pin for logical ch3
   localparam logic [6:0] CSR_IO_SYNC_STAGES    = 7'h3C; // RW: [0]=stages (0=2-stage, 1=3-stage)
   localparam logic [6:0] CSR_IO_GLITCH_CFG     = 7'h3D; // RW: [1:0]=glitch filter depth
+  localparam logic [6:0] CSR_IO_ARB_CTRL       = 7'h3E; // RW: [0]=CAN arbitration enable, [2:1]=arbitration channel
+  localparam logic [6:0] CSR_IO_SPI_MODE       = 7'h3F; // RW: [0]=CPHA, [1]=CPOL of the SPI clock output source
   localparam logic [6:0] CSR_GLITCH_WIDTH      = 7'h40; // RW: glitch pulse width in cycles
   localparam logic [6:0] CSR_GLITCH_TRIGGER    = 7'h41; // RW: glitch trigger condition
   localparam logic [6:0] CSR_TIMESTAMP_B0      = 7'h42; // RO: timestamp [7:0]

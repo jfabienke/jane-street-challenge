@@ -17,7 +17,7 @@ with `make export DEST=<checkout>` and push; the template's GitHub Actions
 | `src/base.sdc` | 50 MHz constraints with the TT-mux IO model |
 | `librelane_plugin_proto_emu.py` | Project steps: SRAM power stripes, SRAM pin diodes, netgen JSON fix |
 | `odb_stripes.py`, `odb_sram_diodes.py` | OpenDB scripts for those steps (vendored, see Credits) |
-| `test/` | cocotb smoke test, RTL and gate level; PDK SRAM model vendored in `test/ihp_sram/` |
+| `test/` | cocotb smoke tests (host bus and SRAM, microcode fetch, SBB-04 pins), RTL and gate level; PDK SRAM model vendored in `test/ihp_sram/` |
 | `docs/info.md` | Datasheet text |
 
 The three plugin files must stay at the repository root: LibreLane imports
@@ -215,6 +215,49 @@ warnings are the first run's issue 3 again: SRAM data outputs that drive a
 long route to the decode logic, now on bits 33 and 3. They are warnings, not
 precheck items, and the paths they sit on have more than 4 ns of setup slack
 at every corner.
+
+## Fifth harden (2026-09-28, SBB-04 I/O crossbar)
+
+Same flow and versions, with SBB-04 (`rtl/sbb04_io`): 2/3-stage
+synchronizers and 2/4/8-cycle glitch filters on all eight `uio` inputs, the
+microcode pin latch, four output channels with data and output-enable
+sources (including an SPI clock with CPOL/CPHA), the crossbar, the CAN
+arbitration comparator and registered pads, plus `CSR_IO_ARB_CTRL` (`0x3E`)
+and `CSR_IO_SPI_MODE` (`0x3F`).
+
+A first run without the pad registers routed clean but closed the slow
+corner with only +0.03 ns on `uio_out[0]` (+2.49 ns typ): the data-source,
+open-drain and channel-priority logic sat between the flops and the pads,
+inside the 35 % of the period that `src/base.sdc` leaves for outputs.
+SBB-04 now registers `uio_out` and `uio_oe` (one cycle of output latency on
+every pad, the arbitration comparator's tap moved by one), so every output
+is a flop again:
+
+| Check | Result |
+|-------|--------|
+| Setup, typ | +5.62 ns (was +5.15) |
+| Setup, slow | +3.76 ns, 0 violations (was +4.25) |
+| Setup, fast | +6.00 ns (was +5.69) |
+| Hold | +0.29 typ, +0.11 fast, +0.47 slow, 0 violations |
+| Standard cells | 13,786 (was 12,806), 1,303 flops (was 1,189), 23.8 % utilisation (31.7 % with the macro) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
+| Max cap | 7 pins at every corner (was 2-3), all SRAM data outputs: `A_DOUT[44]` 89 fF, `A_DOUT[47]` 85 fF, `A_DOUT[45]` 76 fF, and `A_DOUT[0]`, `[48]`, `[50]`, `[1]` at 66-70 fF, against 64 fF |
+| Max slew, slow corner | 22 pins (was 16): 16 inputs of one internal net at 3.18 ns and SRAM `A_DIN` pins, against 2.51 ns |
+| TT precheck | passes |
+| GL test | 3/3 pass |
+
+The worst slow-corner path is now internal (SRAM read to a Timer 1
+counter bit, +3.76 ns). The 0.5 ns lost against the fourth run is on
+SRAM-to-sequencer paths outside SBB-04's logic, most likely from the larger
+placement; the pads themselves keep more than 5.6 ns at typ. The flop count
+grows by SBB-04's 104, the two new CSRs, and the SBB-05 glitch generator,
+which synthesis used to remove because no pad could carry its pulse. The
+new GL test `test_io_crossbar` checks SBB-04 on the pins: the pad reset
+state, the TX channel remapped to `uio[3]`, microcode pin commands
+(push-pull and open drain) held after the core halts and released by a core
+reset, and the SPI clock's idle level for all four modes. As before, the
+max-cap and max-slew items are warnings, not precheck items, and the paths
+through them keep more than 3.7 ns of setup slack.
 
 ## Before submission
 

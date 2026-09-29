@@ -109,19 +109,21 @@ module tb_sbb07_host;
   wire [7:0] csr_line_mod_config;
   wire [7:0] csr_stuffer_config;
   wire [2:0] csr_ch0_out_src;
-  wire [1:0] csr_ch0_oe_src;
+  wire [2:0] csr_ch0_oe_src;
   wire [2:0] csr_ch1_out_src;
-  wire [1:0] csr_ch1_oe_src;
+  wire [2:0] csr_ch1_oe_src;
   wire [2:0] csr_ch2_out_src;
-  wire [1:0] csr_ch2_oe_src;
+  wire [2:0] csr_ch2_oe_src;
   wire [2:0] csr_ch3_out_src;
-  wire [1:0] csr_ch3_oe_src;
+  wire [2:0] csr_ch3_oe_src;
   wire [2:0] csr_io_crossbar_ch0;
   wire [2:0] csr_io_crossbar_ch1;
   wire [2:0] csr_io_crossbar_ch2;
   wire [2:0] csr_io_crossbar_ch3;
   wire       csr_io_sync_stages;
   wire [1:0] csr_io_glitch_cfg;
+  wire [2:0] csr_io_arb_ctrl;
+  wire [1:0] csr_io_spi_mode;
 
   // Instantiate DUT
   sbb07_host dut (.*);
