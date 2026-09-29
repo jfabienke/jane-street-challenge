@@ -20,6 +20,7 @@ sync:
 	cp $(RTL_DIR)/include/proto_defs.svh $(SRC_DIR)/
 	cp $(RTL_DIR)/sbb01_shift/*.sv $(SRC_DIR)/
 	cp $(RTL_DIR)/sbb03_seq/*.sv $(SRC_DIR)/
+	cp $(RTL_DIR)/sbb04_io/*.sv $(SRC_DIR)/
 	cp $(RTL_DIR)/sbb05_time/*.sv $(SRC_DIR)/
 	cp $(RTL_DIR)/sbb06_fifo/*.sv $(SRC_DIR)/
 	cp $(RTL_DIR)/sbb07_host/*.sv $(SRC_DIR)/
@@ -35,6 +36,7 @@ check-sync:
 	         $(RTL_DIR)/proto_core.sv \
 	         $(RTL_DIR)/sbb01_shift/*.sv \
 	         $(RTL_DIR)/sbb03_seq/*.sv \
+	         $(RTL_DIR)/sbb04_io/*.sv \
 	         $(RTL_DIR)/sbb05_time/*.sv \
 	         $(RTL_DIR)/sbb06_fifo/*.sv \
 	         $(RTL_DIR)/sbb07_host/*.sv; do \
