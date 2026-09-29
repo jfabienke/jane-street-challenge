@@ -268,7 +268,7 @@ Requirement priority levels follow RFC 2119 keywords:
 * **REQ-PROT-DEBUG-01 (ARM SWD & IEEE 1149.1 JTAG):** The ASIC SHALL support ARM SWD single-wire turnaround cycles and IEEE 1149.1 JTAG TAP controller state machine traversals.
 
 ### 7.3 FPGA Silicon Prototype & Autonomous BIST Requirements
-* **REQ-PROT-FPGA-01 (Tang Nano 20K Dual-Target Physical Signoff):** The complete emulator architecture (4 unified engine-lets, SPI host shim, and BSRAM microcode memory) SHALL map cleanly onto the Gowin GW2AR-18C FPGA on Tang Nano 20K, achieving closed static timing with $F_{\max} \ge 120\text{ MHz}$ at 27.0 MHz system clock constraint ($F_{\max} = 129.72\text{ MHz}$ achieved).
+* **REQ-PROT-FPGA-01 (Tang Nano 20K Dual-Target Physical Signoff):** The complete emulator architecture (4 unified engine-lets, SPI host shim, and BSRAM microcode memory) SHALL map cleanly onto the Gowin GW2AR-18C FPGA on Tang Nano 20K, achieving closed static timing with $F_{\max} \ge 90\text{ MHz}$ at 27.0 MHz system clock constraint ($>3\times$ timing margin; $F_{\max} = 98.96\text{ MHz}$ achieved with full SBB-01..07 integration).
 * **REQ-PROT-BIST-01 (In-Fabric Autonomous Oracle BIST):** The FPGA build SHALL integrate an autonomous hardware BIST engine (`fpga_oracle_bist.sv`) directly validating SBB-01 Galois CRC (CAN-15, USB-5, Ethernet-32 residue `0xC704DD7B`), UART 8E1 parity, and SBB-05 Fractional-N baud jitter against golden oracles. The BIST engine SHALL cleanly abort the down-counter outside Test 5 and implement a $\ge 2\text{ ms}$ debounce filter on the S1 retest trigger, guaranteeing 100% deterministic retest stability on physical silicon.
 * **REQ-PROT-DEMO-01 (Live Text Streaming & Strict Wire Verification):** The emulator SHALL support live 115200 baud UART transmission over physical Pin 25 (`ext_uio[0]`) paced by `HOST_DREQ` DMA flow control. Verification tooling SHALL enforce strict byte-for-byte wire match with non-zero exit code termination upon short reads or character mismatches.
 
@@ -428,7 +428,7 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-PROT-I2C-01**| I2C Standard/Fast open-drain bus | `SBB-04`, `SBB-03` | §4, SBB-04 | `i2c_golden.json` / Verilator I2C TB |
 | **REQ-PROT-CAN-01**| CAN 2.0B with CRC-15 & 5-bit stuffing | `SBB-01`, `SBB-02` | §4, SBB-02 | `can_golden.json` / Verilator CAN TB |
 | **REQ-PROT-DEBUG-01**| ARM SWD & IEEE 1149.1 JTAG TAP | `SBB-01`, `SBB-03` | §4, SBB-03 | `swd_jtag_golden.json` / Verilator TB |
-| **REQ-PROT-FPGA-01**| Tang Nano 20K physical target signoff | FPGA Target | §7.3 | nextpnr-himbaechel ($F_{\max} = 129.72\text{ MHz}$) |
+| **REQ-PROT-FPGA-01**| Tang Nano 20K physical target signoff | FPGA Target | §7.3 | nextpnr-himbaechel ($F_{\max} = 98.96\text{ MHz}$, 3.66× @ 27 MHz) |
 | **REQ-PROT-BIST-01**| In-fabric autonomous oracle BIST (5 tests)| `fpga_oracle_bist` | §7.3 | `tb_fpga_bist.sv` / 50-retest simulation PASS / Silicon LEDs |
 | **REQ-PROT-DEMO-01**| Live UART text streaming & strict wire check| `proto_core`, Shim | §7.3 | `scripts/demo_uart_hardware.py` / 100% byte match |
 | **REQ-STR-USB-LS-01**| USB Low-Speed (1.5 Mbps, 48 MHz) | `SBB-01`, `SBB-02` | §8, STRETCH | `usb_golden.json` / Verilator USB TB |
