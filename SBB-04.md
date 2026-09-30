@@ -54,7 +54,7 @@ The latch changes at the clock edge that ends the word's cycle. The sequencer ma
 |---|---|
 | `000` | Pin latch OUT (§1.3) |
 | `001` | TX serializer output (SBB-01) |
-| `010` | Line coder output (SBB-02; until SBB-02 is implemented, the TX serializer output, i.e. NRZ) |
+| `010` | Line coder output (SBB-02 `line_coder_out`: NRZ pass-through, NRZI or Manchester per `CSR_LINE_MOD_CONFIG`; updates on the same clock edge as the TX serializer output, so no added latency) |
 | `011` | Timer clock: toggles on every Timer 0 strobe (a 50 % square wave at half the strobe rate, e.g. a clock for an external device); a microcode `TIMER_START` of Timer 0 returns it to 0. For SPI use `101`, whose edges line up with the TX serializer. |
 | `100` | Glitch pulse (SBB-05) |
 | `101` | SPI clock, mode per `CSR_IO_SPI_MODE` (§1.7) |

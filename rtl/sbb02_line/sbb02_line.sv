@@ -1,0 +1,103 @@
+// ============================================================================
+// File: rtl/sbb02_line/sbb02_line.sv
+// Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
+// Block: SBB-02 (Line Coding & Parameterized Bit-Stuffing Engine-Let)
+// Description: Top level. TX: run-length stuffer + NRZ/NRZI/Manchester
+//              modulator around the SBB-01 serializer. RX: NRZI/Manchester
+//              decoder + destuffer in front of the SBB-01 deserializer. Also
+//              owns the sticky stuff-violation flag (COND_STUFF_ERR, hardware
+//              trap request, core_error) cleared by microcode STUFF_ERR_CLR [41]
+//              or CSR_ERROR_CLEAR.
+// ============================================================================
+`default_nettype none
+
+module sbb02_line (
+    input  wire       clk,
+    input  wire       rst_n,
+
+    // CSR configuration (SBB-07)
+    input  wire [7:0] csr_line_mod_config,   // 0x18
+    input  wire [7:0] csr_stuffer_config,    // 0x19
+    input  wire [7:0] csr_timer1_reload_lo,  // 0x0B (Manchester RX bit period)
+    input  wire       csr_error_clear,
+
+    // Microcode control (SBB-08)
+    input  wire       ucode_line_mod_en,     // [43]
+    input  wire       ucode_stuff_en,        // [42]
+    input  wire       ucode_stuff_err_clr,   // [41]
+    input  wire       ucode_shift_load,      // [46]
+
+    // TX side (SBB-01 serializer)
+    input  wire       tx_ev_any,
+    input  wire       tx_ev_auto,
+    input  wire       tx_ev_term,
+    input  wire       tx_next_out,
+    input  wire       tx_serial_out,
+    input  wire       tx_frame_busy,
+    input  wire       timer0_sample_strobe,  // Manchester mid-bit strobe (SBB-05)
+    output wire       stuff_insert,
+    output wire       stuff_bit,
+    output wire       tx_prev_stuff,
+    output wire       line_coder_out,        // To SBB-04 (OUT_SRC = 2)
+
+    // RX side (SBB-01 deserializer)
+    input  wire       rx_pin,
+    input  wire       rx_strobe_raw,
+    input  wire       rx_idle,
+    output wire       rx_data,
+    output wire       rx_strobe,
+    output wire       rx_manch_mode,
+    output wire       rx_abort,
+
+    // Status
+    output wire       stuff_err              // Sticky run-length violation flag
+);
+
+  sbb02_tx_stuffer u_tx_stuffer (
+      .clk                (clk),
+      .rst_n              (rst_n),
+      .csr_stuffer_config (csr_stuffer_config),
+      .ucode_stuff_en     (ucode_stuff_en),
+      .ucode_shift_load   (ucode_shift_load),
+      .tx_ev_auto         (tx_ev_auto),
+      .tx_ev_term         (tx_ev_term),
+      .tx_next_out        (tx_next_out),
+      .stuff_insert       (stuff_insert),
+      .stuff_bit          (stuff_bit),
+      .tx_prev_stuff      (tx_prev_stuff)
+  );
+
+  sbb02_line_coder u_line_coder (
+      .clk                (clk),
+      .rst_n              (rst_n),
+      .csr_line_mod_config(csr_line_mod_config),
+      .ucode_line_mod_en  (ucode_line_mod_en),
+      .ucode_shift_load   (ucode_shift_load),
+      .tx_ev_any          (tx_ev_any),
+      .tx_ev_term         (tx_ev_term),
+      .tx_next_out        (tx_next_out),
+      .tx_serial_out      (tx_serial_out),
+      .tx_frame_busy      (tx_frame_busy),
+      .mid_strobe         (timer0_sample_strobe),
+      .line_coder_out     (line_coder_out)
+  );
+
+  sbb02_rx_decode u_rx_decode (
+      .clk                 (clk),
+      .rst_n               (rst_n),
+      .csr_line_mod_config (csr_line_mod_config),
+      .csr_stuffer_config  (csr_stuffer_config),
+      .csr_timer1_reload_lo(csr_timer1_reload_lo),
+      .rx_pin              (rx_pin),
+      .rx_strobe_raw       (rx_strobe_raw),
+      .rx_idle             (rx_idle),
+      .err_clr             (ucode_stuff_err_clr | csr_error_clear),
+      .rx_data             (rx_data),
+      .rx_strobe           (rx_strobe),
+      .rx_manch_mode       (rx_manch_mode),
+      .rx_abort            (rx_abort),
+      .stuff_err           (stuff_err)
+  );
+
+endmodule
+`default_nettype wire

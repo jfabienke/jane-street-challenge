@@ -155,3 +155,19 @@ The worst slow-corner path is internal (SRAM read to a Timer 1 counter bit); the
 
 The Gowin build (open-source flow in the cloud workspace, `yowasp` Yosys and nextpnr-himbaechel, 3 placement seeds) reports **97-102 MHz** Fmax with SBB-04 against **123-135 MHz** for the same flow on the pre-SBB-04 RTL. The critical path is SRAM read → sequencer issue mask → TX shifter/CRC → `tx_shift_reg` (about 4.5 ns logic, 5.8 ns routing), none of it SBB-04 logic; tying SBB-04's microcode inputs or `ARB_LOST` off does not recover it, so it looks like placement rather than a new logic path. It is still over 3.5× the 27 MHz board clock, but below the 120 MHz of REQ-PROT-FPGA-01.
 
+## 8. Sixth Harden Run (2026-09-30, SBB-02 Line Coding & Bit-Stuffer)
+
+Same flow and PDK versions, with `rtl/sbb02_line` and the SBB-01 serializer/deserializer hooks. No physical-design changes were needed.
+
+| Check | Result |
+|---|---|
+| Setup, typ / slow / fast | +5.59 / +3.75 / +5.97 ns (was +5.62 / +3.76 / +6.00) |
+| Hold | +0.29 typ, +0.11 fast, +0.46 slow, 0 violations |
+| Standard cells | 14,406 (was 13,786), 1,339 flops (was 1,303), 24.7% utilisation (32.5% with the macro) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
+| Max cap / max slew | 1-2 pins per corner / 12 pins slow corner (warnings only) |
+| TT precheck | passes |
+| GL test | 4/4 pass (new `test_line_coding`) |
+
+SBB-02 adds about 620 cells and 36 flops with no timing impact. The Gowin build (3 seeds) reports **99-111 MHz** Fmax with SBB-02, above the 90 MHz floor of REQ-PROT-FPGA-01.
+

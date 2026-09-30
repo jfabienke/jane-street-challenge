@@ -90,7 +90,7 @@ make -C fpga clean
 ```
 
 ### Resource Utilization (Tang Nano 20K)
-With SBB-04 (I/O crossbar) and SBB-06, Yosys `synth_gowin` (before place and route) reports 5,390 LUT4 + 603 ALU, 1,516 DFF, 16 `RAM16SDP4` (the FIFO storage maps to distributed RAM) and 2 `SPX9` (microcode BSRAM); before SBB-04 it was 4,306 LUT4 + 495 ALU and 1,402 DFF. With the open-source nextpnr-himbaechel (3 placement seeds), $F_{\max}$ is 97-102 MHz, against 123-135 MHz for the same flow before SBB-04; the critical path is the SRAM read through the sequencer issue mask into the TX shifter/CRC (routing-dominated), not SBB-04 logic, and the board clock is 27 MHz. The figures below are from an earlier build; `make -C fpga pnr` gives current utilisation and $F_{\max}$.
+With SBB-04 (I/O crossbar) and SBB-06, Yosys `synth_gowin` (before place and route) reports 5,390 LUT4 + 603 ALU, 1,516 DFF, 16 `RAM16SDP4` (the FIFO storage maps to distributed RAM) and 2 `SPX9` (microcode BSRAM); before SBB-04 it was 4,306 LUT4 + 495 ALU and 1,402 DFF. With the open-source nextpnr-himbaechel (3 placement seeds), $F_{\max}$ is 97-102 MHz, against 123-135 MHz for the same flow before SBB-04; the critical path is the SRAM read through the sequencer issue mask into the TX shifter/CRC (routing-dominated), not SBB-04 logic, and the board clock is 27 MHz. With SBB-02 (line coder and stuffer, +about 650 LUT4) three seeds give 99-111 MHz. The figures below are from an earlier build; `make -C fpga pnr` gives current utilisation and $F_{\max}$.
 
 - **LUT4 / ALU:** 1,438 / 20,736 (6.9%)
 - **Registers (DFF):** 574 / 15,552 (3.7%)

@@ -113,6 +113,8 @@ Cycle-by-cycle datapath operations are driven by bits [53:44] of the 64-bit micr
 | `[45]` | `CRC_EN` | 1 bit | Advances Galois LFSR by one serial bit position. |
 | `[44]` | `CRC_RESET` | 1 bit | Resets CRC accumulator register to the seed value in `CSR_CRC_SEED_B0..B3`. |
 
+**SBB-02 hooks (see [SBB-02.md](SBB-02.md)):** the serializer takes `stuff_insert`/`stuff_bit`/`tx_prev_stuff` from the bit-stuffer. On a stuff bit it holds the shift register and bit counter for one bit period, and the CRC auto-step (`tx_shift_strobe`) is suppressed for the following strobe so stuff bits never enter the CRC. It exports `tx_ev_any/auto/term` and `tx_next_out` to the stuffer. The deserializer samples a decoded bit and strobe (`rx_data_in`/`rx_strobe_in`) from the SBB-02 RX chain (a combinational pass-through when SBB-02 is off), and honours `rx_abort` (Manchester sync loss) by returning to IDLE and dropping the partial word.
+
 ---
 
 ## 3. Physical Area & Gate Count Breakdown

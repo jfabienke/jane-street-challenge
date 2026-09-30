@@ -1,65 +1,99 @@
 # SBB-02: Line Coding & Parameterized Bit-Stuffing Engine-Let
 
-> **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
-> **Assigned Tile Footprint:** 1 Tile (~300 equivalent standard cells)  
+> **Document Status:** Implemented (RTL, simulation, formal BMC, FPGA and Tiny Tapeout harden verified)  
+> **Assigned Tile Footprint:** ~400 generic standard cells, 32 flops (measured; the original ~300 estimate was low)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
+> **RTL:** `rtl/sbb02_line/` (`sbb02_line.sv` top, `sbb02_tx_stuffer.sv`, `sbb02_line_coder.sv`, `sbb02_rx_decode.sv`)
 
 ---
 
-## 1. Architectural Overview & Datapath Components
+## 1. Architectural Overview
 
-`SBB-02` offloads low-level physical modulation and framing bit-stuffing rules from software microcode, enabling line-rate execution without instruction overhead.
+`SBB-02` offloads physical line modulation and run-length bit-stuffing from microcode. It sits on both sides of the SBB-01 shifters:
 
-### 1.1 Physical Line Modulation Engine (~150 standard cells)
-Configured via `CSR_LINE_MOD_CONFIG` ([SBB-07.md](SBB-07.md)), the modulator supports three primary physical modes:
-- **NRZ (Non-Return-to-Zero):** Standard wire format used in UART, SPI, and **CAN Bus**. (CAN uses standard NRZ with bit-stuffing; it does *not* use NRZI).
-- **NRZI (Non-Return-to-Zero Inverted):** Used in USB Full/Low-Speed. Toggles wire state on logical `0`, holds state on logical `1`.
-- **Manchester Phase Encoding:** Used in 10Mbit Ethernet (10BASE-T). Synthesizes synchronous mid-bit edge transitions.
-  - **Standard Conformance (IEEE 802.3 Clause 14):** Logical **`1` is a Low-to-High** transition; Logical **`0` is a High-to-Low** transition.
-  - **Configurable Inversion:** Bit 2 of `CSR_LINE_MOD_CONFIG` supports inverting edge polarity for proprietary biphase links.
+```
+TX: SBB-01 serializer --(stuff_insert/stuff_bit)--> tx_stuffer
+    SBB-01 tx_serial_out --> line_coder --> line_coder_out --> SBB-04 (pin crossbar)
+RX: pin --> NRZI / Manchester decode --> destuffer --> SBB-01 deserializer
+```
 
-### 1.2 Parameterized Hardware Run-Length Bit-Stuffer (~150 standard cells)
-`SBB-02` implements a **parameterizable run-length counter** governed by `CSR_STUFFER_CONFIG`:
-- **Programmable Threshold ($N = 1\dots 15$):**
-  - **USB Mode ($N = 6$):** Automatically halts the serializer and inserts an inverted `0` after **six consecutive `1`s**. During reception, automatically strips the stuffed `0`.
-  - **CAN Mode ($N = 5$):** Automatically halts the serializer and inserts an inverted bit after **five consecutive identical bits**.
-  - **Custom Thresholds:** Arbitrary run lengths supported for proprietary serial framing.
-- **Violation Detection & Trapping:**
-  - Detects run-length threshold violations (e.g. 6 consecutive identical bits on CAN indicating error frames or delimiters).
-  - Asserts an immediate single-cycle exception flag to the sequencer ([SBB-03.md](SBB-03.md)).
+With every feature off, both paths are combinational pass-throughs (no added latency, no behaviour change for UART/SPI/I2C).
+
+### 1.1 Enable model
+
+- **TX:** `LINE_MOD_EN` (ucode bit 43) and `STUFF_EN` (bit 42) are **latched at `SHIFT_LOAD`** (bit 46) and ANDed with the CSR enable (`CSR_STUFFER_CONFIG[4]`; the line coder has no CSR enable, only its mode). The latched value holds for the whole frame, so the control bits need only be set on the load word.
+- **RX:** uses the CSR enable/mode alone (the receiver is not started by a microcode word).
+- Stuffing and coding apply to **autonomous-clocked** (Timer 0) frames only.
+
+### 1.2 Line coder (`sbb02_line_coder.sv`)
+
+`CSR_LINE_MOD_CONFIG` (0x18): `[1:0]` mode, `[2]` Manchester polarity.
+
+| Mode | Behaviour |
+|---|---|
+| `00` NRZ | Pass-through (CAN, UART, SPI). CAN uses NRZ + stuffing, never NRZI. |
+| `01` NRZI | Idle level 1; toggles on logical `0`, holds on `1` (USB). |
+| `10` Manchester | Two half-bit levels per bit. IEEE 802.3: `1` = low-to-high (first half `~b`, second half `b`), `0` = high-to-low. `[2]=1` inverts. Second half is launched at the Timer 0 sample strobe. |
+| `11` | Reserved, treated as NRZ. |
+
+The coder updates on the same clock edge as `tx_serial_out`, so it adds **no latency** to the SBB-04 arbitration tap. For exact half-bits, program `CSR_TIMER_SAMPLE_PT = T/2 - 1` (T = bit period in clocks).
+
+### 1.3 TX bit-stuffer (`sbb02_tx_stuffer.sv`)
+
+`CSR_STUFFER_CONFIG` (0x19): `[3:0]` N (0 disables), `[4]` enable, `[5]` **rule select** (0 = CAN: stuff after N identical bits of either value; 1 = USB: stuff after N consecutive `1`s only).
+
+- At each autonomous bit strobe, if the run count reached N the stuffer inserts `~run_val` (inverted bit) for one full bit period. The serializer holds its shift register and bit counter during the stuff bit.
+- The SBB-01 CRC auto-step is suppressed for stuff bits (CRC covers data bits only, as CAN/USB require).
+- A pending stuff bit takes priority over the frame-end strobe, so a frame ending on a run of N gets a trailing stuff bit.
+- The stuff bit itself starts the next run (CAN, N>1: count 1; USB: count 0). **CAN with N = 1 is degenerate** and is defined as "stuff after every data bit" (run count restarts at 0 after each stuff bit, in both TX and RX).
+
+### 1.4 RX chain (`sbb02_rx_decode.sv`)
+
+- **NRZI decode:** data = XNOR of consecutive sampled levels (idle level 1).
+- **Manchester decode:** self-clocked from the pin. Locks on the first falling edge after idle, so the frame must start with a low-to-high wire pattern (a preamble beginning with `1` at IEEE polarity). It expects one edge in the middle half of each slot `[T/4, 3T/4]`; the edge direction is the data bit and every mid-bit edge re-centres the phase. A missing or duplicate edge is sync loss: the decoder returns to idle and raises `rx_abort`, which drops the partial word in the deserializer. T is taken from `CSR_TIMER1_RELOAD_LO` (4..255 clocks). Manchester RX forces the deserializer into streaming (auto-armed, clocked) mode.
+- **Destuffer:** removes the stuff bit after N bits (same rule select as TX). A stuff violation (N+1 identical bits) sets the sticky `stuff_err` flag and delivers the bit as data. A trailing stuff bit after a frame ending on a run of N is consumed by the next strobe.
+
+### 1.5 Violation flag and trap
+
+`stuff_err` is sticky. It feeds the SBB-03 hardware trap (edge-triggered, `COND_STUFF_ERR = 1010`) and `CORE_STATUS.core_error` in SBB-07. It is cleared by microcode `STUFF_ERR_CLR` (bit 41) or by a `CSR_IRQ_STATUS` write of bit 3 (ack), which also raises `csr_error_clear` (clearing `rx_overrun` and `rx_framing_err` too).
 
 ---
 
 ## 2. Microcode Control Bitfields
 
-Dynamic cycle-by-cycle control is driven by bits [43:41] of the 64-bit microcode word ([SBB-08.md](SBB-08.md)):
-
-| Bit | Field Name | Function & Architectural Description |
+| Bit | Field | Function |
 |---|---|---|
-| `[43]` | `LINE_MOD_EN` | Enables active line modulation (NRZ/NRZI/Manchester per CSR configuration). |
-| `[42]` | `STUFF_EN` | Enables active run-length tracking and automatic bit stuffing/destuffing. |
-| `[41]` | `STUFF_ERR_CLR`| Strobes clear signal on the latched bit-stuff error exception flag. |
+| `[43]` | `LINE_MOD_EN` | Enable line modulation for the frame started by this `SHIFT_LOAD`. |
+| `[42]` | `STUFF_EN` | Enable stuffing for the frame started by this `SHIFT_LOAD` (ANDed with `CSR_STUFFER_CONFIG[4]`). |
+| `[41]` | `STUFF_ERR_CLR` | Clears the sticky stuff-violation flag. |
 
 ---
 
-## 3. Physical Area & Gate Count Breakdown
+## 3. Area
 
-| Sub-Component | Standard Cells | Implementation Notes |
-|---|---|---|
-| **NRZI Modulator / Demodulator** | ~25 cells | 2 flip-flops, 2 XOR gates, differential polarity multiplexer. |
-| **Manchester Phase Encoder / Edge Detector**| ~120 cells | Half-bit phase discriminator, edge transition flip-flops. |
-| **Parameterized Run-Length Stuffer** | ~150 cells | 4-bit synchronous counter, comparator, insert/discard multiplexer. |
-| **TOTAL FOR SBB-02** | **~300 cells** | **Occupies <0.5 Tiny Tapeout tiles (<30% density).** |
+Measured, not estimated. Generic yosys synthesis of `sbb02_line`: **~400 logic cells, 32 flops** (NRZI ~10, Manchester TX ~25, Manchester RX engine ~200, destuffer ~90, stuffer ~60, glue). Tiny Tapeout harden and FPGA results are in `tinytapeout/README.md` and `fpga/README.md`.
 
 ---
 
-## 4. Formal Verification Invariants
+## 4. Known Limits
 
-```systemverilog
-// Formal SymbiYosys proof: Bit insertion occurs exactly on programmed threshold N
-assert property (@(posedge clk) (stuff_en && (run_counter == csr_stuff_threshold)) |-> ##1 bit_stuffed);
+1. Manchester RX frames must begin with a low-to-high wire pattern (preamble starting with `1` for IEEE polarity).
+2. Manchester RX bit period is 4..255 clocks.
+3. If `SHIFT_LOAD` and `TIMER_START` share a word, the first TX bit is one clock long.
+4. Stuffing/coding are not applied to externally clocked (SPI-style) frames.
+5. The trailing stuff bit is consumed by the next RX strobe, not flagged at frame end.
+6. CAN N=1 is degenerate (see 1.3).
 
-// Run counter never exceeds N without triggering either stuff or error trap:
-assert property (@(posedge clk) (stuff_en && !stuff_trap) |-> (run_counter <= csr_stuff_threshold));
-```
+---
+
+## 5. Verification
+
+| Level | Artifact | Result |
+|---|---|---|
+| Module bench | `sim/regress/tb_sbb02_line.sv` (CAN N=5/1/2/15, USB N=6 + NRZI, NRZI, latch, violation/clear, Manchester IEEE/inverted, T=4/5/6/8, early frame end + recovery, Manchester + stuffing) | PASS |
+| Core bench | `tb_proto_core.sv` Test 13 (stuffing waveform on the pad, Manchester half-bits + RX FIFO loopback, violation flag + ack) | 14/14 PASS |
+| Regression | `sim/run_regress.sh` | PASS |
+| Formal | `formal/sbb02/run_formal.sh` (yosys `sat` BMC, N and rule free): P1-P4 stuffer (insert exactly at N, never exceeds N, no insert when disabled, run restart) and P5-P6 stuff→wire→destuff round-trip (identical data, no false violation) | PASS at depth 20 (depth 40: see run log) |
+| TLA+ replay | `formal/tla/rtl_replay/run_replay.sh` (now includes SBB-02) | 68/68 |
+| cocotb (top) | `tinytapeout/test/test.py::test_line_coding` | RTL PASS |

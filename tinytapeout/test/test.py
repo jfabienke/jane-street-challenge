@@ -234,3 +234,170 @@ async def test_io_crossbar(dut):
         assert oe == 0x21 and (out >> 5) & 1 == idle, \
             f"SPI mode {mode}: oe=0x{oe:02X} SCK={(out >> 5) & 1} (want idle {idle})"
     dut._log.info("crossbar, pin commands, open drain, core reset and SPI idle levels OK on the pins")
+
+
+CSR_DMA_CTRL = 0x02
+CSR_IRQ_STATUS = 0x05
+CSR_TIMER0_RELOAD_LO = 0x08
+CSR_TIMER0_RELOAD_HI = 0x09
+CSR_TIMER_SAMPLE_PT = 0x0E
+CSR_TX_SHIFTER_CTRL = 0x10
+CSR_TX_FRAME_LEN = 0x11
+CSR_RX_SHIFTER_CTRL = 0x12
+CSR_RX_FRAME_LEN = 0x13
+CSR_DESER_IN_PIN = 0x15
+CSR_LINE_MOD_CONFIG = 0x18
+CSR_STUFFER_CONFIG = 0x19
+CSR_CH0_OUT_SRC = 0x30
+CSR_CH0_OE_SRC = 0x31
+CSR_CORE_STATUS = 0x01
+CMD_TX_FIFO = 0b00010
+CMD_RX_FIFO = 0b00011
+
+UC_SHIFT_LOAD = 1 << 46
+UC_LINE_MOD_EN = 1 << 43
+UC_STUFF_EN = 1 << 42
+UC_TIMER_START = 1 << 17
+UC_TX_POP = 1 << 12
+
+
+async def tx_push(dut, word):
+    """Stream one 32-bit word into the TX FIFO (CMD_TX_FIFO)."""
+    await beat(dut, 1, CMD_TX_FIFO)
+    for n in range(8):
+        await beat(dut, 0, ((n & 1) << 4) | ((word >> (4 * n)) & 0xF))
+
+
+async def rx_pop(dut):
+    """Read one word from the RX FIFO once HOST_DREQ (uo_out[6]) is up."""
+    await beat(dut, 1, CMD_RX_FIFO)
+    for _ in range(200):
+        if dut.uo_out.value.is_resolvable and (dut.uo_out.value.to_unsigned() >> 6) & 1:
+            break
+        await ClockCycles(dut.clk, 1)
+    else:
+        return None
+    word = 0
+    for n in range(8):
+        word |= (await read_beat(dut, n)) << (4 * n)
+    return word
+
+
+async def record_pad0(dut, hist, loop_to_pin5):
+    """Record uio_out[0] every clock; optionally wire it back to uio_in[5]."""
+    while True:
+        await ClockCycles(dut.clk, 1)
+        v = dut.uio_out.value
+        bit = (v.to_unsigned() & 1) if v.is_resolvable else 1
+        hist.append(bit)
+        if loop_to_pin5:
+            dut.uio_in.value = 0xDF | (bit << 5)
+
+
+def runs_to_bits(hist, t):
+    """Run-length decode the pad from its first falling edge into bits of t clocks;
+    returns (bits, runs) without the final run (it merges with the idle level)."""
+    start = hist.index(0)
+    bits, runs, lvl, run = [], [], 0, 0
+    for v in hist[start:]:
+        if v == lvl:
+            run += 1
+        else:
+            runs.append(run)
+            bits += [lvl] * ((run + t // 2) // t)
+            lvl, run = v, 1
+    return bits, runs
+
+
+def stuffed(data, n, length=16):
+    """Reference for the CAN-rule stuffer (N >= 2), LSB first."""
+    out, run, val, started = [], 0, 1, False
+    for i in range(length):
+        b = (data >> i) & 1
+        if started and run == n:
+            out.append(1 - val)
+            val, run = 1 - val, 1
+        out.append(b)
+        run = run + 1 if started and b == val else 1
+        val, started = b, True
+    if run == n:
+        out.append(1 - val)
+    return out
+
+
+async def line_frame(dut, t, flags, mod, stuff, word, loop):
+    await reset(dut)
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t)
+    await csr_write(dut, CSR_TX_SHIFTER_CTRL, 0x01)          # Timer 0, LSB first
+    await csr_write(dut, CSR_TX_FRAME_LEN, 16)
+    await csr_write(dut, CSR_RX_FRAME_LEN, 16)
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    await csr_write(dut, CSR_CH0_OUT_SRC, 2)                 # SBB-02 line coder
+    await csr_write(dut, CSR_CH0_OE_SRC, 4)                  # fixed output
+    await csr_write(dut, CSR_LINE_MOD_CONFIG, mod)
+    await csr_write(dut, CSR_STUFFER_CONFIG, stuff)
+    await csr_write(dut, CSR_DESER_IN_PIN, 5)
+    await csr_write(dut, CSR_RX_SHIFTER_CTRL, 0x12)
+    prog = [
+        (0 << 56) | (2 << 54) | (2 << 38) | (6 << 34),       # PC0: branch_abs 0 if TX FIFO empty
+        0,
+        0,
+        UC_SHIFT_LOAD | UC_TX_POP | UC_TIMER_START | (1 << 14) | flags,
+        (4 << 56) | (2 << 54) | (2 << 38) | (14 << 34),      # PC4: branch_abs 4 while TX busy
+        0,
+        (0 << 56) | (2 << 54) | (2 << 38) | (0 << 34),       # PC6: branch_abs 0
+        0,
+    ]
+    for pc, w in enumerate(prog):
+        await sram_write(dut, pc, w)
+    hist = []
+    rec = cocotb.start_soon(record_pad0(dut, hist, loop))
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await tx_push(dut, word)
+    await ClockCycles(dut.clk, 40 * t)
+    rec.cancel()
+    await csr_write(dut, CSR_CORE_CTRL, 0x00)
+    return hist
+
+
+@cocotb.test()
+async def test_line_coding(dut):
+    """SBB-02 on the pins: CAN-rule TX stuffing shows up on uio[0] with the data
+    bits in order, a Manchester frame has exact half bits and, looped back to
+    uio[5], is decoded by the RX clock recovery into the RX FIFO, and a run of
+    eight ones sent without stuffing sets the sticky error flag when the RX
+    destuffer expects N = 4."""
+    t = 16
+
+    word = 0x0000FFF0
+    hist = await line_frame(dut, t, UC_STUFF_EN, 0x00, 0x15, word, loop=False)
+    bits, _ = runs_to_bits(hist, t)
+    want = stuffed(word, 5)
+    assert len(want) > 16, "model has no stuff bits"
+    while len(want) > 1 and want[-1] == want[-2]:
+        want.pop()                                   # the final run merges with the idle level
+    want.pop()
+    assert bits == want, f"CAN stuffing on the pad: {bits} != {want}"
+    dut._log.info(f"CAN N=5: 16 data bits -> {len(stuffed(word, 5))} bits on uio[0], order intact")
+
+    word = 0x0000C3A5                                # first bit 1: low-to-high
+    hist = await line_frame(dut, t, UC_LINE_MOD_EN, 0x02, 0x00, word, loop=True)
+    _, runs = runs_to_bits(hist, t // 2)
+    assert min(runs[1:]) == t // 2 and all(r % (t // 2) == 0 for r in runs[1:]), \
+        f"Manchester half bits not exact: {runs}"
+    got = await rx_pop(dut)
+    assert got == word, f"Manchester loopback read {got!r}, want 0x{word:08X}"
+    dut._log.info(f"Manchester T={t}: half bits exactly {t // 2} clocks, RX FIFO word 0x{got:04X}")
+
+    word = 0x0000FF01                                # eight ones, sender does not stuff
+    await line_frame(dut, t, UC_LINE_MOD_EN, 0x02, 0x14, word, loop=True)
+    status = await csr_read(dut, CSR_CORE_STATUS)
+    assert status & 0x04, f"stuff violation not visible in CSR_CORE_STATUS (0x{status:02X})"
+    await csr_write(dut, CSR_IRQ_STATUS, 0x08)      # acknowledge clears the sticky flag
+    await ClockCycles(dut.clk, 8)
+    status = await csr_read(dut, CSR_CORE_STATUS)
+    assert not status & 0x04, f"error flag not cleared by the acknowledge (0x{status:02X})"
+    dut._log.info("stuff violation flagged in CORE_STATUS and cleared by the acknowledge")

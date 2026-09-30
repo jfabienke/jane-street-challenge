@@ -87,7 +87,25 @@ module sbb01_shift (
     output wire [31:0] crc_out,          // Effective CRC output (also used for TX load)
     output wire        hft_symbol_match, // To SBB-03 / drop filter
     output wire        rx_overrun,       // To CSR_DMA_STATUS[6]
-    output wire        rx_framing_err    // To CSR_CORE_STATUS[3]
+    output wire        rx_framing_err,   // To CSR_CORE_STATUS[3]
+
+    // ------------------------------------------------------------------------
+    // SBB-02 Line Coding & Bit-Stuffing Interface
+    // ------------------------------------------------------------------------
+    input  wire        stuff_insert,     // From SBB-02: insert a stuff bit at this TX strobe
+    input  wire        stuff_bit,        // From SBB-02: stuff bit value
+    input  wire        tx_prev_stuff,    // From SBB-02: bit on the wire is a stuff bit
+    output wire        tx_ev_any,        // To SBB-02: tx_serial_out written this cycle
+    output wire        tx_ev_auto,       // To SBB-02: autonomous bit-boundary strobe
+    output wire        tx_ev_term,       // To SBB-02: strobe that ends the frame
+    output wire        tx_next_out,      // To SBB-02: next value of tx_serial_out
+    input  wire        rx_data_in,       // From SBB-02: decoded RX bit
+    input  wire        rx_strobe_in,     // From SBB-02: RX sample strobe (stuff bits removed)
+    input  wire        rx_manch_mode,    // From SBB-02: Manchester decoder self-clocks the RX
+    input  wire        rx_abort,         // From SBB-02: line-code sync lost, drop partial frame
+    output wire        rx_pin_raw,       // To SBB-02: synchronized RX pin
+    output wire        rx_strobe_raw,    // To SBB-02: selected raw RX strobe
+    output wire        rx_idle           // To SBB-02: deserializer idle
 );
 
   // --------------------------------------------------------------------------
@@ -138,7 +156,14 @@ module sbb01_shift (
       .tx_frame_done      (tx_frame_done),
       .tx_shift_strobe    (tx_shift_strobe),
       .tx_last_bit        (tx_last_bit),
-      .tx_shift_reg       (tx_shift_val)
+      .tx_shift_reg       (tx_shift_val),
+      .stuff_insert       (stuff_insert),
+      .stuff_bit          (stuff_bit),
+      .tx_prev_stuff      (tx_prev_stuff),
+      .tx_ev_any          (tx_ev_any),
+      .tx_ev_auto         (tx_ev_auto),
+      .tx_ev_term         (tx_ev_term),
+      .tx_next_out        (tx_next_out)
   );
 
   // --------------------------------------------------------------------------
@@ -174,8 +199,16 @@ module sbb01_shift (
       .rx_overrun         (rx_overrun),
       .rx_framing_err     (rx_framing_err),
       .rx_sample_pulse    (rx_sample_pulse),
-      .rx_sampled_bit     (rx_sampled_bit)
+      .rx_sampled_bit     (rx_sampled_bit),
+      .rx_data_in         (rx_data_in),
+      .rx_strobe_in       (rx_strobe_in),
+      .rx_manch_mode      (rx_manch_mode),
+      .rx_abort           (rx_abort),
+      .rx_strobe_raw      (rx_strobe_raw),
+      .rx_idle            (rx_idle)
   );
+
+  assign rx_pin_raw = raw_deser_pin;
 
   assign rx_fifo_push_req = auto_push_req || rx_fifo_push_ucode;
   assign rx_auto_push     = auto_push_req;

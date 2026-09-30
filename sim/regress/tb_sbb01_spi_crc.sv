@@ -21,6 +21,8 @@ module tb_sbb01_spi_crc;
   wire tx_out, tx_busy, tx_done, rx_done, crc_valid, hft, ovr, ferr, arm_h, arm_f, abort, push_req;
   wire [31:0] rx_hold, crc_out;
 
+  // SBB-02 is not part of this bench: pass-through RX path, no TX stuffing
+  wire rxp, rxs;
   sbb01_shift dut(.clk(clk),.rst_n(rst_n),.shift_dir(shift_dir),.shift_en(shift_en),.shift_amt(shift_amt),
     .shift_load(shift_load),.crc_en(crc_en),.crc_reset(crc_reset),.rx_fifo_push_ucode(rx_fifo_push),
     .timer0_strobe(timer0_strobe),.timer1_strobe(timer1_strobe),.sync_uio_in(uio_in),
@@ -33,7 +35,9 @@ module tb_sbb01_spi_crc;
     .csr_shift_clk_pin(clkpin),.csr_shift_clk_edge(clkedge),.csr_deser_in_pin(dpin),.csr_error_clear(errclr),
     .csr_hft_hash_lo(hlo),.csr_hft_hash_hi(hhi),.csr_hft_cfg(hcfg),
     .tx_serial_out(tx_out),.tx_frame_busy(tx_busy),.tx_frame_done(tx_done),.rx_frame_done(rx_done),
-    .crc_valid(crc_valid),.hft_symbol_match(hft),.rx_overrun(ovr),.rx_framing_err(ferr),.crc_out(crc_out));
+    .crc_valid(crc_valid),.hft_symbol_match(hft),.rx_overrun(ovr),.rx_framing_err(ferr),.crc_out(crc_out),
+    .stuff_insert(1'b0),.stuff_bit(1'b0),.tx_prev_stuff(1'b0),.tx_ev_any(),.tx_ev_auto(),.tx_ev_term(),.tx_next_out(),
+    .rx_data_in(rxp),.rx_strobe_in(rxs),.rx_manch_mode(1'b0),.rx_abort(1'b0),.rx_pin_raw(rxp),.rx_strobe_raw(rxs),.rx_idle());
 
   integer errors = 0;
   task check(input cond, input string msg);

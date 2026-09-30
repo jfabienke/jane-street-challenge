@@ -259,6 +259,35 @@ reset, and the SPI clock's idle level for all four modes. As before, the
 max-cap and max-slew items are warnings, not precheck items, and the paths
 through them keep more than 3.7 ns of setup slack.
 
+## Sixth harden (2026-09-30, SBB-02 line coding and bit-stuffing)
+
+Same flow and versions, with SBB-02 (`rtl/sbb02_line`: TX bit-stuffer, line
+coder, RX NRZI/Manchester decode and destuffer) wired into `proto_core`,
+plus the SBB-01 hooks (stuff-bit hold and CRC gating in the serializer,
+decoded-bit input and abort in the deserializer). `CSR_LINE_MOD_CONFIG`
+(`0x18`) and `CSR_STUFFER_CONFIG` (`0x19`) were already decoded and are now
+connected. The four new sources are in `info.yaml`.
+
+| Check | Result |
+|-------|--------|
+| Setup, typ | +5.59 ns (was +5.62) |
+| Setup, slow | +3.75 ns, 0 violations (was +3.76) |
+| Setup, fast | +5.97 ns (was +6.00) |
+| Hold | +0.29 typ, +0.11 fast, +0.46 slow, 0 violations |
+| Standard cells | 14,406 (was 13,786), 1,339 flops (was 1,303), 24.7 % utilisation (32.5 % with the macro) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
+| Max cap / max slew | 1-2 pins per corner (warning only) / 12 pins in the slow corner (was 22) |
+| TT precheck | passes |
+| GL test | 4/4 pass (new `test_line_coding`) |
+
+SBB-02 costs about 620 standard cells and 36 flops after PnR, and no timing:
+the slow-corner path is still SRAM read to a Timer 1 counter bit. Generic
+synthesis of the block alone gives about 400 logic cells, above the ~300
+originally budgeted. `test_line_coding` drives CAN stuffing (N=5) on
+`uio[0]`, Manchester half-bits with a `uio[5]` loopback into the RX FIFO,
+and the stuff-violation flag in `CORE_STATUS` with its ack, at RTL and at
+gate level.
+
 ## Before submission
 
 - Rename the top module to include your GitHub handle

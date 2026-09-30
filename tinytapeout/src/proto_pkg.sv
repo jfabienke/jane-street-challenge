@@ -162,7 +162,7 @@ package proto_pkg;
   localparam logic [6:0] CSR_SHIFT_CLK_PIN     = 7'h14; // RW: [2:0]=pin, [3]=edge (0=rising, 1=falling)
   localparam logic [6:0] CSR_DESER_IN_PIN      = 7'h15; // RW: [2:0]=pin select for RX deserializer
   localparam logic [6:0] CSR_LINE_MOD_CONFIG   = 7'h18; // RW: [1:0]=mod, [2]=pol
-  localparam logic [6:0] CSR_STUFFER_CONFIG    = 7'h19; // RW: [3:0]=threshold, [4]=en, [5]=invert_pol
+  localparam logic [6:0] CSR_STUFFER_CONFIG    = 7'h19; // RW: [3:0]=threshold, [4]=en, [5]=rule (0=CAN any-identical, 1=USB ones-only)
   localparam logic [6:0] CSR_CRC_CONFIG        = 7'h20; // RW: [4:0]=width-1, [5]=refin, [6]=refout, [7]=xorout
   localparam logic [6:0] CSR_CRC_POLY_B0       = 7'h21; // RW: polynomial [7:0]
   localparam logic [6:0] CSR_CRC_POLY_B1       = 7'h22; // RW: polynomial [15:8]

@@ -18,6 +18,10 @@ PROJECT_SOURCES = \
 	$(SRC_DIR)/sbb03_loop_engine.sv \
 	$(SRC_DIR)/sbb03_pc_gen.sv \
 	$(SRC_DIR)/sbb03_seq.sv \
+	$(SRC_DIR)/sbb02_line.sv \
+	$(SRC_DIR)/sbb02_line_coder.sv \
+	$(SRC_DIR)/sbb02_rx_decode.sv \
+	$(SRC_DIR)/sbb02_tx_stuffer.sv \
 	$(SRC_DIR)/sbb04_io.sv \
 	$(SRC_DIR)/sbb05_down_counter.sv \
 	$(SRC_DIR)/sbb05_frac_baud.sv \

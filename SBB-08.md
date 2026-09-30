@@ -38,8 +38,8 @@
 | **[46]** | `SHIFT_LOAD` | 1 bit | Parallel loads 32-bit word from TX FIFO into TX serializer. Does not pop the FIFO: assert `TX_FIFO_POP` in the same word to consume the word (a load from the CRC source must not pop). |
 | **[45]** | `CRC_EN` | 1 bit | Advances programmable Galois CRC LFSR by one serial bit position. |
 | **[44]** | `CRC_RESET` | 1 bit | Resets CRC accumulator register to initial seed value in `CSR_CRC_SEED_B0..B3`. |
-| **[43]** | `LINE_MOD_EN` | 1 bit | Enables line modulation (NRZ, NRZI, or Manchester per CSR config). |
-| **[42]** | `STUFF_EN` | 1 bit | Enables run-length tracking and bit-stuffing/destuffing per CSR threshold. Effective enable is `STUFF_EN AND CSR_STUFFER_CONFIG[4]`. |
+| **[43]** | `LINE_MOD_EN` | 1 bit | Enables line modulation (NRZ, NRZI, or Manchester per CSR config). Latched at `SHIFT_LOAD` for the whole frame (TX only; RX uses the CSR mode). |
+| **[42]** | `STUFF_EN` | 1 bit | Enables run-length tracking and bit-stuffing/destuffing per CSR threshold. Effective enable is `STUFF_EN AND CSR_STUFFER_CONFIG[4]`, latched at `SHIFT_LOAD` for the whole TX frame (RX destuffing uses the CSR enable alone). |
 | **[41]** | `STUFF_ERR_CLR`| 1 bit | Clears latched bit-stuff violation exception flag. |
 | **[40:38]** | `NEXT_ADDR_SEL`| 3 bits | `000` = PC + 1, `001` = Branch Relative, `010` = Branch Absolute (`IMM`), `011` = Reserved (hardware relative branch; rejected by assembler), `100` = Trap Vector (`CSR_TRAP_VECTOR`). |
 | **[37:34]** | `COND_CODE` | 4 bits | `0000` = Always, `0001` = Pin High, `0010` = Pin Low (evaluates `CSR_COND_PIN_SEL`), `0011` = Timer0 Zero, `0100` = Timer1 Zero, `0101` = CRC Valid (`== CSR_CRC_EXPECT`), `0110` = TX FIFO Empty, `0111` = TX FIFO Full, `1000` = RX FIFO Empty, `1001` = RX FIFO Full, `1010` = Stuff Error, `1011` = Arb Lost, `1100` = Glitch Trigger, `1101` = TX Frame Done, `1110` = TX Frame Busy, `1111` = RX Frame Done. |

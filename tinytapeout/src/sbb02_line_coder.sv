@@ -1,0 +1,85 @@
+// ============================================================================
+// File: rtl/sbb02_line/sbb02_line_coder.sv
+// Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
+// Block: SBB-02 (Line Coding & Parameterized Bit-Stuffing Engine-Let)
+// Description: TX line modulator. Turns the logical serial bit (tx_serial_out,
+//              after stuffing) into the wire waveform.
+//
+//   CSR_LINE_MOD_CONFIG: [1:0] 00 NRZ, 01 NRZI, 10 Manchester, 11 reserved (NRZ);
+//                        [2] Manchester polarity (0 = IEEE 802.3, 1 = inverted).
+//   The modulation is applied only when the LINE_MOD_EN microcode bit [43] was
+//   set at SHIFT_LOAD (latched for the frame); otherwise the wire is plain NRZ.
+//
+//   NRZ         : wire = bit (combinational pass-through, zero added latency).
+//   NRZI        : a 0 toggles the wire level, a 1 holds it. The level before the
+//                 first bit is the idle level (1); it returns to idle at frame end.
+//   Manchester  : IEEE 802.3 Clause 14 - 1 = low-to-high, 0 = high-to-low, with
+//                 the mid-bit edge produced at the Timer 0 sample strobe. Needs
+//                 the TX clock select = Timer 0 and CSR_TIMER_SAMPLE_PT = half
+//                 the bit period in clocks.
+//   Encoded states update on the same clock edge as tx_serial_out, so the coded
+//   wire has the same latency as the uncoded one (SBB-04 arbitration tap).
+// ============================================================================
+`default_nettype none
+
+module sbb02_line_coder (
+    input  wire       clk,
+    input  wire       rst_n,
+
+    input  wire [7:0] csr_line_mod_config,
+    input  wire       ucode_line_mod_en,   // Microcode LINE_MOD_EN [43], sampled at SHIFT_LOAD
+    input  wire       ucode_shift_load,    // Microcode SHIFT_LOAD [46]
+
+    input  wire       tx_ev_any,           // tx_serial_out is written this cycle
+    input  wire       tx_ev_term,          // ...and this event ends the frame
+    input  wire       tx_next_out,         // Value tx_serial_out takes
+    input  wire       tx_serial_out,       // Logical bit (registered)
+    input  wire       tx_frame_busy,
+    input  wire       mid_strobe,          // Timer 0 sample strobe (mid-bit)
+
+    output wire       line_coder_out
+);
+
+  wire [1:0] mod = csr_line_mod_config[1:0];
+  wire       pol = csr_line_mod_config[2];
+
+  reg lat_en;
+  reg nrzi_q;
+  reg man_q;
+  reg man_bit_q;
+
+  wire nrzi_on = lat_en && (mod == 2'b01);
+  wire man_on  = lat_en && (mod == 2'b10);
+
+  wire nrzi_prev = ucode_shift_load ? 1'b1 : nrzi_q;   // idle level before the first bit
+
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      lat_en    <= 1'b0;
+      nrzi_q    <= 1'b1;
+      man_q     <= 1'b1;
+      man_bit_q <= 1'b1;
+    end else begin
+      if (ucode_shift_load) lat_en <= ucode_line_mod_en;
+
+      if (tx_ev_any) begin
+        if (tx_ev_term) begin
+          nrzi_q <= 1'b1;
+          man_q  <= 1'b1;
+        end else begin
+          nrzi_q    <= nrzi_prev ^ ~tx_next_out;          // toggle on 0
+          man_bit_q <= tx_next_out ^ pol;
+          man_q     <= ~(tx_next_out ^ pol);              // first half of the bit
+        end
+      end else if (man_on && tx_frame_busy && mid_strobe) begin
+        man_q <= man_bit_q;                                // second half of the bit
+      end
+    end
+  end
+
+  assign line_coder_out = nrzi_on ? (tx_frame_busy ? nrzi_q : 1'b1) :
+                          man_on  ? (tx_frame_busy ? man_q  : 1'b1) :
+                                    tx_serial_out;
+
+endmodule
+`default_nettype wire

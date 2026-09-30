@@ -207,7 +207,7 @@ Requirement priority levels follow RFC 2119 keywords:
 * **REQ-FR-ISA-01 (64-Bit Horizontal VLIW Microcode):** The ASIC execution engine SHALL be driven by a 64-bit horizontal microcode word partitioning control bits directly to each SBB:
   - `IMM` & `IMM_DEST` [63:54]: 8-bit Immediate operand and 2-bit destination selector (`00`=LOOP_COUNT, `01`=TIMER0_RELOAD, `10`=BRANCH_ABS, `11`=CSR_DATA per SBB-08 authority).
   - `SBB-01` [53:44]: `SHIFT_EN` (1), `SHIFT_DIR` (1), `BIT_REV_EN` (1), `CRC_EN` (1), `CRC_POLY_SEL` (1), `SHIFT_LOAD` (1), `SHIFT_START` (1), `SHIFT_CLK_SEL` (2), `FRAME_LEN_SEL` (1).
-  - `SBB-02` [43:41]: `LINE_ENC` (2), `STUFF_EN` (1).
+  - `SBB-02` [43:41]: `LINE_MOD_EN` (1), `STUFF_EN` (1), `STUFF_ERR_CLR` (1).
   - `SBB-03` [40:26]: `NEXT_ADDR_SEL` (3), `COND_CODE` (4), `BRANCH_TARGET` (8).
   - `SBB-04` [25:18]: `PIN_OE_EN` (4), `PIN_OUT_VAL` (4).
   - `SBB-05` [17:13]: `TIMER_START` (1), `TIMER_SEL` (1), `TIMER_MODE` (2; fractional stretch is implicit whenever `CSR_TIMERx_FRAC ≠ 0`), `PACE_WAIT` (1).
@@ -244,7 +244,7 @@ Requirement priority levels follow RFC 2119 keywords:
 | SBB Module | Functional Name | Assigned Tiles | Cell Budget | Placement Density Target |
 |---|---|---|---|---|
 | **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~2,270 (2,269 synth) | ~49% ($28,848\,\mu\text{m}^2$) |
-| **[SBB-02](SBB-02.md)** | Line Coding & Parameterized Stuffer | 1 | ~300 | ~30% |
+| **[SBB-02](SBB-02.md)** | Line Coding & Parameterized Stuffer | 1 | ~400 (measured) | ~30% |
 | **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~620 (613 synth) | ~15% ($8,620\,\mu\text{m}^2$) |
 | **[SBB-04](SBB-04.md)** | I/O Conditioning & Crossbar Matrix | 1 | ~450 | ~45% |
 | **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 2 | ~1,150 (1,133 synth) | ~28% ($16,361\,\mu\text{m}^2$) |
@@ -379,10 +379,10 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-FR-DP-06** | RX holding register, sticky done, overrun/framing flags | `SBB-01` | §4, SBB-01 | Verilator back-to-back RX frame test / SVA |
 | **REQ-FR-DP-08** | Autonomous hardware shifting & edge detection | `SBB-01` | §4, SBB-01 | Verilator full-duplex UART/SPI TB |
 | **REQ-FR-DP-07** | Line-rate HFT symbol hash filter | `SBB-01` | §4, SBB-01 | SVA drop-before-FIFO check |
-| **REQ-FR-LC-01** | Line modulation (NRZ, NRZI, Manchester IEEE 802.3)| `SBB-02` | §4, SBB-02 | Verilator modulation test |
-| **REQ-FR-LC-02** | CAN uses NRZ with stuffing (not NRZI) | `SBB-02` | §4, SBB-02 | `can_golden.json` / Verilator |
-| **REQ-FR-LC-03** | Parameterized run-length stuffer (1–15b) | `SBB-02` | §4, SBB-02 | SymbiYosys stuffer boundary proof |
-| **REQ-FR-LC-04** | Stuff violation exception trap | `SBB-02`, `SBB-03` | §4, SBB-02 | SymbiYosys trap latency check |
+| **REQ-FR-LC-01** | Line modulation (NRZ, NRZI, Manchester IEEE 802.3)| `SBB-02` | §4, SBB-02 | `tb_sbb02_line.sv`, `tb_proto_core.sv` Test 13, cocotb `test_line_coding` (implemented) |
+| **REQ-FR-LC-02** | CAN uses NRZ with stuffing (not NRZI) | `SBB-02` | §4, SBB-02 | `tb_sbb02_line.sv` CAN N=5 waveform, cocotb `test_line_coding` (implemented) |
+| **REQ-FR-LC-03** | Parameterized run-length stuffer (1–15b) | `SBB-02` | §4, SBB-02 | `formal/sbb02/run_formal.sh` yosys BMC: stuffer boundary + stuff/destuff round trip (implemented) |
+| **REQ-FR-LC-04** | Stuff violation exception trap | `SBB-02`, `SBB-03` | §4, SBB-02 | `tb_proto_core.sv` Test 13 violation flag + ack; SBB-03 trap path (implemented) |
 | **REQ-FR-SEQ-01**| PC sequencer with Rule 0 relative & abs branches | `SBB-03` | §4, SBB-03 | SymbiYosys PC reachability check / `tb_sbb03_pause.sv` |
 | **REQ-FR-SEQ-02**| 1-cycle branch delay slot & unified priming bubble | `SBB-03` | §4, SBB-03 | `tb_sbb03_pause.sv` (Property Tests 1–3) / Verilator |
 | **REQ-FR-SEQ-03**| 16-condition branch evaluator matrix | `SBB-03` | §4, SBB-03 | Verilator branch condition test (`tb_sbb03_pace_trap`) |

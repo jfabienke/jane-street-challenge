@@ -334,6 +334,95 @@ module tb_proto_core;
     uio_in[5] = uio_out[0];
   end
 
+
+  // --------------------------------------------------------------------------
+  // Test 13 helpers (SBB-02): pad 0 recorder, run-length decoder, stuffing model,
+  // and a uio[0] -> uio[5] loop for Manchester RX.
+  // --------------------------------------------------------------------------
+  reg  pad_hist [0:8191];
+  int  pad_n;
+  reg  pad_rec = 1'b0, sb2_loop = 1'b0;
+  always @(posedge clk) if (pad_rec && pad_n < 8192) begin pad_hist[pad_n] = uio_out[0]; pad_n = pad_n + 1; end
+  always @(*) if (sb2_loop) uio_in[5] = uio_out[0];
+
+  reg  sb2_exp [0:127]; int sb2_exp_n;
+  task automatic sb2_model(input logic [31:0] data, input int len, input int n, input bit usb);
+    int i, run; logic val, b; bit started;
+    begin
+      sb2_exp_n = 0; run = 0; val = 1'b1; started = 1'b0;
+      for (i = 0; i < len; i = i + 1) begin
+        b = data[i];
+        if (started && run == n) begin
+          sb2_exp[sb2_exp_n] = ~val; sb2_exp_n = sb2_exp_n + 1;
+          val = ~val; run = (usb || n == 1) ? 0 : 1;
+        end
+        sb2_exp[sb2_exp_n] = b; sb2_exp_n = sb2_exp_n + 1;
+        if (usb) run = b ? run + 1 : 0; else run = (started && b == val) ? run + 1 : 1;
+        val = b; started = 1'b1;
+      end
+      if (run == n) begin sb2_exp[sb2_exp_n] = ~val; sb2_exp_n = sb2_exp_n + 1; end
+    end
+  endtask
+
+  // Run-length decode pad 0 from its first falling edge into bits of period tb
+  reg  sb2_dec [0:127]; int sb2_dec_n; int sb2_runs_bad; int sb2_min_run;
+  task automatic sb2_decode(input int tb, input int unit);
+    int i, start, run, k, nb; logic lvl;
+    begin
+      sb2_dec_n = 0; sb2_runs_bad = 0; sb2_min_run = 100000; start = -1;
+      for (i = 0; i < pad_n && start < 0; i = i + 1) if (pad_hist[i] === 1'b0) start = i;
+      if (start >= 0) begin
+        lvl = 1'b0; run = 0;
+        for (i = start; i < pad_n; i = i + 1) begin
+          if (pad_hist[i] === lvl) run = run + 1;
+          else begin
+            // the first run is one clock long: SHIFT_LOAD and Timer 0 start share a word
+            if (sb2_dec_n > 0 && run % unit != 0) sb2_runs_bad = sb2_runs_bad + 1;
+            if (sb2_dec_n > 0 && run < sb2_min_run) sb2_min_run = run;
+            nb = (run + tb / 2) / tb;
+            for (k = 0; k < nb; k = k + 1) begin sb2_dec[sb2_dec_n] = lvl; sb2_dec_n = sb2_dec_n + 1; end
+            lvl = pad_hist[i]; run = 1;
+          end
+        end
+      end
+    end
+  endtask
+
+  // Common core setup for Test 13: CH0 = line coder on uio[0]; TX Timer 0; program
+  // waits for a FIFO word, loads/pops it with LINE_MOD_EN/STUFF_EN as given, waits
+  // for the frame to finish.
+  task automatic sb2_core_setup(input int t, input int sample_pt, input logic [63:0] load_flags);
+    begin
+      rst_n = 1'b0; ui_in = 8'h00; uio_in = 8'hFF; sb2_loop = 1'b0; pad_rec = 1'b0;
+      repeat (5) @(posedge clk);
+      rst_n = 1'b1;
+      repeat (5) @(posedge clk); #1;
+      host_write_csr(CSR_TIMER0_RELOAD_LO, 8'(t));
+      host_write_csr(CSR_TIMER0_RELOAD_HI, 8'd0);
+      host_write_csr(CSR_TIMER0_FRAC, 8'd0);
+      host_write_csr(CSR_TIMER_SAMPLE_PT, 8'(sample_pt));
+      host_write_csr(CSR_TIMER1_RELOAD_LO, 8'(t));
+      host_write_csr(CSR_TIMER1_RELOAD_HI, 8'd0);
+      host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h01);     // Timer 0, LSB first
+      host_write_csr(CSR_TX_FRAME_LEN, 8'd16);
+      host_write_csr(CSR_RX_FRAME_LEN, 8'd16);
+      host_write_csr(CSR_DMA_CTRL, 8'h03);
+      host_write_csr(CSR_CH0_OUT_SRC, 8'd2);          // SBB-02 line coder
+      host_write_csr(CSR_CH0_OE_SRC, 8'd4);           // fixed output
+      host_write_csr(CSR_IO_CROSSBAR_CH0, 8'd0);      // pad uio[0]
+      // PC0: branch_abs 0 if TX FIFO empty | PC3: SHIFT_LOAD, pop, Timer 0 (+ flags)
+      // PC4: branch_abs 4 while TX frame busy | PC6: branch_abs 0
+      host_write_sram(8'h00, (64'd0 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6 << 34));
+      host_write_sram(8'h01, 64'd0);
+      host_write_sram(8'h02, 64'd0);
+      host_write_sram(8'h03, (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 17) | (64'd1 << 14) | load_flags);
+      host_write_sram(8'h04, (64'd4 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd14 << 34));
+      host_write_sram(8'h05, 64'd0);
+      host_write_sram(8'h06, (64'd0 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0 << 34));
+      host_write_sram(8'h07, 64'd0);
+    end
+  endtask
+
   // Test tracking
   int pass_count = 0;
   logic [7:0] rdata;
@@ -931,8 +1020,103 @@ module tb_proto_core;
     $display("[PASS] Test 12: SPI modes 0-3: 16 sampling edges and 32 SCK transitions per 2 bytes, only inside CS, setup/hold >= 6 clk");
     pass_count = pass_count + 1;
 
+
+    // ========================================================================
+    // Test 13: SBB-02 line coding and bit stuffing through the full core
+    //   A: CAN rule (N=5) TX stuffing on the pad: stuff bits appear, data bits
+    //      keep their order (run-length decoded pad waveform vs model)
+    //   B: Manchester TX (real Timer 0, sample point T/2-1) looped to the RX
+    //      decoder on uio[5]: symmetric half bits, word arrives in the RX FIFO
+    //   C: Manchester + destuff with an unstuffed sender: stuff violation sets
+    //      the sticky flag (CSR_CORE_STATUS error bit) and the ack clears it
+    // ========================================================================
+    $display("\n[Test 13] Testing SBB-02 line coding and stuffing through the core...");
+    begin
+      logic [7:0] st;
+      logic [31:0] d13;
+      int t13, nb, endbits;
+
+      // ---- A: CAN stuffing --------------------------------------------------
+      t13 = 16; d13 = 32'h0000_FFF0;
+      sb2_core_setup(t13, 7, (64'd1 << 42));           // STUFF_EN
+      host_write_csr(CSR_STUFFER_CONFIG, 8'h15);       // enable, N = 5, CAN rule
+      pad_n = 0; pad_rec = 1'b1;
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      host_stream_tx_word(d13);
+      repeat (16 * 40) @(posedge clk); #1;
+      pad_rec = 1'b0;
+      sb2_model(d13, 16, 5, 1'b0);
+      sb2_decode(t13, 1);
+      endbits = 0; while (sb2_exp[sb2_exp_n - 1 - endbits] === sb2_exp[sb2_exp_n - 1]) begin
+        endbits = endbits + 1; if (endbits == sb2_exp_n) break; end
+      nb = sb2_exp_n - endbits;                        // bits before the final run (merges with idle)
+      if (sb2_dec_n != nb) begin
+        $display("FAIL tb_proto_core: CAN stuffing decoded %0d bits, model %0d (before final run)", sb2_dec_n, nb);
+        $finish(1);
+      end
+      for (int i = 0; i < nb; i = i + 1)
+        if (sb2_dec[i] !== sb2_exp[i]) begin
+          $display("FAIL tb_proto_core: CAN stuffed bit %0d on the pad is %b, model %b", i, sb2_dec[i], sb2_exp[i]);
+          $finish(1);
+        end
+      if (sb2_exp_n <= 16) begin $display("FAIL tb_proto_core: model produced no stuff bits"); $finish(1); end
+      $display("      CAN N=5: %0d data bits -> %0d bits on the wire, order intact.", 16, sb2_exp_n);
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
+
+      // ---- B: Manchester loopback -----------------------------------------
+      t13 = 16; d13 = 32'h0000_C3A5;                   // first bit 1: wire starts low-to-high
+      sb2_core_setup(t13, 7, (64'd1 << 43));           // LINE_MOD_EN
+      host_write_csr(CSR_LINE_MOD_CONFIG, 8'h02);      // Manchester, IEEE polarity
+      host_write_csr(CSR_DESER_IN_PIN, 8'd5);
+      host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h12);      // auto-push, LSB first, self-clocked in Manchester mode
+      sb2_loop = 1'b1;
+      pad_n = 0; pad_rec = 1'b1;
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      host_stream_tx_word(d13);
+      repeat (16 * 40) @(posedge clk); #1;
+      pad_rec = 1'b0;
+      sb2_decode(t13 / 2, t13 / 2);
+      if (sb2_runs_bad != 0 || sb2_min_run != t13 / 2) begin
+        $display("FAIL tb_proto_core: Manchester half bits not symmetric: %0d runs off the T/2 grid, shortest run %0d (want %0d)",
+                 sb2_runs_bad, sb2_min_run, t13 / 2);
+        $finish(1);
+      end
+      rx_read_words(3, cyc);
+      if (cyc != 1 || rx_words[0] !== {16'h0, d13[15:0]}) begin
+        $display("FAIL tb_proto_core: Manchester loopback read %0d words, 0x%08X (want 1 word 0x%08X)", cyc, rx_words[0], d13);
+        $finish(1);
+      end
+      $display("      Manchester T=%0d: half bits exactly %0d clk, RX FIFO word 0x%04X.", t13, t13 / 2, rx_words[0][15:0]);
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
+
+      // ---- C: violation -> sticky flag ---------------------------------------
+      d13 = 32'h0000_FF01;                             // eight ones in a row, sender does not stuff
+      sb2_core_setup(t13, 7, (64'd1 << 43));           // LINE_MOD_EN only (no STUFF_EN)
+      host_write_csr(CSR_LINE_MOD_CONFIG, 8'h02);
+      host_write_csr(CSR_STUFFER_CONFIG, 8'h14);       // RX destuffs with N = 4
+      host_write_csr(CSR_DESER_IN_PIN, 8'd5);
+      host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h12);
+      sb2_loop = 1'b1;
+      host_read_csr(CSR_CORE_STATUS, st);
+      if (st[2] !== 1'b0) begin $display("FAIL tb_proto_core: error bit set before the violation (0x%02X)", st); $finish(1); end
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      host_stream_tx_word(d13);
+      repeat (16 * 40) @(posedge clk); #1;
+      if (dut.stuff_err !== 1'b1) begin $display("FAIL tb_proto_core: stuff_err not set by a run of eight with N=4"); $finish(1); end
+      host_read_csr(CSR_CORE_STATUS, st);
+      if (st[2] !== 1'b1) begin $display("FAIL tb_proto_core: CSR_CORE_STATUS error bit not set (0x%02X)", st); $finish(1); end
+      host_write_csr(CSR_IRQ_STATUS, 8'h08);           // acknowledge: clears the sticky flag
+      repeat (8) @(posedge clk); #1;
+      if (dut.stuff_err !== 1'b0) begin $display("FAIL tb_proto_core: stuff_err not cleared by the acknowledge"); $finish(1); end
+      $display("      Violation flagged (STATUS error bit set) and cleared by the ack.");
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
+      sb2_loop = 1'b0; pad_rec = 1'b0; uio_in = 8'hFF;
+    end
+    $display("[PASS] Test 13: SBB-02 stuffing, Manchester loopback, violation flag");
+    pass_count = pass_count + 1;
+
     $display("\n========================================================");
-    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/13)", pass_count);
+    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/14)", pass_count);
     $display("========================================================");
     $display("REGRESS PASS: tb_proto_core");
     $finish(0);

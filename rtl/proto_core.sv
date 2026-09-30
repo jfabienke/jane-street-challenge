@@ -161,6 +161,16 @@ module proto_core (
   wire [1:0]  csr_io_glitch_cfg;
   wire [2:0]  csr_io_arb_ctrl;
   wire [1:0]  csr_io_spi_mode;
+  wire [7:0]  csr_line_mod_config;
+  wire [7:0]  csr_stuffer_config;
+
+  // SBB-01 <-> SBB-02 line coding / stuffing interface
+  wire        stuff_err;
+  wire        line_coder_out;
+  wire        stuff_insert, stuff_bit, tx_prev_stuff;
+  wire        tx_ev_any, tx_ev_auto, tx_ev_term, tx_next_out;
+  wire        rx_pin_raw, rx_strobe_raw, rx_idle_w;
+  wire        rx_dec_data, rx_dec_strobe, rx_manch_mode, rx_dec_abort;
   wire        arb_lost;
   wire        tx_last_bit;
 
@@ -190,7 +200,7 @@ module proto_core (
 
       .tx_frame_done        (tx_frame_done),
       .rx_frame_done        (rx_frame_done),
-      .stuff_err            (1'b0),
+      .stuff_err            (stuff_err),
       .rx_overrun           (rx_overrun | rx_fifo_overflow),
       .tx_underrun          (tx_underrun),
       .rx_framing_err       (rx_framing_err),
@@ -266,6 +276,8 @@ module proto_core (
       .csr_io_glitch_cfg    (csr_io_glitch_cfg),
       .csr_io_arb_ctrl      (csr_io_arb_ctrl),
       .csr_io_spi_mode      (csr_io_spi_mode),
+      .csr_line_mod_config  (csr_line_mod_config),
+      .csr_stuffer_config   (csr_stuffer_config),
 
       .ucode_imm_dest       (active_ucode[IMM_DEST_MSB:IMM_DEST_LSB]),
       .ucode_imm            (active_ucode[IMM_MSB:IMM_LSB]),
@@ -303,7 +315,7 @@ module proto_core (
       .ucode_shift_load     (active_ucode[SHIFT_LOAD_BIT]),
       .ucode_timer0_start   (active_ucode[TIMER_START_BIT] & ~active_ucode[TIMER_SEL_BIT]),
       .tx_serial_out        (tx_serial_out),
-      .line_coder_out       (tx_serial_out),      // SBB-02 not implemented: NRZ pass-through
+      .line_coder_out       (line_coder_out),
       .tx_frame_busy        (tx_frame_busy),
       .tx_last_bit          (tx_last_bit),
       .timer0_strobe        (timer0_zero),
@@ -332,7 +344,7 @@ module proto_core (
       .tx_fifo_full      (tx_fifo_full),
       .rx_fifo_empty     (rx_fifo_empty),
       .rx_fifo_full      (rx_fifo_full),
-      .stuff_err         (1'b0),
+      .stuff_err         (stuff_err),
       .arb_lost          (arb_lost),
       .glitch_trig       (glitch_trig),
       .tx_frame_done     (tx_frame_done),
@@ -456,7 +468,56 @@ module proto_core (
       .crc_out             (crc_out),
       .hft_symbol_match    (hft_symbol_match),
       .rx_overrun          (rx_overrun),
-      .rx_framing_err      (rx_framing_err)
+      .rx_framing_err      (rx_framing_err),
+      .stuff_insert        (stuff_insert),
+      .stuff_bit           (stuff_bit),
+      .tx_prev_stuff       (tx_prev_stuff),
+      .tx_ev_any           (tx_ev_any),
+      .tx_ev_auto          (tx_ev_auto),
+      .tx_ev_term          (tx_ev_term),
+      .tx_next_out         (tx_next_out),
+      .rx_data_in          (rx_dec_data),
+      .rx_strobe_in        (rx_dec_strobe),
+      .rx_manch_mode       (rx_manch_mode),
+      .rx_abort            (rx_dec_abort),
+      .rx_pin_raw          (rx_pin_raw),
+      .rx_strobe_raw       (rx_strobe_raw),
+      .rx_idle             (rx_idle_w)
+  );
+
+  // --------------------------------------------------------------------------
+  // SBB-02: Line Coding (NRZ / NRZI / Manchester) & Parameterized Bit Stuffing
+  // --------------------------------------------------------------------------
+  sbb02_line u_sbb02 (
+      .clk                  (clk),
+      .rst_n                (rst_n),
+      .csr_line_mod_config  (csr_line_mod_config),
+      .csr_stuffer_config   (csr_stuffer_config),
+      .csr_timer1_reload_lo (csr_timer1_reload_lo),
+      .csr_error_clear      (csr_error_clear),
+      .ucode_line_mod_en    (active_ucode[LINE_MOD_EN_BIT]),
+      .ucode_stuff_en       (active_ucode[STUFF_EN_BIT]),
+      .ucode_stuff_err_clr  (active_ucode[STUFF_ERR_CLR_BIT]),
+      .ucode_shift_load     (active_ucode[SHIFT_LOAD_BIT]),
+      .tx_ev_any            (tx_ev_any),
+      .tx_ev_auto           (tx_ev_auto),
+      .tx_ev_term           (tx_ev_term),
+      .tx_next_out          (tx_next_out),
+      .tx_serial_out        (tx_serial_out),
+      .tx_frame_busy        (tx_frame_busy),
+      .timer0_sample_strobe (timer0_sample_strobe),
+      .stuff_insert         (stuff_insert),
+      .stuff_bit            (stuff_bit),
+      .tx_prev_stuff        (tx_prev_stuff),
+      .line_coder_out       (line_coder_out),
+      .rx_pin               (rx_pin_raw),
+      .rx_strobe_raw        (rx_strobe_raw),
+      .rx_idle              (rx_idle_w),
+      .rx_data              (rx_dec_data),
+      .rx_strobe            (rx_dec_strobe),
+      .rx_manch_mode        (rx_manch_mode),
+      .rx_abort             (rx_dec_abort),
+      .stuff_err            (stuff_err)
   );
 
   // --------------------------------------------------------------------------

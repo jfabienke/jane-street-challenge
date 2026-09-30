@@ -40,7 +40,16 @@ module sbb01_tx_serializer (
     output reg         tx_frame_done,     // 1-cycle terminal strobe
     output wire        tx_shift_strobe,   // 1-cycle pulse on each TX shift step (for CRC auto-step)
     output wire        tx_last_bit,       // Final bit of the frame on the line (next auto shift ends it)
-    output reg  [31:0] tx_shift_reg       // Current internal shift register value
+    output reg  [31:0] tx_shift_reg,      // Current internal shift register value
+
+    // SBB-02 Line Coding / Bit-Stuffing Interface
+    input  wire        stuff_insert,      // SBB-02: this autonomous strobe inserts a stuff bit (no shift)
+    input  wire        stuff_bit,         // SBB-02: value of the inserted stuff bit
+    input  wire        tx_prev_stuff,     // SBB-02: bit now on the wire is a stuff bit (no CRC step)
+    output wire        tx_ev_any,         // tx_serial_out is (re)written this cycle (load, manual, auto)
+    output wire        tx_ev_auto,        // autonomous bit-boundary strobe this cycle
+    output wire        tx_ev_term,        // autonomous strobe that ends the frame this cycle
+    output wire        tx_next_out        // value tx_serial_out takes at the end of this cycle
 );
 
   // Effective frame length: 0 encodes 32 bits, 1..31 encode 1..31 bits
@@ -61,7 +70,9 @@ module sbb01_tx_serializer (
   wire is_manual_shift = (csr_tx_clk_sel == SHIFT_CLK_UCODE) && shift_en;
   wire is_auto_shift   = (csr_tx_clk_sel != SHIFT_CLK_UCODE) && auto_shift_strobe && tx_frame_busy;
 
-  assign tx_shift_strobe = is_auto_shift;
+  // CRC auto-step: one step per data bit that has just finished; a bit that was
+  // inserted by the SBB-02 stuffer is not part of the CRC'd stream.
+  assign tx_shift_strobe = is_auto_shift && !tx_prev_stuff;
   assign tx_last_bit     = (tx_bit_cnt <= 6'd1);   // SBB-04 SPI clock (CPHA = 1)
 
   // Effective direction: latched during active transmission to prevent glitching
@@ -111,6 +122,20 @@ module sbb01_tx_serializer (
   wire [31:0] load_val = shift_load_src ? crc_out : tx_fifo_head;
 
   // --------------------------------------------------------------------------
+  // SBB-02 event / next-bit taps (same terms that drive the tx_serial_out flop)
+  // --------------------------------------------------------------------------
+  wire auto_terminal = is_auto_shift && !stuff_insert && (tx_bit_cnt <= 6'd1);
+  assign tx_ev_any  = shift_load || is_manual_shift || is_auto_shift;
+  assign tx_ev_auto = is_auto_shift;
+  assign tx_ev_term = auto_terminal;
+  assign tx_next_out = shift_load      ? (active_load_dir ? load_val[31] : load_val[0]) :
+                       is_manual_shift ? (tx_frame_busy ? (shift_dir ? manual_shifted[31] : manual_shifted[0]) : 1'b1) :
+                       is_auto_shift   ? (stuff_insert ? stuff_bit :
+                                          auto_terminal ? 1'b1 :
+                                          (eff_dir ? single_shifted[31] : single_shifted[0])) :
+                                         tx_serial_out;
+
+  // --------------------------------------------------------------------------
   // Sequential Datapath & State Machine
   // --------------------------------------------------------------------------
   always @(posedge clk) begin
@@ -137,7 +162,11 @@ module sbb01_tx_serializer (
         tx_shift_reg  <= manual_shifted;
         tx_serial_out <= tx_frame_busy ? (shift_dir ? manual_shifted[31] : manual_shifted[0]) : 1'b1;
       end else if (is_auto_shift) begin
-        if (tx_bit_cnt <= 6'd1) begin
+        if (stuff_insert) begin
+          // SBB-02 inserts a stuff bit: hold the shift register and the frame
+          // bit counter, present the stuff bit for one bit period.
+          tx_serial_out <= stuff_bit;
+        end else if (tx_bit_cnt <= 6'd1) begin
           // Terminal bit reached: stop bit has been presented on wire.
           // Complete the frame, return to idle, and DO NOT zero-fill onto wire!
           tx_bit_cnt    <= 6'd0;
