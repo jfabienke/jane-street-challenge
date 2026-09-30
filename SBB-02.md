@@ -94,6 +94,6 @@ Measured, not estimated. Generic yosys synthesis of `sbb02_line`: **~400 logic c
 | Module bench | `sim/regress/tb_sbb02_line.sv` (CAN N=5/1/2/15, USB N=6 + NRZI, NRZI, latch, violation/clear, Manchester IEEE/inverted, T=4/5/6/8, early frame end + recovery, Manchester + stuffing) | PASS |
 | Core bench | `tb_proto_core.sv` Test 13 (stuffing waveform on the pad, Manchester half-bits + RX FIFO loopback, violation flag + ack) | 14/14 PASS |
 | Regression | `sim/run_regress.sh` | PASS |
-| Formal | `formal/sbb02/run_formal.sh` (yosys `sat` BMC, N and rule free): P1-P4 stuffer (insert exactly at N, never exceeds N, no insert when disabled, run restart) and P5-P6 stuff→wire→destuff round-trip (identical data, no false violation) | PASS at depth 20 (depth 40: see run log) |
+| Formal | `formal/sbb02/run_formal.sh` (yosys `sat` BMC, N and rule free): P1-P4 stuffer (insert exactly at N, never exceeds N, no insert when disabled, run restart) and P5-P6 stuff→wire→destuff round-trip (identical data, no false violation) | PASS at depth 20 and depth 40 (no assertion violated in 40 steps, both harnesses) |
 | TLA+ replay | `formal/tla/rtl_replay/run_replay.sh` (now includes SBB-02) | 68/68 |
 | cocotb (top) | `tinytapeout/test/test.py::test_line_coding` | RTL PASS |
