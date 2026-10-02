@@ -493,7 +493,7 @@ module proto_core (
       .rst_n                (rst_n),
       .csr_line_mod_config  (csr_line_mod_config),
       .csr_stuffer_config   (csr_stuffer_config),
-      .csr_timer1_reload_lo (csr_timer1_reload_lo),
+      .csr_timer1_reload    ({csr_timer1_reload_hi, csr_timer1_reload_lo}),
       .csr_error_clear      (csr_error_clear),
       .ucode_line_mod_en    (active_ucode[LINE_MOD_EN_BIT]),
       .ucode_stuff_en       (active_ucode[STUFF_EN_BIT]),

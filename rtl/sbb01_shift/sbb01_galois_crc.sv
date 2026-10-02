@@ -54,23 +54,26 @@ module sbb01_galois_crc (
   // --------------------------------------------------------------------------
   // Output Reflection & Final Inversion
   // --------------------------------------------------------------------------
+  // Reflection inside the configured width is kept in a second register that
+  // mirrors crc_reg bit-reversed: reflect(next) = (reflect(crc) >> 1) ^ (fb ? reflect(poly) : 0).
+  // The bit-reversal barrels therefore only see static CSR values (poly, seed),
+  // and crc_out (which also feeds the TX shifter load path) has no reflection
+  // logic in front of it. The mirror is loaded by CRC_RESET along with the seed,
+  // so the width/poly/seed CSRs must not change between CRC_RESET and use.
   function automatic [31:0] reflect32(input [31:0] val, input [5:0] w);
-    reg [31:0] r;
+    reg [31:0] full;
     int j;
     begin
-      r = 32'h0;
-      case (w)
-        6'd5:    r[4:0] = {val[0], val[1], val[2], val[3], val[4]};
-        6'd8:    r[7:0] = {val[0], val[1], val[2], val[3], val[4], val[5], val[6], val[7]};
-        6'd15:   for (j = 0; j < 15; j = j + 1) r[j] = val[14 - j];
-        6'd16:   for (j = 0; j < 16; j = j + 1) r[j] = val[15 - j];
-        default: for (j = 0; j < 32; j = j + 1) r[j] = val[31 - j];
-      endcase
-      reflect32 = r;
+      for (j = 0; j < 32; j = j + 1) full[j] = val[31 - j];
+      reflect32 = full >> (6'd32 - w);
     end
   endfunction
 
-  wire [31:0] post_reflect = ref_out ? reflect32(crc_reg, crc_width) : crc_reg;
+  wire [31:0] ref_poly = reflect32(csr_crc_poly & width_mask, crc_width);
+  wire [31:0] ref_seed = reflect32(csr_crc_seed & width_mask, crc_width);
+  reg  [31:0] crc_ref;
+
+  wire [31:0] post_reflect = ref_out ? crc_ref : crc_reg;
   assign crc_out = (xor_out ? (post_reflect ^ width_mask) : post_reflect) & width_mask;
 
   // Continuous residue comparison
@@ -82,11 +85,14 @@ module sbb01_galois_crc (
   always @(posedge clk) begin
     if (!rst_n) begin
       crc_reg <= 32'h0;
+      crc_ref <= 32'h0;
     end else begin
       if (crc_reset) begin
         crc_reg <= csr_crc_seed & width_mask;
+        crc_ref <= ref_seed;
       end else if (crc_en) begin
         crc_reg <= next_crc;
+        crc_ref <= (crc_ref >> 1) ^ (fb_bit ? ref_poly : 32'h0);
       end
     end
   end

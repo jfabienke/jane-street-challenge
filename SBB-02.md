@@ -1,7 +1,7 @@
 # SBB-02: Line Coding & Parameterized Bit-Stuffing Engine-Let
 
 > **Document Status:** Implemented (RTL, simulation, formal BMC, FPGA and Tiny Tapeout harden verified)  
-> **Assigned Tile Footprint:** ~400 generic standard cells, 32 flops (measured; the original ~300 estimate was low)  
+> **Assigned Tile Footprint:** ~650 generic standard cells, ~40 flops (measured; the original ~300 estimate was low)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
 > **RTL:** `rtl/sbb02_line/` (`sbb02_line.sv` top, `sbb02_tx_stuffer.sv`, `sbb02_line_coder.sv`, `sbb02_rx_decode.sv`)
@@ -28,7 +28,7 @@ With every feature off, both paths are combinational pass-throughs (no added lat
 
 ### 1.2 Line coder (`sbb02_line_coder.sv`)
 
-`CSR_LINE_MOD_CONFIG` (0x18): `[1:0]` mode, `[2]` Manchester polarity.
+`CSR_LINE_MOD_CONFIG` (0x18): `[1:0]` mode, `[2]` Manchester polarity, `[3]` Manchester RX lock edge (0 falling, 1 rising; RX only).
 
 | Mode | Behaviour |
 |---|---|
@@ -41,7 +41,7 @@ The coder updates on the same clock edge as `tx_serial_out`, so it adds **no lat
 
 ### 1.3 TX bit-stuffer (`sbb02_tx_stuffer.sv`)
 
-`CSR_STUFFER_CONFIG` (0x19): `[3:0]` N (0 disables), `[4]` enable, `[5]` **rule select** (0 = CAN: stuff after N identical bits of either value; 1 = USB: stuff after N consecutive `1`s only).
+`CSR_STUFFER_CONFIG` (0x19): `[3:0]` N (0 disables), `[4]` enable, `[5]` **rule select** (0 = CAN: stuff after N identical bits of either value; 1 = USB/HDLC-style: stuff after N consecutive `1`s only), `[6]` **run polarity** for rule 1 (1 = count `0`s and stuff a `1`, for inverted-polarity links; ignored by the CAN rule).
 
 - At each autonomous bit strobe, if the run count reached N the stuffer inserts `~run_val` (inverted bit) for one full bit period. The serializer holds its shift register and bit counter during the stuff bit.
 - The SBB-01 CRC auto-step is suppressed for stuff bits (CRC covers data bits only, as CAN/USB require).
@@ -51,7 +51,7 @@ The coder updates on the same clock edge as `tx_serial_out`, so it adds **no lat
 ### 1.4 RX chain (`sbb02_rx_decode.sv`)
 
 - **NRZI decode:** data = XNOR of consecutive sampled levels (idle level 1).
-- **Manchester decode:** self-clocked from the pin. Locks on the first falling edge after idle, so the frame must start with a low-to-high wire pattern (a preamble beginning with `1` at IEEE polarity). It expects one edge in the middle half of each slot `[T/4, 3T/4]`; the edge direction is the data bit and every mid-bit edge re-centres the phase. A missing or duplicate edge is sync loss: the decoder returns to idle and raises `rx_abort`, which drops the partial word in the deserializer. T is taken from `CSR_TIMER1_RELOAD_LO` (4..255 clocks). Manchester RX forces the deserializer into streaming (auto-armed, clocked) mode.
+- **Manchester decode:** self-clocked from the pin. Locks on the first falling edge after idle, so by default the frame must start with a low-to-high wire pattern (a preamble beginning with `1` at IEEE polarity); `CSR_LINE_MOD_CONFIG[3] = 1` locks on the rising edge instead, for lines that idle low and frames that start with a `0`. It expects one edge in the middle half of each slot `[T/4, 3T/4]`; the edge direction is the data bit and every mid-bit edge re-centres the phase. A missing or duplicate edge is sync loss: the decoder returns to idle and raises `rx_abort`, which drops the partial word in the deserializer. T is taken from `CSR_TIMER1_RELOAD_HI:LO` (16 bits, 4..65535 clocks; values below 4 are forced up to 4..7), which covers wM-Bus mode S (32.768 kcps at 50 MHz: about 3,050 clocks per bit) and slower links. Manchester RX forces the deserializer into streaming (auto-armed, clocked) mode.
 - **Destuffer:** removes the stuff bit after N bits (same rule select as TX). A stuff violation (N+1 identical bits) sets the sticky `stuff_err` flag and delivers the bit as data. A trailing stuff bit after a frame ending on a run of N is consumed by the next strobe.
 
 ### 1.5 Violation flag and trap
@@ -72,14 +72,14 @@ The coder updates on the same clock edge as `tx_serial_out`, so it adds **no lat
 
 ## 3. Area
 
-Measured, not estimated. Generic yosys synthesis of `sbb02_line`: **~400 logic cells, 32 flops** (NRZI ~10, Manchester TX ~25, Manchester RX engine ~200, destuffer ~90, stuffer ~60, glue). Tiny Tapeout harden and FPGA results are in `tinytapeout/README.md` and `fpga/README.md`.
+Measured, not estimated. Generic yosys synthesis of `sbb02_line`: **~650 logic cells, ~40 flops**. The first version measured ~400 cells with an 8-bit Manchester RX period; widening the period to 16 bits and adding the rising-edge lock and run-polarity options cost about 250 cells. Tiny Tapeout harden and FPGA results are in `tinytapeout/README.md` and `fpga/README.md`.
 
 ---
 
 ## 4. Known Limits
 
 1. Manchester RX frames must begin with a low-to-high wire pattern (preamble starting with `1` for IEEE polarity).
-2. Manchester RX bit period is 4..255 clocks.
+2. Manchester RX bit period is 4..65535 clocks.
 3. If `SHIFT_LOAD` and `TIMER_START` share a word, the first TX bit is one clock long.
 4. Stuffing/coding are not applied to externally clocked (SPI-style) frames.
 5. The trailing stuff bit is consumed by the next RX strobe, not flagged at frame end.
@@ -91,9 +91,9 @@ Measured, not estimated. Generic yosys synthesis of `sbb02_line`: **~400 logic c
 
 | Level | Artifact | Result |
 |---|---|---|
-| Module bench | `sim/regress/tb_sbb02_line.sv` (CAN N=5/1/2/15, USB N=6 + NRZI, NRZI, latch, violation/clear, Manchester IEEE/inverted, T=4/5/6/8, early frame end + recovery, Manchester + stuffing) | PASS |
+| Module bench | `sim/regress/tb_sbb02_line.sv` (CAN N=5/1/2/15, USB N=6 + NRZI, NRZI, latch, violation/clear, Manchester IEEE/inverted, T=4/5/6/8, early frame end + recovery, Manchester + stuffing, Manchester period 256/300/3052 clocks, rising-edge lock, inverted-run rule) | PASS |
 | Core bench | `tb_proto_core.sv` Test 13 (stuffing waveform on the pad, Manchester half-bits + RX FIFO loopback, violation flag + ack) | 14/14 PASS |
 | Regression | `sim/run_regress.sh` | PASS |
-| Formal | `formal/sbb02/run_formal.sh` (yosys `sat` BMC, N and rule free): P1-P4 stuffer (insert exactly at N, never exceeds N, no insert when disabled, run restart) and P5-P6 stuff→wire→destuff round-trip (identical data, no false violation) | PASS at depth 20 and depth 40 (no assertion violated in 40 steps, both harnesses) |
+| Formal | `formal/sbb02/run_formal.sh` (yosys `sat` BMC, N, rule and run polarity free): P1-P4 stuffer (insert exactly at N, never exceeds N, no insert when disabled, run restart) and P5-P6 stuff→wire→destuff round-trip (identical data, no false violation) | PASS at depth 20 and depth 40 (no assertion violated in 40 steps, both harnesses) |
 | TLA+ replay | `formal/tla/rtl_replay/run_replay.sh` (now includes SBB-02) | 68/68 |
 | cocotb (top) | `tinytapeout/test/test.py::test_line_coding` | RTL PASS |

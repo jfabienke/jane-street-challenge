@@ -85,7 +85,9 @@ For externally clocked protocols (e.g. SPI slave up to 25 MHz):
 ### 1.5 Programmable 32-Bit Galois LFSR & Residue Comparator (~350 standard cells)
 Configured across dedicated, single-byte CSR addresses ([SBB-07.md](SBB-07.md)):
 - **Polynomial (`CSR_CRC_POLY_B0..B3`, 32 bits):** Programmable generator polynomial coefficients (CRC-5, CRC-15 CAN, CRC-16 USB `0x8005`, CRC-17/21 CAN-FD, CRC-32 Ethernet `0x04C11DB7`, or proprietary).
+- **Width (`CSR_CRC_CONFIG[4:0]`, width-1):** Any width from 1 to 32 bits. The polynomial is given without the implicit top term.
 - **Seed (`CSR_CRC_SEED_B0..B3`, 32 bits):** Programmed initial seed value.
+- **Output options (`CSR_CRC_CONFIG[7:6]`):** `[6]` reflects `crc_out` within the configured width (correct for every width 1..32), `[7]` inverts all bits of `crc_out` (final XOR of all ones). Input reflection comes from the shift direction (`SHIFT_DIR`), so `[5]` has no effect. The engine is verified at every width against CRC-catalogue check values (`tb_sbb01_crc_widths`, vectors from `tests/oracles/gen_crc_width_vectors.py`). A final XOR other than all-ones or zero is not supported. Output reflection is held in a second register that mirrors the CRC bit-reversed (updated by the same steps and loaded by `CRC_RESET`), which keeps the bit-reversal logic off the TX shifter load path; the width, polynomial and seed CSRs must therefore not change between `CRC_RESET` and use of the result.
 - **Expected Residue (`CSR_CRC_EXPECT_B0..B3`, 32 bits):** Programmed expected residual constant.
 - **`CRC_VALID` Evaluation:** Hardware comparator continuously evaluates `(crc_reg == CSR_CRC_EXPECT)`. Evaluates to true when the calculated checksum matches:
   - CAN CRC-15: `0x0000`

@@ -157,6 +157,8 @@ The Gowin build (open-source flow in the cloud workspace, `yowasp` Yosys and nex
 
 ## 8. Sixth Harden Run (2026-09-30, SBB-02 Line Coding & Bit-Stuffer)
 
+> **Note (2026-09-30):** this run used the RTL before the SBB-02 generalizations (16-bit Manchester RX period, rising-edge lock, run-polarity bit) and the width-aware CRC reflection register, which add about 550 standard cells and about 40 flops before place and route. The FPGA build with them closes at 103.9 and 102.7 MHz (seeds 1 and 2). A new harden and gate-level run are still pending.
+
 Same flow and PDK versions, with `rtl/sbb02_line` and the SBB-01 serializer/deserializer hooks. No physical-design changes were needed.
 
 | Check | Result |

@@ -24,7 +24,8 @@ module fv_sbb02_stuffer (input wire clk, input wire rst_n,
                          output wire [3:0] o_n, output wire o_usb);
   (* anyconst *) reg [3:0] fv_n;
   (* anyconst *) reg       fv_usb;
-  wire [7:0] cfg = {2'b00, fv_usb, 1'b1, fv_n};
+  (* anyconst *) reg       fv_rpol;                  // USB-style rule counts zeros when set
+  wire [7:0] cfg = {1'b0, fv_rpol, fv_usb, 1'b1, fv_n};
   assign o_n = fv_n; assign o_usb = fv_usb;
 
   wire stuff_insert, stuff_bit, tx_prev_stuff;
@@ -53,13 +54,13 @@ module fv_sbb02_stuffer (input wire clk, input wire rst_n,
     if (!rst_n) begin busy <= 1'b0; act <= 1'b0; last_was_ins <= 1'b0; wrun <= 5'd0; wval <= 1'b1; end
     else if (ucode_shift_load) begin
       busy <= 1'b1; act <= ucode_stuff_en; wval <= tx_next_out;
-      wrun <= fv_usb ? {4'd0, tx_next_out} : 5'd1; last_was_ins <= 1'b0;
+      wrun <= fv_usb ? {4'd0, tx_next_out ^ fv_rpol} : 5'd1; last_was_ins <= 1'b0;
     end else if (tx_ev_auto) begin
       last_was_ins <= stuff_insert;
       if (tx_ev_term) busy <= 1'b0;
       else begin
         wval <= wnext;
-        if (fv_usb) wrun <= wnext ? wrun + 5'd1 : 5'd0;
+        if (fv_usb) wrun <= (wnext ^ fv_rpol) ? wrun + 5'd1 : 5'd0;
         else        wrun <= (wnext == wval) ? wrun + 5'd1 : 5'd1;
       end
     end
@@ -87,8 +88,9 @@ module fv_sbb02_roundtrip (input wire clk, input wire rst_n,
                            input wire rx_extra_idle);
   (* anyconst *) reg [3:0] fv_n;
   (* anyconst *) reg       fv_usb;
+  (* anyconst *) reg       fv_rpol;                  // USB-style rule counts zeros when set
   (* anyconst *) reg [3:0] fv_len;                     // data bits per frame (1..12)
-  wire [7:0] cfg = {2'b00, fv_usb, 1'b1, fv_n};
+  wire [7:0] cfg = {1'b0, fv_rpol, fv_usb, 1'b1, fv_n};
 
   reg started = 1'b0;
   always @(posedge clk) started <= 1'b1;
@@ -119,7 +121,7 @@ module fv_sbb02_roundtrip (input wire clk, input wire rst_n,
   wire rx_idle = !rx_open;
   wire rx_strobe, rx_data, rx_abort, rx_manch, stuff_err;
   sbb02_rx_decode u_rx (.clk(clk), .rst_n(rst_n), .csr_line_mod_config(8'h00),
-      .csr_stuffer_config(cfg), .csr_timer1_reload_lo(8'd8),
+      .csr_stuffer_config(cfg), .csr_timer1_reload(16'd8),
       .rx_pin(wire_bit), .rx_strobe_raw(wire_ev), .rx_idle(rx_idle), .err_clr(1'b0),
       .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(rx_manch),
       .rx_abort(rx_abort), .stuff_err(stuff_err));

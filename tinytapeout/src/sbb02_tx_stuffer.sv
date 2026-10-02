@@ -15,7 +15,8 @@
 //         otherwise the stuffer would never advance: N = 1 stuffs after every
 //         data bit).
 //     1 = USB rule: after N consecutive 1s insert a 0; the stuff bit resets the
-//         run (ones only are counted).
+//         run (ones only are counted). [6] = 1 inverts the rule (HDLC-style links
+//         with inverted polarity): after N consecutive 0s insert a 1.
 //   The effective enable is CSR[4] AND the STUFF_EN microcode bit sampled at
 //   SHIFT_LOAD (latched for the whole frame). Autonomous (timer/pin clocked)
 //   frames only; microcode-clocked manual shifting is never stuffed.
@@ -41,6 +42,8 @@ module sbb02_tx_stuffer (
 
   wire [3:0] n   = csr_stuffer_config[3:0];
   wire       usb = csr_stuffer_config[5];
+  wire       rpol = csr_stuffer_config[6];       // USB-style rule: count zeros (stuff a 1) when set
+  wire       nx_run = tx_next_out ^ rpol;        // 1 = bit that extends a USB-rule run
 
   reg        lat_en;
   reg  [3:0] run_cnt;
@@ -65,7 +68,7 @@ module sbb02_tx_stuffer (
       // First bit of the frame is on the wire from the next cycle on.
       lat_en     <= ucode_stuff_en;
       run_val    <= tx_next_out;
-      run_cnt    <= usb ? {3'b000, tx_next_out} : 4'd1;
+      run_cnt    <= usb ? {3'b000, nx_run} : 4'd1;
       prev_stuff <= 1'b0;
     end else if (tx_ev_auto) begin
       if (stuff_insert) begin
@@ -78,7 +81,7 @@ module sbb02_tx_stuffer (
       end else begin
         prev_stuff <= 1'b0;
         run_val    <= tx_next_out;
-        if (usb) run_cnt <= tx_next_out ? cnt_inc : 4'd0;
+        if (usb) run_cnt <= nx_run ? cnt_inc : 4'd0;
         else     run_cnt <= (tx_next_out == run_val) ? cnt_inc : 4'd1;
       end
     end

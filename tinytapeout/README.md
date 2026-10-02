@@ -261,6 +261,8 @@ through them keep more than 3.7 ns of setup slack.
 
 ## Sixth harden (2026-09-30, SBB-02 line coding and bit-stuffing)
 
+> **Note (2026-09-30):** this run used the RTL before the SBB-02 generalizations (16-bit Manchester RX period, rising-edge lock, run-polarity bit) and the width-aware CRC reflection register, which add about 550 standard cells and about 40 flops before place and route. The FPGA build with them closes at 103.9 and 102.7 MHz (seeds 1 and 2). A new harden and gate-level run are still pending.
+
 Same flow and versions, with SBB-02 (`rtl/sbb02_line`: TX bit-stuffer, line
 coder, RX NRZI/Manchester decode and destuffer) wired into `proto_core`,
 plus the SBB-01 hooks (stuff-bit hold and CRC gating in the serializer,

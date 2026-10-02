@@ -12,13 +12,14 @@
 //                 level (1) at the start of every frame.
 //   Manchester  : self-clocked. The decoder locks to the first falling edge
 //                 after idle (the frame must start with a low-to-high bit, as
-//                 the 10BASE-T preamble does), then expects exactly one edge in
+//                 the 10BASE-T preamble does; CSR_LINE_MOD_CONFIG[3] = 1 locks on
+//                 the rising edge instead, for frames that start with a 0), then expects exactly one edge in
 //                 the middle half of every bit slot; the direction of that edge
 //                 is the data bit (rising = 1 for IEEE polarity, inverted by
 //                 CSR_LINE_MOD_CONFIG[2]). Bit boundary edges are ignored and
 //                 every mid-bit edge re-centres the slot phase, so the decoder
 //                 tracks small clock offsets. The bit period comes from
-//                 CSR_TIMER1_RELOAD_LO (4..255 clocks). A missing or duplicate
+//                 CSR_TIMER1_RELOAD_HI:LO (4..65535 clocks). A missing or duplicate
 //                 mid-bit edge ends the frame: the decoder returns to idle and
 //                 tells the deserializer to drop the partial word.
 //   Destuffer   : same threshold/rule as the TX stuffer (CSR_STUFFER_CONFIG).
@@ -38,7 +39,7 @@ module sbb02_rx_decode (
 
     input  wire [7:0] csr_line_mod_config,
     input  wire [7:0] csr_stuffer_config,
-    input  wire [7:0] csr_timer1_reload_lo,   // Manchester bit period (clocks)
+    input  wire [15:0] csr_timer1_reload,     // Manchester bit period (clocks, 4..65535)
 
     input  wire       rx_pin,                 // Synchronized RX pin
     input  wire       rx_strobe_raw,          // Selected raw sample strobe (SBB-01)
@@ -54,6 +55,7 @@ module sbb02_rx_decode (
 
   wire [1:0] mod   = csr_line_mod_config[1:0];
   wire       pol   = csr_line_mod_config[2];
+  wire       lock_rise = csr_line_mod_config[3];
   wire       nrzi  = (mod == 2'b01);
   wire       manch = (mod == 2'b10);
   assign rx_manch_mode = manch;
@@ -61,20 +63,25 @@ module sbb02_rx_decode (
   // --------------------------------------------------------------------------
   // Manchester decoder
   // --------------------------------------------------------------------------
-  wire [7:0] eff_t = (csr_timer1_reload_lo < 8'd4) ? 8'd4 : csr_timer1_reload_lo;
-  wire [7:0] q1    = {2'b00, eff_t[7:2]};       // T/4
-  wire [7:0] half  = {1'b0,  eff_t[7:1]};       // T/2
-  wire [7:0] hi    = half + q1;                 // end of the accept window (~3T/4)
+  // Periods below 4 are not meaningful; they are forced up into 4..7 (cheap clamp).
+  wire [15:0] eff_t = {csr_timer1_reload[15:3], csr_timer1_reload[2] | ~(|csr_timer1_reload[15:3]), csr_timer1_reload[1:0]};
+  wire [15:0] q1    = {2'b00, eff_t[15:2]};     // T/4
+  wire [15:0] half  = {1'b0,  eff_t[15:1]};     // T/2
+  wire [15:0] hi    = half + q1;                // end of the accept window (~3T/4)
 
   reg        pin_d;
-  reg  [7:0] ph;                                // clocks since the (estimated) bit boundary
+  reg [15:0] ph;                                // clocks since the (estimated) bit boundary
   reg        m_sync;
   reg        mid_seen;
   reg        m_strobe_q;
   reg        m_bit_q;
 
+  wire [15:0] ph_inc = ph + 16'd1;
   wire m_edge   = rx_pin ^ pin_d;
-  wire m_fall   = pin_d & ~rx_pin;
+  // Lock edge (bit-start edge of the first bit): falling by default, rising when
+  // CSR_LINE_MOD_CONFIG[3] is set (frame may then start with a bit whose first
+  // half is high).
+  wire m_fall   = lock_rise ? (~pin_d & rx_pin) : (pin_d & ~rx_pin);
   wire in_win   = (ph >= q1) && (ph <= hi);
   wire m_accept = m_sync && m_edge && in_win && !mid_seen;
   wire m_viol   = m_sync && ((m_edge && in_win && mid_seen) ||
@@ -83,7 +90,7 @@ module sbb02_rx_decode (
   always @(posedge clk) begin
     if (!rst_n) begin
       pin_d      <= 1'b1;
-      ph         <= 8'd0;
+      ph         <= 16'd0;
       m_sync     <= 1'b0;
       mid_seen   <= 1'b0;
       m_strobe_q <= 1'b0;
@@ -99,17 +106,17 @@ module sbb02_rx_decode (
       end else if (!m_sync) begin
         if (m_fall) begin
           m_sync   <= 1'b1;
-          ph       <= 8'd1;
+          ph       <= 16'd1;
           mid_seen <= 1'b0;
         end
       end else begin
-        ph <= (ph == eff_t - 8'd1) ? 8'd0 : ph + 8'd1;
+        ph <= (ph_inc == eff_t) ? 16'd0 : ph_inc;
         if (ph == hi) mid_seen <= 1'b0;
         if (m_accept) begin
           m_strobe_q <= 1'b1;
           m_bit_q    <= rx_pin ^ pol;
           mid_seen   <= 1'b1;
-          ph         <= half + 8'd1;
+          ph         <= half + 16'd1;
         end
         if (m_viol) begin
           m_sync   <= 1'b0;
@@ -137,13 +144,15 @@ module sbb02_rx_decode (
   // --------------------------------------------------------------------------
   wire [3:0] n   = csr_stuffer_config[3:0];
   wire       usb = csr_stuffer_config[5];
+  wire       rpol = csr_stuffer_config[6];    // USB-style rule: count zeros (stuff a 1) when set
   wire       ds_on = csr_stuffer_config[4] && (n != 4'd0);
 
   reg  [3:0] rcnt;
   reg        rval;
 
   wire at_stuff = ds_on && (rcnt == n);
-  wire ok_stuff = usb ? !b_pre : (b_pre != rval);
+  wire b_run    = b_pre ^ rpol;                // 1 = bit that extends a USB-rule run
+  wire ok_stuff = usb ? !b_run : (b_pre != rval);
   wire drop     = at_stuff && ok_stuff;
   wire viol     = at_stuff && !ok_stuff;
 
@@ -165,7 +174,7 @@ module sbb02_rx_decode (
           rcnt <= (usb || n == 4'd1) ? 4'd0 : 4'd1;
         end else begin
           rval <= b_pre;
-          if (usb) rcnt <= b_pre ? (viol ? 4'd1 : rcnt_inc) : 4'd0;
+          if (usb) rcnt <= b_run ? (viol ? 4'd1 : rcnt_inc) : 4'd0;
           else     rcnt <= (viol || rcnt == 4'd0 || b_pre != rval) ? 4'd1 : rcnt_inc;
           if (viol) stuff_err <= 1'b1;
         end

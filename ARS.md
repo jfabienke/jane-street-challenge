@@ -244,7 +244,7 @@ Requirement priority levels follow RFC 2119 keywords:
 | SBB Module | Functional Name | Assigned Tiles | Cell Budget | Placement Density Target |
 |---|---|---|---|---|
 | **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~2,270 (2,269 synth) | ~49% ($28,848\,\mu\text{m}^2$) |
-| **[SBB-02](SBB-02.md)** | Line Coding & Parameterized Stuffer | 1 | ~400 (measured) | ~30% |
+| **[SBB-02](SBB-02.md)** | Line Coding & Parameterized Stuffer | 1 | ~650 (measured) | ~30% |
 | **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~620 (613 synth) | ~15% ($8,620\,\mu\text{m}^2$) |
 | **[SBB-04](SBB-04.md)** | I/O Conditioning & Crossbar Matrix | 1 | ~450 | ~45% |
 | **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 2 | ~1,150 (1,133 synth) | ~28% ($16,361\,\mu\text{m}^2$) |

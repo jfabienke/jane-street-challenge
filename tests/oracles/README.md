@@ -215,3 +215,14 @@ always @(posedge clk) begin
     end
 end
 ```
+
+## CRC width oracle (`gen_crc_width_vectors.py`)
+
+Independent Python model of the SBB-01 serial Galois CRC engine. It first
+checks itself against the catalogue check values for `123456789` (CRC-5/USB,
+7/MMC, 8/SMBUS, 12/UMTS, 15/CAN, 16/ARC, 16/USB, 24/OPENPGP, 24/FLEXRAY-A,
+32/ISO-HDLC, 32/MPEG-2, 32/BZIP2), then writes
+`sim/regress/crc_width_vectors.mem`: those 12 algorithms plus random
+polynomial/seed/length cases at every width 1..32 with output reflection and
+final XOR on and off (268 cases). `tb_sbb01_crc_widths` replays them against
+`sbb01_galois_crc`. Regenerate with `python3 tests/oracles/gen_crc_width_vectors.py`.

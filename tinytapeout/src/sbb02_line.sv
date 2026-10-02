@@ -18,7 +18,7 @@ module sbb02_line (
     // CSR configuration (SBB-07)
     input  wire [7:0] csr_line_mod_config,   // 0x18
     input  wire [7:0] csr_stuffer_config,    // 0x19
-    input  wire [7:0] csr_timer1_reload_lo,  // 0x0B (Manchester RX bit period)
+    input  wire [15:0] csr_timer1_reload,    // 0x0C:0x0B (Manchester RX bit period)
     input  wire       csr_error_clear,
 
     // Microcode control (SBB-08)
@@ -87,7 +87,7 @@ module sbb02_line (
       .rst_n               (rst_n),
       .csr_line_mod_config (csr_line_mod_config),
       .csr_stuffer_config  (csr_stuffer_config),
-      .csr_timer1_reload_lo(csr_timer1_reload_lo),
+      .csr_timer1_reload  (csr_timer1_reload),
       .rx_pin              (rx_pin),
       .rx_strobe_raw       (rx_strobe_raw),
       .rx_idle             (rx_idle),

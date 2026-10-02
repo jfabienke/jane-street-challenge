@@ -24,7 +24,7 @@ module tb_sbb02_line;
   reg [7:0]  crc_cfg = 8'h07, poly0 = 8'h07;
 
   // ---- SBB-02 stimulus ------------------------------------------------------
-  reg [7:0] mod_cfg = 0, stuff_cfg = 0, t1_lo = 8'd8;
+  reg [7:0] mod_cfg = 0, stuff_cfg = 0; reg [15:0] t1_lo = 16'd8;
   reg ucode_line_mod_en = 0, ucode_stuff_en = 0, ucode_stuff_err_clr = 0;
 
   // ---- Timer 0 model (same behaviour as sbb05_down_counter) ----------------
@@ -48,7 +48,8 @@ module tb_sbb02_line;
   wire line_out, stuff_err;
   wire stuff_insert, stuff_bit, tx_prev_stuff, tx_ev_any, tx_ev_auto, tx_ev_term, tx_next_out;
   wire rx_pin_raw, rx_strobe_raw, rx_idle, rx_data, rx_strobe, rx_manch_mode, rx_abort;
-  wire [7:0] uio_in = {6'h3F, line_out, 1'b1};
+  reg ext_en = 0, ext_lvl = 0;      // testbench-driven RX pin (overrides the TX loopback)
+  wire [7:0] uio_in = {6'h3F, ext_en ? ext_lvl : line_out, 1'b1};
 
   sbb01_shift dut(.clk(clk),.rst_n(rst_n),.shift_dir(1'b0),.shift_en(1'b0),.shift_amt(5'd0),
     .shift_load(shift_load),.crc_en(1'b0),.crc_reset(1'b0),.rx_fifo_push_ucode(rx_fifo_push),
@@ -69,7 +70,7 @@ module tb_sbb02_line;
     .rx_pin_raw(rx_pin_raw),.rx_strobe_raw(rx_strobe_raw),.rx_idle(rx_idle));
 
   sbb02_line u_sbb02(.clk(clk),.rst_n(rst_n),
-    .csr_line_mod_config(mod_cfg),.csr_stuffer_config(stuff_cfg),.csr_timer1_reload_lo(t1_lo),
+    .csr_line_mod_config(mod_cfg),.csr_stuffer_config(stuff_cfg),.csr_timer1_reload(t1_lo),
     .csr_error_clear(errclr),
     .ucode_line_mod_en(ucode_line_mod_en),.ucode_stuff_en(ucode_stuff_en),
     .ucode_stuff_err_clr(ucode_stuff_err_clr),.ucode_shift_load(shift_load),
@@ -98,7 +99,7 @@ module tb_sbb02_line;
   always @(posedge clk) if (recording && wr_n < 1024) begin wr[wr_n] <= line_out; wr_n <= wr_n + 1; end
 
   // Expected logical (post-stuff) bit stream
-  reg exp_bit [0:127]; integer exp_n;
+  reg exp_bit [0:127]; integer exp_n; reg mrpol = 0;   // mrpol: USB-style rule counts zeros
   task model_stuff(input [31:0] data, input integer len, input integer n, input usb, input en);
     integer i, run; reg val, b; reg started;
     begin
@@ -110,7 +111,7 @@ module tb_sbb02_line;
           val = ~val; run = (usb || n == 1) ? 0 : 1;
         end
         exp_bit[exp_n] = b; exp_n = exp_n + 1;
-        if (usb) run = b ? run + 1 : 0;
+        if (usb) run = (b ^ mrpol) ? run + 1 : 0;
         else     run = (started && b == val) ? run + 1 : 1;
         val = b; started = 1;
       end
@@ -135,6 +136,20 @@ module tb_sbb02_line;
       recording = 0;
       rx_got = rx_hold; rx_got_valid = rx_done;
       $display("    [frame] data=%h len=%0d rx=%h done=%b err=%b", data, len, rx_hold, rx_done, stuff_err);
+    end
+  endtask
+  // Drive a Manchester frame on the RX pin directly (IEEE polarity: 1 = low-to-high).
+  // idle is the level the line returns to after the frame.
+  task send_ext(input [31:0] data, input integer len, input integer t, input idle);
+    integer i; reg b;
+    begin
+      for (i = 0; i < len; i = i + 1) begin
+        b = data[i];
+        ext_lvl = ~b;  repeat (t/2) cyc;
+        ext_lvl = b;   repeat (t - t/2) cyc;
+      end
+      ext_lvl = idle;
+      repeat (4 * t) cyc;
     end
   endtask
   task drain; begin rx_fifo_push = 1; cyc; rx_fifo_push = 0; cyc; end endtask
@@ -314,6 +329,55 @@ module tb_sbb02_line;
     send_frame(32'h0000_FF01, 16, 16, 6);
     check(rx_got_valid && rx_got[15:0] == 16'hFF01, "Manchester + destuff loopback intact");
     drain;
+
+
+    // ========================================================================
+    $display("[GENERALIZED] stuffer USB-style rule, inverted run (count zeros, stuff a 1)");
+    mod_cfg = 8'h00; ucode_line_mod_en = 0; ucode_stuff_en = 1; mrpol = 1;
+    stuff_cfg = 8'h76;                       // [6]=1 zeros, [5]=1 USB-style, [4]=en, N=6
+    tper = 8; spt = 3;
+    for (k = 0; k < 3; k = k + 1) begin
+      case (k)
+        0: d = 32'h0000_0000;
+        1: d = 32'h0000_C081;
+        default: d = 32'h0000_FF00;
+      endcase
+      send_frame(d, 16, 16, 6);
+      model_stuff(d, 16, 6, 1, 1);
+      check_wire(0, 0, "inverted-run rule NRZ");
+      check(rx_got_valid && rx_got[15:0] == d[15:0], "inverted-run rule loopback intact");
+      check(crc_steps == 16, "inverted-run rule CRC steps only on data bits");
+      check(!stuff_err, "no stuff error on a well-formed inverted-run stream");
+      drain;
+    end
+    mrpol = 0;
+
+    // ========================================================================
+    $display("[GENERALIZED] Manchester bit period above 255 clocks (wM-Bus S: 32.768 kcps at 50 MHz)");
+    stuff_cfg = 8'h00; mod_cfg = 8'h02; ucode_line_mod_en = 1; ucode_stuff_en = 0;
+    for (k = 0; k < 3; k = k + 1) begin
+      tper = (k == 0) ? 256 : (k == 1) ? 300 : 3052;
+      spt = tper / 2 - 1; t1_lo = tper;
+      send_frame(32'h0000_6CA5 | 32'h1, 16, 16, 4);
+      check(rx_got_valid && rx_got[15:0] == 16'h6CA5, "Manchester loopback intact at T > 255");
+      drain;
+    end
+    tper = 8; spt = 3; t1_lo = 16'd8;
+
+    // ========================================================================
+    $display("[GENERALIZED] Manchester RX lock on rising edge (idle-low line, frame starts with a 0)");
+    mod_cfg = 8'h0A;                         // Manchester, lock on the rising edge
+    ext_en = 1; ext_lvl = 0; repeat (20) cyc;
+    send_ext(32'h0000_5A36, 16, 8, 1'b0);          // first logical bit = 0 -> first half high
+    check(rx_done && rx_hold[15:0] == 16'h5A36, "rising-lock Manchester frame decoded");
+    drain;
+    $display("[GENERALIZED] default falling lock still ignores an idle-low line start");
+    mod_cfg = 8'h02;
+    ext_lvl = 1; repeat (20) cyc;            // idle high
+    send_ext(32'h0000_A5A5 | 32'h1, 16, 8, 1'b1);  // first bit 1 -> low first half (falling start edge)
+    check(rx_done && rx_hold[15:0] == 16'hA5A5, "falling-lock Manchester frame decoded");
+    drain;
+    ext_en = 0;
 
     // ========================================================================
     if (errors == 0) $display("REGRESS PASS: tb_sbb02_line");

@@ -54,6 +54,7 @@ SBB02="$RTL/sbb02_line/sbb02_tx_stuffer.sv $RTL/sbb02_line/sbb02_line_coder.sv $
 CORE="$SBB01 $SBB02 $SBB03 $SBB04 $SBB05 $SBB06 $SBB07 $RTL/proto_core.sv"
 run_one tb_sbb01_uart     $SBB01
 run_one tb_sbb01_spi_crc  $SBB01
+run_one tb_sbb01_crc_widths "$RTL/sbb01_shift/sbb01_galois_crc.sv"
 run_one tb_sbb02_line     "$SBB01 $SBB02"
 run_one tb_sbb03_pace_trap $SBB03
 run_one tb_sbb03_pause     $SBB03
