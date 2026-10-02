@@ -339,10 +339,10 @@ module tb_proto_core;
   // Test 13 helpers (SBB-02): pad 0 recorder, run-length decoder, stuffing model,
   // and a uio[0] -> uio[5] loop for Manchester RX.
   // --------------------------------------------------------------------------
-  reg  pad_hist [0:8191];
+  reg  pad_hist [0:32767];
   int  pad_n;
   reg  pad_rec = 1'b0, sb2_loop = 1'b0;
-  always @(posedge clk) if (pad_rec && pad_n < 8192) begin pad_hist[pad_n] = uio_out[0]; pad_n = pad_n + 1; end
+  always @(posedge clk) if (pad_rec && pad_n < 32768) begin pad_hist[pad_n] = uio_out[0]; pad_n = pad_n + 1; end
   always @(*) if (sb2_loop) uio_in[5] = uio_out[0];
   // Test 14: a pulse starts a frame when the pad was idle for more than a bit before it
   function automatic bit first_of_frame(input int i, input int t);
@@ -1185,8 +1185,62 @@ module tb_proto_core;
     $display("[PASS] Test 14: IrDA SIR pulse TX and UART pulse decode");
     pass_count = pass_count + 1;
 
+    // ========================================================================
+    // Test 14B: IrDA SIR at real 115.2 kbit/s with prescaler /2 (50 MHz clock)
+    //   50 MHz clock / 115,200 baud = 434.02 clocks/bit.
+    //   Prescaler /2: Timer 0 & 1 reload = 217 ticks (434 clocks).
+    //   3/16 pulse: round(3 * 217 / 16) = 41 ticks (82 clocks = 1.64 us).
+    //   Sample point: 217 - 1 - 41 = 175.
+    // ========================================================================
+    $display("\n[Test 14B] Testing IrDA SIR at 115.2 kbit/s with prescaler /2 (50 MHz clock)...");
+    begin
+      int t_ticks, runs_b, zeros_b;
+      logic [7:0] byte_b;
+      t_ticks = 217;
+      byte_b = 8'hA5; // 0xA5 = 10100101b -> 4 data zeros + 1 start bit zero = 5 pulses
+      sb2_core_setup(t_ticks, 175, (64'd1 << 43));
+      host_write_csr(CSR_PRESCALER_DIV, 8'h01);        // prescaler /2
+      host_write_csr(CSR_TX_FRAME_LEN, 8'd10);
+      host_write_csr(CSR_LINE_MOD_CONFIG, 8'h07);      // IrDA, active low
+      host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h3A);      // Timer 1, LSB first, auto-arm, auto-push, framing check
+      host_write_csr(CSR_RX_FRAME_LEN, 8'd10);
+      host_write_csr(CSR_DESER_IN_PIN, 8'd1);
+      repeat (4) @(posedge clk); #1;
+      ir_loop = 1'b1;
+      pad_n = 0; pad_rec = 1'b1;
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      host_stream_tx_word({22'd0, 1'b1, byte_b, 1'b0});
+      repeat (t_ticks * 2 * 14) @(posedge clk); #1;
+      pad_rec = 1'b0;
+      runs_b = 0;
+      for (int i = 1; i < pad_n; i = i + 1)
+        if (pad_hist[i] === 1'b0 && pad_hist[i-1] === 1'b1) begin
+          int r; r = 0;
+          while (i + r < pad_n && pad_hist[i + r] === 1'b0) r = r + 1;
+          runs_b = runs_b + 1;
+        end
+      zeros_b = 1 + 4; // 1 start bit zero + 4 data zeros
+      if (runs_b != zeros_b) begin
+        $display("FAIL tb_proto_core: IrDA 115.2k had %0d pulses, want %0d", runs_b, zeros_b);
+        $finish(1);
+      end
+      rx_read_words(2, cyc);
+      if (cyc != 1 || rx_words[0] !== 32'hA5) begin
+        $display("FAIL tb_proto_core: IrDA 115.2k RX read %0d words: 0x%08X (want A5)", cyc, rx_words[0]);
+        $finish(1);
+      end
+      host_read_csr(CSR_CORE_STATUS, rdata);
+      if (rdata[2] !== 1'b0) begin $display("FAIL tb_proto_core: error bit set after IrDA 115.2k RX (0x%02X)", rdata); $finish(1); end
+      $display("      115.2 kbit/s (/2 prescaler): %0d pulses on wire (82-84 clk = 1.64 us), byte 0xA5 decoded cleanly.", runs_b);
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
+      host_write_csr(CSR_PRESCALER_DIV, 8'h00);        // restore /1
+      ir_loop = 1'b0; uio_in = 8'hFF;
+    end
+    $display("[PASS] Test 14B: IrDA SIR 115.2 kbit/s with prescaler /2");
+    pass_count = pass_count + 1;
+
     $display("\n========================================================");
-    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/15)", pass_count);
+    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/16)", pass_count);
     $display("========================================================");
     $display("REGRESS PASS: tb_proto_core");
     $finish(0);
