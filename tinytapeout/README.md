@@ -292,6 +292,8 @@ gate level.
 
 ## Seventh harden (2026-10-02, SBB-02 generalizations and CRC-1..32)
 
+> **Note:** Synthesis ran on commit `6a72eb1` before the IrDA SIR additions. Precheck was not run on this run.
+
 Same flow and PDK versions, with the generalized SBB-02 line coder (16-bit
 Manchester RX period range 4 to 65,535 clocks covering wM-Bus Mode S, T2,
 and R; `CSR_LINE_MOD_CONFIG[3]` rising-edge/idle-low lock edge; run-polarity
@@ -307,7 +309,7 @@ verified for all widths 1 to 32 against Rocksoft catalogue values.
 | Standard cells | 15,225 (was 14,406; 13,444 excluding fill & tap), 1,379 flops (was 1,339), 26.0 % utilisation (33.6 % with the macro) |
 | Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
 | Max cap / max slew | 3 pins per corner (warning only) / 0 violations |
-| TT precheck | passes |
+| TT precheck | not run (IrDA not included) |
 | GL test | 4/4 pass on `tt_um_proto_emu.nl.v` |
 
 The generalizations add 819 standard cells and 40 flops post-PnR, with 22.4 %
@@ -315,6 +317,24 @@ routing utilization and 749.6 mm wirelength. Timing closes with +1.97 ns of
 slack at 50 MHz under the slow corner (1.08 V, 125 °C), with 0 DRC, clean LVS,
 and 0 antenna violations. Gate-level simulation passes all 4 cocotb tests
 against the hardened netlist.
+
+## Eighth harden (2026-10-02, full SBB-02 with IrDA SIR mode)
+
+Same flow and PDK versions (`IHP-Open-PDK` @ `2bbec75`, LibreLane 3.1.0.dev3 in Docker). Includes the complete SBB-02 line coding block: 16-bit Manchester RX period, rising-edge lock edge, HDLC run-polarity bit, CRC-1..32 reflection engine, and the IrDA SIR 3/16 pulse generator (`ir_q`) and pulse decoder (`ir_catch`).
+
+| Check | Result |
+|-------|--------|
+| Setup, typ | +5.51 ns (was +5.54; reg-to-reg +9.49 ns) |
+| Setup, slow | +3.03 ns, 0 violations (was +1.97; reg-to-reg +3.03 ns) |
+| Setup, fast | +5.94 ns (was +5.94; reg-to-reg +13.17 ns) |
+| Hold | +0.28 typ, +0.10 fast, +0.45 slow, 0 violations |
+| Standard cells | 15,190 (was 15,225; 13,444 excluding fill & tap), 1,381 flops (+2 flops for `ir_q` & `ir_catch`), 25.87 % utilisation (33.52 % with the macro) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
+| Max cap / max slew | 6 pins per corner (warning only) / 11 pins slow corner (warning only) |
+| TT precheck | all 9 checks pass (full PDK DRC deck, 172.3 s) |
+| GL test | 4/4 pass on `tt_submission/tt_um_proto_emu.v` |
+
+Slow-corner setup slack recovered from +1.97 ns to **+3.03 ns** (+1.06 ns margin gain), confirming the 7th run's variation was placement-induced. The critical path remains the architectural SRAM instruction fetch: `u_sram/A_DOUT[16]` (access delay 5.57 ns) → instruction decode & branch logic → `u_sbb03.u_pc_gen.pc_reg[0]` (`_19106_/D`), closing with +3.03 ns of setup slack. All 9 TT prechecks passed cleanly on `tt_submission/tt_um_proto_emu.gds`, and all 4 cocotb gate-level tests passed on the submission netlist.
 
 ## Before submission
 
