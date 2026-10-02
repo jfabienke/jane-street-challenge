@@ -91,6 +91,7 @@ module sbb02_line (
       .rx_pin              (rx_pin),
       .rx_strobe_raw       (rx_strobe_raw),
       .rx_idle             (rx_idle),
+      .tx_busy             (tx_frame_busy),
       .err_clr             (ucode_stuff_err_clr | csr_error_clear),
       .rx_data             (rx_data),
       .rx_strobe           (rx_strobe),

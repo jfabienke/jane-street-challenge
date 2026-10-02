@@ -49,7 +49,9 @@ module tb_sbb02_line;
   wire stuff_insert, stuff_bit, tx_prev_stuff, tx_ev_any, tx_ev_auto, tx_ev_term, tx_next_out;
   wire rx_pin_raw, rx_strobe_raw, rx_idle, rx_data, rx_strobe, rx_manch_mode, rx_abort;
   reg ext_en = 0, ext_lvl = 0;      // testbench-driven RX pin (overrides the TX loopback)
-  wire [7:0] uio_in = {6'h3F, ext_en ? ext_lvl : line_out, 1'b1};
+  reg loop_inv = 0;                 // invert the TX->RX loopback (IrDA: TX active high, RX active low)
+  reg tx_busy_force = 0;
+  wire [7:0] uio_in = {6'h3F, ext_en ? ext_lvl : (line_out ^ loop_inv), 1'b1};
 
   sbb01_shift dut(.clk(clk),.rst_n(rst_n),.shift_dir(1'b0),.shift_en(1'b0),.shift_amt(5'd0),
     .shift_load(shift_load),.crc_en(1'b0),.crc_reset(1'b0),.rx_fifo_push_ucode(rx_fifo_push),
@@ -176,6 +178,26 @@ module tb_sbb02_line;
         end
       end
       check(bad == 0, {tag, ": wire waveform matches model"});
+    end
+  endtask
+
+  // IrDA: count pulse clocks in each bit window (bit 0 is one clock long, skipped).
+  task check_irda(input pol, input integer plen, input string tag);
+    integer i, j, base, cnt, bad, idle_bad;
+    begin
+      bad = 0; idle_bad = 0;
+      for (i = 1; i < exp_n; i = i + 1) begin
+        base = 2 + i * tper; cnt = 0;
+        for (j = 0; j < tper; j = j + 1) if (wr[base + j] === ~pol) cnt = cnt + 1;
+        if (cnt != (exp_bit[i] ? 0 : plen)) begin
+          bad = bad + 1;
+          if (bad < 4) $display("    bit %0d (=%b): %0d pulse clocks, want %0d", i, exp_bit[i], cnt, exp_bit[i] ? 0 : plen);
+        end
+        for (j = 0; j < plen; j = j + 1) if (!exp_bit[i] && wr[base + j] !== ~pol) bad = bad + 1;
+      end
+      for (j = 2 + exp_n * tper + 2; j < wr_n; j = j + 1) if (wr[j] !== pol) idle_bad = idle_bad + 1;
+      check(bad == 0, {tag, ": one pulse of the programmed length per 0 bit, at the start of the bit"});
+      check(idle_bad == 0, {tag, ": line rests at the LED-off level after the frame"});
     end
   endtask
 
@@ -378,6 +400,37 @@ module tb_sbb02_line;
     check(rx_done && rx_hold[15:0] == 16'hA5A5, "falling-lock Manchester frame decoded");
     drain;
     ext_en = 0;
+
+
+    // ========================================================================
+    $display("[IrDA] SIR pulses: TX waveform (active high), loopback decode");
+    stuff_cfg = 8'h00; ucode_line_mod_en = 1; ucode_stuff_en = 0;
+    tper = 32; spt = 32 - 1 - 6;             // 3/16 of 32 = 6-clock pulses
+    mod_cfg = 8'h03; #1;                     // IrDA, TX active high
+    check(line_out === 1'b0, "IrDA mode idles at the LED-off level before any frame");
+    loop_inv = 1;                            // transceiver: RX pulses active low
+    for (k = 0; k < 3; k = k + 1) begin
+      d = (k == 0) ? 32'h0000_A5C3 : (k == 1) ? 32'h0000_0000 : 32'h0000_FFFE;
+      send_frame(d, 16, 16, 3);
+      model_stuff(d, 16, 5, 0, 0);
+      check_irda(1'b0, 6, "IrDA active high");
+      check(rx_got_valid && rx_got[15:0] == d[15:0], "IrDA loopback: pulses decoded to the sent word");
+      drain;
+    end
+    $display("[IrDA] TX active low (polarity bit), direct loopback");
+    mod_cfg = 8'h07; loop_inv = 0;
+    d = 32'h0000_3C5A;
+    send_frame(d, 16, 16, 3);
+    model_stuff(d, 16, 5, 0, 0);
+    check_irda(1'b1, 6, "IrDA active low");
+    check(rx_got_valid && rx_got[15:0] == d[15:0], "IrDA active-low loopback intact");
+    drain;
+    $display("[IrDA] echo gate: RX ignores pulses while TX is busy");
+    mod_cfg = 8'h0F;                         // IrDA, TX active low, echo gate on
+    send_frame(32'h0000_0000, 16, 16, 3);
+    check(rx_got_valid && rx_got[15:0] == 16'hFFFF, "echo gate: own all-zero frame not seen by RX (reads as ones)");
+    drain;
+    loop_inv = 0; tper = 8; spt = 3; mod_cfg = 8'h00;
 
     // ========================================================================
     if (errors == 0) $display("REGRESS PASS: tb_sbb02_line");

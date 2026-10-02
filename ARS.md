@@ -244,7 +244,7 @@ Requirement priority levels follow RFC 2119 keywords:
 | SBB Module | Functional Name | Assigned Tiles | Cell Budget | Placement Density Target |
 |---|---|---|---|---|
 | **[SBB-01](SBB-01.md)** | Serialization & Shift Datapath | 2 | ~2,270 (2,269 synth) | ~49% ($28,848\,\mu\text{m}^2$) |
-| **[SBB-02](SBB-02.md)** | Line Coding & Parameterized Stuffer | 1 | ~650 (measured) | ~30% |
+| **[SBB-02](SBB-02.md)** | Line Coding & Parameterized Stuffer | 1 | ~670 (measured) | ~30% |
 | **[SBB-03](SBB-03.md)** | Sequencer & Branch Control Logic | 2 | ~620 (613 synth) | ~15% ($8,620\,\mu\text{m}^2$) |
 | **[SBB-04](SBB-04.md)** | I/O Conditioning & Crossbar Matrix | 1 | ~450 | ~45% |
 | **[SBB-05](SBB-05.md)** | Timing & Fractional-N Baud Engine | 2 | ~1,150 (1,133 synth) | ~28% ($16,361\,\mu\text{m}^2$) |
@@ -361,7 +361,7 @@ Requirement priority levels follow RFC 2119 keywords:
   - **Tile Allocation:** $6\times4$ tiles ($1289.28 \times 710.64\ \mu\text{m}$) with $256\times64$ SRAM macro (`RM_IHPSG13_1P_256x64_c2_bm_bist`) placed at $(3.36, 3.78)\ \mu\text{m}$, orientation `FS`.
   - **Physical Signoff:** 0 DRC violations (KLayout IHP deck), 0 LVS discrepancies, 0 antenna violations, 9/9 TT prechecks passed.
   - **Timing & Gate-Level Signoff:** 50 MHz signoff corner (+0.84 ns setup slack typ, +10.7 ns reg-to-reg typ, +5.0 ns reg-to-reg slow), 2/2 cocotb gate-level tests passing.
-  - **Re-harden after the `formal/tla` fixes (2026-09-27, `c403138` + F1/F2):** setup +5.11 ns typ / +4.00 ns slow / +5.66 ns fast, hold +0.09 ns worst, 0 routing DRC, 0 KLayout DRC, LVS clean, 0 antenna, 9/9 TT prechecks, 2/2 gate-level tests (`tinytapeout/README.md`, third harden).
+  - **Re-harden with SBB-02 & CRC-1..32 (2026-10-02, seventh harden):** setup +5.54 ns typ / +1.97 ns slow / +5.94 ns fast (0 violations @ 50 MHz), hold +0.11 ns worst, 0 routing DRC, 0 KLayout DRC, LVS clean, 0 antenna, 9/9 TT prechecks, 4/4 cocotb gate-level tests passing (`tinytapeout/README.md`, seventh harden).
   - **RTL Hardening Rules:** Output flop on `uio_out[0]` (TX pin) with latched shift direction; 2-FF input synchronizers on all `uio_in` channels.
   - **Submission & Verification Flow:** `tinytapeout/Makefile` SHALL enforce canonical RTL freshness checking (`check-sync`) against `../rtl/` before linting or hardening; gate-level simulation SHALL load `sg13cmos5l_io`, `sg13cmos5l_udp`, and `sg13cmos5l_stdcell` models matching the LibreLane synthesis netlist.
 

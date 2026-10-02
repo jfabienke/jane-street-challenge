@@ -1,7 +1,7 @@
 # SBB-02: Line Coding & Parameterized Bit-Stuffing Engine-Let
 
 > **Document Status:** Implemented (RTL, simulation, formal BMC, FPGA and Tiny Tapeout harden verified)  
-> **Assigned Tile Footprint:** ~650 generic standard cells, ~40 flops (measured; the original ~300 estimate was low)  
+> **Assigned Tile Footprint:** ~670 generic standard cells, ~42 flops (measured; the original ~300 estimate was low)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
 > **RTL:** `rtl/sbb02_line/` (`sbb02_line.sv` top, `sbb02_tx_stuffer.sv`, `sbb02_line_coder.sv`, `sbb02_rx_decode.sv`)
@@ -28,14 +28,14 @@ With every feature off, both paths are combinational pass-throughs (no added lat
 
 ### 1.2 Line coder (`sbb02_line_coder.sv`)
 
-`CSR_LINE_MOD_CONFIG` (0x18): `[1:0]` mode, `[2]` Manchester polarity, `[3]` Manchester RX lock edge (0 falling, 1 rising; RX only).
+`CSR_LINE_MOD_CONFIG` (0x18): `[1:0]` mode; `[2]` Manchester polarity, or IrDA TX pulse polarity (0 active high, 1 active low); `[3]` Manchester RX lock edge (0 falling, 1 rising), or IrDA RX echo gate (1 = ignore RX pulses while a TX frame is busy).
 
 | Mode | Behaviour |
 |---|---|
 | `00` NRZ | Pass-through (CAN, UART, SPI). CAN uses NRZ + stuffing, never NRZI. |
 | `01` NRZI | Idle level 1; toggles on logical `0`, holds on `1` (USB). |
 | `10` Manchester | Two half-bit levels per bit. IEEE 802.3: `1` = low-to-high (first half `~b`, second half `b`), `0` = high-to-low. `[2]=1` inverts. Second half is launched at the Timer 0 sample strobe. |
-| `11` | Reserved, treated as NRZ. |
+| `11` IrDA SIR | Each `0` bit is a pulse from the start of the bit to the Timer 0 sample strobe; a `1` sends nothing (IrPHY SIR, 3/16-bit pulses). Program `CSR_TIMER_SAMPLE_PT = N - 1 - round(3N/16)` with N the Timer 0 reload. The sample point is 8 bits, so slow rates use the prescaler (115.2 kbit/s: /2, N = 217, sample point 175, 41-tick pulse = 1.64 µs; 9.6 kbit/s: /32, N = 163, sample point 131). In this mode the wire rests at the LED-off level (`[2]`) whenever no frame is active, even before the first frame. |
 
 The coder updates on the same clock edge as `tx_serial_out`, so it adds **no latency** to the SBB-04 arbitration tap. For exact half-bits, program `CSR_TIMER_SAMPLE_PT = T/2 - 1` (T = bit period in clocks).
 
@@ -52,6 +52,7 @@ The coder updates on the same clock edge as `tx_serial_out`, so it adds **no lat
 
 - **NRZI decode:** data = XNOR of consecutive sampled levels (idle level 1).
 - **Manchester decode:** self-clocked from the pin. Locks on the first falling edge after idle, so by default the frame must start with a low-to-high wire pattern (a preamble beginning with `1` at IEEE polarity); `CSR_LINE_MOD_CONFIG[3] = 1` locks on the rising edge instead, for lines that idle low and frames that start with a `0`. It expects one edge in the middle half of each slot `[T/4, 3T/4]`; the edge direction is the data bit and every mid-bit edge re-centres the phase. A missing or duplicate edge is sync loss: the decoder returns to idle and raises `rx_abort`, which drops the partial word in the deserializer. T is taken from `CSR_TIMER1_RELOAD_HI:LO` (16 bits, 4..65535 clocks; values below 4 are forced up to 4..7), which covers wM-Bus mode S (32.768 kcps at 50 MHz: about 3,050 clocks per bit) and slower links. Manchester RX forces the deserializer into streaming (auto-armed, clocked) mode.
+- **IrDA SIR decode** (mode `11`): RX pulses are active low, as transceiver RXD outputs are. A pulse that starts since the last sample strobe makes the bit a `0`; only the onset counts, so a pulse that straddles a strobe belongs to one bit. The UART start-edge detector sees the start-bit pulse's falling edge, so ordinary 8N1 auto-arm reception works unchanged. `[3] = 1` ignores pulses while a TX frame is busy (the transceiver echoes its own transmission).
 - **Destuffer:** removes the stuff bit after N bits (same rule select as TX). A stuff violation (N+1 identical bits) sets the sticky `stuff_err` flag and delivers the bit as data. A trailing stuff bit after a frame ending on a run of N is consumed by the next strobe.
 
 ### 1.5 Violation flag and trap
@@ -72,7 +73,7 @@ The coder updates on the same clock edge as `tx_serial_out`, so it adds **no lat
 
 ## 3. Area
 
-Measured, not estimated. Generic yosys synthesis of `sbb02_line`: **~650 logic cells, ~40 flops**. The first version measured ~400 cells with an 8-bit Manchester RX period; widening the period to 16 bits and adding the rising-edge lock and run-polarity options cost about 250 cells. Tiny Tapeout harden and FPGA results are in `tinytapeout/README.md` and `fpga/README.md`.
+Measured, not estimated. Generic yosys synthesis of `sbb02_line`: **~670 logic cells, ~42 flops**. The first version measured ~400 cells with an 8-bit Manchester RX period; widening the period to 16 bits and adding the rising-edge lock and run-polarity options cost about 250 cells, and the IrDA SIR mode about 20 cells and 2 flops. Tiny Tapeout harden and FPGA results are in `tinytapeout/README.md` and `fpga/README.md`.
 
 ---
 
@@ -84,6 +85,7 @@ Measured, not estimated. Generic yosys synthesis of `sbb02_line`: **~650 logic c
 4. Stuffing/coding are not applied to externally clocked (SPI-style) frames.
 5. The trailing stuff bit is consumed by the next RX strobe, not flagged at frame end.
 6. CAN N=1 is degenerate (see 1.3).
+7. IrDA: RX pulses must be active low; the TX polarity is programmable. The first pulse of a frame is one clock longer than the rest when `TIMER_START` shares the `SHIFT_LOAD` word (well inside the IrPHY pulse tolerance). Only SIR (and MIR pulse shapes via the sample point); FIR 4-PPM is not supported. IrLAP byte stuffing (`0x7D` escape) is left to host firmware.
 
 ---
 
@@ -91,8 +93,8 @@ Measured, not estimated. Generic yosys synthesis of `sbb02_line`: **~650 logic c
 
 | Level | Artifact | Result |
 |---|---|---|
-| Module bench | `sim/regress/tb_sbb02_line.sv` (CAN N=5/1/2/15, USB N=6 + NRZI, NRZI, latch, violation/clear, Manchester IEEE/inverted, T=4/5/6/8, early frame end + recovery, Manchester + stuffing, Manchester period 256/300/3052 clocks, rising-edge lock, inverted-run rule) | PASS |
-| Core bench | `tb_proto_core.sv` Test 13 (stuffing waveform on the pad, Manchester half-bits + RX FIFO loopback, violation flag + ack) | 14/14 PASS |
+| Module bench | `sim/regress/tb_sbb02_line.sv` (CAN N=5/1/2/15, USB N=6 + NRZI, NRZI, latch, violation/clear, Manchester IEEE/inverted, T=4/5/6/8, early frame end + recovery, Manchester + stuffing, Manchester period 256/300/3052 clocks, rising-edge lock, inverted-run rule, IrDA pulse widths for both TX polarities, IrDA loopback decode and echo gate) | PASS |
+| Core bench | `tb_proto_core.sv` Test 13 (stuffing waveform on the pad, Manchester half-bits + RX FIFO loopback, violation flag + ack) and Test 14 (IrDA 3/16 pulses on the pad, 8N1 UART RX of the pulses into the RX FIFO) | 15/15 PASS |
 | Regression | `sim/run_regress.sh` | PASS |
 | Formal | `formal/sbb02/run_formal.sh` (yosys `sat` BMC, N, rule and run polarity free): P1-P4 stuffer (insert exactly at N, never exceeds N, no insert when disabled, run restart) and P5-P6 stuff→wire→destuff round-trip (identical data, no false violation) | PASS at depth 20 and depth 40 (no assertion violated in 40 steps, both harnesses) |
 | TLA+ replay | `formal/tla/rtl_replay/run_replay.sh` (now includes SBB-02) | 68/68 |

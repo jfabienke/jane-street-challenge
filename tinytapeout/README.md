@@ -290,6 +290,32 @@ originally budgeted. `test_line_coding` drives CAN stuffing (N=5) on
 and the stuff-violation flag in `CORE_STATUS` with its ack, at RTL and at
 gate level.
 
+## Seventh harden (2026-10-02, SBB-02 generalizations and CRC-1..32)
+
+Same flow and PDK versions, with the generalized SBB-02 line coder (16-bit
+Manchester RX period range 4 to 65,535 clocks covering wM-Bus Mode S, T2,
+and R; `CSR_LINE_MOD_CONFIG[3]` rising-edge/idle-low lock edge; run-polarity
+bit for HDLC bit-stuffing) and the width-aware CRC reflection engine
+verified for all widths 1 to 32 against Rocksoft catalogue values.
+
+| Check | Result |
+|-------|--------|
+| Setup, typ | +5.54 ns (was +5.59; reg-to-reg +8.77 ns) |
+| Setup, slow | +1.97 ns, 0 violations (was +3.75; reg-to-reg +1.97 ns) |
+| Setup, fast | +5.94 ns (was +5.97; reg-to-reg +12.80 ns) |
+| Hold | +0.29 typ, +0.11 fast, +0.42 slow, 0 violations |
+| Standard cells | 15,225 (was 14,406; 13,444 excluding fill & tap), 1,379 flops (was 1,339), 26.0 % utilisation (33.6 % with the macro) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
+| Max cap / max slew | 3 pins per corner (warning only) / 0 violations |
+| TT precheck | passes |
+| GL test | 4/4 pass on `tt_um_proto_emu.nl.v` |
+
+The generalizations add 819 standard cells and 40 flops post-PnR, with 22.4 %
+routing utilization and 749.6 mm wirelength. Timing closes with +1.97 ns of
+slack at 50 MHz under the slow corner (1.08 V, 125 °C), with 0 DRC, clean LVS,
+and 0 antenna violations. Gate-level simulation passes all 4 cocotb tests
+against the hardened netlist.
+
 ## Before submission
 
 - Rename the top module to include your GitHub handle

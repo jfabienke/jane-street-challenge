@@ -173,3 +173,21 @@ Same flow and PDK versions, with `rtl/sbb02_line` and the SBB-01 serializer/dese
 
 SBB-02 adds about 620 cells and 36 flops with no timing impact. The Gowin build (3 seeds) reports **99-111 MHz** Fmax with SBB-02, above the 90 MHz floor of REQ-PROT-FPGA-01.
 
+## 9. Seventh Harden Run (2026-10-02, SBB-02 Generalizations & CRC-1..32)
+
+Same flow and PDK versions, with the generalized SBB-02 line coder (16-bit Manchester RX period range 4 to 65,535 clocks covering wM-Bus Mode S, T2, and R; `CSR_LINE_MOD_CONFIG[3]` rising-edge/idle-low lock edge; run-polarity bit for HDLC bit-stuffing) and the width-aware CRC reflection engine verified for all widths 1 to 32 against Rocksoft catalogue values (`tb_sbb01_crc_widths.sv`).
+
+| Check | Result |
+|---|---|
+| Setup, typ / slow / fast | +5.54 / +1.97 / +5.94 ns (was +5.59 / +3.75 / +5.97) |
+| Reg-to-reg setup, typ / slow / fast | +8.77 / +1.97 / +12.80 ns |
+| Hold, typ / slow / fast | +0.29 / +0.42 / +0.11 ns, 0 violations |
+| Standard cells | 15,225 (was 14,406; 13,444 excluding fill & tap), 1,379 flops (was 1,339), 26.0% utilisation (33.6% with the macro) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
+| Max cap / max slew | 3 pins per corner (warning only) / 0 violations |
+| TT precheck | passes |
+| GL test | 4/4 pass on `tt_um_proto_emu.nl.v` |
+
+The generalizations add 819 standard cells and 40 flops post-PnR, with 22.4% routing utilization and 749.6 mm wirelength. Timing closes with +1.97 ns of slack at 50 MHz under the slow corner (1.08 V, 125 °C), with 0 DRC, clean LVS, and 0 antenna violations. Gate-level simulation passes all 4 cocotb tests against the hardened netlist.
+
+

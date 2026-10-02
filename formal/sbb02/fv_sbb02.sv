@@ -122,7 +122,7 @@ module fv_sbb02_roundtrip (input wire clk, input wire rst_n,
   wire rx_strobe, rx_data, rx_abort, rx_manch, stuff_err;
   sbb02_rx_decode u_rx (.clk(clk), .rst_n(rst_n), .csr_line_mod_config(8'h00),
       .csr_stuffer_config(cfg), .csr_timer1_reload(16'd8),
-      .rx_pin(wire_bit), .rx_strobe_raw(wire_ev), .rx_idle(rx_idle), .err_clr(1'b0),
+      .rx_pin(wire_bit), .rx_strobe_raw(wire_ev), .rx_idle(rx_idle), .tx_busy(1'b0), .err_clr(1'b0),
       .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(rx_manch),
       .rx_abort(rx_abort), .stuff_err(stuff_err));
 

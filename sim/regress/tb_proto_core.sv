@@ -344,6 +344,13 @@ module tb_proto_core;
   reg  pad_rec = 1'b0, sb2_loop = 1'b0;
   always @(posedge clk) if (pad_rec && pad_n < 8192) begin pad_hist[pad_n] = uio_out[0]; pad_n = pad_n + 1; end
   always @(*) if (sb2_loop) uio_in[5] = uio_out[0];
+  // Test 14: a pulse starts a frame when the pad was idle for more than a bit before it
+  function automatic bit first_of_frame(input int i, input int t);
+    for (int k = 1; k <= 2 * t; k = k + 1) if (pad_hist[i - k] !== 1'b1) return 1'b0;
+    return 1'b1;
+  endfunction
+  reg  ir_loop = 1'b0;                                      // Test 14: uio[0] -> uio[1]
+  always @(*) if (ir_loop) uio_in[1] = uio_out[0];
 
   reg  sb2_exp [0:127]; int sb2_exp_n;
   task automatic sb2_model(input logic [31:0] data, input int len, input int n, input bit usb);
@@ -1115,8 +1122,71 @@ module tb_proto_core;
     $display("[PASS] Test 13: SBB-02 stuffing, Manchester loopback, violation flag");
     pass_count = pass_count + 1;
 
+    // ========================================================================
+    // Test 14: IrDA SIR (3/16 pulses) through the full core
+    //   SBB-02 line coder mode 11 drives active-low 3/16-bit pulses on uio[0]
+    //   (one per 0 bit, real Timer 0 sample point); the pad is looped to the UART
+    //   RX pin uio[1] (start-edge auto-arm on Timer 1, 8N1 framing check), whose
+    //   pulse decoder turns the pulses back into bytes in the RX FIFO.
+    // ========================================================================
+    $display("\n[Test 14] Testing IrDA SIR pulses (TX) and pulse decode (UART RX) through the core...");
+    begin
+      int t14, p14, runs, short_bad, zeros;
+      logic [7:0] bytes14 [0:2];
+      t14 = 32; p14 = 6;                               // 3/16 of 32 clocks
+      bytes14[0] = 8'h41; bytes14[1] = 8'h00; bytes14[2] = 8'hA5;
+      sb2_core_setup(t14, t14 - 1 - p14, (64'd1 << 43));   // LINE_MOD_EN on the load word
+      host_write_csr(CSR_TX_FRAME_LEN, 8'd10);
+      host_write_csr(CSR_LINE_MOD_CONFIG, 8'h07);      // IrDA, TX pulses active low (loops straight to RX)
+      host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h3A);      // Timer 1, LSB first, auto-arm, auto-push, framing check
+      host_write_csr(CSR_RX_FRAME_LEN, 8'd10);
+      host_write_csr(CSR_DESER_IN_PIN, 8'd1);
+      repeat (4) @(posedge clk); #1;
+      if (uio_out[0] !== 1'b1) begin $display("FAIL tb_proto_core: IrDA pad not at the LED-off level (1) before TX"); $finish(1); end
+      ir_loop = 1'b1;
+      pad_n = 0; pad_rec = 1'b1;
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      for (int i = 0; i < 3; i = i + 1) host_stream_tx_word({22'd0, 1'b1, bytes14[i], 1'b0});
+      repeat (t14 * 40) @(posedge clk); #1;
+      pad_rec = 1'b0;
+      // every low run on the pad is one pulse of exactly p14 clocks, one per 0 bit
+      runs = 0; short_bad = 0;
+      for (int i = 1; i < pad_n; i = i + 1)
+        if (pad_hist[i] === 1'b0 && pad_hist[i-1] === 1'b1) begin
+          int r; r = 0;
+          while (i + r < pad_n && pad_hist[i + r] === 1'b0) r = r + 1;
+          // the start-bit pulse is one clock longer: TIMER_START shares the SHIFT_LOAD word,
+          // so the first bit of the frame is one clock longer than the rest
+          if (r != p14 && !(r == p14 + 1 && pad_hist[i - 1] === 1'b1 && i > 2 * t14 &&
+                            pad_hist[i - 2 * t14] === 1'b1 && first_of_frame(i, t14))) begin
+            short_bad = short_bad + 1; $display("      pulse %0d at pad clock %0d: %0d clk", runs, i, r);
+          end
+          runs = runs + 1;
+        end
+      zeros = 0;
+      for (int i = 0; i < 3; i = i + 1) for (int b = 0; b < 8; b = b + 1) if (!bytes14[i][b]) zeros = zeros + 1;
+      zeros = zeros + 3;                               // start bits
+      if (runs != zeros || short_bad != 0) begin
+        $display("FAIL tb_proto_core: IrDA pad had %0d pulses (%0d not %0d clocks long), want %0d", runs, short_bad, p14, zeros);
+        $finish(1);
+      end
+      rx_read_words(4, cyc);
+      if (cyc != 3 || rx_words[0] !== 32'h41 || rx_words[1] !== 32'h00 || rx_words[2] !== 32'hA5) begin
+        $display("FAIL tb_proto_core: IrDA RX read %0d words: 0x%08X 0x%08X 0x%08X (want 41 00 A5)",
+                 cyc, rx_words[0], rx_words[1], rx_words[2]);
+        $finish(1);
+      end
+      host_read_csr(CSR_CORE_STATUS, rdata);
+      if (rdata[2] !== 1'b0) begin $display("FAIL tb_proto_core: error bit set after IrDA RX (0x%02X)", rdata); $finish(1); end
+      $display("      %0d pulses of %0d clk (3/16 of %0d), bytes 41 00 A5 back through the UART RX path.", runs, p14, t14);
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
+      ir_loop = 1'b0; uio_in = 8'hFF;
+    end
+    $display("[PASS] Test 14: IrDA SIR pulse TX and UART pulse decode");
+    pass_count = pass_count + 1;
+
     $display("\n========================================================");
-    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/14)", pass_count);
+    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/15)", pass_count);
     $display("========================================================");
     $display("REGRESS PASS: tb_proto_core");
     $finish(0);

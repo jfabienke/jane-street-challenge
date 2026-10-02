@@ -29,6 +29,12 @@
 //                 sticky STUFF_ERR trap flag and is delivered as data. A frame
 //                 that ends on a run of N is followed by one more stuff bit on
 //                 the wire; it is removed as well, so it never opens a new frame.
+//   IrDA SIR    : (CSR_LINE_MOD_CONFIG[1:0] = 11) RX pulses are active low, as
+//                 transceiver RXD outputs are. A pulse that starts since the last
+//                 sample strobe makes the bit a 0; no pulse is a 1. The UART
+//                 start-edge detector sees the start-bit pulse's falling edge.
+//                 [3] = 1 ignores RX pulses while a TX frame is busy (the
+//                 transceiver echoes its own transmission).
 //   With NRZ and no destuffing the block is a combinational pass-through.
 // ============================================================================
 `default_nettype none
@@ -44,6 +50,7 @@ module sbb02_rx_decode (
     input  wire       rx_pin,                 // Synchronized RX pin
     input  wire       rx_strobe_raw,          // Selected raw sample strobe (SBB-01)
     input  wire       rx_idle,                // Deserializer idle (frame boundary)
+    input  wire       tx_busy,                // TX frame in progress (IrDA echo gate)
     input  wire       err_clr,                // Clear the sticky stuff-violation flag
 
     output wire       rx_data,                // Decoded bit
@@ -58,6 +65,8 @@ module sbb02_rx_decode (
   wire       lock_rise = csr_line_mod_config[3];
   wire       nrzi  = (mod == 2'b01);
   wire       manch = (mod == 2'b10);
+  wire       irda  = (mod == 2'b11);
+  wire       ir_gate = csr_line_mod_config[3];   // IrDA: ignore RX pulses while TX is busy
   assign rx_manch_mode = manch;
 
   // --------------------------------------------------------------------------
@@ -136,7 +145,21 @@ module sbb02_rx_decode (
     else if (rx_idle)         prev_lvl <= 1'b1;
   end
 
-  wire b_pre = manch ? m_bit_q : (nrzi ? ~(rx_pin ^ prev_lvl) : rx_pin);
+  // --------------------------------------------------------------------------
+  // IrDA SIR decode: RX pulses are active low (transceiver RXD). A pulse that
+  // starts anywhere between two sample strobes makes that bit a 0. Only the
+  // onset counts, so a pulse that straddles a strobe belongs to one bit.
+  // --------------------------------------------------------------------------
+  reg  ir_catch;
+  wire ir_onset = irda && pin_d && !rx_pin && !(ir_gate && tx_busy);
+  always @(posedge clk) begin
+    if (!rst_n || !irda)    ir_catch <= 1'b0;
+    else if (rx_strobe_raw) ir_catch <= 1'b0;
+    else if (ir_onset)      ir_catch <= 1'b1;
+  end
+  wire ir_bit = ~(ir_catch | ir_onset);
+
+  wire b_pre = manch ? m_bit_q : (nrzi ? ~(rx_pin ^ prev_lvl) : (irda ? ir_bit : rx_pin));
   wire s_pre = manch ? m_strobe_q : rx_strobe_raw;
 
   // --------------------------------------------------------------------------

@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname "$0")/../.."
 DEPTH=${1:-40}
-YOSYS=${YOSYS:-yowasp-yosys}
+YOSYS=${YOSYS:-$(which yowasp-yosys 2>/dev/null || which yosys 2>/dev/null || echo yowasp-yosys)}
 SRCS="rtl/sbb02_line/sbb02_tx_stuffer.sv rtl/sbb02_line/sbb02_rx_decode.sv formal/sbb02/fv_sbb02.sv"
 rc=0
 for top in fv_sbb02_stuffer fv_sbb02_roundtrip; do
