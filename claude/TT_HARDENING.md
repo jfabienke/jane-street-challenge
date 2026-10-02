@@ -184,7 +184,7 @@ Same flow and PDK versions, with the generalized SBB-02 line coder (16-bit Manch
 | Setup, typ / slow / fast | +5.54 / +1.97 / +5.94 ns (was +5.59 / +3.75 / +5.97) |
 | Reg-to-reg setup, typ / slow / fast | +8.77 / +1.97 / +12.80 ns |
 | Hold, typ / slow / fast | +0.29 / +0.42 / +0.11 ns, 0 violations |
-| Standard cells | 15,225 (was 14,406; 13,444 excluding fill & tap), 1,379 flops (was 1,339), 26.0% utilisation (33.6% with the macro) |
+| Standard cells | 15,225 (was 14,406), 1,379 flops (was 1,339), 26.0% utilisation (33.6% with the macro) |
 | Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
 | Max cap / max slew | 3 pins per corner (warning only) / 0 violations |
 | TT precheck | not run (IrDA not included) |
@@ -201,13 +201,13 @@ Same flow and PDK versions (`IHP-Open-PDK` @ `2bbec75`, LibreLane 3.1.0.dev3 in 
 | Setup, typ / slow / fast | +5.51 / +3.03 / +5.94 ns (was +5.54 / +1.97 / +5.94) |
 | Reg-to-reg setup, typ / slow / fast | +9.49 / +3.03 / +13.17 ns |
 | Hold, typ / slow / fast | +0.28 / +0.45 / +0.10 ns, 0 violations |
-| Standard cells | 15,190 (13,444 excluding fill & tap), 1,381 flops (+2 flops for `ir_q` & `ir_catch`), 25.87% utilisation (33.52% with the macro) |
+| Standard cells | 15,190 (was 15,225), 1,381 flops (+2 flops for `ir_q` & `ir_catch`), 25.87% utilisation (33.52% with the macro) |
 | Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
 | Max cap / max slew | 6 pins per corner (warning only) / 11 pins slow corner (warning only) |
 | TT precheck | all 9 checks pass (full PDK DRC deck, 172.3 s) |
-| GL test | 4/4 pass on `tt_submission/tt_um_proto_emu.v` |
+| GL test | 5/5 pass on `tt_submission/tt_um_proto_emu.v` |
 
-**Slow-corner analysis:** Setup slack at the slow corner (1.08 V, 125 °C) recovered from +1.97 ns to **+3.03 ns** (+1.06 ns margin gain), confirming that the 7th run's variation was placement-induced. The critical path remains the architectural SRAM instruction fetch: `u_sram/A_DOUT[16]` (access delay 5.57 ns) → instruction decode & branch logic → `u_sbb03.u_pc_gen.pc_reg[0]` (`_19106_/D`), closing with +3.03 ns of setup slack. All 9 TT prechecks passed cleanly on `tt_submission/tt_um_proto_emu.gds`, and all 4 cocotb gate-level tests passed on the submission netlist.
+**Slow-corner analysis:** Setup slack at the slow corner (1.08 V, 125 °C) recovered from +1.97 ns to **+3.03 ns** (+1.06 ns margin gain), confirming that the 7th run's variation was placement-induced. The critical path remains the architectural SRAM instruction fetch: `u_sram/A_DOUT[16]` (access delay 5.57 ns) → instruction decode & branch logic → `u_sbb03.u_pc_gen.pc_reg[0]` (`_19106_/D`), closing with +3.03 ns of setup slack. All 9 TT prechecks passed cleanly on `tt_submission/tt_um_proto_emu.gds`, and all 5 cocotb gate-level tests passed on the submission netlist (including `test_irda`).
 
 
 

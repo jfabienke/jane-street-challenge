@@ -87,6 +87,36 @@ make harden          # needs Docker; about 55 min on 2 cores, detailed routing d
 --create-user-config --ihp`, then `--harden --ihp` with LibreLane
 3.1.0.dev3 in Docker). Results land in `runs/wokwi/`.
 
+### Submission, precheck, and gate-level test (macOS)
+
+1. **Create the submission package:**
+   ```bash
+   python3 ./tt/tt_tool.py --create-tt-submission --ihp
+   ```
+   This outputs `tt_submission/tt_um_proto_emu.{gds,v,lef}`.
+
+2. **KLayout Docker wrapper (macOS):**
+   The TT precheck requires KLayout on `PATH` with Python bindings. On macOS, use the provided Docker wrapper script `scripts/klayout_docker.sh` (which invokes KLayout inside `ghcr.io/librelane/librelane:3.1.0.dev3` with `$HOME` and `$PDK_ROOT` mounted). Symlink it into your active Python environment or PATH:
+   ```bash
+   ln -sf "$(pwd)/scripts/klayout_docker.sh" .venv/bin/klayout
+   chmod +x scripts/klayout_docker.sh
+   ```
+
+3. **Run the Tiny Tapeout precheck:**
+   `precheck.py` looks for `info.yaml` by traversing up the parent directories of `--gds` (requiring an **absolute path**), and resolves its PDK template DEF relative to its working directory. Execute it from `tt/precheck`:
+   ```bash
+   (cd tt/precheck && python3 precheck.py --gds "$PWD/../../tt_submission/tt_um_proto_emu.gds")
+   ```
+   All 9 prechecks (including the KLayout SG13CMOS5L full DRC deck) run cleanly and generate reports in `tt/precheck/reports/`.
+
+4. **Gate-level simulation on the submission netlist:**
+   Copy the submission netlist to `test/gate_level_netlist.v` and run cocotb:
+   ```bash
+   cp tt_submission/tt_um_proto_emu.v test/gate_level_netlist.v
+   uv run --with-requirements test/requirements.txt make -C test GATES=yes PDK_ROOT="$HOME/.pdk"
+   ```
+   All 5 cocotb tests (host bus & SRAM, microcode fetch, I/O crossbar, line coding/stuffing, and IrDA SIR) pass against the hardened netlist.
+
 ## First harden (2026-09-26)
 
 Run with exactly this tree: tt-support-tools `ihp-sg13cmos5l` @ d66cf17,
@@ -306,7 +336,7 @@ verified for all widths 1 to 32 against Rocksoft catalogue values.
 | Setup, slow | +1.97 ns, 0 violations (was +3.75; reg-to-reg +1.97 ns) |
 | Setup, fast | +5.94 ns (was +5.97; reg-to-reg +12.80 ns) |
 | Hold | +0.29 typ, +0.11 fast, +0.42 slow, 0 violations |
-| Standard cells | 15,225 (was 14,406; 13,444 excluding fill & tap), 1,379 flops (was 1,339), 26.0 % utilisation (33.6 % with the macro) |
+| Standard cells | 15,225 (was 14,406), 1,379 flops (was 1,339), 26.0 % utilisation (33.6 % with the macro) |
 | Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
 | Max cap / max slew | 3 pins per corner (warning only) / 0 violations |
 | TT precheck | not run (IrDA not included) |
@@ -328,13 +358,13 @@ Same flow and PDK versions (`IHP-Open-PDK` @ `2bbec75`, LibreLane 3.1.0.dev3 in 
 | Setup, slow | +3.03 ns, 0 violations (was +1.97; reg-to-reg +3.03 ns) |
 | Setup, fast | +5.94 ns (was +5.94; reg-to-reg +13.17 ns) |
 | Hold | +0.28 typ, +0.10 fast, +0.45 slow, 0 violations |
-| Standard cells | 15,190 (was 15,225; 13,444 excluding fill & tap), 1,381 flops (+2 flops for `ir_q` & `ir_catch`), 25.87 % utilisation (33.52 % with the macro) |
+| Standard cells | 15,190 (was 15,225), 1,381 flops (+2 flops for `ir_q` & `ir_catch`), 25.87 % utilisation (33.52 % with the macro) |
 | Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
 | Max cap / max slew | 6 pins per corner (warning only) / 11 pins slow corner (warning only) |
 | TT precheck | all 9 checks pass (full PDK DRC deck, 172.3 s) |
-| GL test | 4/4 pass on `tt_submission/tt_um_proto_emu.v` |
+| GL test | 5/5 pass on `tt_submission/tt_um_proto_emu.v` |
 
-Slow-corner setup slack recovered from +1.97 ns to **+3.03 ns** (+1.06 ns margin gain), confirming the 7th run's variation was placement-induced. The critical path remains the architectural SRAM instruction fetch: `u_sram/A_DOUT[16]` (access delay 5.57 ns) → instruction decode & branch logic → `u_sbb03.u_pc_gen.pc_reg[0]` (`_19106_/D`), closing with +3.03 ns of setup slack. All 9 TT prechecks passed cleanly on `tt_submission/tt_um_proto_emu.gds`, and all 4 cocotb gate-level tests passed on the submission netlist.
+Slow-corner setup slack recovered from +1.97 ns to **+3.03 ns** (+1.06 ns margin gain), confirming the 7th run's variation was placement-induced. The critical path remains the architectural SRAM instruction fetch: `u_sram/A_DOUT[16]` (access delay 5.57 ns) → instruction decode & branch logic → `u_sbb03.u_pc_gen.pc_reg[0]` (`_19106_/D`), closing with +3.03 ns of setup slack. All 9 TT prechecks passed cleanly on `tt_submission/tt_um_proto_emu.gds`, and all 5 cocotb gate-level tests passed on the submission netlist (including `test_irda`).
 
 ## Before submission
 

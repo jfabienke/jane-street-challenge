@@ -401,3 +401,109 @@ async def test_line_coding(dut):
     status = await csr_read(dut, CSR_CORE_STATUS)
     assert not status & 0x04, f"error flag not cleared by the acknowledge (0x{status:02X})"
     dut._log.info("stuff violation flagged in CORE_STATUS and cleared by the acknowledge")
+
+
+CSR_TIMER1_RELOAD_HI = 0x0C
+
+
+@cocotb.test()
+async def test_irda(dut):
+    """SBB-02 IrDA SIR mode on the pins: active-low 3/16-bit pulses on uio[0],
+    verified pulse widths and pulse count, looped back to UART RX on uio[1]
+    with auto-arm and framing check, decoded cleanly into the RX FIFO."""
+    t = 32
+    p = 6  # 3/16 of 32 clocks (round(3*32/16) = 6)
+    sample_pt = t - 1 - p  # 25
+
+    await reset(dut)
+    dut.uio_in.value = 0xFF
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, sample_pt)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TX_SHIFTER_CTRL, 0x01)          # Timer 0, LSB first
+    await csr_write(dut, CSR_TX_FRAME_LEN, 10)               # 1 start + 8 data + 1 stop
+    await csr_write(dut, CSR_RX_FRAME_LEN, 10)
+    await csr_write(dut, CSR_RX_SHIFTER_CTRL, 0x3A)          # Timer 1, LSB first, auto-arm, framing check, auto-push
+    await csr_write(dut, CSR_DESER_IN_PIN, 1)                # uio[1] as RX
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    await csr_write(dut, CSR_CH0_OUT_SRC, 2)                 # SBB-02 line coder
+    await csr_write(dut, CSR_CH0_OE_SRC, 4)                  # fixed output
+    await csr_write(dut, CSR_LINE_MOD_CONFIG, 0x07)          # IrDA SIR mode (11), active-low TX pulse
+    await csr_write(dut, CSR_STUFFER_CONFIG, 0x00)
+
+    prog = [
+        (0 << 56) | (2 << 54) | (2 << 38) | (6 << 34),       # PC0: branch_abs 0 if TX FIFO empty
+        0,
+        0,
+        UC_SHIFT_LOAD | UC_TX_POP | UC_TIMER_START | (1 << 14) | UC_LINE_MOD_EN,
+        (4 << 56) | (2 << 54) | (2 << 38) | (14 << 34),      # PC4: branch_abs 4 while TX busy
+        0,
+        (0 << 56) | (2 << 54) | (2 << 38) | (0 << 34),       # PC6: branch_abs 0
+        0,
+    ]
+    for pc, w in enumerate(prog):
+        await sram_write(dut, pc, w)
+
+    # Initial line state before frame: must rest at idle high (LED off)
+    await ClockCycles(dut.clk, 4)
+    oe, out = pads(dut)
+    assert oe & 1 == 1 and out & 1 == 1, f"IrDA pad idle level: oe=0x{oe:02X} out=0x{out:02X}"
+
+    # Record uio[0] and loop it back to uio[1]
+    hist = []
+    async def record_and_loop():
+        while True:
+            await ClockCycles(dut.clk, 1)
+            v = dut.uio_out.value
+            bit = (v.to_unsigned() & 1) if v.is_resolvable else 1
+            hist.append(bit)
+            dut.uio_in.value = 0xFD | (bit << 1)
+
+    rec = cocotb.start_soon(record_and_loop())
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+
+    # Send two 8N1 UART bytes: 0x41 ('A') and 0xA5 (10100101b)
+    # Each word: start bit (0) + 8 data bits + stop bit (1)
+    test_bytes = [0x41, 0xA5]
+    for b in test_bytes:
+        tx_word = (1 << 9) | (b << 1) | 0
+        await tx_push(dut, tx_word)
+
+    await ClockCycles(dut.clk, 40 * t)
+    rec.cancel()
+    await csr_write(dut, CSR_CORE_CTRL, 0x00)
+
+    # Verify pulses on the wire:
+    # 0x41 has 6 data zeros + 1 start bit zero = 7 pulses
+    # 0xA5 has 4 data zeros + 1 start bit zero = 5 pulses
+    # Total = 12 pulses
+    pulses = []
+    i = 0
+    while i < len(hist):
+        if hist[i] == 0:
+            start = i
+            while i < len(hist) and hist[i] == 0:
+                i += 1
+            pulses.append(i - start)
+        else:
+            i += 1
+
+    expected_pulses = 12
+    assert len(pulses) == expected_pulses, f"IrDA pulses count {len(pulses)} != {expected_pulses}: {pulses}"
+    for pw in pulses:
+        assert pw in (p, p + 1), f"pulse width {pw} outside expected range [{p}, {p+1}]"
+    dut._log.info(f"IrDA wire pulses OK: {len(pulses)} pulses, widths {pulses}")
+
+    # Verify decoded bytes in RX FIFO
+    for want in test_bytes:
+        got = await rx_pop(dut)
+        assert got == want, f"IrDA RX FIFO popped 0x{got:02X}, want 0x{want:02X}"
+        dut._log.info(f"IrDA RX decode OK: read 0x{got:02X} from RX FIFO")
+
+    # Verify no error flags
+    status = await csr_read(dut, CSR_CORE_STATUS)
+    assert (status & 0x0E) == 0, f"error/framing bits set in CSR_CORE_STATUS (0x{status:02X})"
+
