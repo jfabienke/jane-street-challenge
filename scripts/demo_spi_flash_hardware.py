@@ -63,6 +63,8 @@ CSR_RX_SHIFTER_CTRL  = 0x12  # [1:0]=clk_sel, [2]=dir, [3]=auto_arm, [4]=auto_pu
 CSR_RX_FRAME_LEN     = 0x13
 CSR_SHIFT_CLK_PIN    = 0x14  # [2:0]=pin (4=uio[4]), [3]=edge (0=rising)
 CSR_DESER_IN_PIN     = 0x15  # [2:0]=pin (5=uio[5])
+CSR_LINE_MOD_CONFIG  = 0x18  # [1:0]=mod, [2]=pol, [3]=lock_edge
+CSR_STUFFER_CONFIG   = 0x19  # [3:0]=threshold, [4]=en
 CSR_CH1_OUT_SRC      = 0x32  # 5 = SPI Clock
 CSR_CH1_OE_SRC       = 0x33  # 4 = Output Always Enabled
 CSR_CH2_OUT_SRC      = 0x34  # 0 = Pin Latch
@@ -116,9 +118,9 @@ class SpiFlashDriver(EmulatorDriver):
         }
 
     def write_tx_byte(self, byte_val):
-        """Pushes a single byte to the TX FIFO via shim command 0x04."""
+        """Pushes a single byte to the TX FIFO via shim command 0x04 (MSB-first: bits [31:24])."""
         self.wait_ready()
-        payload = [0x04, byte_val & 0xFF, 0x00, 0x00, 0x00]
+        payload = [0x04, 0x00, 0x00, 0x00, byte_val & 0xFF]
         raw_frame(self.h, payload)
 
     def read_rx_byte(self, timeout_s=1.0):
@@ -219,6 +221,8 @@ def setup_spi_hardware(drv, spi_khz=500):
     drv.write_csr(CSR_IO_SPI_MODE, 0)        # Mode 0 (CPOL=0, CPHA=0)
 
     # 3. SBB-01 Serializer / Deserializer configuration
+    drv.write_csr(CSR_LINE_MOD_CONFIG, 0x00) # NRZ line mode (disable Manchester/IrDA)
+    drv.write_csr(CSR_STUFFER_CONFIG, 0x00)  # Disable bit stuffer/destuffer
     drv.write_csr(CSR_TX_SHIFTER_CTRL, 0x05) # Timer 0 clock, MSB first
     drv.write_csr(CSR_TX_FRAME_LEN, 8)       # 8 bits per frame
     drv.write_csr(CSR_RX_FRAME_LEN, 8)       # 8 bits per frame
@@ -228,6 +232,14 @@ def setup_spi_hardware(drv, spi_khz=500):
 
     # 4. DMA Flow Control (RX direction)
     drv.write_csr(CSR_DMA_CTRL, 0x03)
+    for _ in range(8):
+        st = drv.get_dma_status()
+        if st["rx_occ"] == 0:
+            break
+        try:
+            drv.read_rx_byte(timeout_s=0.05)
+        except TimeoutError:
+            break
 
     # 5. Load Microcode
     for pc, word in enumerate(SPI_FLASH_MICROCODE):

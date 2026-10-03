@@ -182,12 +182,14 @@ def main():
         time.sleep(0.001)
         drv.write_csr(CSR_CORE_CTRL, 0x00)
 
-        drv.write_csr(CSR_LINE_MOD_CONFIG, 0x00)     # NRZ
-        drv.write_csr(CSR_STUFFER_CONFIG, 0x14)      # Destuff N=4
+        drv.write_csr(CSR_LINE_MOD_CONFIG, 0x02)     # Manchester mode (provides RX recovered clock)
+        drv.write_csr(CSR_STUFFER_CONFIG, 0x14)      # RX destuff N=4, CAN rule
+        drv.write_csr(CSR_DESER_IN_PIN, 5)           # uio[5] (Pin 30)
+        drv.write_csr(CSR_RX_SHIFTER_CTRL, 0x12)     # auto-push, LSB first
         drv.write_csr(CSR_TX_FRAME_LEN, 16)
         drv.write_csr(CSR_RX_FRAME_LEN, 16)
 
-        ucode = build_line_microcode(0)              # No TX stuffing (send raw 8 ones)
+        ucode = build_line_microcode(UC_LINE_MOD_EN) # Send Manchester words without TX stuffing
         for pc, word in enumerate(ucode):
             drv.write_sram_word(pc, word)
 
