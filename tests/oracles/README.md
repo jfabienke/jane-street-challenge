@@ -226,3 +226,21 @@ checks itself against the catalogue check values for `123456789` (CRC-5/USB,
 polynomial/seed/length cases at every width 1..32 with output reflection and
 final XOR on and off (268 cases). `tb_sbb01_crc_widths` replays them against
 `sbb01_galois_crc`. Regenerate with `python3 tests/oracles/gen_crc_width_vectors.py`.
+
+## SBB-02 golden-vector stimulus (`gen_sbb02_golden.py`)
+
+Reads `tests/golden_vectors/can_golden.json` and `usb_golden.json` and writes
+`sim/regress/sbb02_golden.txt` for `tb_sbb02_golden`: per vector the unstuffed
+logical stream (CAN SOF..CRC, USB SYNC + PID..CRC), the golden wire bits (CAN
+stuffed NRZ, USB NRZI waveform) and a CRC slice with the SBB-01 engine settings
+(CAN CRC-15 `0x4599`; USB CRC-5 `0x05`/init `0x1F`/final XOR; USB CRC-16
+`0x8005`/init `0xFFFF`/reflected/final XOR). Before writing, it re-derives the
+stuffing (and the CAN stuff-bit indices) and the CRCs from the stream and
+asserts that they match the JSON, so a mismatch in the golden files stops the
+generator rather than the bench. Regenerate with
+`python3 tests/oracles/gen_sbb02_golden.py`.
+
+Note: the USB oracle starts the ones-run count at the PID, not at the last
+SYNC bit as USB 2.0 §7.1.9 does. None of the four packets starts its PID with
+five ones, so the vectors are unaffected.
+

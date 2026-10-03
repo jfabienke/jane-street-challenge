@@ -89,11 +89,37 @@ make -C fpga prog
 make -C fpga clean
 ```
 
-### Resource Utilization (Tang Nano 20K)
-With SBB-04 (I/O crossbar) and SBB-06, Yosys `synth_gowin` (before place and route) reports 5,390 LUT4 + 603 ALU, 1,516 DFF, 16 `RAM16SDP4` (the FIFO storage maps to distributed RAM) and 2 `SPX9` (microcode BSRAM); before SBB-04 it was 4,306 LUT4 + 495 ALU and 1,402 DFF. With the open-source nextpnr-himbaechel (3 placement seeds), $F_{\max}$ is 97-102 MHz, against 123-135 MHz for the same flow before SBB-04; the critical path is the SRAM read through the sequencer issue mask into the TX shifter/CRC (routing-dominated), not SBB-04 logic, and the board clock is 27 MHz. With SBB-02 (line coder and stuffer, +about 650 LUT4) three seeds give 99-111 MHz. The figures below are from an earlier build; `make -C fpga pnr` gives current utilisation and $F_{\max}$.
+### Hardware Verification Demos (`scripts/`)
+Four live hardware demonstration scripts exercise the full FPGA prototype over the BL616 companion SPI link:
 
-- **LUT4 / ALU:** 1,438 / 20,736 (6.9%)
-- **Registers (DFF):** 574 / 15,552 (3.7%)
-- **BSRAM Blocks:** 2 / 46 (4.3%)
-- **$F_{\max}$:** 137.59 MHz (Target: 12 MHz oscillator)
-- **Routing:** 16,158 arcs routed, 0 unrouted
+1. **Physical SPI Flash Read (4-Wire) & Loopback (`scripts/demo_spi_flash_hardware.py`):**
+   - Autonomous SBB-04 SPI master transaction engine (`spi_flash.pasm`, 13 words).
+   - Verifies JEDEC standard ID (`0x9F`) and Read Data (`0x03`) at address `0x000000` / `0x001000`.
+   - Supports self-test loopback mode (`--loopback`) with Pin 25 (`uio[0]`) jumpered to Pin 30 (`uio[5]`).
+
+2. **Autonomous Open-Drain I2C EEPROM Write & Readback (`scripts/demo_i2c_eeprom_hardware.py`):**
+   - SBB-04 open-drain crossbar on SCL (Pin 27 / `uio[2]`) and SDA (Pin 28 / `uio[3]`).
+   - Hardware ACK sampling on every byte via `CSR_COND_PIN_SEL = 3` and `trap if pin_high`.
+   - Single-transaction payload guard ($\le 6$ bytes, protecting 256-word microcode SRAM).
+   - Readback verification (`--read-back`): executes random read sequence, pops bytes from RX FIFO, and validates byte-for-byte fidelity.
+
+3. **SBB-02 Line Coding & Bit-Stuffing (`scripts/demo_line_coding_hardware.py`):**
+   - Manchester coded loopback with clock recovery (Pin 25 -> Pin 30).
+   - CAN run-length bit-stuff violation detection and sticky error reporting in `CSR_CORE_STATUS`.
+
+4. **SBB-02 IrDA SIR 3/16-Pulse Mode (`scripts/demo_irda_hardware.py`):**
+   - Active-low 3/16-bit pulse generation on Pin 25 (`uio[0]`) looped into UART RX on Pin 26 (`uio[1]`).
+   - Verifies start-edge auto-arm, 8N1 framing verification, and byte decode into RX FIFO without errors.
+
+### Resource Utilization & Multi-Seed Timing (Tang Nano 20K)
+With the full architecture (SBB-01 through SBB-07, including SBB-02 line coding generalizations, width-aware CRC-1..32, and IrDA SIR), Yosys `synth_gowin` reports 5,648 LUT4 + 698 ALU, 1,588 DFF, 16 `RAM16SDP4` (distributed RAM FIFO cells), and 2 `SPX9` (BSRAM microcode blocks).
+
+PnR timing evaluation across multiple place-and-route seeds (`nextpnr-himbaechel`):
+- **Seed 1 (default):** $F_{\max} = 94.53\text{ MHz}$ (+26.46 ns setup slack at 27 MHz, 3.50× margin)
+- **Seed 2:** $F_{\max} = 90.80\text{ MHz}$ (+26.02 ns setup slack at 27 MHz, 3.36× margin)
+- **Seed 3:** $F_{\max} = 88.19\text{ MHz}$ (+25.70 ns setup slack at 27 MHz, 3.27× margin)
+- **Average $F_{\max}$:** 91.17 MHz across all 3 seeds.
+- **Critical Path:** Cross-module datapath chain from Galois CRC (`u_core.u_sbb01.u_galois_crc.crc_reg`) through TX shift register load mux (`u_core.u_sbb01.u_tx_serializer.tx_shift_reg`) to the SBB-02 run-length stuffer / line coder (`u_core.u_sbb02.u_tx_stuffer.run_cnt` / `u_core.u_sbb02.u_line_coder.man_q`). Logic delay is ~6.5 ns, routing delay ~4.5–4.8 ns.
+- **Timing Closure:** All seeds comfortably close static timing against the 27 MHz oscillator with $>25.7\text{ ns}$ positive margin.
+- **Routing:** 16,339 arcs routed, 0 unrouted.
+

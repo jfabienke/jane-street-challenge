@@ -56,6 +56,7 @@ run_one tb_sbb01_uart     $SBB01
 run_one tb_sbb01_spi_crc  $SBB01
 run_one tb_sbb01_crc_widths "$RTL/sbb01_shift/sbb01_galois_crc.sv"
 run_one tb_sbb02_line     "$SBB01 $SBB02"
+run_one tb_sbb02_golden   "$SBB02 $RTL/sbb01_shift/sbb01_galois_crc.sv"
 run_one tb_sbb03_pace_trap $SBB03
 run_one tb_sbb03_pause     $SBB03
 run_one tb_sbb04_io        "$SBB04"
