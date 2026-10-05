@@ -56,6 +56,7 @@ module sbb02_rx_decode (
     input  wire [7:0] csr_can_ctrl,           // CSR_CAN_CTRL: [0] frame engine, [1] ACK, [2] error flags, [3] ACK check (own frames)
     input  wire [15:0] timer1_cnt,            // SBB-05 Timer 1 count (bit boundary for ACK / error flag drive)
     input  wire       crc_ok,                 // SBB-01 crc_valid (RX CRC residue == expect)
+    input  wire [7:0] csr_timer_sample_pt,    // SBB-05 Timer 0/1 sample point threshold
 
     output wire       rx_data,                // Decoded bit
     output wire       rx_strobe,              // Sample strobe (stuff bits removed)
@@ -65,7 +66,13 @@ module sbb02_rx_decode (
     output reg        sof_sync,               // CAN stream: SOF / resync edge, arm Timer 1 for a half bit
     output reg        can_drive,              // CAN frame engine: drive the bus dominant (ACK, error flag)
     output reg        can_crc_reset,          // CAN frame engine: reset the CRC at SOF
-    output wire [7:0] can_status              // CSR_CAN_STATUS
+    output wire [7:0] can_status,             // CSR_CAN_STATUS: [0..4] errors/OK, [5] passive, [6] bus-off, [7] overload
+    output wire [7:0] can_tec,                // CSR_CAN_TEC: Transmit Error Counter
+    output wire [7:0] can_rec,                // CSR_CAN_REC: Receive Error Counter
+    input  wire       can_tec_we,             // Host/microcode write enable to TEC
+    input  wire [7:0] can_tec_wdata,          // TEC write data
+    input  wire       can_rec_we,             // Host/microcode write enable to REC
+    input  wire [7:0] can_rec_wdata           // REC write data
 );
 
   wire [1:0] mod   = csr_line_mod_config[1:0];
@@ -198,11 +205,11 @@ module sbb02_rx_decode (
   wire can_gate = stream && ds_on && !usb;
   wire can_eng  = can_gate && csr_can_ctrl[0];
   reg  gate;
-  reg  [3:0] idle_need;                       // recessive bits still required before a SOF is accepted
+  reg  [4:0] idle_need;                       // recessive bits still required before a SOF is accepted (11 standard, 19 passive suspend)
   wire flush    = can_gate && gate && !rx_idle;
   wire suppress = can_gate && gate && rx_idle;
   wire fall     = pin_d && !rx_pin;
-  wire sof      = suppress && fall && (idle_need == 4'd0);
+  wire sof      = suppress && fall && (idle_need == 5'd0);
 
   // --------------------------------------------------------------------------
   // CAN frame engine (CSR_CAN_CTRL[0]): follows the frame layout from the
@@ -253,14 +260,28 @@ module sbb02_rx_decode (
   // half a period after a sample point. Armed by the sample strobe, so the
   // count passing the same value right after a re-sync (half-bit re-arm) is
   // not taken for a boundary.
-  wire [15:0] bnd_val = csr_timer1_reload - 16'd1 - {1'b0, csr_timer1_reload[15:1]};
+  wire [15:0] eff_sample_pt = (|csr_timer_sample_pt) ? {8'h00, csr_timer_sample_pt} : {1'b0, csr_timer1_reload[15:1]};
+  wire [15:0] bnd_val = csr_timer1_reload - 16'd1 - eff_sample_pt;
   reg         bnd_d, bnd_arm;
   wire        bnd     = (timer1_cnt == bnd_val);
   wire        bnd_edge = bnd && !bnd_d && bnd_arm;
   reg  [2:0]  drive_left;
   reg  [4:0]  cstat;
   reg         can_abort;
-  assign can_status = {3'b000, cstat};
+
+  // CAN Fault Confinement: Error Counters (TEC & REC), States & Overload Frame
+  reg  [8:0]  tec;                              // Transmit Error Counter (bit 8 = >= 256, Bus-Off)
+  reg  [7:0]  rec;                              // Receive Error Counter (0..255)
+  reg  [6:0]  bus_off_cnt;                      // 128 occurrences of 11 recessive bits
+  reg         overload_act;                     // Overload frame active
+
+  wire node_bus_off       = tec[8];
+  wire node_error_passive = (tec >= 9'd128) || (rec >= 8'd128);
+  wire node_error_active  = !node_error_passive && !node_bus_off;
+
+  assign can_tec    = node_bus_off ? 8'hFF : tec[7:0];
+  assign can_rec    = rec;
+  assign can_status = {overload_act, node_bus_off, node_error_passive, cstat};
   assign rx_abort   = m_abort | can_abort;
 
   wire [3:0] rcnt_inc = (rcnt == 4'd15) ? 4'd15 : rcnt + 4'd1;
@@ -275,7 +296,7 @@ module sbb02_rx_decode (
       stuff_err <= 1'b0;
       gate      <= 1'b1;
       sof_sync  <= 1'b0;
-      idle_need <= 4'd0;
+      idle_need <= 5'd0;
       idx       <= 7'd0;
       ide       <= 1'b0;
       rtr       <= 1'b0;
@@ -287,6 +308,10 @@ module sbb02_rx_decode (
       can_abort <= 1'b0;
       can_crc_reset <= 1'b0;
       cstat     <= 5'd0;
+      tec       <= 9'd0;
+      rec       <= 8'd0;
+      bus_off_cnt <= 7'd0;
+      overload_act <= 1'b0;
     end else begin
       sof_sync      <= 1'b0;
       can_abort     <= 1'b0;
@@ -294,12 +319,21 @@ module sbb02_rx_decode (
       bnd_d         <= bnd;
       if (rx_strobe_raw)  bnd_arm <= 1'b1;
       else if (bnd_edge) bnd_arm <= 1'b0;
-      if (err_clr) begin stuff_err <= 1'b0; cstat <= 5'd0; end
+      if (err_clr) begin
+        stuff_err    <= 1'b0;
+        cstat        <= 5'd0;
+        tec          <= 9'd0;
+        rec          <= 8'd0;
+        bus_off_cnt  <= 7'd0;
+        overload_act <= 1'b0;
+      end
+      if (can_tec_we) tec <= (can_tec_wdata == 8'hFF) ? 9'd256 : {1'b0, can_tec_wdata};
+      if (can_rec_we) rec <= can_rec_wdata;
 
       // ---- gate, SOF and resynchronisation --------------------------------
       if (!can_gate || resync) begin
         gate      <= 1'b1;
-        idle_need <= 4'd0;
+        idle_need <= 5'd0;
       end else if (sof) begin
         gate     <= 1'b0;
         sof_sync <= 1'b1;
@@ -309,15 +343,56 @@ module sbb02_rx_decode (
         // makes itself (ACK, error flag): that edge is already on the bit grid
         if (fall && !can_drive) sof_sync <= 1'b1;
         if (eof && s_pre) gate <= 1'b1;
-        if (f_done) begin gate <= 1'b1; cstat[4] <= 1'b1; end
+        if (f_done) begin
+          gate <= 1'b1;
+          cstat[4] <= 1'b1;
+          if (tx_busy) begin
+            if (tec > 9'd0 && !node_bus_off) tec <= tec - 9'd1;
+          end else begin
+            if (rec > 8'd0) begin
+              if (rec > 8'd127) rec <= 8'd127;
+              else              rec <= rec - 8'd1;
+            end
+          end
+          if (csr_can_ctrl[4]) begin
+            overload_act <= 1'b1;
+            drive_left   <= 3'd6;
+            idle_need    <= 5'd11;
+          end
+        end
         if (can_err) begin
           gate      <= 1'b1;
-          idle_need <= 4'd11;                    // error delimiter + intermission
+          idle_need <= (tx_busy && node_error_passive) ? 5'd19 : 5'd11;                    // error delimiter + intermission (+ suspend if passive tx)
           can_abort <= 1'b1;
           stuff_err <= 1'b1;
           cstat[3:0] <= cstat[3:0] | {e_ack, e_form, e_crc, e_stuff};
-        end else if (gate && idle_need != 4'd0 && s_pre) begin
-          idle_need <= b_pre ? idle_need - 4'd1 : 4'd11;
+
+          if (!node_bus_off) begin
+            if (tx_busy) begin
+              if (tec > 9'd247) tec <= 9'd256;
+              else              tec <= tec + 9'd8;
+            end else begin
+              if (rec < 8'd255) rec <= rec + 8'd1;
+            end
+          end
+        end else if (gate && idle_need != 5'd0 && s_pre) begin
+          if (b_pre) begin
+            idle_need <= idle_need - 5'd1;
+            if (idle_need == 5'd1) begin
+              if (overload_act) overload_act <= 1'b0;
+              if (node_bus_off) begin
+                if (bus_off_cnt == 7'd127) begin
+                  tec <= 9'd0;
+                  rec <= 8'd0;
+                  bus_off_cnt <= 7'd0;
+                end else begin
+                  bus_off_cnt <= bus_off_cnt + 7'd1;
+                end
+              end
+            end
+          end else begin
+            idle_need <= 5'd11;
+          end
         end
       end
 
@@ -333,15 +408,20 @@ module sbb02_rx_decode (
           dlc <= {dlc[2:0], b_pre};
       end
 
-      // ---- ACK and error flag drive (from bit boundary to bit boundary) -----
-      if (!can_eng) begin
+      // ---- ACK, error flag and overload flag drive ------------------------
+      if (!can_eng || node_bus_off) begin
         drive_left <= 3'd0;
         can_drive  <= 1'b0;
       end else begin
-        if (can_err && csr_can_ctrl[2]) drive_left <= 3'd6;
-        else if (ack_go)                drive_left <= 3'd1;
-        else if (bnd_edge && drive_left != 3'd0) drive_left <= drive_left - 3'd1;
-        if (bnd_edge) can_drive <= (drive_left != 3'd0);
+        if (can_err) begin
+          if (node_error_active && csr_can_ctrl[2]) drive_left <= 3'd6;
+          else drive_left <= 3'd0;
+        end else if (ack_go) begin
+          drive_left <= 3'd1;
+        end else if (bnd_edge && drive_left != 3'd0) begin
+          drive_left <= drive_left - 3'd1;
+        end
+        if (bnd_edge) can_drive <= !node_bus_off && (drive_left != 3'd0);
       end
 
       // ---- destuff run --------------------------------------------------------

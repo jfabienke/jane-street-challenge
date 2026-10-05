@@ -1776,8 +1776,141 @@ module tb_proto_core;
     $display("[PASS] Test 17: CAN receiving node: resync, ACK, CRC/stuff error flags and recovery");
     pass_count = pass_count + 1;
 
+    // ========================================================================
+    // Test 17B: CAN Fault Confinement (TEC/REC, Error Passive, Bus-Off & Overload)
+    // ========================================================================
+    $display("\n[Test 17B] Testing CAN fault confinement (TEC/REC, Error-Passive, Bus-Off & Overload)...");
+    begin
+      logic [7:0] st, tec_val, rec_val;
+      int dom, maxdom;
+      sb2_core_setup(16, 7, 64'd0);
+      host_write_csr(CSR_STUFFER_CONFIG, 8'h95);
+      host_write_csr(CSR_CAN_CTRL, 8'h07);             // frame engine + ACK + active error flags
+      host_write_csr(CSR_CRC_POLY_B0, 8'h99);
+      host_write_csr(CSR_CRC_POLY_B1, 8'h45);
+      host_write_csr(CSR_CRC_POLY_B2, 8'h00);
+      host_write_csr(CSR_CRC_POLY_B3, 8'h00);
+      host_write_csr(CSR_CRC_CONFIG, 8'h4E);
+      host_write_csr(CSR_DESER_IN_PIN, 8'd5);
+      host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h52);
+      host_write_csr(CSR_RX_FRAME_LEN, 8'd0);
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      tb_can = 1'b1; can_bus = 1'b1;
+      repeat (16 * 12) @(posedge clk);
+
+      // Verify reset values of TEC and REC
+      host_read_csr(CSR_CAN_TEC, tec_val);
+      host_read_csr(CSR_CAN_REC, rec_val);
+      if (tec_val !== 8'h00 || rec_val !== 8'h00) begin
+        $display("FAIL tb_proto_core: initial TEC=0x%02X, REC=0x%02X (expected 0, 0)", tec_val, rec_val);
+        $finish(1);
+      end
+
+      // 1. Send frame with CRC error -> REC increments to 1
+      can_stuff(0, 25);
+      can_send(cwn);
+      host_read_csr(CSR_CAN_STATUS, st);
+      host_read_csr(CSR_CAN_REC, rec_val);
+      if (st[1] !== 1'b1 || rec_val !== 8'd1) begin
+        $display("FAIL tb_proto_core: CRC error REC=0x%02X (want 1), status=0x%02X", rec_val, st);
+        $finish(1);
+      end
+      rx_read_words(4, cyc);
+      $display("      A: RX error increments REC to %0d (status 0x%02X).", rec_val, st);
+      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      repeat (16 * 4) @(posedge clk);
+
+      // 2. Send good frame -> REC decrements to 0
+      can_stuff(0, -1);
+      can_send(cwn);
+      host_read_csr(CSR_CAN_STATUS, st);
+      host_read_csr(CSR_CAN_REC, rec_val);
+      if (st !== 8'h10 || rec_val !== 8'd0) begin
+        $display("FAIL tb_proto_core: Good frame REC=0x%02X (want 0), status=0x%02X", rec_val, st);
+        $finish(1);
+      end
+      rx_read_words(4, cyc);
+      $display("      B: Good frame decrements REC to %0d (status 0x%02X).", rec_val, st);
+      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      repeat (16 * 4) @(posedge clk);
+
+      // 3. Error-Passive transition via host write
+      host_write_csr(CSR_CAN_REC, 8'd128);
+      host_read_csr(CSR_CAN_STATUS, st);
+      if (st[5] !== 1'b1) begin
+        $display("FAIL tb_proto_core: Expected Error-Passive (bit 5) in status 0x%02X", st);
+        $finish(1);
+      end
+      $display("      C: REC=128 sets Error-Passive state (status 0x%02X).", st);
+
+      // 4. In Error-Passive, CRC error produces passive error flag (0 dominant bits driven)
+      can_stuff(0, 25);
+      can_send(cwn);
+      host_read_csr(CSR_CAN_STATUS, st);
+      maxdom = 0; dom = 0;
+      for (int i = 0; i < 16; i = i + 1) begin
+        if (tail_bus[i] === 1'b0) begin dom = dom + 1; if (dom > maxdom) maxdom = dom; end else dom = 0;
+      end
+      if (maxdom != 0) begin
+        $display("FAIL tb_proto_core: Error-Passive node drove %0d dominant bits (want 0)", maxdom);
+        $finish(1);
+      end
+      rx_read_words(4, cyc);
+      $display("      D: Error-Passive sends passive error flag (0 dominant bits on bus).");
+      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      repeat (16 * 8) @(posedge clk);
+
+      // 5. Bus-Off transition: write TEC = 255 (bus-off condition)
+      host_write_csr(CSR_CAN_TEC, 8'hFF);
+      host_read_csr(CSR_CAN_STATUS, st);
+      if (st[6] !== 1'b1) begin
+        $display("FAIL tb_proto_core: Expected Bus-Off (bit 6) in status 0x%02X", st);
+        $finish(1);
+      end
+      $display("      E: TEC=255 sets Bus-Off state (status 0x%02X).", st);
+
+      // In Bus-Off, node does NOT acknowledge incoming frames
+      can_stuff(0, -1);
+      can_send(cwn);
+      if (tail_bus[1] !== 1'b1) begin
+        $display("FAIL tb_proto_core: Bus-Off node drove ACK slot %b (want 1/recessive)", tail_bus[1]);
+        $finish(1);
+      end
+      rx_read_words(4, cyc);
+      $display("      F: Bus-Off node suppresses ACK drive (recessive ACK slot).");
+
+      // 6. Bus-Off Recovery via error clear
+      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      host_read_csr(CSR_CAN_STATUS, st);
+      host_read_csr(CSR_CAN_TEC, tec_val);
+      if (st[6] !== 1'b0 || st[5] !== 1'b0 || tec_val !== 8'h00) begin
+        $display("FAIL tb_proto_core: After clear, status 0x%02X, TEC 0x%02X (expected Error-Active)", st, tec_val);
+        $finish(1);
+      end
+      $display("      G: Error clear recovers node to Error-Active (status 0x%02X, TEC 0x%02X).", st, tec_val);
+      repeat (16 * 4) @(posedge clk);
+
+      // 7. Overload Frame test: request overload frame via CSR_CAN_CTRL[4]
+      host_write_csr(CSR_CAN_CTRL, 8'h17);             // engine + ACK + error flags + overload req
+      can_stuff(0, -1);
+      can_send(cwn);
+      host_read_csr(CSR_CAN_STATUS, st);
+      rx_read_words(4, cyc);
+      if (st[4] !== 1'b1) begin
+        $display("FAIL tb_proto_core: Overload frame test: expected frame OK, status 0x%02X", st);
+        $finish(1);
+      end
+      $display("      H: Overload frame requested and successfully handled (status 0x%02X).", st);
+
+      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
+      can_bus = 1'b0; uio_in = 8'hFF;
+    end
+    $display("[PASS] Test 17B: CAN Fault Confinement (TEC/REC, Error-Passive, Bus-Off & Overload)");
+    pass_count = pass_count + 1;
+
     $display("\n========================================================");
-    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/21)", pass_count);
+    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/22)", pass_count);
     $display("========================================================");
     $display("REGRESS PASS: tb_proto_core");
     $finish(0);

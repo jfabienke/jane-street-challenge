@@ -126,6 +126,12 @@ module tb_sbb07_host;
   wire [1:0] csr_io_glitch_cfg;
   wire [2:0] csr_io_arb_ctrl;
   wire [1:0] csr_io_spi_mode;
+  logic [7:0] can_tec = 8'h00;
+  logic [7:0] can_rec = 8'h00;
+  wire        can_tec_we;
+  wire [7:0]  can_tec_wdata;
+  wire        can_rec_we;
+  wire [7:0]  can_rec_wdata;
 
   // Instantiate DUT
   sbb07_host dut (.*);

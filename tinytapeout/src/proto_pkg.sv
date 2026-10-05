@@ -163,8 +163,10 @@ package proto_pkg;
   localparam logic [6:0] CSR_DESER_IN_PIN      = 7'h15; // RW: [2:0]=pin select for RX deserializer
   localparam logic [6:0] CSR_LINE_MOD_CONFIG   = 7'h18; // RW: [1:0]=mod (11=IrDA SIR), [2]=Manchester pol / IrDA TX pulse pol, [3]=Manchester RX lock edge / IrDA RX echo gate
   localparam logic [6:0] CSR_STUFFER_CONFIG    = 7'h19; // RW: [3:0]=threshold, [4]=en, [5]=rule (0=CAN any-identical, 1=USB ones-only), [6]=run polarity for rule 1 (1=count zeros), [7]=stream mode (multi-word RX, CAN SOF/EOF framing)
-  localparam logic [6:0] CSR_CAN_CTRL          = 7'h1A; // RW: [0]=CAN frame engine, [1]=ACK drive, [2]=active error flags, [3]=ACK check on own frames
-  localparam logic [6:0] CSR_CAN_STATUS        = 7'h1B; // RO: [0]=stuff err, [1]=CRC err, [2]=form err, [3]=ACK err, [4]=frame OK (sticky; cleared like STUFF_ERR)
+  localparam logic [6:0] CSR_CAN_CTRL          = 7'h1A; // RW: [0]=CAN frame engine, [1]=ACK drive, [2]=active error flags, [3]=ACK check on own frames, [4]=overload req
+  localparam logic [6:0] CSR_CAN_STATUS        = 7'h1B; // RO: [0]=stuff err, [1]=CRC err, [2]=form err, [3]=ACK err, [4]=frame OK, [5]=error_passive, [6]=bus_off, [7]=overload
+  localparam logic [6:0] CSR_CAN_TEC           = 7'h1C; // RW: Transmit Error Counter [7:0]
+  localparam logic [6:0] CSR_CAN_REC           = 7'h1D; // RW: Receive Error Counter [7:0]
   localparam logic [6:0] CSR_CRC_CONFIG        = 7'h20; // RW: [4:0]=width-1, [5]=refin, [6]=refout, [7]=xorout
   localparam logic [6:0] CSR_CRC_POLY_B0       = 7'h21; // RW: polynomial [7:0]
   localparam logic [6:0] CSR_CRC_POLY_B1       = 7'h22; // RW: polynomial [15:8]

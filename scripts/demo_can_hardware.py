@@ -70,6 +70,8 @@ CSR_LINE_MOD_CONFIG  = 0x18
 CSR_STUFFER_CONFIG   = 0x19
 CSR_CAN_CTRL         = 0x1A
 CSR_CAN_STATUS       = 0x1B
+CSR_CAN_TEC          = 0x1C
+CSR_CAN_REC          = 0x1D
 CSR_CRC_CONFIG       = 0x20
 CSR_CRC_POLY_B0      = 0x21
 CSR_CRC_POLY_B1      = 0x22
@@ -307,21 +309,31 @@ def main():
         print(f"        RX Word {idx}: 0x{w:08X} (Expected: 0x{expected_rx_words[idx]:08X})")
 
     can_status = drv.read_csr(CSR_CAN_STATUS)
+    can_tec = drv.read_csr(CSR_CAN_TEC)
+    can_rec = drv.read_csr(CSR_CAN_REC)
     core_status = drv.read_csr(CSR_CORE_STATUS)
     dma_status = drv.read_csr(CSR_DMA_STATUS)
 
-    frame_ok    = (can_status >> 4) & 1
-    ack_err     = (can_status >> 3) & 1
-    form_err    = (can_status >> 2) & 1
-    crc_err     = (can_status >> 1) & 1
-    stuff_err   = (can_status >> 0) & 1
+    overload_act  = (can_status >> 7) & 1
+    bus_off       = (can_status >> 6) & 1
+    error_passive = (can_status >> 5) & 1
+    frame_ok      = (can_status >> 4) & 1
+    ack_err       = (can_status >> 3) & 1
+    form_err      = (can_status >> 2) & 1
+    crc_err       = (can_status >> 1) & 1
+    stuff_err     = (can_status >> 0) & 1
 
     print(f"\n      CSR_CAN_STATUS  (0x1B) = 0x{can_status:02X}")
+    print(f"        Overload Active   : {overload_act}")
+    print(f"        Bus-Off State     : {bus_off}")
+    print(f"        Error-Passive     : {error_passive}")
     print(f"        Frame Received OK : {frame_ok}")
     print(f"        ACK Error         : {ack_err}")
     print(f"        Form Error        : {form_err}")
     print(f"        CRC Error         : {crc_err}")
     print(f"        Stuff Error       : {stuff_err}")
+    print(f"      CSR_CAN_TEC     (0x1C) = {can_tec} (0x{can_tec:02X})")
+    print(f"      CSR_CAN_REC     (0x1D) = {can_rec} (0x{can_rec:02X})")
     print(f"      CSR_CORE_STATUS (0x01) = 0x{core_status:02X}")
     print(f"      CSR_DMA_STATUS  (0x03) = 0x{dma_status:02X}")
 

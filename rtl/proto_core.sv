@@ -172,6 +172,9 @@ module proto_core (
   wire        tx_frame_start, tx_chain_load, tx_chain_xfer, tx_hold_full, sbb02_sof_sync;
   wire [7:0]  csr_can_ctrl, can_status;
   wire        can_crc_reset;
+  wire [7:0]  can_tec, can_rec;
+  wire        can_tec_we, can_rec_we;
+  wire [7:0]  can_tec_wdata, can_rec_wdata;
   wire        rx_pin_raw, rx_strobe_raw, rx_idle_w;
   wire        rx_dec_data, rx_dec_strobe, rx_manch_mode, rx_dec_abort;
   wire        arb_lost;
@@ -283,6 +286,12 @@ module proto_core (
       .csr_line_mod_config  (csr_line_mod_config),
       .csr_stuffer_config   (csr_stuffer_config),
       .csr_can_ctrl         (csr_can_ctrl),
+      .can_tec              (can_tec),
+      .can_rec              (can_rec),
+      .can_tec_we           (can_tec_we),
+      .can_tec_wdata        (can_tec_wdata),
+      .can_rec_we           (can_rec_we),
+      .can_rec_wdata        (can_rec_wdata),
 
       .ucode_imm_dest       (active_ucode[IMM_DEST_MSB:IMM_DEST_LSB]),
       .ucode_imm            (active_ucode[IMM_MSB:IMM_LSB]),
@@ -535,8 +544,15 @@ module proto_core (
       .csr_can_ctrl         (csr_can_ctrl),
       .timer1_cnt           (timer1_cnt),
       .crc_ok               (crc_valid),
+      .csr_timer_sample_pt  (csr_timer_sample_pt),
       .can_status           (can_status),
-      .can_crc_reset        (can_crc_reset)
+      .can_crc_reset        (can_crc_reset),
+      .can_tec              (can_tec),
+      .can_rec              (can_rec),
+      .can_tec_we           (can_tec_we),
+      .can_tec_wdata        (can_tec_wdata),
+      .can_rec_we           (can_rec_we),
+      .can_rec_wdata        (can_rec_wdata)
   );
 
   // --------------------------------------------------------------------------

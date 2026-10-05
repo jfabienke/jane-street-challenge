@@ -54,12 +54,19 @@ module sbb02_line (
     // Status
     output wire       stuff_err,             // Sticky run-length violation flag
     output wire       sof_sync,              // CAN stream: SOF / edge re-sync, arm Timer 1 for a half bit
-    // CAN frame engine
+    // CAN frame engine & fault confinement
     input  wire [7:0] csr_can_ctrl,          // 0x1A
     input  wire [15:0] timer1_cnt,           // SBB-05 Timer 1 count (bit boundary)
     input  wire       crc_ok,                // SBB-01 crc_valid
+    input  wire [7:0] csr_timer_sample_pt,   // SBB-05 sample point threshold
     output wire [7:0] can_status,            // 0x1B
-    output wire       can_crc_reset          // reset the CRC at SOF
+    output wire       can_crc_reset,         // reset the CRC at SOF
+    output wire [7:0] can_tec,               // CSR_CAN_TEC: Transmit Error Counter
+    output wire [7:0] can_rec,               // CSR_CAN_REC: Receive Error Counter
+    input  wire       can_tec_we,            // Host write enable to TEC
+    input  wire [7:0] can_tec_wdata,         // TEC write data
+    input  wire       can_rec_we,            // Host write enable to REC
+    input  wire [7:0] can_rec_wdata          // REC write data
 );
 
   // The CAN frame engine drives the bus dominant (ACK slot, error flag) over
@@ -119,9 +126,16 @@ module sbb02_line (
       .csr_can_ctrl        (csr_can_ctrl),
       .timer1_cnt          (timer1_cnt),
       .crc_ok              (crc_ok),
+      .csr_timer_sample_pt (csr_timer_sample_pt),
       .can_drive           (can_drive),
       .can_crc_reset       (can_crc_reset),
-      .can_status          (can_status)
+      .can_status          (can_status),
+      .can_tec             (can_tec),
+      .can_rec             (can_rec),
+      .can_tec_we          (can_tec_we),
+      .can_tec_wdata       (can_tec_wdata),
+      .can_rec_we          (can_rec_we),
+      .can_rec_wdata       (can_rec_wdata)
   );
 
 endmodule

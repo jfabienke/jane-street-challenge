@@ -171,7 +171,7 @@ module sbb05_time (
   // Timer 1: Dual-Mode RX Bit Clock / Watchdog Counter with Fractional-N
   // --------------------------------------------------------------------------
   wire [15:0] timer1_reload = {csr_timer1_reload_hi, csr_timer1_reload_lo};
-  wire [15:0] timer1_half_bit = {1'b0, timer1_reload[15:1]}; // Floor(N/2)
+  wire [15:0] timer1_half_bit = {1'b0, timer1_reload[15:1]}; // Floor(N/2) per REQ-FR-TIME-01
 
   reg [1:0] timer1_mode_reg;
   wire [1:0] timer1_eff_mode = (timer1_arm_half_bit || timer1_arm_full_bit) ? TIMER_MODE_PERIODIC :

@@ -123,6 +123,12 @@ module sbb07_host #(
     output wire [7:0]  csr_line_mod_config,  // 0x18
     output wire [7:0]  csr_stuffer_config,   // 0x19
     output wire [7:0]  csr_can_ctrl,         // 0x1A
+    input  wire [7:0]  can_tec,              // 0x1C
+    input  wire [7:0]  can_rec,              // 0x1D
+    output wire        can_tec_we,
+    output wire [7:0]  can_tec_wdata,
+    output wire        can_rec_we,
+    output wire [7:0]  can_rec_wdata,
 
     // SBB-04 I/O Crossbar CSRs
     output wire [2:0]  csr_ch0_out_src,      // 0x30
@@ -297,6 +303,12 @@ module sbb07_host #(
       .csr_line_mod_config  (csr_line_mod_config),
       .csr_stuffer_config   (csr_stuffer_config),
       .csr_can_ctrl         (csr_can_ctrl),
+      .can_tec              (can_tec),
+      .can_rec              (can_rec),
+      .can_tec_we           (can_tec_we),
+      .can_tec_wdata        (can_tec_wdata),
+      .can_rec_we           (can_rec_we),
+      .can_rec_wdata        (can_rec_wdata),
       .csr_ch0_out_src      (csr_ch0_out_src),
       .csr_ch0_oe_src       (csr_ch0_oe_src),
       .csr_ch1_out_src      (csr_ch1_out_src),
