@@ -366,6 +366,24 @@ Same flow and PDK versions (`IHP-Open-PDK` @ `2bbec75`, LibreLane 3.1.0.dev3 in 
 
 Slow-corner setup slack recovered from +1.97 ns to **+3.03 ns** (+1.06 ns margin gain), confirming the 7th run's variation was placement-induced. The critical path remains the architectural SRAM instruction fetch: `u_sram/A_DOUT[16]` (access delay 5.57 ns) → instruction decode & branch logic → `u_sbb03.u_pc_gen.pc_reg[0]` (`_19106_/D`), closing with +3.03 ns of setup slack. All 9 TT prechecks passed cleanly on `tt_submission/tt_um_proto_emu.gds`, and all 5 cocotb gate-level tests passed on the submission netlist (including `test_irda`).
 
+## Ninth harden (2026-10-05, CAN 2.0B fault confinement, TEC/REC, bus-off, overload & CRC append)
+
+Same flow and PDK versions (`IHP-Open-PDK` @ `2bbec75`, LibreLane 3.1.0.dev3 in Docker). Includes hardware CRC append in SBB-01, CAN frame engine with autonomous edge re-sync, ACK generation and verification, CAN 2.0B / ISO 11898-1 fault confinement with Transmit and Receive Error Counters (`CSR_CAN_TEC`, `CSR_CAN_REC`), Error-Passive state, Bus-Off state with 128-event recovery counter, Overload frame generator, and programmable sample point (`CSR_TIMER_SAMPLE_PT`).
+
+| Check | Result |
+|-------|--------|
+| Setup, typ | +5.56 ns (was +5.51 ns) |
+| Setup, slow | +1.93 ns, 0 violations (was +3.03 ns) |
+| Setup, fast | +5.95 ns (was +5.94 ns) |
+| Hold | +0.27 typ, +0.10 fast, +0.43 slow, 0 violations |
+| Standard cells | 16,739 (was 15,190), 1,510 sequential cells (+129 flops), 35.89 % utilisation (with the macro) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
+| Max cap / max slew | 3 corners (warning only) / slow corner (warning only) |
+| TT precheck | all 9 checks pass (full PDK DRC deck, 180.2 s) |
+| GL test | 5/5 pass on `tt_submission/tt_um_proto_emu.v` |
+
+All 9 TT prechecks passed cleanly on `tt_submission/tt_um_proto_emu.gds`, and all 5 cocotb gate-level tests passed on the submission netlist.
+
 ## Before submission
 
 - Rename the top module to include your GitHub handle

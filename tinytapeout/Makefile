@@ -86,8 +86,16 @@ pdk:
 
 # Local hardening run via LibreLane inside Docker
 harden: tools check-sync
-	python3 ./tt/tt_tool.py --create-user-config --ihp $(if $(PDK_ROOT),--pdk-root $(PDK_ROOT),)
-	PDK_ROOT="$(PDK_ROOT)" python3 ./tt/tt_tool.py --harden --ihp $(if $(PDK_ROOT),--pdk-root $(PDK_ROOT),)
+	PATH="$(CURDIR)/.venv/bin:$$PATH" DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib PDK_ROOT="$(PDK_ROOT)" python3 ./tt/tt_tool.py --create-user-config --ihp
+	PATH="$(CURDIR)/.venv/bin:$$PATH" DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib PDK_ROOT="$(PDK_ROOT)" python3 ./tt/tt_tool.py --harden --ihp
+
+# Create Tiny Tapeout submission package
+submission:
+	PATH="$(CURDIR)/.venv/bin:$$PATH" DYLD_FALLBACK_LIBRARY_PATH=/opt/homebrew/lib python3 ./tt/tt_tool.py --create-tt-submission --ihp
+
+# Run Tiny Tapeout precheck (full KLayout SG13CMOS5L DRC deck)
+precheck:
+	(cd tt/precheck && PATH="$(CURDIR)/.venv/bin:$$PATH" PDK_ROOT="$(PDK_ROOT)" PDK=ihp-sg13cmos5l python3 precheck.py --tech ihp-sg13cmos5l --gds "$$PWD/../../tt_submission/tt_um_proto_emu.gds")
 
 # Export to clean Tiny Tapeout template checkout
 export:
