@@ -215,11 +215,14 @@ def main():
     time.sleep(0.001)
     drv.write_csr(CSR_CORE_CTRL, 0x00)
 
+    # Calculate mid-bit sample point (T/2 - 1) per SBB-02 §1.2
+    sample_pt = max(1, (t // 2) - 1)
+
     # Configure Timer 0 (TX) and Timer 1 (RX)
     drv.write_csr(CSR_TIMER0_RELOAD_LO, t & 0xFF)
     drv.write_csr(CSR_TIMER0_RELOAD_HI, (t >> 8) & 0xFF)
     drv.write_csr(CSR_TIMER0_FRAC, 0)
-    drv.write_csr(CSR_TIMER_SAMPLE_PT, 7)  # sample point threshold
+    drv.write_csr(CSR_TIMER_SAMPLE_PT, sample_pt & 0xFF)
 
     drv.write_csr(CSR_TIMER1_RELOAD_LO, t & 0xFF)
     drv.write_csr(CSR_TIMER1_RELOAD_HI, (t >> 8) & 0xFF)
