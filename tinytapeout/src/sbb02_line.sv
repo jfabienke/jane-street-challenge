@@ -34,6 +34,7 @@ module sbb02_line (
     input  wire       tx_ev_auto,
     input  wire       tx_ev_term,
     input  wire       tx_next_out,
+    input  wire       tx_next_auto,          // SBB-01 next bit of an autonomous shift (stuffer run)
     input  wire       tx_serial_out,
     input  wire       tx_frame_busy,
     input  wire       timer0_sample_strobe,  // Manchester mid-bit strobe (SBB-05)
@@ -54,25 +55,26 @@ module sbb02_line (
     // Status
     output wire       stuff_err,             // Sticky run-length violation flag
     output wire       sof_sync,              // CAN stream: SOF / edge re-sync, arm Timer 1 for a half bit
-    // CAN frame engine & fault confinement
+    // CAN frame engine
     input  wire [7:0] csr_can_ctrl,          // 0x1A
     input  wire [15:0] timer1_cnt,           // SBB-05 Timer 1 count (bit boundary)
+    input  wire [7:0] csr_timer_sample_pt,   // CAN sample point (CSR_CAN_CTRL[5])
+    output wire       can_arm_sel,           // SBB-05 Timer 1 arm value select (CAN sample point)
+    output wire [15:0] can_arm_val,          // SBB-05 Timer 1 arm value
     input  wire       crc_ok,                // SBB-01 crc_valid
-    input  wire [7:0] csr_timer_sample_pt,   // SBB-05 sample point threshold
+    input  wire       arb_lost,              // SBB-04 ARB_LOST (transmitter became a receiver)
+    input  wire       tx_mon,                // SBB-04 sent bit delayed by the pad loop latency (bit monitor)
     output wire [7:0] can_status,            // 0x1B
+    output wire [7:0] can_tec,               // 0x1C
+    output wire [7:0] can_rec,               // 0x1D
     output wire       can_crc_reset,         // reset the CRC at SOF
-    output wire [7:0] can_tec,               // CSR_CAN_TEC: Transmit Error Counter
-    output wire [7:0] can_rec,               // CSR_CAN_REC: Receive Error Counter
-    input  wire       can_tec_we,            // Host write enable to TEC
-    input  wire [7:0] can_tec_wdata,         // TEC write data
-    input  wire       can_rec_we,            // Host write enable to REC
-    input  wire [7:0] can_rec_wdata          // REC write data
+    output wire       can_drive              // engine drives the bus (ACK, error flag): SBB-04 keeps the pad on after ARB_LOST
 );
 
   // The CAN frame engine drives the bus dominant (ACK slot, error flag) over
-  // whatever the TX path presents.
-  wire lc_out, can_drive;
-  assign line_coder_out = lc_out & ~can_drive;
+  // whatever the TX path presents, and holds it recessive while bus-off.
+  wire lc_out, can_busoff;
+  assign line_coder_out = (lc_out | can_busoff) & ~can_drive;
 
   sbb02_tx_stuffer u_tx_stuffer (
       .clk                (clk),
@@ -84,7 +86,8 @@ module sbb02_line (
       .tx_chain_xfer      (tx_chain_xfer),
       .tx_ev_auto         (tx_ev_auto),
       .tx_ev_term         (tx_ev_term),
-      .tx_next_out        (tx_next_out),
+      .tx_next_out        (tx_next_auto),
+      .tx_bit             (tx_serial_out),
       .stuff_insert       (stuff_insert),
       .stuff_bit          (stuff_bit),
       .tx_prev_stuff      (tx_prev_stuff)
@@ -126,16 +129,17 @@ module sbb02_line (
       .csr_can_ctrl        (csr_can_ctrl),
       .timer1_cnt          (timer1_cnt),
       .crc_ok              (crc_ok),
-      .csr_timer_sample_pt (csr_timer_sample_pt),
       .can_drive           (can_drive),
       .can_crc_reset       (can_crc_reset),
       .can_status          (can_status),
+      .arb_lost            (arb_lost),
+      .tx_line             (tx_mon),
+      .csr_timer_sample_pt (csr_timer_sample_pt),
+      .can_arm_sel         (can_arm_sel),
+      .can_arm_val         (can_arm_val),
       .can_tec             (can_tec),
       .can_rec             (can_rec),
-      .can_tec_we          (can_tec_we),
-      .can_tec_wdata       (can_tec_wdata),
-      .can_rec_we          (can_rec_we),
-      .can_rec_wdata       (can_rec_wdata)
+      .can_busoff          (can_busoff)
   );
 
 endmodule

@@ -54,6 +54,7 @@ module sbb01_tx_serializer (
     output wire        tx_ev_auto,        // autonomous bit-boundary strobe this cycle
     output wire        tx_ev_term,        // autonomous strobe that ends the frame this cycle
     output wire        tx_next_out,       // value tx_serial_out takes at the end of this cycle
+    output wire        tx_next_auto,      // same for an autonomous shift (no microcode term: SBB-02 stuffer run)
     output wire        tx_frame_start,    // SHIFT_LOAD that starts a frame (not a chained word)
     output wire        tx_chain_load,     // SHIFT_LOAD captured into the next-word register
     output wire        tx_chain_xfer,     // autonomous strobe that continues with the next word
@@ -175,6 +176,10 @@ module sbb01_tx_serializer (
   assign tx_ev_any  = frame_load || is_manual_shift || is_auto_shift;
   assign tx_ev_auto = is_auto_shift;
   assign tx_ev_term = auto_terminal;
+  // Next bit of an autonomous (non-stuff) shift, built only from registers and
+  // the timer strobe: the SBB-02 stuffer's run counter uses it, so the
+  // microcode / SRAM read stays off that path (FPGA timing).
+  assign tx_next_auto = chain_xfer ? hold_first : (latched_dir ? single_shifted[31] : single_shifted[0]);
   assign tx_next_out = frame_load      ? (active_load_dir ? load_val[31] : load_val[0]) :
                        is_manual_shift ? (tx_frame_busy ? (shift_dir ? manual_shifted[31] : manual_shifted[0]) : 1'b1) :
                        is_auto_shift   ? (stuff_insert ? stuff_bit :

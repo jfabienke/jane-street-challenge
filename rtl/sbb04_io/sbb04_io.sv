@@ -74,9 +74,11 @@ module sbb04_io (
     input  wire        timer0_strobe,
     input  wire        glitch_pulse,
     input  wire        timer0_sample_strobe,
+    input  wire        can_drive,           // SBB-02 CAN engine drives ACK / error flag: not blocked by ARB_LOST
 
     // Condition to SBB-03
-    output reg         arb_lost
+    output reg         arb_lost,
+    output wire        tx_mon            // arbitration channel's sent bit, delayed like the RX pin (SBB-02 CAN bit monitor)
 );
 
   // --------------------------------------------------------------------------
@@ -229,7 +231,8 @@ module sbb04_io (
     end
   end
 
-  wire [3:0] arb_force = (arb_lost && arb_en) ? (4'b0001 << arb_ch) : 4'b0000;
+  // A node that lost arbitration still acknowledges and sends error flags.
+  wire [3:0] arb_force = (arb_lost && arb_en && !can_drive) ? (4'b0001 << arb_ch) : 4'b0000;
   assign ch_oe = ch_oe_raw & ~arb_force;
 
   // --------------------------------------------------------------------------
@@ -277,6 +280,7 @@ module sbb04_io (
   wire        tx_ref     = ch_data[arb_ch];
   wire        tx_delayed = tx_delay[in_latency];   // pad register (1) + input path (L)
   wire        rx_bus     = pins_in[csr_deser_in_pin];
+  assign tx_mon = tx_delayed;
 
   always @(posedge clk or negedge rst_n) begin
     if (!rst_n) tx_delay <= 12'hFFF;    // recessive
@@ -296,7 +300,7 @@ module sbb04_io (
   always @(*) for (k = 0; k < 4; k = k + 1)
     if (csr_oe_src[3*k +: 3] == 3'd3) assert (ch_out[k] == 1'b0);
   // After ARB_LOST the arbitration channel does not drive.
-  always @(*) if (arb_lost && arb_en) assert (!ch_oe[arb_ch]);
+  always @(*) if (arb_lost && arb_en && !can_drive) assert (!ch_oe[arb_ch]);
   // Every driven pin is driven by exactly one channel's value, the highest-priority one.
   always @(*) for (q = 0; q < 8; q = q + 1)
     if (!pin_oe[q]) assert (pin_out[q] == 1'b0);

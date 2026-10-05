@@ -32,9 +32,11 @@ module fv_sbb02_stuffer (input wire clk, input wire rst_n,
   wire stuff_insert, stuff_bit, tx_prev_stuff;
   sbb02_tx_stuffer dut (.clk(clk), .rst_n(rst_n), .csr_stuffer_config(cfg),
       .ucode_stuff_en(ucode_stuff_en), .ucode_shift_load(ucode_shift_load), .tx_chain_load(tx_chain_load), .tx_chain_xfer(tx_chain_xfer),
-      .tx_ev_auto(tx_ev_auto), .tx_ev_term(tx_ev_term), .tx_next_out(tx_next_out),
+      .tx_ev_auto(tx_ev_auto), .tx_ev_term(tx_ev_term), .tx_next_out(tx_next_out), .tx_bit(wval),
       .stuff_insert(stuff_insert), .stuff_bit(stuff_bit), .tx_prev_stuff(tx_prev_stuff));
 
+  reg ld_d = 1'b0;               // SHIFT_LOAD last cycle: the stuffer takes the first bit now
+  always @(posedge clk) ld_d <= ucode_shift_load;
   reg next_act = 1'b0;          // STUFF_EN of the chained next word (SBB-01 word chaining)
   reg started = 1'b0, busy = 1'b0, act = 1'b0, last_was_ins = 1'b0, wval = 1'b1;
   reg [4:0] wrun = 5'd0;
@@ -47,6 +49,7 @@ module fv_sbb02_stuffer (input wire clk, input wire rst_n,
   always @(*) if (started && rst_n) begin
     assume (!(tx_ev_auto && !busy));
     assume (!(tx_ev_auto && ucode_shift_load));
+    assume (!(tx_ev_auto && ld_d));                // >= 2 clocks per bit at a frame start
     assume (!(tx_ev_auto && stuff_insert && tx_next_out != stuff_bit));
     assume (!(tx_ev_term && (!tx_ev_auto || stuff_insert)));
     // chaining: a chained load only while a frame is open; the transfer is an
@@ -120,12 +123,14 @@ module fv_sbb02_roundtrip (input wire clk, input wire rst_n,
 
   sbb02_tx_stuffer u_tx (.clk(clk), .rst_n(rst_n), .csr_stuffer_config(cfg),
       .ucode_stuff_en(1'b1), .ucode_shift_load(ld), .tx_chain_load(1'b0), .tx_chain_xfer(1'b0),
-      .tx_ev_auto(ev_auto), .tx_ev_term(term), .tx_next_out(tx_next),
+      .tx_ev_auto(ev_auto), .tx_ev_term(term), .tx_next_out(tx_next), .tx_bit(wq),
       .stuff_insert(stuff_insert), .stuff_bit(stuff_bit), .tx_prev_stuff(tx_prev_stuff));
 
   // bit events: the load bit, every data bit and every stuff bit; term carries none
   wire wire_ev  = ld || (ev_auto && !term);
   wire wire_bit = tx_next;
+  reg  wq = 1'b1;                                     // bit on the wire (registered)
+  always @(posedge clk) if (wire_ev) wq <= wire_bit;
   wire wire_is_stuff = ev_auto && stuff_insert;
 
   // RX side: deserializer abstraction (idle between frames, done after fv_len bits)
@@ -135,7 +140,7 @@ module fv_sbb02_roundtrip (input wire clk, input wire rst_n,
   sbb02_rx_decode u_rx (.clk(clk), .rst_n(rst_n), .csr_line_mod_config(8'h00),
       .csr_stuffer_config(cfg), .csr_timer1_reload(16'd8),
       .rx_pin(wire_bit), .rx_strobe_raw(wire_ev), .rx_idle(rx_idle), .tx_busy(1'b0), .err_clr(1'b0), .resync(1'b0), .sof_sync(), .csr_can_ctrl(8'h00), .timer1_cnt(16'h0), .crc_ok(1'b0),
-      .can_drive(), .can_crc_reset(), .can_status(),
+      .can_drive(), .can_crc_reset(), .can_status(), .arb_lost(1'b0), .tx_line(1'b1), .csr_timer_sample_pt(8'd0), .can_arm_sel(), .can_arm_val(), .can_tec(), .can_rec(), .can_busoff(),
       .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(rx_manch),
       .rx_abort(rx_abort), .stuff_err(stuff_err));
 

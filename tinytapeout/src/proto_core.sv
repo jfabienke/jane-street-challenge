@@ -168,16 +168,14 @@ module proto_core (
   wire        stuff_err;
   wire        line_coder_out;
   wire        stuff_insert, stuff_bit, tx_prev_stuff;
-  wire        tx_ev_any, tx_ev_auto, tx_ev_term, tx_next_out;
+  wire        tx_ev_any, tx_ev_auto, tx_ev_term, tx_next_out, tx_next_auto;
   wire        tx_frame_start, tx_chain_load, tx_chain_xfer, tx_hold_full, sbb02_sof_sync;
-  wire [7:0]  csr_can_ctrl, can_status;
+  wire [7:0]  csr_can_ctrl, can_status, can_tec, can_rec;
   wire        can_crc_reset;
-  wire [7:0]  can_tec, can_rec;
-  wire        can_tec_we, can_rec_we;
-  wire [7:0]  can_tec_wdata, can_rec_wdata;
   wire        rx_pin_raw, rx_strobe_raw, rx_idle_w;
   wire        rx_dec_data, rx_dec_strobe, rx_manch_mode, rx_dec_abort;
-  wire        arb_lost;
+  wire        arb_lost, tx_mon, can_drive, can_arm_sel;
+  wire [15:0] can_arm_val;
   wire        tx_last_bit;
 
   // --------------------------------------------------------------------------
@@ -208,6 +206,8 @@ module proto_core (
       .rx_frame_done        (rx_frame_done),
       .stuff_err            (stuff_err),
       .can_status           (can_status),
+      .can_tec              (can_tec),
+      .can_rec              (can_rec),
       .rx_overrun           (rx_overrun | rx_fifo_overflow),
       .tx_underrun          (tx_underrun),
       .rx_framing_err       (rx_framing_err),
@@ -286,12 +286,6 @@ module proto_core (
       .csr_line_mod_config  (csr_line_mod_config),
       .csr_stuffer_config   (csr_stuffer_config),
       .csr_can_ctrl         (csr_can_ctrl),
-      .can_tec              (can_tec),
-      .can_rec              (can_rec),
-      .can_tec_we           (can_tec_we),
-      .can_tec_wdata        (can_tec_wdata),
-      .can_rec_we           (can_rec_we),
-      .can_rec_wdata        (can_rec_wdata),
 
       .ucode_imm_dest       (active_ucode[IMM_DEST_MSB:IMM_DEST_LSB]),
       .ucode_imm            (active_ucode[IMM_MSB:IMM_LSB]),
@@ -335,7 +329,9 @@ module proto_core (
       .timer0_strobe        (timer0_zero),
       .glitch_pulse         (glitch_pulse_out),
       .timer0_sample_strobe (timer0_sample_strobe),
-      .arb_lost             (arb_lost)
+      .can_drive            (can_drive),
+      .arb_lost             (arb_lost),
+      .tx_mon               (tx_mon)
   );
 
   // --------------------------------------------------------------------------
@@ -407,6 +403,8 @@ module proto_core (
       .csr_cond_pin_sel     (csr_cond_pin_sel),
       .sync_uio_in          (sync_uio_in),
       .timer1_arm_half_bit  (timer1_arm_half_bit | sbb02_sof_sync),  // SBB-01 start edge or SBB-02 CAN SOF
+      .timer1_arm_sel       (can_arm_sel),
+      .timer1_arm_val       (can_arm_val),
       .timer1_arm_full_bit  (timer1_arm_full_bit),
       .timer1_abort_halt    (timer1_abort_halt),
       .hft_match            (hft_symbol_match),
@@ -491,6 +489,7 @@ module proto_core (
       .tx_ev_auto          (tx_ev_auto),
       .tx_ev_term          (tx_ev_term),
       .tx_next_out         (tx_next_out),
+      .tx_next_auto        (tx_next_auto),
       .tx_frame_start      (tx_frame_start),
       .tx_chain_load       (tx_chain_load),
       .tx_chain_xfer       (tx_chain_xfer),
@@ -525,6 +524,7 @@ module proto_core (
       .tx_ev_auto           (tx_ev_auto),
       .tx_ev_term           (tx_ev_term),
       .tx_next_out          (tx_next_out),
+      .tx_next_auto         (tx_next_auto),
       .tx_serial_out        (tx_serial_out),
       .tx_frame_busy        (tx_frame_busy),
       .timer0_sample_strobe (timer0_sample_strobe),
@@ -543,16 +543,17 @@ module proto_core (
       .sof_sync             (sbb02_sof_sync),
       .csr_can_ctrl         (csr_can_ctrl),
       .timer1_cnt           (timer1_cnt),
-      .crc_ok               (crc_valid),
       .csr_timer_sample_pt  (csr_timer_sample_pt),
+      .can_arm_sel          (can_arm_sel),
+      .can_arm_val          (can_arm_val),
+      .crc_ok               (crc_valid),
+      .arb_lost             (arb_lost),
+      .tx_mon               (tx_mon),
       .can_status           (can_status),
-      .can_crc_reset        (can_crc_reset),
       .can_tec              (can_tec),
       .can_rec              (can_rec),
-      .can_tec_we           (can_tec_we),
-      .can_tec_wdata        (can_tec_wdata),
-      .can_rec_we           (can_rec_we),
-      .can_rec_wdata        (can_rec_wdata)
+      .can_crc_reset        (can_crc_reset),
+      .can_drive            (can_drive)
   );
 
   // --------------------------------------------------------------------------

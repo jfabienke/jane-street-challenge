@@ -314,9 +314,9 @@ def main():
     core_status = drv.read_csr(CSR_CORE_STATUS)
     dma_status = drv.read_csr(CSR_DMA_STATUS)
 
-    overload_act  = (can_status >> 7) & 1
-    bus_off       = (can_status >> 6) & 1
-    error_passive = (can_status >> 5) & 1
+    bus_off       = (can_status >> 7) & 1
+    error_passive = (can_status >> 6) & 1
+    bit_err       = (can_status >> 5) & 1
     frame_ok      = (can_status >> 4) & 1
     ack_err       = (can_status >> 3) & 1
     form_err      = (can_status >> 2) & 1
@@ -324,9 +324,9 @@ def main():
     stuff_err     = (can_status >> 0) & 1
 
     print(f"\n      CSR_CAN_STATUS  (0x1B) = 0x{can_status:02X}")
-    print(f"        Overload Active   : {overload_act}")
     print(f"        Bus-Off State     : {bus_off}")
     print(f"        Error-Passive     : {error_passive}")
+    print(f"        Bit Error         : {bit_err}")
     print(f"        Frame Received OK : {frame_ok}")
     print(f"        ACK Error         : {ack_err}")
     print(f"        Form Error        : {form_err}")
@@ -341,7 +341,7 @@ def main():
     if not frame_ok:
         print("\n[FAIL] CAN frame engine did not report Frame OK!")
         sys.exit(1)
-    if ack_err or form_err or crc_err or stuff_err:
+    if ack_err or form_err or crc_err or stuff_err or bit_err or error_passive or bus_off:
         print("\n[FAIL] CAN frame engine flagged error!")
         sys.exit(1)
     if rx_words != expected_rx_words:

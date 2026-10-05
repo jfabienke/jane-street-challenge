@@ -37,7 +37,8 @@ module sbb02_tx_stuffer (
 
     input  wire       tx_ev_auto,         // Autonomous bit-boundary strobe (SBB-01)
     input  wire       tx_ev_term,         // ...that ends the frame
-    input  wire       tx_next_out,        // Bit the serializer is about to present
+    input  wire       tx_next_out,        // Bit the serializer is about to present (autonomous shift)
+    input  wire       tx_bit,             // Bit on the wire now (SBB-01 tx_serial_out)
 
     output wire       stuff_insert,       // This strobe inserts a stuff bit (no shift)
     output wire       stuff_bit,          // Value of the stuff bit
@@ -54,6 +55,7 @@ module sbb02_tx_stuffer (
   reg        run_val;
   reg        prev_stuff;
   reg        next_en;            // STUFF_EN of the chained next word
+  reg        init_pend;          // frame started last cycle: take the first bit from tx_bit
 
   wire active = lat_en && csr_stuffer_config[4] && (n != 4'd0);
 
@@ -70,12 +72,20 @@ module sbb02_tx_stuffer (
       run_val    <= 1'b1;
       prev_stuff <= 1'b0;
       next_en    <= 1'b0;
+      init_pend  <= 1'b0;
     end else if (ucode_shift_load) begin
-      // First bit of the frame is on the wire from the next cycle on.
+      // First bit of the frame is on the wire from the next cycle on; the run
+      // starts from it then (tx_bit), which keeps the SHIFT_LOAD decode and the
+      // load mux off the run counter (FPGA timing). Needs >= 2 clocks per bit.
       lat_en     <= ucode_stuff_en;
-      run_val    <= tx_next_out;
-      run_cnt    <= usb ? {3'b000, nx_run} : 4'd1;
+      run_cnt    <= 4'd0;
       prev_stuff <= 1'b0;
+      init_pend  <= 1'b1;
+    end else if (init_pend) begin
+      init_pend  <= 1'b0;
+      run_val    <= tx_bit;
+      run_cnt    <= usb ? {3'b000, tx_bit ^ rpol} : 4'd1;
+      if (tx_chain_load) next_en <= ucode_stuff_en;
     end else begin
       if (tx_chain_load) next_en <= ucode_stuff_en;
       if (tx_ev_auto) begin

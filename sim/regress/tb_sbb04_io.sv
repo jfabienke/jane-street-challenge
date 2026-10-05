@@ -61,8 +61,8 @@ module tb_sbb04_io;
       .ucode_pin_out(u_out), .ucode_pin_oe(u_oe),
       .ucode_shift_load(u_shift_load), .ucode_timer0_start(u_t0_start),
       .tx_serial_out(tx_bit), .line_coder_out(lc_bit), .tx_frame_busy(busy), .tx_last_bit(last),
-      .timer0_strobe(t0_strobe), .glitch_pulse(glitch), .timer0_sample_strobe(sample),
-      .arb_lost(arb_lost));
+      .timer0_strobe(t0_strobe), .glitch_pulse(glitch), .timer0_sample_strobe(sample), .can_drive(1'b0),
+      .arb_lost(arb_lost), .tx_mon());
 
   integer fails = 0, checks = 0;
   task check(input cond, input [8*96-1:0] msg);

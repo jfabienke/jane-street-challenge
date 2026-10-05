@@ -50,6 +50,8 @@ module sbb07_csr_bank (
     input  wire        rx_framing_err,
     input  wire        stuff_err,
     input  wire [7:0]  can_status,       // SBB-02 CAN frame engine status (read-only)
+    input  wire [7:0]  can_tec,          // SBB-02 CAN transmit error counter (read-only)
+    input  wire [7:0]  can_rec,          // SBB-02 CAN receive error counter (read-only)
     input  wire        tx_frame_done,
     input  wire        rx_frame_done,
     output reg         csr_error_clear,
@@ -104,12 +106,6 @@ module sbb07_csr_bank (
     output reg  [7:0]  csr_line_mod_config,
     output reg  [7:0]  csr_stuffer_config,
     output reg  [7:0]  csr_can_ctrl,
-    input  wire [7:0]  can_tec,
-    input  wire [7:0]  can_rec,
-    output reg         can_tec_we,
-    output reg  [7:0]  can_tec_wdata,
-    output reg         can_rec_we,
-    output reg  [7:0]  can_rec_wdata,
 
     // SBB-04 I/O Crossbar CSRs
     output reg  [2:0]  csr_ch0_out_src,
@@ -239,10 +235,6 @@ module sbb07_csr_bank (
       csr_line_mod_config  <= 8'h00;
       csr_stuffer_config   <= 8'h00;
       csr_can_ctrl         <= 8'h00;
-      can_tec_we           <= 1'b0;
-      can_tec_wdata        <= 8'h00;
-      can_rec_we           <= 1'b0;
-      can_rec_wdata        <= 8'h00;
       // SBB-04 reset: CH0 = TX serializer, always driven (uio[0], as before
       // SBB-04); CH1-3 = pin latch, fixed input.
       csr_ch0_out_src      <= 3'd1;
@@ -268,8 +260,6 @@ module sbb07_csr_bank (
       trap_ack             <= 1'b0;
       csr_error_clear      <= 1'b0;
       csr_timestamp_cfg[4] <= 1'b0; // True W1P: manual strobe bit self-clears (Defect 3)
-      can_tec_we           <= 1'b0;
-      can_rec_we           <= 1'b0;
 
       // Latch hardware interrupt events
       if (tx_empty_edge)   csr_irq_status[0] <= 1'b1;
@@ -312,8 +302,6 @@ module sbb07_csr_bank (
           CSR_LINE_MOD_CONFIG:  csr_line_mod_config  <= ucode_imm;
           CSR_STUFFER_CONFIG:   csr_stuffer_config   <= ucode_imm;
           CSR_CAN_CTRL:         csr_can_ctrl         <= ucode_imm;
-          CSR_CAN_TEC:          begin can_tec_we <= 1'b1; can_tec_wdata <= ucode_imm; end
-          CSR_CAN_REC:          begin can_rec_we <= 1'b1; can_rec_wdata <= ucode_imm; end
           CSR_CRC_CONFIG:       csr_crc_config       <= ucode_imm;
           CSR_CRC_POLY_B0:      csr_crc_poly_b0      <= ucode_imm;
           CSR_CRC_POLY_B1:      csr_crc_poly_b1      <= ucode_imm;
@@ -392,8 +380,6 @@ module sbb07_csr_bank (
           CSR_LINE_MOD_CONFIG:  csr_line_mod_config  <= host_csr_wdata;
           CSR_STUFFER_CONFIG:   csr_stuffer_config   <= host_csr_wdata;
           CSR_CAN_CTRL:         csr_can_ctrl         <= host_csr_wdata;
-          CSR_CAN_TEC:          begin can_tec_we <= 1'b1; can_tec_wdata <= host_csr_wdata; end
-          CSR_CAN_REC:          begin can_rec_we <= 1'b1; can_rec_wdata <= host_csr_wdata; end
           CSR_CRC_CONFIG:       csr_crc_config       <= host_csr_wdata;
           CSR_CRC_POLY_B0:      csr_crc_poly_b0      <= host_csr_wdata;
           CSR_CRC_POLY_B1:      csr_crc_poly_b1      <= host_csr_wdata;

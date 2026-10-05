@@ -100,6 +100,7 @@ module sbb01_shift (
     output wire        tx_ev_auto,       // To SBB-02: autonomous bit-boundary strobe
     output wire        tx_ev_term,       // To SBB-02: strobe that ends the frame
     output wire        tx_next_out,      // To SBB-02: next value of tx_serial_out
+    output wire        tx_next_auto,     // To SBB-02 stuffer: next bit of an autonomous shift
     output wire        tx_frame_start,   // To SBB-02: SHIFT_LOAD that starts a frame
     output wire        tx_chain_load,    // To SBB-02: SHIFT_LOAD into the next-word register
     output wire        tx_chain_xfer,    // To SBB-02: strobe that continues with the next word
@@ -177,6 +178,7 @@ module sbb01_shift (
       .tx_ev_auto         (tx_ev_auto),
       .tx_ev_term         (tx_ev_term),
       .tx_next_out        (tx_next_out),
+      .tx_next_auto       (tx_next_auto),
       .tx_frame_start     (tx_frame_start),
       .tx_chain_load      (tx_chain_load),
       .tx_chain_xfer      (tx_chain_xfer),

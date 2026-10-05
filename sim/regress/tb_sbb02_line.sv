@@ -46,7 +46,7 @@ module tb_sbb02_line;
   wire tx_out, tx_busy, tx_done, rx_done, crc_valid, hft, ovr, ferr, arm_h, arm_f, abort, push_req;
   wire [31:0] rx_hold, crc_out;
   wire line_out, stuff_err;
-  wire stuff_insert, stuff_bit, tx_prev_stuff, tx_ev_any, tx_ev_auto, tx_ev_term, tx_next_out;
+  wire stuff_insert, stuff_bit, tx_prev_stuff, tx_ev_any, tx_ev_auto, tx_ev_term, tx_next_out, tx_next_auto;
   wire tx_frame_start, tx_chain_load, tx_chain_xfer, tx_hold_full, sof_sync;
   wire rx_pin_raw, rx_strobe_raw, rx_idle, rx_data, rx_strobe, rx_manch_mode, rx_abort;
   reg ext_en = 0, ext_lvl = 0;      // testbench-driven RX pin (overrides the TX loopback)
@@ -68,7 +68,7 @@ module tb_sbb02_line;
     .tx_serial_out(tx_out),.tx_frame_busy(tx_busy),.tx_frame_done(tx_done),.rx_frame_done(rx_done),
     .crc_valid(crc_valid),.hft_symbol_match(hft),.rx_overrun(ovr),.rx_framing_err(ferr),.crc_out(crc_out),
     .stuff_insert(stuff_insert),.stuff_bit(stuff_bit),.tx_prev_stuff(tx_prev_stuff),
-    .tx_ev_any(tx_ev_any),.tx_ev_auto(tx_ev_auto),.tx_ev_term(tx_ev_term),.tx_next_out(tx_next_out),
+    .tx_ev_any(tx_ev_any),.tx_ev_auto(tx_ev_auto),.tx_ev_term(tx_ev_term),.tx_next_out(tx_next_out),.tx_next_auto(tx_next_auto),
     .tx_frame_start(tx_frame_start),.tx_chain_load(tx_chain_load),.tx_chain_xfer(tx_chain_xfer),.tx_hold_full(tx_hold_full),
     .rx_data_in(rx_data),.rx_strobe_in(rx_strobe),.rx_manch_mode(rx_manch_mode),.rx_stream(stuff_cfg[7]),.rx_abort(rx_abort),
     .rx_pin_raw(rx_pin_raw),.rx_strobe_raw(rx_strobe_raw),.rx_idle(rx_idle));
@@ -79,13 +79,13 @@ module tb_sbb02_line;
     .ucode_line_mod_en(ucode_line_mod_en),.ucode_stuff_en(ucode_stuff_en),
     .ucode_stuff_err_clr(ucode_stuff_err_clr),.ucode_shift_load(tx_frame_start),
     .tx_chain_load(tx_chain_load),.tx_chain_xfer(tx_chain_xfer),
-    .tx_ev_any(tx_ev_any),.tx_ev_auto(tx_ev_auto),.tx_ev_term(tx_ev_term),.tx_next_out(tx_next_out),
+    .tx_ev_any(tx_ev_any),.tx_ev_auto(tx_ev_auto),.tx_ev_term(tx_ev_term),.tx_next_out(tx_next_out),.tx_next_auto(tx_next_auto),
     .tx_serial_out(tx_out),.tx_frame_busy(tx_busy),.timer0_sample_strobe(timer0_sample),
     .stuff_insert(stuff_insert),.stuff_bit(stuff_bit),.tx_prev_stuff(tx_prev_stuff),.line_coder_out(line_out),
     .rx_pin(rx_pin_raw),.rx_strobe_raw(rx_strobe_raw),.rx_idle(rx_idle),
     .rx_data(rx_data),.rx_strobe(rx_strobe),.rx_manch_mode(rx_manch_mode),.rx_abort(rx_abort),
     .stuff_err(stuff_err),.sof_sync(sof_sync),
-    .csr_can_ctrl(8'h00),.timer1_cnt(16'h0),.crc_ok(1'b0),.can_status(),.can_crc_reset());
+    .csr_can_ctrl(8'h00),.timer1_cnt(16'h0),.crc_ok(1'b0),.can_status(),.arb_lost(1'b0),.tx_mon(1'b1),.csr_timer_sample_pt(8'd0),.can_arm_sel(),.can_arm_val(),.can_tec(),.can_rec(),.can_crc_reset(),.can_drive());
 
   // ---- helpers ---------------------------------------------------------------
   integer errors = 0;

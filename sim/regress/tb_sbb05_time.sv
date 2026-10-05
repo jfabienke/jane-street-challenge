@@ -72,6 +72,8 @@ module tb_sbb05_time;
       .csr_timer1_reload_hi (csr_timer1_reload_hi),
       .csr_timer1_frac      (csr_timer1_frac),
       .csr_timer_sample_pt  (csr_timer_sample_pt),
+      .timer1_arm_sel       (1'b0),
+      .timer1_arm_val       (16'd0),
       .csr_prescaler_div    (csr_prescaler_div),
       .csr_glitch_width     (csr_glitch_width),
       .csr_glitch_trigger   (csr_glitch_trigger),

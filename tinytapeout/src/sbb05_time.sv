@@ -37,6 +37,8 @@ module sbb05_time (
     // External and inter-engine signals
     input  wire [7:0]  sync_uio_in,           // Synchronized physical I/O pins
     input  wire        timer1_arm_half_bit,   // SBB-01: RX falling start edge
+    input  wire        timer1_arm_sel,        // SBB-02 CAN: arm with timer1_arm_val instead of half a period
+    input  wire [15:0] timer1_arm_val,        // SBB-02 CAN: edge-to-sample delay (programmable sample point)
     input  wire        timer1_arm_full_bit,   // SBB-01: RX start bit confirmed
     input  wire        timer1_abort_halt,     // SBB-01: RX abort / frame done
     input  wire        hft_match,             // SBB-01: Symbol match trigger
@@ -171,7 +173,7 @@ module sbb05_time (
   // Timer 1: Dual-Mode RX Bit Clock / Watchdog Counter with Fractional-N
   // --------------------------------------------------------------------------
   wire [15:0] timer1_reload = {csr_timer1_reload_hi, csr_timer1_reload_lo};
-  wire [15:0] timer1_half_bit = {1'b0, timer1_reload[15:1]}; // Floor(N/2) per REQ-FR-TIME-01
+  wire [15:0] timer1_half_bit = timer1_arm_sel ? timer1_arm_val : {1'b0, timer1_reload[15:1]}; // Floor(N/2) or CAN sample point
 
   reg [1:0] timer1_mode_reg;
   wire [1:0] timer1_eff_mode = (timer1_arm_half_bit || timer1_arm_full_bit) ? TIMER_MODE_PERIODIC :
