@@ -35,7 +35,7 @@ module sbb02_line_coder (
 
     input  wire [7:0] csr_line_mod_config,
     input  wire       ucode_line_mod_en,   // Microcode LINE_MOD_EN [43], sampled at SHIFT_LOAD
-    input  wire       ucode_shift_load,    // Microcode SHIFT_LOAD [46]
+    input  wire       ucode_shift_load,    // SHIFT_LOAD that starts a frame (SBB-01 tx_frame_start)
 
     input  wire       tx_ev_any,           // tx_serial_out is written this cycle
     input  wire       tx_ev_term,          // ...and this event ends the frame

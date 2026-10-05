@@ -169,6 +169,7 @@ module proto_core (
   wire        line_coder_out;
   wire        stuff_insert, stuff_bit, tx_prev_stuff;
   wire        tx_ev_any, tx_ev_auto, tx_ev_term, tx_next_out;
+  wire        tx_frame_start, tx_chain_load, tx_chain_xfer, tx_hold_full, sbb02_sof_sync;
   wire        rx_pin_raw, rx_strobe_raw, rx_idle_w;
   wire        rx_dec_data, rx_dec_strobe, rx_manch_mode, rx_dec_abort;
   wire        arb_lost;
@@ -312,7 +313,7 @@ module proto_core (
       .csr_deser_in_pin     (csr_deser_in_pin),
       .ucode_pin_out        (active_ucode[PIN_OUT_MSB:PIN_OUT_LSB]),
       .ucode_pin_oe         (active_ucode[PIN_OE_MSB:PIN_OE_LSB]),
-      .ucode_shift_load     (active_ucode[SHIFT_LOAD_BIT]),
+      .ucode_shift_load     (tx_frame_start),                       // frame start only (chained words keep ARB_LOST / SPI phase)
       .ucode_timer0_start   (active_ucode[TIMER_START_BIT] & ~active_ucode[TIMER_SEL_BIT]),
       .tx_serial_out        (tx_serial_out),
       .line_coder_out       (line_coder_out),
@@ -347,7 +348,7 @@ module proto_core (
       .stuff_err         (stuff_err),
       .arb_lost          (arb_lost),
       .glitch_trig       (glitch_trig),
-      .tx_frame_done     (tx_frame_done),
+      .tx_frame_done     (csr_tx_shifter_ctrl[6] ? tx_hold_full : tx_frame_done),  // chain mode: next-word register full
       .tx_frame_busy     (tx_frame_busy),
       .rx_frame_done     (rx_frame_done),
       .csr_trap_vector   (csr_trap_vector),
@@ -392,7 +393,7 @@ module proto_core (
       .csr_timestamp_cfg    (csr_timestamp_cfg),
       .csr_cond_pin_sel     (csr_cond_pin_sel),
       .sync_uio_in          (sync_uio_in),
-      .timer1_arm_half_bit  (timer1_arm_half_bit),
+      .timer1_arm_half_bit  (timer1_arm_half_bit | sbb02_sof_sync),  // SBB-01 start edge or SBB-02 CAN SOF
       .timer1_arm_full_bit  (timer1_arm_full_bit),
       .timer1_abort_halt    (timer1_abort_halt),
       .hft_match            (hft_symbol_match),
@@ -476,9 +477,14 @@ module proto_core (
       .tx_ev_auto          (tx_ev_auto),
       .tx_ev_term          (tx_ev_term),
       .tx_next_out         (tx_next_out),
+      .tx_frame_start      (tx_frame_start),
+      .tx_chain_load       (tx_chain_load),
+      .tx_chain_xfer       (tx_chain_xfer),
+      .tx_hold_full        (tx_hold_full),
       .rx_data_in          (rx_dec_data),
       .rx_strobe_in        (rx_dec_strobe),
       .rx_manch_mode       (rx_manch_mode),
+      .rx_stream           (csr_stuffer_config[7]),
       .rx_abort            (rx_dec_abort),
       .rx_pin_raw          (rx_pin_raw),
       .rx_strobe_raw       (rx_strobe_raw),
@@ -498,7 +504,9 @@ module proto_core (
       .ucode_line_mod_en    (active_ucode[LINE_MOD_EN_BIT]),
       .ucode_stuff_en       (active_ucode[STUFF_EN_BIT]),
       .ucode_stuff_err_clr  (active_ucode[STUFF_ERR_CLR_BIT]),
-      .ucode_shift_load     (active_ucode[SHIFT_LOAD_BIT]),
+      .ucode_shift_load     (tx_frame_start),
+      .tx_chain_load        (tx_chain_load),
+      .tx_chain_xfer        (tx_chain_xfer),
       .tx_ev_any            (tx_ev_any),
       .tx_ev_auto           (tx_ev_auto),
       .tx_ev_term           (tx_ev_term),
@@ -517,7 +525,8 @@ module proto_core (
       .rx_strobe            (rx_dec_strobe),
       .rx_manch_mode        (rx_manch_mode),
       .rx_abort             (rx_dec_abort),
-      .stuff_err            (stuff_err)
+      .stuff_err            (stuff_err),
+      .sof_sync             (sbb02_sof_sync)
   );
 
   // --------------------------------------------------------------------------

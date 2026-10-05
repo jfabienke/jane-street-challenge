@@ -25,7 +25,9 @@ module sbb02_line (
     input  wire       ucode_line_mod_en,     // [43]
     input  wire       ucode_stuff_en,        // [42]
     input  wire       ucode_stuff_err_clr,   // [41]
-    input  wire       ucode_shift_load,      // [46]
+    input  wire       ucode_shift_load,      // SBB-01 tx_frame_start (SHIFT_LOAD [46] that starts a frame)
+    input  wire       tx_chain_load,         // SBB-01: SHIFT_LOAD into the next-word register
+    input  wire       tx_chain_xfer,         // SBB-01: strobe that continues with the next word
 
     // TX side (SBB-01 serializer)
     input  wire       tx_ev_any,
@@ -50,7 +52,8 @@ module sbb02_line (
     output wire       rx_abort,
 
     // Status
-    output wire       stuff_err              // Sticky run-length violation flag
+    output wire       stuff_err,             // Sticky run-length violation flag
+    output wire       sof_sync               // CAN stream: SOF hard sync, arm Timer 1 for a half bit
 );
 
   sbb02_tx_stuffer u_tx_stuffer (
@@ -59,6 +62,8 @@ module sbb02_line (
       .csr_stuffer_config (csr_stuffer_config),
       .ucode_stuff_en     (ucode_stuff_en),
       .ucode_shift_load   (ucode_shift_load),
+      .tx_chain_load      (tx_chain_load),
+      .tx_chain_xfer      (tx_chain_xfer),
       .tx_ev_auto         (tx_ev_auto),
       .tx_ev_term         (tx_ev_term),
       .tx_next_out        (tx_next_out),
@@ -93,11 +98,13 @@ module sbb02_line (
       .rx_idle             (rx_idle),
       .tx_busy             (tx_frame_busy),
       .err_clr             (ucode_stuff_err_clr | csr_error_clear),
+      .resync              (ucode_stuff_err_clr),
       .rx_data             (rx_data),
       .rx_strobe           (rx_strobe),
       .rx_manch_mode       (rx_manch_mode),
       .rx_abort            (rx_abort),
-      .stuff_err           (stuff_err)
+      .stuff_err           (stuff_err),
+      .sof_sync            (sof_sync)
   );
 
 endmodule

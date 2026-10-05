@@ -47,6 +47,7 @@ module tb_sbb02_line;
   wire [31:0] rx_hold, crc_out;
   wire line_out, stuff_err;
   wire stuff_insert, stuff_bit, tx_prev_stuff, tx_ev_any, tx_ev_auto, tx_ev_term, tx_next_out;
+  wire tx_frame_start, tx_chain_load, tx_chain_xfer, tx_hold_full, sof_sync;
   wire rx_pin_raw, rx_strobe_raw, rx_idle, rx_data, rx_strobe, rx_manch_mode, rx_abort;
   reg ext_en = 0, ext_lvl = 0;      // testbench-driven RX pin (overrides the TX loopback)
   reg loop_inv = 0;                 // invert the TX->RX loopback (IrDA: TX active high, RX active low)
@@ -68,20 +69,22 @@ module tb_sbb02_line;
     .crc_valid(crc_valid),.hft_symbol_match(hft),.rx_overrun(ovr),.rx_framing_err(ferr),.crc_out(crc_out),
     .stuff_insert(stuff_insert),.stuff_bit(stuff_bit),.tx_prev_stuff(tx_prev_stuff),
     .tx_ev_any(tx_ev_any),.tx_ev_auto(tx_ev_auto),.tx_ev_term(tx_ev_term),.tx_next_out(tx_next_out),
-    .rx_data_in(rx_data),.rx_strobe_in(rx_strobe),.rx_manch_mode(rx_manch_mode),.rx_abort(rx_abort),
+    .tx_frame_start(tx_frame_start),.tx_chain_load(tx_chain_load),.tx_chain_xfer(tx_chain_xfer),.tx_hold_full(tx_hold_full),
+    .rx_data_in(rx_data),.rx_strobe_in(rx_strobe),.rx_manch_mode(rx_manch_mode),.rx_stream(stuff_cfg[7]),.rx_abort(rx_abort),
     .rx_pin_raw(rx_pin_raw),.rx_strobe_raw(rx_strobe_raw),.rx_idle(rx_idle));
 
   sbb02_line u_sbb02(.clk(clk),.rst_n(rst_n),
     .csr_line_mod_config(mod_cfg),.csr_stuffer_config(stuff_cfg),.csr_timer1_reload(t1_lo),
     .csr_error_clear(errclr),
     .ucode_line_mod_en(ucode_line_mod_en),.ucode_stuff_en(ucode_stuff_en),
-    .ucode_stuff_err_clr(ucode_stuff_err_clr),.ucode_shift_load(shift_load),
+    .ucode_stuff_err_clr(ucode_stuff_err_clr),.ucode_shift_load(tx_frame_start),
+    .tx_chain_load(tx_chain_load),.tx_chain_xfer(tx_chain_xfer),
     .tx_ev_any(tx_ev_any),.tx_ev_auto(tx_ev_auto),.tx_ev_term(tx_ev_term),.tx_next_out(tx_next_out),
     .tx_serial_out(tx_out),.tx_frame_busy(tx_busy),.timer0_sample_strobe(timer0_sample),
     .stuff_insert(stuff_insert),.stuff_bit(stuff_bit),.tx_prev_stuff(tx_prev_stuff),.line_coder_out(line_out),
     .rx_pin(rx_pin_raw),.rx_strobe_raw(rx_strobe_raw),.rx_idle(rx_idle),
     .rx_data(rx_data),.rx_strobe(rx_strobe),.rx_manch_mode(rx_manch_mode),.rx_abort(rx_abort),
-    .stuff_err(stuff_err));
+    .stuff_err(stuff_err),.sof_sync(sof_sync));
 
   // ---- helpers ---------------------------------------------------------------
   integer errors = 0;

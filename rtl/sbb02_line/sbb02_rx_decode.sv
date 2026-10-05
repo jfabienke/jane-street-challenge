@@ -52,12 +52,14 @@ module sbb02_rx_decode (
     input  wire       rx_idle,                // Deserializer idle (frame boundary)
     input  wire       tx_busy,                // TX frame in progress (IrDA echo gate)
     input  wire       err_clr,                // Clear the sticky stuff-violation flag
+    input  wire       resync,                 // Microcode STUFF_ERR_CLR: restart run state / NRZI level (stream mode)
 
     output wire       rx_data,                // Decoded bit
     output wire       rx_strobe,              // Sample strobe (stuff bits removed)
     output wire       rx_manch_mode,          // Manchester decoder self-clocks the RX
     output reg        rx_abort,               // Manchester sync lost: drop partial frame
-    output reg        stuff_err               // Sticky run-length violation flag
+    output reg        stuff_err,              // Sticky run-length violation flag
+    output reg        sof_sync                // CAN stream: SOF edge, arm Timer 1 for a half bit (hard sync)
 );
 
   wire [1:0] mod   = csr_line_mod_config[1:0];
@@ -138,11 +140,16 @@ module sbb02_rx_decode (
   // --------------------------------------------------------------------------
   // NRZI decode
   // --------------------------------------------------------------------------
+  // Stream mode (CSR_STUFFER_CONFIG[7]): RX words of one frame follow each other
+  // (SBB-01 streaming), so the NRZI level and the destuff run must survive the
+  // deserializer's idle cycle between words; microcode STUFF_ERR_CLR restarts them.
+  wire stream = csr_stuffer_config[7];
   reg prev_lvl;
   always @(posedge clk) begin
-    if (!rst_n)               prev_lvl <= 1'b1;
-    else if (rx_strobe_raw)   prev_lvl <= rx_pin;
-    else if (rx_idle)         prev_lvl <= 1'b1;
+    if (!rst_n)                   prev_lvl <= 1'b1;
+    else if (rx_strobe_raw)       prev_lvl <= rx_pin;
+    else if (resync)              prev_lvl <= 1'b1;
+    else if (rx_idle && !stream)  prev_lvl <= 1'b1;
   end
 
   // --------------------------------------------------------------------------
@@ -173,25 +180,48 @@ module sbb02_rx_decode (
   reg  [3:0] rcnt;
   reg        rval;
 
-  wire at_stuff = ds_on && (rcnt == n);
+  // CAN stream framing (stream mode + CAN rule): between frames the decoder is
+  // gated. The first falling edge after the gate (SOF) hard-syncs Timer 1 to the
+  // middle of the bit (sof_sync) and opens the frame; a run of N+1 recessive
+  // bits (end of frame: CRC/ACK delimiters + EOF) closes it without a stuff
+  // error. When it closes, the word in the deserializer is completed at once
+  // with recessive (1) bits, one per clock, so the next SOF starts a new word.
+  // Inside the frame, N+1 dominant bits (an error flag) still set the error.
+  wire can_gate = stream && ds_on && !usb;
+  reg  gate;
+  wire flush    = can_gate && gate && !rx_idle;
+  wire suppress = can_gate && gate && rx_idle;
+  wire sof      = suppress && pin_d && !rx_pin;
+
+  wire at_stuff = ds_on && !(can_gate && gate) && (rcnt == n);
   wire b_run    = b_pre ^ rpol;                // 1 = bit that extends a USB-rule run
   wire ok_stuff = usb ? !b_run : (b_pre != rval);
   wire drop     = at_stuff && ok_stuff;
-  wire viol     = at_stuff && !ok_stuff;
+  wire eof      = can_gate && at_stuff && !ok_stuff && b_pre && rval;   // N+1 recessive
+  wire viol     = at_stuff && !ok_stuff && !eof;
 
   wire [3:0] rcnt_inc = (rcnt == 4'd15) ? 4'd15 : rcnt + 4'd1;
 
-  assign rx_data   = b_pre;
-  assign rx_strobe = s_pre && !drop;
+  assign rx_data   = flush ? 1'b1 : b_pre;
+  assign rx_strobe = flush ? 1'b1 : (suppress ? 1'b0 : (s_pre && !drop));
 
   always @(posedge clk) begin
     if (!rst_n) begin
       rcnt      <= 4'd0;
       rval      <= 1'b1;
       stuff_err <= 1'b0;
+      gate      <= 1'b1;
+      sof_sync  <= 1'b0;
     end else begin
+      sof_sync <= 1'b0;
       if (err_clr) stuff_err <= 1'b0;
-      if (s_pre) begin
+      if (!can_gate || resync) gate <= 1'b1;
+      else if (sof)            begin gate <= 1'b0; sof_sync <= 1'b1; end
+      else if (eof && s_pre)   gate <= 1'b1;
+      if (resync || sof) begin
+        rcnt <= 4'd0;
+        rval <= 1'b1;
+      end else if (s_pre && !(can_gate && gate)) begin
         if (drop) begin
           rval <= b_pre;
           rcnt <= (usb || n == 4'd1) ? 4'd0 : 4'd1;
@@ -201,7 +231,7 @@ module sbb02_rx_decode (
           else     rcnt <= (viol || rcnt == 4'd0 || b_pre != rval) ? 4'd1 : rcnt_inc;
           if (viol) stuff_err <= 1'b1;
         end
-      end else if (rx_idle && !at_stuff) begin
+      end else if (rx_idle && !at_stuff && !stream) begin
         // Between frames the run state is cleared - unless the frame ended exactly
         // on a run of N: the peer then appends one more stuff bit (CAN, USB), which
         // the next strobe consumes.

@@ -56,6 +56,7 @@ module sbb01_rx_deserializer (
     input  wire        rx_data_in,       // Decoded (NRZI / Manchester / destuffed) bit
     input  wire        rx_strobe_in,     // Sample strobe after SBB-02 (stuff bits removed)
     input  wire        rx_manch_mode,    // Manchester decoder supplies its own bit strobes
+    input  wire        rx_stream,        // CSR_STUFFER_CONFIG[7]: words of one frame follow each other (keep Timer 1 running)
     input  wire        rx_abort,         // SBB-02 lost line-code sync: drop the partial frame
     output wire        rx_strobe_raw,    // Selected raw strobe (to SBB-02)
     output wire        rx_idle           // Deserializer is idle (between frames)
@@ -279,8 +280,9 @@ module sbb01_rx_deserializer (
               end
 
               if (rx_bit_cnt <= 6'd1) begin
-                // Final bit of frame
-                timer1_abort_halt <= 1'b1;
+                // Final bit of the word. In stream mode the next word follows on
+                // the next strobe, so Timer 1 keeps running.
+                timer1_abort_halt <= !rx_stream;
 
                 if (rx_frame_done) begin
                   rx_overrun <= 1'b1;

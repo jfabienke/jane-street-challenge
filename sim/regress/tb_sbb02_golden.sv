@@ -30,7 +30,7 @@ module tb_sbb02_golden;
   wire stuff_insert, stuff_bit, prev_stuff, line_out;
 
   sbb02_tx_stuffer u_st (.clk(clk), .rst_n(rst_n), .csr_stuffer_config(stuff_cfg),
-      .ucode_stuff_en(1'b1), .ucode_shift_load(load),
+      .ucode_stuff_en(1'b1), .ucode_shift_load(load), .tx_chain_load(1'b0), .tx_chain_xfer(1'b0),
       .tx_ev_auto(ev_auto), .tx_ev_term(ev_term), .tx_next_out(next_bit),
       .stuff_insert(stuff_insert), .stuff_bit(stuff_bit), .tx_prev_stuff(prev_stuff));
   sbb02_line_coder u_lc (.clk(clk), .rst_n(rst_n), .csr_line_mod_config(mod_cfg),
@@ -49,7 +49,7 @@ module tb_sbb02_golden;
   sbb02_rx_decode u_rx (.clk(clk), .rst_n(rst_n), .csr_line_mod_config(mod_cfg),
       .csr_stuffer_config(stuff_cfg), .csr_timer1_reload(16'd8),
       .rx_pin(rx_pin), .rx_strobe_raw(rx_strobe_raw), .rx_idle(rx_idle), .tx_busy(1'b0),
-      .err_clr(err_clr), .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(rx_manch),
+      .err_clr(err_clr), .resync(1'b0), .sof_sync(), .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(rx_manch),
       .rx_abort(rx_abort), .stuff_err(stuff_err));
 
   // ---- CRC engine ------------------------------------------------------------

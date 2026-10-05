@@ -426,12 +426,12 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-PROT-UART-01**| UART 8N1/8E1/8O1 up to 3.125 Mbaud | `SBB-01`, `SBB-05` | §4, SBB-01 | `uart_golden.json` / Verilator UART TB |
 | **REQ-PROT-SPI-01**| SPI Modes 0–3 up to 25 MHz | `SBB-01`, `SBB-04` | §4, SBB-01, SBB-04 §1.7 | `spi_golden.json` / Verilator SPI TB; `tb_proto_core` Test 12 (master, modes 0–3, SCK from SBB-04, MISO on the SCK pad clock) |
 | **REQ-PROT-I2C-01**| I2C Standard/Fast open-drain bus | `SBB-04`, `SBB-03` | §4, SBB-04 | `i2c_golden.json` / Verilator I2C TB |
-| **REQ-PROT-CAN-01**| CAN 2.0B with CRC-15 & 5-bit stuffing | `SBB-01`, `SBB-02` | §4, SBB-02 | `tb_sbb02_golden.sv`: stuffing, NRZ wire and CRC-15 bit-exact against `can_golden.json` (4 frames, component level). Multi-word frames are not yet continuous on the wire (SBB-02 §4 limit 8): open |
+| **REQ-PROT-CAN-01**| CAN 2.0B with CRC-15 & 5-bit stuffing | `SBB-01`, `SBB-02` | §4, SBB-02 | `tb_sbb02_golden.sv`: stuffing, NRZ wire and CRC-15 bit-exact against `can_golden.json` (4 frames); `tb_proto_core.sv` Test 15: 118-bit extended frame end to end through the core (chained TX words, CAN stream RX) bit-exact. Open: ACK drive, bit resynchronisation after SOF, error frames |
 | **REQ-PROT-DEBUG-01**| ARM SWD & IEEE 1149.1 JTAG TAP | `SBB-01`, `SBB-03` | §4, SBB-03 | `swd_jtag_golden.json` / Verilator TB |
 | **REQ-PROT-FPGA-01**| Tang Nano 20K physical target signoff | FPGA Target | §7.3 | nextpnr-himbaechel ($F_{\max} = 98.96\text{ MHz}$, 3.66× @ 27 MHz) |
 | **REQ-PROT-BIST-01**| In-fabric autonomous oracle BIST (5 tests)| `fpga_oracle_bist` | §7.3 | `tb_fpga_bist.sv` / 50-retest simulation PASS / Silicon LEDs |
 | **REQ-PROT-DEMO-01**| Live UART text streaming & strict wire check| `proto_core`, Shim | §7.3 | `scripts/demo_uart_hardware.py` / 100% byte match |
-| **REQ-STR-USB-LS-01**| USB Low-Speed (1.5 Mbps, 48 MHz) | `SBB-01`, `SBB-02` | §8, STRETCH | `tb_sbb02_golden.sv`: NRZI, 6-bit stuffing, CRC-5/16 bit-exact against `usb_golden.json` (4 packets, component level); multi-word continuity and SE0/EOP open |
+| **REQ-STR-USB-LS-01**| USB Low-Speed (1.5 Mbps, 48 MHz) | `SBB-01`, `SBB-02` | §8, STRETCH | `tb_sbb02_golden.sv`: NRZI, 6-bit stuffing, CRC-5/16 bit-exact against `usb_golden.json` (4 packets, component level); multi-word continuity available (TX chaining, RX stream mode, SBB-02 §1.6) but not yet run for USB; SE0/EOP open |
 | **REQ-STR-ETH-10M-01**| 10BASE-T Ethernet (10 Mbps, 40/60 MHz) | `SBB-02`, `SBB-01` | §8, STRETCH | `ethernet_golden.json` / Verilator TB |
 | **REQ-STR-SEC-01** | 20 ns single-pulse glitch generation | `SBB-05`, `SBB-04` | §8, STRETCH | Oscilloscope / Verilator pulse width check |
 | **REQ-STR-SEC-02** | Protocol-state triggered glitch strobes | `SBB-03`, `SBB-05` | §8, STRETCH | Verilator SWD authentication glitch TB |

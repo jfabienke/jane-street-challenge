@@ -35,18 +35,20 @@ from demo_uart_hardware import (
     PRD0, PRD1
 )
 
-# CSR Register Definitions
+# CSR Register Definitions (SBB-07)
 CSR_CORE_CTRL        = 0x00
 CSR_CORE_STATUS      = 0x01
 CSR_DMA_CTRL         = 0x02
 CSR_DMA_STATUS       = 0x03
 CSR_IRQ_STATUS       = 0x05
-CSR_PRESCALER_DIV    = 0x03  # Prescaler divisor
 CSR_TIMER0_RELOAD_LO = 0x08
 CSR_TIMER0_RELOAD_HI = 0x09
+CSR_TIMER0_FRAC      = 0x0A
 CSR_TIMER1_RELOAD_LO = 0x0B
 CSR_TIMER1_RELOAD_HI = 0x0C
+CSR_TIMER1_FRAC      = 0x0D
 CSR_TIMER_SAMPLE_PT  = 0x0E
+CSR_PRESCALER_DIV    = 0x0F
 CSR_TX_SHIFTER_CTRL  = 0x10
 CSR_TX_FRAME_LEN     = 0x11
 CSR_RX_SHIFTER_CTRL  = 0x12
@@ -56,7 +58,11 @@ CSR_LINE_MOD_CONFIG  = 0x18
 CSR_STUFFER_CONFIG   = 0x19
 CSR_CH0_OUT_SRC      = 0x30
 CSR_CH0_OE_SRC       = 0x31
+CSR_IO_CROSSBAR_CH0  = 0x38
 CSR_CHIP_ID_REV      = 0x7F
+
+DMA_TX = 0x01
+DMA_RX = 0x03
 
 # Microcode bit constants
 UC_SHIFT_LOAD   = 1 << 46
@@ -64,27 +70,49 @@ UC_LINE_MOD_EN  = 1 << 43
 UC_TIMER_START  = 1 << 17
 UC_TX_POP       = 1 << 12
 
+IRDA_MICROCODE = [
+    (0 << 56) | (2 << 54) | (2 << 38) | (6 << 34),       # PC0: branch_abs 0 if TX FIFO empty
+    0,                                                    # PC1: NOP
+    0,                                                    # PC2: NOP
+    UC_SHIFT_LOAD | UC_TX_POP | UC_TIMER_START | (1 << 14) | UC_LINE_MOD_EN, # PC3: load, pop, start periodic
+    (4 << 56) | (2 << 54) | (2 << 38) | (14 << 34),      # PC4: branch_abs 4 while TX busy
+    0,                                                    # PC5: NOP
+    (0 << 56) | (2 << 54) | (2 << 38) | (0 << 34),       # PC6: branch_abs 0 (return to idle)
+    0,                                                    # PC7: NOP
+]
 
-def build_irda_microcode():
-    """Assembles VLIW stream program that fetches UART frames from TX FIFO and sends with IrDA modulation."""
-    return [
-        (0 << 56) | (2 << 54) | (2 << 38) | (6 << 34),       # PC0: branch_abs 0 if TX FIFO empty
-        0,                                                    # PC1: NOP
-        0,                                                    # PC2: NOP
-        UC_SHIFT_LOAD | UC_TX_POP | UC_TIMER_START | (1 << 14) | UC_LINE_MOD_EN, # PC3: load, pop, start periodic
-        (4 << 56) | (2 << 54) | (2 << 38) | (14 << 34),      # PC4: branch_abs 4 while TX busy
-        0,                                                    # PC5: NOP
-        (0 << 56) | (2 << 54) | (2 << 38) | (0 << 34),       # PC6: branch_abs 0 (return to idle)
-        0,                                                    # PC7: NOP
-    ]
+
+def drain(drv):
+    """Reads every RX word waiting (RX flow control must be on)."""
+    words = []
+    while True:
+        w = drv.try_read_rx_word()
+        if w is None:
+            return words
+        words.append(w)
+
+
+def read_n(drv, n, timeout_s=1.0):
+    """Reads n RX words, waiting for each on HOST_DREQ, or fewer on timeout."""
+    words = []
+    deadline = time.time() + timeout_s
+    while len(words) < n and time.time() < deadline:
+        w = drv.try_read_rx_word()
+        if w is None:
+            time.sleep(0.001)
+            continue
+        words.append(w)
+    return words
 
 
 def main():
     parser = argparse.ArgumentParser(
         description="Live Hardware SBB-02 IrDA SIR 3/16-Pulse Verification Demo"
     )
-    parser.add_argument("--baud-div", type=int, default=32,
-                        help="Timer bit period clocks in fast simulation mode, or ticks (default: 32)")
+    parser.add_argument("--baud", type=int, default=115200,
+                        help="Baud rate (default: 115200)")
+    parser.add_argument("--baud-div", type=int, default=None,
+                        help="Explicit bit period clocks (overrides --baud; e.g. 32 for fast simulation clocking)")
     parser.add_argument("--data", type=str, default="41 00 A5",
                         help="Hex bytes to transmit via IrDA (default: '41 00 A5')")
     args = parser.parse_args()
@@ -116,11 +144,21 @@ def main():
         sys.exit(1)
     print("      [PASS] Chip ID 0x53 ('S') successfully verified!")
 
-    t = args.baud_div
+    if args.baud_div is not None:
+        t = args.baud_div
+        frac = 0
+        rate_desc = f"baud_div={t} clocks ({27e6 / t:.0f} baud)"
+    else:
+        # 115200 baud at 27 MHz: N = 234, F = 96
+        t = 234
+        frac = 96
+        rate_desc = f"{args.baud} baud (N=234, F=96 at 27 MHz)"
+
     p = round(3 * t / 16)
     sample_pt = t - 1 - p
 
-    print(f"\n[3/4] Configuring IrDA SIR Mode (T={t}, 3/16 pulse={p} ticks)...")
+    print(f"\n[3/4] Configuring IrDA SIR Mode at {rate_desc}...")
+    print(f"      Bit period = {t} ticks, 3/16 pulse = {p} ticks, sample_pt = {sample_pt}")
     print("      Wiring requirement: Jumper Pin 25 (uio[0]) -> Pin 26 (uio[1])")
 
     # Reset & halt core
@@ -128,64 +166,65 @@ def main():
     time.sleep(0.001)
     drv.write_csr(CSR_CORE_CTRL, 0x00)
 
-    # Configure Timer 0 and Timer 1
+    # Configure Timer 0 (TX) and Timer 1 (RX)
     drv.write_csr(CSR_TIMER0_RELOAD_LO, t & 0xFF)
-    drv.write_csr(CSR_TIMER0_RELOAD_HI, 0)
-    drv.write_csr(CSR_TIMER_SAMPLE_PT, sample_pt)
+    drv.write_csr(CSR_TIMER0_RELOAD_HI, (t >> 8) & 0xFF)
+    drv.write_csr(CSR_TIMER0_FRAC, frac)
+    drv.write_csr(CSR_TIMER_SAMPLE_PT, sample_pt & 0xFF)
+
     drv.write_csr(CSR_TIMER1_RELOAD_LO, t & 0xFF)
-    drv.write_csr(CSR_TIMER1_RELOAD_HI, 0)
+    drv.write_csr(CSR_TIMER1_RELOAD_HI, (t >> 8) & 0xFF)
+    drv.write_csr(CSR_TIMER1_FRAC, frac)
 
     # Configure Shifters
     drv.write_csr(CSR_TX_SHIFTER_CTRL, 0x01)     # Timer 0, LSB first
     drv.write_csr(CSR_TX_FRAME_LEN, 10)         # 1 start + 8 data + 1 stop
-    drv.write_csr(CSR_RX_FRAME_LEN, 10)
     drv.write_csr(CSR_RX_SHIFTER_CTRL, 0x3A)     # Timer 1, LSB first, auto-arm, framing check, auto-push
+    drv.write_csr(CSR_RX_FRAME_LEN, 10)
     drv.write_csr(CSR_DESER_IN_PIN, 1)           # listen on uio[1] / Pin 26
-    drv.write_csr(CSR_DMA_CTRL, 0x03)
 
     # Line coder: IrDA mode (11), active-low TX pulse (bit 2 = 1) -> 0x07
     drv.write_csr(CSR_CH0_OUT_SRC, 2)            # SBB-02 line coder
     drv.write_csr(CSR_CH0_OE_SRC, 4)             # fixed output
+    drv.write_csr(CSR_IO_CROSSBAR_CH0, 0)        # Pin 25
     drv.write_csr(CSR_LINE_MOD_CONFIG, 0x07)
     drv.write_csr(CSR_STUFFER_CONFIG, 0x00)
 
     # Load microcode
-    ucode = build_irda_microcode()
-    for pc, word in enumerate(ucode):
+    for pc, word in enumerate(IRDA_MICROCODE):
         drv.write_sram_word(pc, word)
 
-    # Flush RX FIFO
-    for _ in range(8):
-        raw_frame(drv.h, [0x05])
-
-    # Clear IRQ
+    # Clear IRQ status
+    drv.read_csr(CSR_IRQ_STATUS)
     drv.write_csr(CSR_IRQ_STATUS, 0xFF)
 
     # Start core
     drv.write_csr(CSR_CORE_CTRL, 0x01)
+    time.sleep(0.005)
+
+    # Flush RX FIFO of any stray edge
+    drv.write_csr(CSR_DMA_CTRL, DMA_RX)
+    stale = drain(drv)
+    if stale:
+        print(f"      Discarded {len(stale)} stray RX word(s) before test.")
 
     print(f"\n[4/4] Streaming {len(test_bytes)} UART Frames via IrDA 3/16 Pulses...")
+    drv.write_csr(CSR_DMA_CTRL, DMA_TX)
     for b in test_bytes:
-        # 8N1 UART word: start bit (0) + 8 data bits + stop bit (1)
-        tx_word = (1 << 9) | (b << 1) | 0
-        print(f"      TX Byte 0x{b:02X} -> UART frame 0x{tx_word:03X} (generating pulses for 0s)...")
-        payload = [0x04, tx_word & 0xFF, (tx_word >> 8) & 0xFF, 0x00, 0x00]
-        raw_frame(drv.h, payload)
+        print(f"      TX Byte 0x{b:02X} -> 8N1 frame with active-low 3/16 pulse...")
+        drv.send_uart_char(b)
 
-    time.sleep(0.05 * len(test_bytes) + 0.05)
+    # Switch back to RX DMA flow control to read back words
+    drv.write_csr(CSR_DMA_CTRL, DMA_RX)
+    words = read_n(drv, len(test_bytes), timeout_s=1.0)
+    read_bytes = [w & 0xFF for w in words]
 
-    # Read back from RX FIFO
-    read_bytes = []
-    for _ in range(len(test_bytes)):
-        raw_frame(drv.h, [0x05])
-        rep = raw_frame(drv.h, [0x00] * 5)
-        if len(rep) >= 2:
-            read_bytes.append(rep[1])
-
-    print(f"\n      Received Bytes from RX FIFO: {' '.join(f'0x{b:02X}' for b in read_bytes)}")
+    print(f"\n      Received {len(read_bytes)} Bytes from RX FIFO: {' '.join(f'0x{b:02X}' for b in read_bytes)}")
 
     st = drv.read_csr(CSR_CORE_STATUS)
+    dma_st = drv.read_csr(CSR_DMA_STATUS)
     print(f"      Post-test CSR_CORE_STATUS = 0x{st:02X} (framing_err={(st>>3)&1}, err={(st>>2)&1})")
+    print(f"      Post-test CSR_DMA_STATUS  = 0x{dma_st:02X} (rx_occ={(dma_st>>3)&7}, rx_overrun={(dma_st>>6)&1})")
 
     if (st & 0x0C) != 0:
         print("      [FAIL] Hardware flagged framing or execution error!")
@@ -194,7 +233,7 @@ def main():
     if read_bytes == test_bytes:
         print(f"      [PASS] IrDA SIR 3/16 pulse TX and UART pulse decode verified byte-for-byte!")
     else:
-        print(f"      [FAIL] Data mismatch: expected {test_bytes}, got {read_bytes}")
+        print(f"      [FAIL] Data mismatch: expected {[hex(b) for b in test_bytes]}, got {[hex(b) for b in read_bytes]}")
         sys.exit(1)
 
     print("\n" + "=" * 72)
@@ -204,3 +243,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

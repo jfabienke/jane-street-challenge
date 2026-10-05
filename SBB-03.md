@@ -43,7 +43,7 @@ Evaluates 16 single-cycle branch predicates (`COND_CODE[3:0]`):
 - `1010` = Bit-Stuffing Violation Trap (from SBB-02)
 - `1011` = Bus Arbitration Lost (from SBB-04 latency-matched CAN comparator)
 - `1100` = Hardware Glitch Strobe Triggered
-- `1101` = TX Frame Shift Done (`TX_FRAME_DONE`, from SBB-01 TX serializer)
+- `1101` = TX Frame Shift Done (`TX_FRAME_DONE`, from SBB-01 TX serializer). With TX word chaining (`CSR_TX_SHIFTER_CTRL[6]`) it reports "next-word register full" instead, so microcode waits with `branch self if TX_FRAME_DONE` before the next chained `SHIFT_LOAD`
 - `1110` = TX Frame Busy (`TX_FRAME_BUSY`, active-high while TX serializer is running; 0 when idle)
 - `1111` = RX Frame Done (`RX_FRAME_DONE`, from SBB-01 RX deserializer)
 

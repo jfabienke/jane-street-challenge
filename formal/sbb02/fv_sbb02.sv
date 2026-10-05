@@ -21,6 +21,7 @@
 module fv_sbb02_stuffer (input wire clk, input wire rst_n,
                          input wire ucode_stuff_en, input wire ucode_shift_load,
                          input wire tx_ev_auto, input wire tx_ev_term, input wire tx_next_out,
+                         input wire tx_chain_load, input wire tx_chain_xfer,
                          output wire [3:0] o_n, output wire o_usb);
   (* anyconst *) reg [3:0] fv_n;
   (* anyconst *) reg       fv_usb;
@@ -30,10 +31,11 @@ module fv_sbb02_stuffer (input wire clk, input wire rst_n,
 
   wire stuff_insert, stuff_bit, tx_prev_stuff;
   sbb02_tx_stuffer dut (.clk(clk), .rst_n(rst_n), .csr_stuffer_config(cfg),
-      .ucode_stuff_en(ucode_stuff_en), .ucode_shift_load(ucode_shift_load),
+      .ucode_stuff_en(ucode_stuff_en), .ucode_shift_load(ucode_shift_load), .tx_chain_load(tx_chain_load), .tx_chain_xfer(tx_chain_xfer),
       .tx_ev_auto(tx_ev_auto), .tx_ev_term(tx_ev_term), .tx_next_out(tx_next_out),
       .stuff_insert(stuff_insert), .stuff_bit(stuff_bit), .tx_prev_stuff(tx_prev_stuff));
 
+  reg next_act = 1'b0;          // STUFF_EN of the chained next word (SBB-01 word chaining)
   reg started = 1'b0, busy = 1'b0, act = 1'b0, last_was_ins = 1'b0, wval = 1'b1;
   reg [4:0] wrun = 5'd0;
   always @(posedge clk) started <= 1'b1;
@@ -47,6 +49,10 @@ module fv_sbb02_stuffer (input wire clk, input wire rst_n,
     assume (!(tx_ev_auto && ucode_shift_load));
     assume (!(tx_ev_auto && stuff_insert && tx_next_out != stuff_bit));
     assume (!(tx_ev_term && (!tx_ev_auto || stuff_insert)));
+    // chaining: a chained load only while a frame is open; the transfer is an
+    // ordinary (non-stuff, non-final) bit-boundary event
+    assume (!(tx_chain_load && (ucode_shift_load || !busy)));
+    assume (!(tx_chain_xfer && (!tx_ev_auto || tx_ev_term || stuff_insert)));
   end
 
   wire wnext = stuff_insert ? stuff_bit : tx_next_out;
@@ -55,13 +61,19 @@ module fv_sbb02_stuffer (input wire clk, input wire rst_n,
     else if (ucode_shift_load) begin
       busy <= 1'b1; act <= ucode_stuff_en; wval <= tx_next_out;
       wrun <= fv_usb ? {4'd0, tx_next_out ^ fv_rpol} : 5'd1; last_was_ins <= 1'b0;
-    end else if (tx_ev_auto) begin
-      last_was_ins <= stuff_insert;
-      if (tx_ev_term) busy <= 1'b0;
-      else begin
-        wval <= wnext;
-        if (fv_usb) wrun <= (wnext ^ fv_rpol) ? wrun + 5'd1 : 5'd0;
-        else        wrun <= (wnext == wval) ? wrun + 5'd1 : 5'd1;
+    end else begin
+      if (tx_chain_load) next_act <= ucode_stuff_en;
+      if (tx_ev_auto) begin
+        last_was_ins <= stuff_insert;
+        if (tx_ev_term) busy <= 1'b0;
+        else begin
+          wval <= wnext;
+          if (tx_chain_xfer) act <= next_act;
+          if (tx_chain_xfer && next_act && !act)          // stuffing switches on: fresh run
+            wrun <= fv_usb ? {4'd0, wnext ^ fv_rpol} : 5'd1;
+          else if (fv_usb) wrun <= (wnext ^ fv_rpol) ? wrun + 5'd1 : 5'd0;
+          else        wrun <= (wnext == wval) ? wrun + 5'd1 : 5'd1;
+        end
       end
     end
   end
@@ -107,7 +119,7 @@ module fv_sbb02_roundtrip (input wire clk, input wire rst_n,
   wire tx_next = ld ? data_bit : (stuff_insert ? stuff_bit : (term ? 1'b1 : data_bit));
 
   sbb02_tx_stuffer u_tx (.clk(clk), .rst_n(rst_n), .csr_stuffer_config(cfg),
-      .ucode_stuff_en(1'b1), .ucode_shift_load(ld),
+      .ucode_stuff_en(1'b1), .ucode_shift_load(ld), .tx_chain_load(1'b0), .tx_chain_xfer(1'b0),
       .tx_ev_auto(ev_auto), .tx_ev_term(term), .tx_next_out(tx_next),
       .stuff_insert(stuff_insert), .stuff_bit(stuff_bit), .tx_prev_stuff(tx_prev_stuff));
 
@@ -122,7 +134,7 @@ module fv_sbb02_roundtrip (input wire clk, input wire rst_n,
   wire rx_strobe, rx_data, rx_abort, rx_manch, stuff_err;
   sbb02_rx_decode u_rx (.clk(clk), .rst_n(rst_n), .csr_line_mod_config(8'h00),
       .csr_stuffer_config(cfg), .csr_timer1_reload(16'd8),
-      .rx_pin(wire_bit), .rx_strobe_raw(wire_ev), .rx_idle(rx_idle), .tx_busy(1'b0), .err_clr(1'b0),
+      .rx_pin(wire_bit), .rx_strobe_raw(wire_ev), .rx_idle(rx_idle), .tx_busy(1'b0), .err_clr(1'b0), .resync(1'b0), .sof_sync(),
       .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(rx_manch),
       .rx_abort(rx_abort), .stuff_err(stuff_err));
 

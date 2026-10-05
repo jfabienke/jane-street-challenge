@@ -155,14 +155,14 @@ package proto_pkg;
   localparam logic [6:0] CSR_TIMER1_FRAC       = 7'h0D; // RW: Timer 1 fractional-N step
   localparam logic [6:0] CSR_TIMER_SAMPLE_PT   = 7'h0E; // RW: Timer 0 sample point threshold
   localparam logic [6:0] CSR_PRESCALER_DIV     = 7'h0F; // RW: prescaler divider
-  localparam logic [6:0] CSR_TX_SHIFTER_CTRL   = 7'h10; // RW: [1:0]=clk_sel, [2]=dir, [3]=bit_rev, [4]=load_src, [5]=tx_crc_step
+  localparam logic [6:0] CSR_TX_SHIFTER_CTRL   = 7'h10; // RW: [1:0]=clk_sel, [2]=dir, [3]=bit_rev, [4]=load_src, [5]=tx_crc_step, [6]=tx_chain (chain words into one frame)
   localparam logic [6:0] CSR_TX_FRAME_LEN      = 7'h11; // RW: [4:0]=TX frame bit count (1-32)
   localparam logic [6:0] CSR_RX_SHIFTER_CTRL   = 7'h12; // RW: [1:0]=clk_sel, [2]=dir, [3]=auto_arm, [4]=auto_push, [5]=framing_check, [6]=rx_crc_step
   localparam logic [6:0] CSR_RX_FRAME_LEN      = 7'h13; // RW: [4:0]=RX frame bit count (1-32)
   localparam logic [6:0] CSR_SHIFT_CLK_PIN     = 7'h14; // RW: [2:0]=pin, [3]=edge (0=rising, 1=falling)
   localparam logic [6:0] CSR_DESER_IN_PIN      = 7'h15; // RW: [2:0]=pin select for RX deserializer
   localparam logic [6:0] CSR_LINE_MOD_CONFIG   = 7'h18; // RW: [1:0]=mod (11=IrDA SIR), [2]=Manchester pol / IrDA TX pulse pol, [3]=Manchester RX lock edge / IrDA RX echo gate
-  localparam logic [6:0] CSR_STUFFER_CONFIG    = 7'h19; // RW: [3:0]=threshold, [4]=en, [5]=rule (0=CAN any-identical, 1=USB ones-only), [6]=run polarity for rule 1 (1=count zeros)
+  localparam logic [6:0] CSR_STUFFER_CONFIG    = 7'h19; // RW: [3:0]=threshold, [4]=en, [5]=rule (0=CAN any-identical, 1=USB ones-only), [6]=run polarity for rule 1 (1=count zeros), [7]=stream mode (multi-word RX, CAN SOF/EOF framing)
   localparam logic [6:0] CSR_CRC_CONFIG        = 7'h20; // RW: [4:0]=width-1, [5]=refin, [6]=refout, [7]=xorout
   localparam logic [6:0] CSR_CRC_POLY_B0       = 7'h21; // RW: polynomial [7:0]
   localparam logic [6:0] CSR_CRC_POLY_B1       = 7'h22; // RW: polynomial [15:8]

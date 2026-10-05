@@ -65,7 +65,7 @@ module sbb01_shift (
     input  wire [7:0]  csr_crc_expect_b3,
     input  wire [4:0]  csr_tx_frame_len,   // [4:0] (SBB-07 §4)
     input  wire [4:0]  csr_rx_frame_len,   // [4:0] (SBB-07 §4)
-    input  wire [7:0]  csr_tx_shifter_ctrl,// [1:0]=clk, [2]=dir, [3]=bit_rev, [4]=load_src, [5]=tx_crc_step
+    input  wire [7:0]  csr_tx_shifter_ctrl,// [1:0]=clk, [2]=dir, [3]=bit_rev, [4]=load_src, [5]=tx_crc_step, [6]=tx_chain
     input  wire [7:0]  csr_rx_shifter_ctrl,// [1:0]=clk, [2]=dir, [3]=auto_arm, [4]=auto_push, [5]=framing_check, [6]=rx_crc_step
     input  wire [2:0]  csr_shift_clk_pin,
     input  wire        csr_shift_clk_edge,
@@ -99,9 +99,14 @@ module sbb01_shift (
     output wire        tx_ev_auto,       // To SBB-02: autonomous bit-boundary strobe
     output wire        tx_ev_term,       // To SBB-02: strobe that ends the frame
     output wire        tx_next_out,      // To SBB-02: next value of tx_serial_out
+    output wire        tx_frame_start,   // To SBB-02: SHIFT_LOAD that starts a frame
+    output wire        tx_chain_load,    // To SBB-02: SHIFT_LOAD into the next-word register
+    output wire        tx_chain_xfer,    // To SBB-02: strobe that continues with the next word
+    output wire        tx_hold_full,     // To SBB-03: next-word register occupied (chain mode)
     input  wire        rx_data_in,       // From SBB-02: decoded RX bit
     input  wire        rx_strobe_in,     // From SBB-02: RX sample strobe (stuff bits removed)
     input  wire        rx_manch_mode,    // From SBB-02: Manchester decoder self-clocks the RX
+    input  wire        rx_stream,        // CSR_STUFFER_CONFIG[7]: multi-word RX stream (Timer 1 not halted per word)
     input  wire        rx_abort,         // From SBB-02: line-code sync lost, drop partial frame
     output wire        rx_pin_raw,       // To SBB-02: synchronized RX pin
     output wire        rx_strobe_raw,    // To SBB-02: selected raw RX strobe
@@ -151,6 +156,7 @@ module sbb01_shift (
       .csr_tx_frame_len   (csr_tx_frame_len),
       .csr_tx_clk_sel     (csr_tx_shifter_ctrl[1:0]),
       .csr_tx_shifter_dir (csr_tx_shifter_ctrl[2]),
+      .csr_tx_chain       (csr_tx_shifter_ctrl[6]),
       .tx_serial_out      (tx_serial_out),
       .tx_frame_busy      (tx_frame_busy),
       .tx_frame_done      (tx_frame_done),
@@ -163,7 +169,11 @@ module sbb01_shift (
       .tx_ev_any          (tx_ev_any),
       .tx_ev_auto         (tx_ev_auto),
       .tx_ev_term         (tx_ev_term),
-      .tx_next_out        (tx_next_out)
+      .tx_next_out        (tx_next_out),
+      .tx_frame_start     (tx_frame_start),
+      .tx_chain_load      (tx_chain_load),
+      .tx_chain_xfer      (tx_chain_xfer),
+      .tx_hold_full       (tx_hold_full)
   );
 
   // --------------------------------------------------------------------------
@@ -203,6 +213,7 @@ module sbb01_shift (
       .rx_data_in         (rx_data_in),
       .rx_strobe_in       (rx_strobe_in),
       .rx_manch_mode      (rx_manch_mode),
+      .rx_stream          (rx_stream),
       .rx_abort           (rx_abort),
       .rx_strobe_raw      (rx_strobe_raw),
       .rx_idle            (rx_idle)

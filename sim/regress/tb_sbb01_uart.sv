@@ -37,7 +37,7 @@ module tb_sbb01_uart;
     .tx_serial_out(tx_out),.tx_frame_busy(tx_busy),.tx_frame_done(tx_done),.rx_frame_done(rx_done),
     .crc_valid(crc_valid),.hft_symbol_match(hft),.rx_overrun(ovr),.rx_framing_err(ferr),.crc_out(crc_out),
     .stuff_insert(1'b0),.stuff_bit(1'b0),.tx_prev_stuff(1'b0),.tx_ev_any(),.tx_ev_auto(),.tx_ev_term(),.tx_next_out(),
-    .rx_data_in(rxp),.rx_strobe_in(rxs),.rx_manch_mode(1'b0),.rx_abort(1'b0),.rx_pin_raw(rxp),.rx_strobe_raw(rxs),.rx_idle());
+    .rx_data_in(rxp),.rx_strobe_in(rxs),.rx_manch_mode(1'b0),.rx_stream(1'b0),.rx_abort(1'b0),.rx_pin_raw(rxp),.rx_strobe_raw(rxs),.rx_idle());
 
   integer errors = 0;
   task check(input cond, input string msg);

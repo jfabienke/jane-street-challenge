@@ -54,7 +54,7 @@ static void reset(Vsbb01_shift* top) {
     top->csr_hft_cfg = 0;
     top->tx_fifo_head = 0;
     top->stuff_insert = 0; top->stuff_bit = 0; top->tx_prev_stuff = 0;
-    top->rx_manch_mode = 0; top->rx_abort = 0;
+    top->rx_manch_mode = 0; top->rx_stream = 0; top->rx_abort = 0;
 
     for (int i = 0; i < 5; i++) tick(top);
     top->rst_n = 1;

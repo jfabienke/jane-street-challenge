@@ -1,7 +1,7 @@
 # SBB-02: Line Coding & Parameterized Bit-Stuffing Engine-Let
 
 > **Document Status:** Implemented (RTL, simulation, formal BMC, FPGA and Tiny Tapeout harden verified)  
-> **Assigned Tile Footprint:** ~670 generic standard cells, ~42 flops (measured; the original ~300 estimate was low)  
+> **Assigned Tile Footprint:** ~700 generic standard cells, ~45 flops (measured; the original ~300 estimate was low)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
 > **RTL:** `rtl/sbb02_line/` (`sbb02_line.sv` top, `sbb02_tx_stuffer.sv`, `sbb02_line_coder.sv`, `sbb02_rx_decode.sv`)
@@ -41,7 +41,7 @@ The coder updates on the same clock edge as `tx_serial_out`, so it adds **no lat
 
 ### 1.3 TX bit-stuffer (`sbb02_tx_stuffer.sv`)
 
-`CSR_STUFFER_CONFIG` (0x19): `[3:0]` N (0 disables), `[4]` enable, `[5]` **rule select** (0 = CAN: stuff after N identical bits of either value; 1 = USB/HDLC-style: stuff after N consecutive `1`s only), `[6]` **run polarity** for rule 1 (1 = count `0`s and stuff a `1`, for inverted-polarity links; ignored by the CAN rule).
+`CSR_STUFFER_CONFIG` (0x19): `[3:0]` N (0 disables), `[4]` enable, `[5]` **rule select** (0 = CAN: stuff after N identical bits of either value; 1 = USB/HDLC-style: stuff after N consecutive `1`s only), `[6]` **run polarity** for rule 1 (1 = count `0`s and stuff a `1`, for inverted-polarity links; ignored by the CAN rule), `[7]` **stream mode** for multi-word frames (§1.6).
 
 - At each autonomous bit strobe, if the run count reached N the stuffer inserts `~run_val` (inverted bit) for one full bit period. The serializer holds its shift register and bit counter during the stuff bit.
 - The SBB-01 CRC auto-step is suppressed for stuff bits (CRC covers data bits only, as CAN/USB require).
@@ -54,6 +54,12 @@ The coder updates on the same clock edge as `tx_serial_out`, so it adds **no lat
 - **Manchester decode:** self-clocked from the pin. Locks on the first falling edge after idle, so by default the frame must start with a low-to-high wire pattern (a preamble beginning with `1` at IEEE polarity); `CSR_LINE_MOD_CONFIG[3] = 1` locks on the rising edge instead, for lines that idle low and frames that start with a `0`. It expects one edge in the middle half of each slot `[T/4, 3T/4]`; the edge direction is the data bit and every mid-bit edge re-centres the phase. A missing or duplicate edge is sync loss: the decoder returns to idle and raises `rx_abort`, which drops the partial word in the deserializer. T is taken from `CSR_TIMER1_RELOAD_HI:LO` (16 bits, 4..65535 clocks; values below 4 are forced up to 4..7), which covers wM-Bus mode S (32.768 kcps at 50 MHz: about 3,050 clocks per bit) and slower links. Manchester RX forces the deserializer into streaming (auto-armed, clocked) mode.
 - **IrDA SIR decode** (mode `11`): RX pulses are active low, as transceiver RXD outputs are. A pulse that starts since the last sample strobe makes the bit a `0`; only the onset counts, so a pulse that straddles a strobe belongs to one bit. The UART start-edge detector sees the start-bit pulse's falling edge, so ordinary 8N1 auto-arm reception works unchanged. `[3] = 1` ignores pulses while a TX frame is busy (the transceiver echoes its own transmission).
 - **Destuffer:** removes the stuff bit after N bits (same rule select as TX). A stuff violation (N+1 identical bits) sets the sticky `stuff_err` flag and delivers the bit as data. A trailing stuff bit after a frame ending on a run of N is consumed by the next strobe.
+
+### 1.6 Multi-word frames (TX chaining, RX stream mode)
+
+- **TX:** with SBB-01 word chaining, each chained word carries its own `STUFF_EN` (sampled at its `SHIFT_LOAD`) and the stuff run continues across word boundaries, so a CAN frame goes out as SOF..CRC words with stuffing on followed by a tail word (CRC delimiter, ACK, EOF) with stuffing off. A stuff bit due at a word boundary is inserted before the next word starts. If stuffing switches on at a chained word, the run starts fresh there. SBB-02 resets its frame state only on a frame-starting load.
+- **RX:** stream mode (`CSR_STUFFER_CONFIG[7]`) keeps the destuff run and the NRZI reference level across the deserializer's idle cycle between words; microcode `STUFF_ERR_CLR` restarts them. With the CAN rule the decoder also frames the bus: between frames it is gated (no bits are delivered while the bus idles); the first falling edge (SOF) arms Timer 1 for half a bit (`sof_sync`, hard sync, also the SFD timestamp trigger) and opens the frame; a run of N+1 recessive bits (CRC/ACK delimiters and EOF) closes it without a stuff error and completes the word in the deserializer at once with recessive bits (one per clock), so the RX FIFO holds the unstuffed frame from SOF, padded with `1`s, and the next SOF starts a new word. N+1 dominant bits inside a frame (an error flag) still raise the stuff error.
+- **Verified:** `tb_proto_core` Test 15 sends the 118-bit extended CAN golden frame as five chained words (32+32+32+22 stuffed, then a 10-bit tail): the pad carries the 129 golden wire bits with no gap, and the same pad looped to the RX pin yields the 118 unstuffed bits in four RX FIFO words with no stuff error. Mutations (no chaining, no stream continuity, no EOF detection, no SOF sync, no per-word `STUFF_EN`) each fail the test. The stuffer formal harness covers chained words with free `STUFF_EN` per word.
 
 ### 1.5 Violation flag and trap
 
@@ -73,7 +79,7 @@ The coder updates on the same clock edge as `tx_serial_out`, so it adds **no lat
 
 ## 3. Area
 
-Measured, not estimated. Generic yosys synthesis of `sbb02_line`: **~670 logic cells, ~42 flops**. The first version measured ~400 cells with an 8-bit Manchester RX period; widening the period to 16 bits and adding the rising-edge lock and run-polarity options cost about 250 cells, and the IrDA SIR mode about 20 cells and 2 flops. Tiny Tapeout harden and FPGA results are in `tinytapeout/README.md` and `fpga/README.md`.
+Measured, not estimated. Generic yosys synthesis of `sbb02_line`: **~700 logic cells, ~45 flops**. The first version measured ~400 cells with an 8-bit Manchester RX period; widening the period to 16 bits and adding the rising-edge lock and run-polarity options cost about 250 cells, the IrDA SIR mode about 20 cells and 2 flops, and the multi-word support (per-word `STUFF_EN`, stream continuity, CAN SOF/EOF framing) about 35 cells and 3 flops. Tiny Tapeout harden and FPGA results are in `tinytapeout/README.md` and `fpga/README.md`.
 
 ---
 
@@ -86,7 +92,7 @@ Measured, not estimated. Generic yosys synthesis of `sbb02_line`: **~670 logic c
 5. The trailing stuff bit is consumed by the next RX strobe, not flagged at frame end.
 6. CAN N=1 is degenerate (see 1.3).
 7. IrDA: RX pulses must be active low; the TX polarity is programmable. The first pulse of a frame is one clock longer than the rest when `TIMER_START` shares the `SHIFT_LOAD` word (well inside the IrPHY pulse tolerance). Only SIR (and MIR pulse shapes via the sample point); FIR 4-PPM is not supported. IrLAP byte stuffing (`0x7D` escape) is left to host firmware.
-8. **Frames longer than one 32-bit word are not continuous on the wire.** The SBB-01 serializer ends every word with a return to idle, and the next `SHIFT_LOAD` can only follow once microcode sees the frame end: with the Test 13 program the wire idles high for 9 clocks between two 32-bit words, and the next word's first bit is one clock longer. On RX, the deserializer goes idle between streamed words, which resets the destuffer's run counter and the NRZI reference level, so a stuff bit at a word boundary is delivered as data (seen with the 129-bit extended CAN golden frame). The destuffer also has no notion of the stuffed region (CAN EOF and IFS are seven or more recessive bits and count as a violation unless microcode turns destuffing off). So stuffing, NRZI and CRC are bit-exact against the CAN and USB golden vectors (`tb_sbb02_golden`), but end-to-end CAN frames over 32 bits and USB data packets need serializer chaining (a next-word holding register) and a run state that survives word boundaries. Open.
+8. Multi-word frames need TX word chaining (`CSR_TX_SHIFTER_CTRL[6]`, SBB-01) and stream mode (`CSR_STUFFER_CONFIG[7]`). Without them each 32-bit word returns to idle (9 idle clocks between words with the Test 13 program) and the RX run state restarts every word. Chained words must come from the TX FIFO; CAN RX stream mode hard-syncs only at SOF (no resynchronisation on later edges, no ACK drive, no error-frame handling), so it relies on matched bit timing over one frame, and a run of N+1 recessive bits inside a frame ends it early (the frame then fails its CRC check rather than raising a stuff error).
 
 ---
 
@@ -95,7 +101,7 @@ Measured, not estimated. Generic yosys synthesis of `sbb02_line`: **~670 logic c
 | Level | Artifact | Result |
 |---|---|---|
 | Module bench | `sim/regress/tb_sbb02_line.sv` (CAN N=5/1/2/15, USB N=6 + NRZI, NRZI, latch, violation/clear, Manchester IEEE/inverted, T=4/5/6/8, early frame end + recovery, Manchester + stuffing, Manchester period 256/300/3052 clocks, rising-edge lock, inverted-run rule, IrDA pulse widths for both TX polarities, IrDA loopback decode and echo gate) | PASS |
-| Core bench | `tb_proto_core.sv` Test 13 (stuffing waveform on the pad, Manchester half-bits + RX FIFO loopback, violation flag + ack), Test 14 (IrDA 3/16 pulses on the pad, 8N1 UART RX of the pulses into the RX FIFO), and Test 14B (real 115.2 kbit/s with /2 prescaler: 1.64 µs pulses and clean 0xA5 decode) | 16/16 PASS |
+| Core bench | `tb_proto_core.sv` Test 13 (stuffing waveform on the pad, Manchester half-bits + RX FIFO loopback, violation flag + ack), Test 14 (IrDA 3/16 pulses on the pad, 8N1 UART RX of the pulses into the RX FIFO), Test 15 (118-bit CAN golden frame end to end: chained TX words, CAN stream RX), and Test 14B (real 115.2 kbit/s with /2 prescaler: 1.64 µs pulses and clean 0xA5 decode) | 17/17 PASS |
 | Golden vectors | `sim/regress/tb_sbb02_golden.sv` (stimulus from `tests/oracles/gen_sbb02_golden.py`): 4 CAN frames (50 to 118 data bits) and 4 USB packets (SETUP/IN tokens, DATA0/DATA1) through the stuffer + line coder and the RX decoder, bit-exact against `can_golden.json` / `usb_golden.json`; CRC-15, CRC-5 and CRC-16 from the SBB-01 engine equal the golden CRCs; a broken CAN stuff bit raises the stuff error. Serializer-model level: frames of any length, word boundaries not covered (limit 8). | PASS |
 | Regression | `sim/run_regress.sh` | PASS |
 | Formal | `formal/sbb02/run_formal.sh` (yosys `sat` BMC, N, rule and run polarity free): P1-P4 stuffer (insert exactly at N, never exceeds N, no insert when disabled, run restart) and P5-P6 stuff→wire→destuff round-trip (identical data, no false violation) | PASS at depth 20 and depth 40 (no assertion violated in 40 steps, both harnesses) |

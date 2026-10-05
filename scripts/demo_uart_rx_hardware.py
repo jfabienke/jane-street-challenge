@@ -45,6 +45,11 @@ def setup(drv):
     drv.write_csr(0x12, 0x3A)                # CSR_RX_SHIFTER_CTRL: Timer 1, LSB first, auto-arm, auto-push, framing check
     drv.write_csr(0x13, 10)                  # CSR_RX_FRAME_LEN
     drv.write_csr(0x15, 1)                   # CSR_DESER_IN_PIN: uio_in[1] = Pin 26
+    drv.write_csr(0x18, 0x00)                # CSR_LINE_MOD_CONFIG: NRZ (disable IrDA/Manchester)
+    drv.write_csr(0x19, 0x00)                # CSR_STUFFER_CONFIG: disable stuffer/destuffer
+    drv.write_csr(0x30, 0x01)                # CSR_CH0_OUT_SRC: TX serializer
+    drv.write_csr(0x31, 0x04)                # CSR_CH0_OE_SRC: 4 = always driven output (idle high)
+    drv.write_csr(0x38, 0x00)                # CSR_IO_CROSSBAR_CH0: Pin 25
     for pc, w in enumerate(UART_TX_MICROCODE):
         drv.write_sram_word(pc, w)
     # W1C only clears events the host has read since they fired (SBB-07 2.6)

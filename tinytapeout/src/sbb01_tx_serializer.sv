@@ -33,6 +33,7 @@ module sbb01_tx_serializer (
     input  wire [4:0]  csr_tx_frame_len,  // 5-bit width: 0 encodes 32 bits, 1..31 encode 1..31 bits
     input  wire [1:0]  csr_tx_clk_sel,    // 00=Microcode, 01=Timer0, 10=Timer1, 11=ExtPin
     input  wire        csr_tx_shifter_dir,// Autonomous shift dir: 0 = Right, 1 = Left
+    input  wire        csr_tx_chain,      // CSR_TX_SHIFTER_CTRL[6]: chain words into one continuous frame
 
     // Serial Data Output & Status Flags
     output reg         tx_serial_out,     // Registered serial wire bit (idles HIGH)
@@ -49,7 +50,11 @@ module sbb01_tx_serializer (
     output wire        tx_ev_any,         // tx_serial_out is (re)written this cycle (load, manual, auto)
     output wire        tx_ev_auto,        // autonomous bit-boundary strobe this cycle
     output wire        tx_ev_term,        // autonomous strobe that ends the frame this cycle
-    output wire        tx_next_out        // value tx_serial_out takes at the end of this cycle
+    output wire        tx_next_out,       // value tx_serial_out takes at the end of this cycle
+    output wire        tx_frame_start,    // SHIFT_LOAD that starts a frame (not a chained word)
+    output wire        tx_chain_load,     // SHIFT_LOAD captured into the next-word register
+    output wire        tx_chain_xfer,     // autonomous strobe that continues with the next word
+    output reg         tx_hold_full       // next-word register occupied
 );
 
   // Effective frame length: 0 encodes 32 bits, 1..31 encode 1..31 bits
@@ -70,13 +75,34 @@ module sbb01_tx_serializer (
   wire is_manual_shift = (csr_tx_clk_sel == SHIFT_CLK_UCODE) && shift_en;
   wire is_auto_shift   = (csr_tx_clk_sel != SHIFT_CLK_UCODE) && auto_shift_strobe && tx_frame_busy;
 
+  // --------------------------------------------------------------------------
+  // Word chaining (CSR_TX_SHIFTER_CTRL[6]). A SHIFT_LOAD while an autonomous
+  // frame is busy goes to the next-word register (word + its frame length).
+  // When the current word ends and the register is full, the next word
+  // follows on the same strobe: no return to idle, no gap, frame still busy.
+  // SBB-02 sees one continuous frame (stuff run, NRZI level and Manchester
+  // phase carry on). A load on the very strobe that ends an unchained word
+  // starts a new frame instead (same as without chaining).
+  // --------------------------------------------------------------------------
+  reg  [31:0] hold_word;
+  reg  [5:0]  hold_len;
+  wire word_end    = is_auto_shift && !stuff_insert && (tx_bit_cnt <= 6'd1);
+  wire chain_load  = shift_load && csr_tx_chain && tx_frame_busy &&
+                     (csr_tx_clk_sel != SHIFT_CLK_UCODE) && !(word_end && !tx_hold_full);
+  wire frame_load  = shift_load && !chain_load;
+  wire chain_xfer  = word_end && tx_hold_full;
+  assign tx_frame_start = frame_load;
+  assign tx_chain_load  = chain_load;
+  assign tx_chain_xfer  = chain_xfer;
+
   // CRC auto-step: one step per data bit that has just finished; a bit that was
   // inserted by the SBB-02 stuffer is not part of the CRC'd stream.
   assign tx_shift_strobe = is_auto_shift && !tx_prev_stuff;
-  assign tx_last_bit     = (tx_bit_cnt <= 6'd1);   // SBB-04 SPI clock (CPHA = 1)
+  assign tx_last_bit     = (tx_bit_cnt <= 6'd1) && !tx_hold_full;   // SBB-04 SPI clock (CPHA = 1)
 
   // Effective direction: latched during active transmission to prevent glitching
   reg latched_dir;
+  wire hold_first = latched_dir ? hold_word[31] : hold_word[0];
   wire eff_dir = tx_frame_busy ? latched_dir :
                  (csr_tx_clk_sel == SHIFT_CLK_UCODE) ? shift_dir : csr_tx_shifter_dir;
 
@@ -124,13 +150,14 @@ module sbb01_tx_serializer (
   // --------------------------------------------------------------------------
   // SBB-02 event / next-bit taps (same terms that drive the tx_serial_out flop)
   // --------------------------------------------------------------------------
-  wire auto_terminal = is_auto_shift && !stuff_insert && (tx_bit_cnt <= 6'd1);
-  assign tx_ev_any  = shift_load || is_manual_shift || is_auto_shift;
+  wire auto_terminal = word_end && !tx_hold_full;
+  assign tx_ev_any  = frame_load || is_manual_shift || is_auto_shift;
   assign tx_ev_auto = is_auto_shift;
   assign tx_ev_term = auto_terminal;
-  assign tx_next_out = shift_load      ? (active_load_dir ? load_val[31] : load_val[0]) :
+  assign tx_next_out = frame_load      ? (active_load_dir ? load_val[31] : load_val[0]) :
                        is_manual_shift ? (tx_frame_busy ? (shift_dir ? manual_shifted[31] : manual_shifted[0]) : 1'b1) :
                        is_auto_shift   ? (stuff_insert ? stuff_bit :
+                                          chain_xfer ? hold_first :
                                           auto_terminal ? 1'b1 :
                                           (eff_dir ? single_shifted[31] : single_shifted[0])) :
                                          tx_serial_out;
@@ -146,10 +173,22 @@ module sbb01_tx_serializer (
       tx_frame_done <= 1'b0;
       latched_dir   <= 1'b0;
       tx_serial_out <= 1'b1;
+      tx_hold_full  <= 1'b0;
+      hold_word     <= 32'h0;
+      hold_len      <= 6'd0;
     end else begin
       tx_frame_done <= 1'b0; // Default: 1-cycle strobe
 
-      if (shift_load) begin
+      // Next-word register: filled by a chained load, emptied by the transfer
+      if (chain_load) begin
+        hold_word    <= load_val;
+        hold_len     <= eff_frame_len;
+        tx_hold_full <= 1'b1;
+      end else if (chain_xfer || frame_load) begin
+        tx_hold_full <= 1'b0;
+      end
+
+      if (frame_load) begin
         // Parallel load from either TX FIFO head or CRC engine output
         tx_shift_reg  <= load_val;
         tx_bit_cnt    <= eff_frame_len;
@@ -166,6 +205,11 @@ module sbb01_tx_serializer (
           // SBB-02 inserts a stuff bit: hold the shift register and the frame
           // bit counter, present the stuff bit for one bit period.
           tx_serial_out <= stuff_bit;
+        end else if (chain_xfer) begin
+          // Chained word: continue the frame with the next word, no idle bit
+          tx_shift_reg  <= hold_word;
+          tx_bit_cnt    <= hold_len;
+          tx_serial_out <= hold_first;
         end else if (tx_bit_cnt <= 6'd1) begin
           // Terminal bit reached: stop bit has been presented on wire.
           // Complete the frame, return to idle, and DO NOT zero-fill onto wire!

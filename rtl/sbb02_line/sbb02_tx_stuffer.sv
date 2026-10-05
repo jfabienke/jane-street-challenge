@@ -18,7 +18,9 @@
 //         run (ones only are counted). [6] = 1 inverts the rule (HDLC-style links
 //         with inverted polarity): after N consecutive 0s insert a 1.
 //   The effective enable is CSR[4] AND the STUFF_EN microcode bit sampled at
-//   SHIFT_LOAD (latched for the whole frame). Autonomous (timer/pin clocked)
+//   SHIFT_LOAD (latched for the whole frame; with SBB-01 word chaining each
+//   chained word brings its own STUFF_EN, so a CAN frame can stop stuffing
+//   after the CRC while the run carries on across word boundaries). Autonomous (timer/pin clocked)
 //   frames only; microcode-clocked manual shifting is never stuffed.
 // ============================================================================
 `default_nettype none
@@ -29,7 +31,9 @@ module sbb02_tx_stuffer (
 
     input  wire [7:0] csr_stuffer_config,
     input  wire       ucode_stuff_en,     // Microcode STUFF_EN [42], sampled at SHIFT_LOAD
-    input  wire       ucode_shift_load,   // Microcode SHIFT_LOAD [46]
+    input  wire       ucode_shift_load,   // SHIFT_LOAD that starts a frame (SBB-01 tx_frame_start)
+    input  wire       tx_chain_load,      // SHIFT_LOAD into the SBB-01 next-word register
+    input  wire       tx_chain_xfer,      // strobe that continues the frame with the next word
 
     input  wire       tx_ev_auto,         // Autonomous bit-boundary strobe (SBB-01)
     input  wire       tx_ev_term,         // ...that ends the frame
@@ -49,6 +53,7 @@ module sbb02_tx_stuffer (
   reg  [3:0] run_cnt;
   reg        run_val;
   reg        prev_stuff;
+  reg        next_en;            // STUFF_EN of the chained next word
 
   wire active = lat_en && csr_stuffer_config[4] && (n != 4'd0);
 
@@ -64,25 +69,36 @@ module sbb02_tx_stuffer (
       run_cnt    <= 4'd0;
       run_val    <= 1'b1;
       prev_stuff <= 1'b0;
+      next_en    <= 1'b0;
     end else if (ucode_shift_load) begin
       // First bit of the frame is on the wire from the next cycle on.
       lat_en     <= ucode_stuff_en;
       run_val    <= tx_next_out;
       run_cnt    <= usb ? {3'b000, nx_run} : 4'd1;
       prev_stuff <= 1'b0;
-    end else if (tx_ev_auto) begin
-      if (stuff_insert) begin
-        run_val    <= stuff_bit;
-        run_cnt    <= (usb || n == 4'd1) ? 4'd0 : 4'd1;
-        prev_stuff <= 1'b1;
-      end else if (tx_ev_term) begin
-        run_cnt    <= 4'd0;
-        prev_stuff <= 1'b0;
-      end else begin
-        prev_stuff <= 1'b0;
-        run_val    <= tx_next_out;
-        if (usb) run_cnt <= nx_run ? cnt_inc : 4'd0;
-        else     run_cnt <= (tx_next_out == run_val) ? cnt_inc : 4'd1;
+    end else begin
+      if (tx_chain_load) next_en <= ucode_stuff_en;
+      if (tx_ev_auto) begin
+        if (stuff_insert) begin
+          run_val    <= stuff_bit;
+          run_cnt    <= (usb || n == 4'd1) ? 4'd0 : 4'd1;
+          prev_stuff <= 1'b1;
+        end else if (tx_ev_term) begin
+          run_cnt    <= 4'd0;
+          prev_stuff <= 1'b0;
+        end else begin
+          prev_stuff <= 1'b0;
+          // A chained word takes its own STUFF_EN (sampled at its SHIFT_LOAD); the
+          // run carries on across the word boundary.
+          // Stuffing that switches on at a chained word starts a fresh run there,
+          // as at a frame start.
+          if (tx_chain_xfer) lat_en <= next_en;
+          run_val    <= tx_next_out;
+          if (tx_chain_xfer && next_en && !lat_en)
+                   run_cnt <= usb ? {3'b000, nx_run} : 4'd1;
+          else if (usb) run_cnt <= nx_run ? cnt_inc : 4'd0;
+          else     run_cnt <= (tx_next_out == run_val) ? cnt_inc : 4'd1;
+        end
       end
     end
   end

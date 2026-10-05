@@ -352,7 +352,7 @@ module tb_proto_core;
   reg  ir_loop = 1'b0;                                      // Test 14: uio[0] -> uio[1]
   always @(*) if (ir_loop) uio_in[1] = uio_out[0];
 
-  reg  sb2_exp [0:127]; int sb2_exp_n;
+  reg  sb2_exp [0:255]; int sb2_exp_n;
   task automatic sb2_model(input logic [31:0] data, input int len, input int n, input bit usb);
     int i, run; logic val, b; bit started;
     begin
@@ -372,7 +372,7 @@ module tb_proto_core;
   endtask
 
   // Run-length decode pad 0 from its first falling edge into bits of period tb
-  reg  sb2_dec [0:127]; int sb2_dec_n; int sb2_runs_bad; int sb2_min_run;
+  reg  sb2_dec [0:255]; int sb2_dec_n; int sb2_runs_bad; int sb2_min_run;
   task automatic sb2_decode(input int tb, input int unit);
     int i, start, run, k, nb; logic lvl;
     begin
@@ -1239,8 +1239,127 @@ module tb_proto_core;
     $display("[PASS] Test 14B: IrDA SIR 115.2 kbit/s with prescaler /2");
     pass_count = pass_count + 1;
 
+    // ========================================================================
+    // Test 15: Multi-word CAN frame, chained TX words and CAN stream RX
+    //   The 118-bit extended CAN golden frame (SOF..CRC) goes out as five chained
+    //   words (32+32+32+22 stuffed bits, then 10 recessive tail bits with
+    //   STUFF_EN off) in TX chain mode (CSR_TX_SHIFTER_CTRL[6]): the pad must
+    //   carry the golden stuffed wire bits with no idle gap between words.
+    //   The pad is looped to the RX pin; the RX side runs in CAN stream mode
+    //   (CSR_STUFFER_CONFIG[7]): SOF hard-syncs Timer 1, the words are
+    //   destuffed across word boundaries, and the end of frame closes the frame
+    //   without a stuff error. The RX FIFO must hold the unstuffed frame.
+    // ========================================================================
+    $display("\n[Test 15] Testing chained multi-word CAN TX and CAN stream RX (golden frame)...");
+    begin
+      int fd15, r15, kk, nv15, kind15, nu15, nw15, x1, x2, x3, x4, x5, x6, x7, t15, nb15;
+      logic ub15 [0:255]; logic wb15 [0:255];
+      logic [31:0] w15 [0:4];
+      t15 = 16;
+      fd15 = $fopen("regress/sbb02_golden.txt", "r");
+      if (fd15 == 0) begin $display("FAIL tb_proto_core: cannot open regress/sbb02_golden.txt"); $finish(1); end
+      r15 = $fscanf(fd15, "%d", nv15);
+      for (int v = 0; v < 4; v = v + 1) begin            // vector 3: extended CAN frame
+        r15 = $fscanf(fd15, "%d %d %d %d %d %d %d %d %d %d", kind15, nu15, nw15, x1, x2, x3, x4, x5, x6, x7);
+        for (int i = 0; i < nu15; i = i + 1) begin r15 = $fscanf(fd15, "%d", kk); ub15[i] = kk[0]; end
+        for (int i = 0; i < nw15; i = i + 1) begin r15 = $fscanf(fd15, "%d", kk); wb15[i] = kk[0]; end
+      end
+      $fclose(fd15);
+      if (kind15 != 0 || nu15 != 118) begin $display("FAIL tb_proto_core: golden vector 3 is not the 118-bit CAN frame"); $finish(1); end
+      for (int w = 0; w < 5; w = w + 1) begin
+        w15[w] = 32'hFFFF_FFFF;
+        for (int b = 0; b < 32; b = b + 1) if (w * 32 + b < nu15) w15[w][b] = ub15[w * 32 + b];
+      end
+      w15[4] = 32'h0000_03FF;                          // CRC delimiter, ACK slot, ACK delimiter, EOF
+
+      sb2_core_setup(t15, 7, 64'd0);
+      host_write_csr(CSR_TX_FRAME_LEN, 8'd0);          // 32-bit words
+      host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h41);      // Timer 0, LSB first, chain mode
+      host_write_csr(CSR_STUFFER_CONFIG, 8'h95);       // stream mode, enable, N = 5, CAN rule
+      host_write_csr(CSR_DESER_IN_PIN, 8'd5);
+      host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h12);      // Timer 1 clocked, auto-push, LSB first
+      host_write_csr(CSR_RX_FRAME_LEN, 8'd0);          // 32-bit words
+      // PC0  wait for a word         PC2  start: load+pop, Timer 0, STUFF_EN
+      // PC3  wait for a word         PC5  chained load+pop, STUFF_EN      (word 1)
+      // PC6  wait next-word free     PC8  wait for a word, PC10 chained   (word 2)
+      // PC11 wait free, PC13 TX_FRAME_LEN = 22, PC14 wait word, PC16 chained (word 3)
+      // PC17 wait free, PC19 TX_FRAME_LEN = 10, PC20 wait word, PC22 chained, no STUFF_EN (tail)
+      // PC23 wait free, PC25 wait frame end, PC27 park
+      begin
+        logic [63:0] wait_empty, ld_first, ld_chain, ld_tail;
+        ld_first = (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 17) | (64'd1 << 14) | (64'd1 << 42);
+        ld_chain = (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 42);
+        ld_tail  = (64'd1 << 46) | (64'd1 << 12);
+        host_write_sram(8'd0,  (64'd0  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+        host_write_sram(8'd1,  64'd0);
+        host_write_sram(8'd2,  ld_first);
+        host_write_sram(8'd3,  (64'd3  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+        host_write_sram(8'd4,  64'd0);
+        host_write_sram(8'd5,  ld_chain);
+        host_write_sram(8'd6,  (64'd6  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+        host_write_sram(8'd7,  64'd0);
+        host_write_sram(8'd8,  (64'd8  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+        host_write_sram(8'd9,  64'd0);
+        host_write_sram(8'd10, ld_chain);
+        host_write_sram(8'd11, (64'd11 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+        host_write_sram(8'd12, 64'd0);
+        host_write_sram(8'd13, (64'd22 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
+        host_write_sram(8'd14, (64'd14 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+        host_write_sram(8'd15, 64'd0);
+        host_write_sram(8'd16, ld_chain);
+        host_write_sram(8'd17, (64'd17 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+        host_write_sram(8'd18, 64'd0);
+        host_write_sram(8'd19, (64'd10 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
+        host_write_sram(8'd20, (64'd20 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+        host_write_sram(8'd21, 64'd0);
+        host_write_sram(8'd22, ld_tail);
+        host_write_sram(8'd23, (64'd23 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+        host_write_sram(8'd24, 64'd0);
+        host_write_sram(8'd25, (64'd25 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd14 << 34));
+        host_write_sram(8'd26, 64'd0);
+        host_write_sram(8'd27, (64'd27 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0  << 34));
+        host_write_sram(8'd28, 64'd0);
+      end
+      sb2_loop = 1'b1;
+      pad_n = 0; pad_rec = 1'b1;
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      for (int w = 0; w < 4; w = w + 1) host_stream_tx_word(w15[w]);
+      while (dut.tx_fifo_full === 1'b1) @(posedge clk);
+      host_stream_tx_word(w15[4]);
+      repeat (t15 * 200) @(posedge clk); #1;
+      pad_rec = 1'b0;
+
+      // TX: the pad, run-length decoded, is the golden stuffed wire plus recessive tail
+      sb2_decode(t15, 1);
+      nb15 = 0;
+      for (int i = 0; i < nw15 && i < sb2_dec_n; i = i + 1) if (sb2_dec[i] !== wb15[i]) nb15 = nb15 + 1;
+      // the decoder ends at the last edge; the final recessive run merges with idle
+      if (nb15 != 0 || sb2_dec_n < nw15 - 6 || sb2_dec_n > nw15) begin
+        $display("FAIL tb_proto_core: chained CAN TX: %0d wire bits decoded (golden %0d), %0d mismatches", sb2_dec_n, nw15, nb15);
+        for (int i = 0; i < nw15 && i < sb2_dec_n; i = i + 1)
+          if (sb2_dec[i] !== wb15[i]) begin $display("      first mismatch at wire bit %0d", i); break; end
+        $finish(1);
+      end
+      $display("      TX: 5 chained words -> %0d stuffed wire bits, identical to the golden frame, no idle gap.", nw15);
+
+      // RX: unstuffed frame in the RX FIFO, tail padded with recessive bits, no stuff error
+      rx_read_words(6, cyc);
+      if (cyc != 4 || rx_words[0] !== w15[0] || rx_words[1] !== w15[1] || rx_words[2] !== w15[2] ||
+          rx_words[3] !== w15[3]) begin
+        $display("FAIL tb_proto_core: CAN stream RX read %0d words: %08X %08X %08X %08X (want %08X %08X %08X %08X)",
+                 cyc, rx_words[0], rx_words[1], rx_words[2], rx_words[3], w15[0], w15[1], w15[2], w15[3]);
+        $finish(1);
+      end
+      if (dut.stuff_err !== 1'b0) begin $display("FAIL tb_proto_core: stuff error after a well-formed CAN frame (EOF must not count)"); $finish(1); end
+      $display("      RX: SOF hard sync, 4 destuffed words = the 118-bit frame, EOF closed the frame without a stuff error.");
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
+      sb2_loop = 1'b0; uio_in = 8'hFF;
+    end
+    $display("[PASS] Test 15: chained multi-word CAN TX and CAN stream RX match the golden frame");
+    pass_count = pass_count + 1;
+
     $display("\n========================================================");
-    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/16)", pass_count);
+    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/17)", pass_count);
     $display("========================================================");
     $display("REGRESS PASS: tb_proto_core");
     $finish(0);
