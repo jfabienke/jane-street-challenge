@@ -25,6 +25,7 @@ module sbb01_shift (
     input  wire        shift_load,       // Microcode bit [46]: Load TX serializer
     input  wire        crc_en,           // Microcode bit [45]: Step CRC
     input  wire        crc_reset,        // Microcode bit [44]: Reset CRC
+    input  wire        can_crc_reset,    // SBB-02 CAN frame engine: reset the CRC at SOF
     input  wire        rx_fifo_push_ucode,// Microcode bit [11]: Manual push to RX FIFO
 
     // ------------------------------------------------------------------------
@@ -139,6 +140,9 @@ module sbb01_shift (
   wire [31:0] tx_shift_val;
   wire        tx_shift_strobe;
   wire [31:0] crc_out_val;
+  wire [31:0] crc_out_rev_val;
+  wire        crc_app0_val, crc_app_rev0_val;
+  wire        tx_crc_word;
 
   sbb01_tx_serializer u_tx_serializer (
       .clk                (clk),
@@ -150,6 +154,9 @@ module sbb01_shift (
       .shift_load_src     (csr_tx_shifter_ctrl[4]), // 0 = FIFO, 1 = CRC
       .tx_fifo_head       (tx_fifo_head),
       .crc_out            (crc_out_val),
+      .crc_out_rev        (crc_out_rev_val),
+      .crc_app0           (crc_app0_val),
+      .crc_app_rev0       (crc_app_rev0_val),
       .timer0_strobe      (timer0_strobe),
       .timer1_strobe      (timer1_strobe),
       .ext_clk_pulse      (ext_clk_pulse),
@@ -173,7 +180,8 @@ module sbb01_shift (
       .tx_frame_start     (tx_frame_start),
       .tx_chain_load      (tx_chain_load),
       .tx_chain_xfer      (tx_chain_xfer),
-      .tx_hold_full       (tx_hold_full)
+      .tx_hold_full       (tx_hold_full),
+      .tx_crc_word        (tx_crc_word)
   );
 
   // --------------------------------------------------------------------------
@@ -234,7 +242,8 @@ module sbb01_shift (
   // Autonomous CRC auto-stepping:
   //   TX auto-step enabled via CSR_TX_SHIFTER_CTRL[5]
   //   RX auto-step enabled via CSR_RX_SHIFTER_CTRL[6]
-  wire tx_crc_step = csr_tx_shifter_ctrl[5] && tx_shift_strobe;
+  // An appended CRC word is not stepped into the CRC itself.
+  wire tx_crc_step = csr_tx_shifter_ctrl[5] && tx_shift_strobe && !tx_crc_word;
   wire rx_crc_step = csr_rx_shifter_ctrl[6] && rx_sample_pulse;
   wire eff_crc_en  = crc_en || tx_crc_step || rx_crc_step;
 
@@ -254,7 +263,8 @@ module sbb01_shift (
       .clk            (clk),
       .rst_n          (rst_n),
       .crc_en         (eff_crc_en),
-      .crc_reset      (crc_reset),
+      .crc_reset      (crc_reset | can_crc_reset),
+      .app_en         (tx_crc_step || rx_crc_step),
       .data_in        (eff_crc_data),
       .csr_crc_poly   (full_poly),
       .csr_crc_seed   (full_seed),
@@ -262,6 +272,9 @@ module sbb01_shift (
       .csr_crc_config (csr_crc_config),
       .crc_reg        (crc_reg_val),
       .crc_out        (crc_out_val),
+      .crc_out_rev    (crc_out_rev_val),
+      .crc_app0       (crc_app0_val),
+      .crc_app_rev0   (crc_app_rev0_val),
       .crc_valid      (crc_valid)
   );
 

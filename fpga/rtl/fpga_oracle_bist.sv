@@ -124,6 +124,7 @@ module fpga_oracle_bist (
       .rst_n           (rst_n),
       .crc_en          (crc_en),
       .crc_reset       (crc_reset),
+      .app_en          (1'b0),
       .data_in         (crc_din),
       .csr_crc_poly    (crc_poly),
       .csr_crc_seed    (crc_seed),

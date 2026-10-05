@@ -33,6 +33,7 @@ static void reset(Vsbb01_shift* top) {
     top->shift_load = 0;
     top->crc_en = 0;
     top->crc_reset = 0;
+    top->can_crc_reset = 0;
     top->rx_fifo_push_ucode = 0;
     top->timer0_strobe = 0;
     top->timer1_strobe = 0;

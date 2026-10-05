@@ -23,6 +23,9 @@ module sbb01_tx_serializer (
     input  wire        shift_load_src,    // 0 = TX FIFO head, 1 = CRC engine output
     input  wire [31:0] tx_fifo_head,      // 32-bit data from TX FIFO head
     input  wire [31:0] crc_out,           // 32-bit effective CRC output
+    input  wire [31:0] crc_out_rev,       // crc_out with the output reflection inverted (MSB-first append)
+    input  wire        crc_app0,          // first appended CRC bit, including this cycle's step (LSB first)
+    input  wire        crc_app_rev0,      // same for MSB first
 
     // Autonomous Clock & Strobe Inputs (4-way selection)
     input  wire        timer0_strobe,     // Baud rate pulse from SBB-05 (Timer 0)
@@ -54,7 +57,8 @@ module sbb01_tx_serializer (
     output wire        tx_frame_start,    // SHIFT_LOAD that starts a frame (not a chained word)
     output wire        tx_chain_load,     // SHIFT_LOAD captured into the next-word register
     output wire        tx_chain_xfer,     // autonomous strobe that continues with the next word
-    output reg         tx_hold_full       // next-word register occupied
+    output reg         tx_hold_full,      // next-word register occupied
+    output reg         tx_crc_word        // the word on the wire is an appended CRC (no CRC auto-step)
 );
 
   // Effective frame length: 0 encodes 32 bits, 1..31 encode 1..31 bits
@@ -85,6 +89,7 @@ module sbb01_tx_serializer (
   // starts a new frame instead (same as without chaining).
   // --------------------------------------------------------------------------
   reg  [31:0] hold_word;
+  reg         hold_crc;      // next word is the CRC, taken at the transfer
   reg  [5:0]  hold_len;
   wire word_end    = is_auto_shift && !stuff_insert && (tx_bit_cnt <= 6'd1);
   wire chain_load  = shift_load && csr_tx_chain && tx_frame_busy &&
@@ -102,7 +107,23 @@ module sbb01_tx_serializer (
 
   // Effective direction: latched during active transmission to prevent glitching
   reg latched_dir;
-  wire hold_first = latched_dir ? hold_word[31] : hold_word[0];
+  // CRC append: a chained SHIFT_LOAD with CSR_TX_SHIFTER_CTRL[4] = 1 queues the
+  // CRC itself. The CRC step of the last data bit can happen on the transfer
+  // strobe itself, so the first CRC bit comes from the CRC engine's next-state
+  // bit (crc_app0, a short path into the stuffer look-ahead) and the whole word
+  // is reloaded into the shift register one cycle later (crc_fix), when the
+  // LFSR holds the final value. This needs a bit time of at least 2 clocks.
+  // LSB first sends crc_out from bit 0 (use the output reflection for MSB-first
+  // CRCs such as CAN); MSB first sends it left-aligned (reflected, bit-reversed).
+  function automatic [31:0] bitrev32(input [31:0] v);
+    integer k;
+    for (k = 0; k < 32; k = k + 1) bitrev32[k] = v[31 - k];
+  endfunction
+  reg         crc_fix;       // reload the appended CRC word (cycle after the transfer)
+  wire [31:0] crc_word   = latched_dir ? bitrev32(crc_out_rev) : crc_out;
+  wire [31:0] next_word  = hold_crc ? crc_word : hold_word;
+  wire hold_first = latched_dir ? (hold_crc ? crc_app_rev0 : hold_word[31])
+                                : (hold_crc ? crc_app0     : hold_word[0]);
   wire eff_dir = tx_frame_busy ? latched_dir :
                  (csr_tx_clk_sel == SHIFT_CLK_UCODE) ? shift_dir : csr_tx_shifter_dir;
 
@@ -176,17 +197,26 @@ module sbb01_tx_serializer (
       tx_hold_full  <= 1'b0;
       hold_word     <= 32'h0;
       hold_len      <= 6'd0;
+      hold_crc      <= 1'b0;
+      tx_crc_word   <= 1'b0;
+      crc_fix       <= 1'b0;
     end else begin
+      crc_fix       <= is_auto_shift && !stuff_insert && chain_xfer && hold_crc;
       tx_frame_done <= 1'b0; // Default: 1-cycle strobe
 
       // Next-word register: filled by a chained load, emptied by the transfer
       if (chain_load) begin
         hold_word    <= load_val;
+        hold_crc     <= shift_load_src;
         hold_len     <= eff_frame_len;
         tx_hold_full <= 1'b1;
       end else if (chain_xfer || frame_load) begin
         tx_hold_full <= 1'b0;
       end
+
+      if (frame_load) tx_crc_word <= 1'b0;
+      else if (chain_xfer) tx_crc_word <= hold_crc;
+      else if (auto_terminal) tx_crc_word <= 1'b0;
 
       if (frame_load) begin
         // Parallel load from either TX FIFO head or CRC engine output
@@ -207,7 +237,7 @@ module sbb01_tx_serializer (
           tx_serial_out <= stuff_bit;
         end else if (chain_xfer) begin
           // Chained word: continue the frame with the next word, no idle bit
-          tx_shift_reg  <= hold_word;
+          tx_shift_reg  <= next_word;
           tx_bit_cnt    <= hold_len;
           tx_serial_out <= hold_first;
         end else if (tx_bit_cnt <= 6'd1) begin
@@ -223,6 +253,10 @@ module sbb01_tx_serializer (
           tx_bit_cnt    <= tx_bit_cnt - 6'd1;
           tx_serial_out <= eff_dir ? single_shifted[31] : single_shifted[0];
         end
+      end else if (crc_fix) begin
+        // Appended CRC: the LFSR now holds the value after the last data bit's
+        // step; bit 0 (or 31) is already on the wire and equals this word's.
+        tx_shift_reg  <= crc_word;
       end
     end
   end

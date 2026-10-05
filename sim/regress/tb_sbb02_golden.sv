@@ -49,14 +49,15 @@ module tb_sbb02_golden;
   sbb02_rx_decode u_rx (.clk(clk), .rst_n(rst_n), .csr_line_mod_config(mod_cfg),
       .csr_stuffer_config(stuff_cfg), .csr_timer1_reload(16'd8),
       .rx_pin(rx_pin), .rx_strobe_raw(rx_strobe_raw), .rx_idle(rx_idle), .tx_busy(1'b0),
-      .err_clr(err_clr), .resync(1'b0), .sof_sync(), .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(rx_manch),
+      .err_clr(err_clr), .resync(1'b0), .sof_sync(), .csr_can_ctrl(8'h00), .timer1_cnt(16'h0), .crc_ok(1'b0),
+      .can_drive(), .can_crc_reset(), .can_status(), .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(rx_manch),
       .rx_abort(rx_abort), .stuff_err(stuff_err));
 
   // ---- CRC engine ------------------------------------------------------------
   reg  crc_en = 0, crc_reset = 0, crc_din = 0;
   reg  [31:0] crc_poly = 0, crc_seed = 0; reg [7:0] crc_cfg = 0;
   wire [31:0] crc_reg, crc_out; wire crc_valid;
-  sbb01_galois_crc u_crc (.clk(clk), .rst_n(rst_n), .crc_en(crc_en), .crc_reset(crc_reset),
+  sbb01_galois_crc u_crc (.clk(clk), .rst_n(rst_n), .crc_en(crc_en), .crc_reset(crc_reset), .app_en(1'b0),
       .data_in(crc_din), .csr_crc_poly(crc_poly), .csr_crc_seed(crc_seed), .csr_crc_expect(32'h0),
       .csr_crc_config(crc_cfg), .crc_reg(crc_reg), .crc_out(crc_out), .crc_valid(crc_valid));
 

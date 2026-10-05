@@ -55,7 +55,7 @@ module tb_sbb02_line;
   wire [7:0] uio_in = {6'h3F, ext_en ? ext_lvl : (line_out ^ loop_inv), 1'b1};
 
   sbb01_shift dut(.clk(clk),.rst_n(rst_n),.shift_dir(1'b0),.shift_en(1'b0),.shift_amt(5'd0),
-    .shift_load(shift_load),.crc_en(1'b0),.crc_reset(1'b0),.rx_fifo_push_ucode(rx_fifo_push),
+    .shift_load(shift_load),.crc_en(1'b0),.crc_reset(1'b0),.can_crc_reset(1'b0),.rx_fifo_push_ucode(rx_fifo_push),
     .timer0_strobe(tzero),.timer1_strobe(timer0_sample),.sync_uio_in(uio_in),
     .timer1_arm_half_bit(arm_h),.timer1_arm_full_bit(arm_f),.timer1_abort_halt(abort),
     .tx_fifo_head(tx_fifo_head),.rx_holding_data(rx_hold),.rx_fifo_push_req(push_req),
@@ -84,7 +84,8 @@ module tb_sbb02_line;
     .stuff_insert(stuff_insert),.stuff_bit(stuff_bit),.tx_prev_stuff(tx_prev_stuff),.line_coder_out(line_out),
     .rx_pin(rx_pin_raw),.rx_strobe_raw(rx_strobe_raw),.rx_idle(rx_idle),
     .rx_data(rx_data),.rx_strobe(rx_strobe),.rx_manch_mode(rx_manch_mode),.rx_abort(rx_abort),
-    .stuff_err(stuff_err),.sof_sync(sof_sync));
+    .stuff_err(stuff_err),.sof_sync(sof_sync),
+    .csr_can_ctrl(8'h00),.timer1_cnt(16'h0),.crc_ok(1'b0),.can_status(),.can_crc_reset());
 
   // ---- helpers ---------------------------------------------------------------
   integer errors = 0;

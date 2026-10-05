@@ -24,7 +24,7 @@ module tb_sbb01_uart;
   // SBB-02 is not part of this bench: pass-through RX path, no TX stuffing
   wire rxp, rxs;
   sbb01_shift dut(.clk(clk),.rst_n(rst_n),.shift_dir(shift_dir),.shift_en(shift_en),.shift_amt(shift_amt),
-    .shift_load(shift_load),.crc_en(crc_en),.crc_reset(crc_reset),.rx_fifo_push_ucode(rx_fifo_push),
+    .shift_load(shift_load),.crc_en(crc_en),.crc_reset(crc_reset),.can_crc_reset(1'b0),.rx_fifo_push_ucode(rx_fifo_push),
     .timer0_strobe(timer0_strobe),.timer1_strobe(timer1_strobe),.sync_uio_in(uio_in),
     .timer1_arm_half_bit(arm_h),.timer1_arm_full_bit(arm_f),.timer1_abort_halt(abort),
     .tx_fifo_head(tx_fifo_head),.rx_holding_data(rx_hold),.rx_fifo_push_req(push_req),

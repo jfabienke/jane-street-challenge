@@ -53,8 +53,19 @@ module sbb02_line (
 
     // Status
     output wire       stuff_err,             // Sticky run-length violation flag
-    output wire       sof_sync               // CAN stream: SOF hard sync, arm Timer 1 for a half bit
+    output wire       sof_sync,              // CAN stream: SOF / edge re-sync, arm Timer 1 for a half bit
+    // CAN frame engine
+    input  wire [7:0] csr_can_ctrl,          // 0x1A
+    input  wire [15:0] timer1_cnt,           // SBB-05 Timer 1 count (bit boundary)
+    input  wire       crc_ok,                // SBB-01 crc_valid
+    output wire [7:0] can_status,            // 0x1B
+    output wire       can_crc_reset          // reset the CRC at SOF
 );
+
+  // The CAN frame engine drives the bus dominant (ACK slot, error flag) over
+  // whatever the TX path presents.
+  wire lc_out, can_drive;
+  assign line_coder_out = lc_out & ~can_drive;
 
   sbb02_tx_stuffer u_tx_stuffer (
       .clk                (clk),
@@ -84,7 +95,7 @@ module sbb02_line (
       .tx_serial_out      (tx_serial_out),
       .tx_frame_busy      (tx_frame_busy),
       .mid_strobe         (timer0_sample_strobe),
-      .line_coder_out     (line_coder_out)
+      .line_coder_out     (lc_out)
   );
 
   sbb02_rx_decode u_rx_decode (
@@ -104,7 +115,13 @@ module sbb02_line (
       .rx_manch_mode       (rx_manch_mode),
       .rx_abort            (rx_abort),
       .stuff_err           (stuff_err),
-      .sof_sync            (sof_sync)
+      .sof_sync            (sof_sync),
+      .csr_can_ctrl        (csr_can_ctrl),
+      .timer1_cnt          (timer1_cnt),
+      .crc_ok              (crc_ok),
+      .can_drive           (can_drive),
+      .can_crc_reset       (can_crc_reset),
+      .can_status          (can_status)
   );
 
 endmodule

@@ -53,13 +53,19 @@ module sbb02_rx_decode (
     input  wire       tx_busy,                // TX frame in progress (IrDA echo gate)
     input  wire       err_clr,                // Clear the sticky stuff-violation flag
     input  wire       resync,                 // Microcode STUFF_ERR_CLR: restart run state / NRZI level (stream mode)
+    input  wire [7:0] csr_can_ctrl,           // CSR_CAN_CTRL: [0] frame engine, [1] ACK, [2] error flags, [3] ACK check (own frames)
+    input  wire [15:0] timer1_cnt,            // SBB-05 Timer 1 count (bit boundary for ACK / error flag drive)
+    input  wire       crc_ok,                 // SBB-01 crc_valid (RX CRC residue == expect)
 
     output wire       rx_data,                // Decoded bit
     output wire       rx_strobe,              // Sample strobe (stuff bits removed)
     output wire       rx_manch_mode,          // Manchester decoder self-clocks the RX
-    output reg        rx_abort,               // Manchester sync lost: drop partial frame
-    output reg        stuff_err,              // Sticky run-length violation flag
-    output reg        sof_sync                // CAN stream: SOF edge, arm Timer 1 for a half bit (hard sync)
+    output wire       rx_abort,               // Manchester sync lost / CAN error: drop partial word
+    output reg        stuff_err,              // Sticky run-length violation flag (any CAN error in engine mode)
+    output reg        sof_sync,               // CAN stream: SOF / resync edge, arm Timer 1 for a half bit
+    output reg        can_drive,              // CAN frame engine: drive the bus dominant (ACK, error flag)
+    output reg        can_crc_reset,          // CAN frame engine: reset the CRC at SOF
+    output wire [7:0] can_status              // CSR_CAN_STATUS
 );
 
   wire [1:0] mod   = csr_line_mod_config[1:0];
@@ -86,6 +92,7 @@ module sbb02_rx_decode (
   reg        mid_seen;
   reg        m_strobe_q;
   reg        m_bit_q;
+  reg        m_abort;
 
   wire [15:0] ph_inc = ph + 16'd1;
   wire m_edge   = rx_pin ^ pin_d;
@@ -106,11 +113,11 @@ module sbb02_rx_decode (
       mid_seen   <= 1'b0;
       m_strobe_q <= 1'b0;
       m_bit_q    <= 1'b0;
-      rx_abort   <= 1'b0;
+      m_abort    <= 1'b0;
     end else begin
       pin_d      <= rx_pin;
       m_strobe_q <= 1'b0;
-      rx_abort   <= 1'b0;
+      m_abort    <= 1'b0;
 
       if (!manch) begin
         m_sync <= 1'b0;
@@ -131,7 +138,7 @@ module sbb02_rx_decode (
         end
         if (m_viol) begin
           m_sync   <= 1'b0;
-          rx_abort <= 1'b1;
+          m_abort  <= 1'b1;
         end
       end
     end
@@ -182,23 +189,79 @@ module sbb02_rx_decode (
 
   // CAN stream framing (stream mode + CAN rule): between frames the decoder is
   // gated. The first falling edge after the gate (SOF) hard-syncs Timer 1 to the
-  // middle of the bit (sof_sync) and opens the frame; a run of N+1 recessive
-  // bits (end of frame: CRC/ACK delimiters + EOF) closes it without a stuff
-  // error. When it closes, the word in the deserializer is completed at once
-  // with recessive (1) bits, one per clock, so the next SOF starts a new word.
-  // Inside the frame, N+1 dominant bits (an error flag) still set the error.
+  // middle of the bit (sof_sync) and opens the frame; every later recessive-to-
+  // dominant edge re-syncs it the same way. Without the frame engine, a run of
+  // N+1 recessive bits (CRC/ACK delimiters + EOF) closes the frame without a
+  // stuff error. When a frame closes, the word in the deserializer is completed
+  // at once with recessive (1) bits, one per clock, so the next SOF starts a new
+  // word. Inside the frame, N+1 dominant bits (an error flag) set the error.
   wire can_gate = stream && ds_on && !usb;
+  wire can_eng  = can_gate && csr_can_ctrl[0];
   reg  gate;
+  reg  [3:0] idle_need;                       // recessive bits still required before a SOF is accepted
   wire flush    = can_gate && gate && !rx_idle;
   wire suppress = can_gate && gate && rx_idle;
-  wire sof      = suppress && pin_d && !rx_pin;
+  wire fall     = pin_d && !rx_pin;
+  wire sof      = suppress && fall && (idle_need == 4'd0);
 
-  wire at_stuff = ds_on && !(can_gate && gate) && (rcnt == n);
+  // --------------------------------------------------------------------------
+  // CAN frame engine (CSR_CAN_CTRL[0]): follows the frame layout from the
+  // destuffed bits (IDE, RTR, DLC), ends destuffing after the CRC sequence,
+  // checks the CRC, the delimiters and EOF, drives the ACK slot, and on any
+  // error sends an active error flag and waits for 11 recessive bits.
+  // --------------------------------------------------------------------------
+  reg  [6:0] idx;                             // destuffed bit index from SOF (0)
+  reg        ide, rtr;
+  reg  [3:0] dlc;
+  wire [3:0] dlen    = rtr ? 4'd0 : (dlc[3] ? 4'd8 : {1'b0, dlc[2:0]});
+  wire [6:0] crc_end = (ide ? 7'd39 : 7'd19) + {dlen, 3'b000} + 7'd15;  // index of the CRC delimiter
+  wire [6:0] post_k  = idx - crc_end;
+  wire       post    = can_eng && (idx >= crc_end);
+  // Destuffing stops after the CRC sequence; a stuff bit owed by the last CRC
+  // bits (run of N at idx == crc_end) is still removed.
+  wire       ds_stop = can_eng && ((idx > crc_end) || (idx == crc_end && rcnt != n));
+
+  wire at_stuff = ds_on && !(can_gate && gate) && !ds_stop && (rcnt == n);
   wire b_run    = b_pre ^ rpol;                // 1 = bit that extends a USB-rule run
   wire ok_stuff = usb ? !b_run : (b_pre != rval);
   wire drop     = at_stuff && ok_stuff;
-  wire eof      = can_gate && at_stuff && !ok_stuff && b_pre && rval;   // N+1 recessive
+  wire eof      = can_gate && !can_eng && at_stuff && !ok_stuff && b_pre && rval;   // N+1 recessive
   wire viol     = at_stuff && !ok_stuff && !eof;
+
+  // crc_valid is a 32-bit compare behind the CRC engine's width logic. It is
+  // settled from the last CRC bit's step until the delimiter sample one bit
+  // later, so the engine reads a registered copy (keeps it off the FPGA
+  // critical path into the error/idle logic).
+  reg crc_ok_q;
+  always @(posedge clk) crc_ok_q <= rst_n ? crc_ok : 1'b0;
+
+  // Delivered bit of an open CAN frame and the engine's checks on it
+  wire dbit     = can_eng && !gate && s_pre && !drop;
+  wire chk_delim = dbit && post && (post_k == 7'd0);
+  wire chk_ack   = dbit && post && (post_k == 7'd1);
+  wire chk_form  = dbit && post && ((post_k == 7'd0) || (post_k == 7'd2) ||
+                                    (post_k >= 7'd3 && post_k <= 7'd8));
+  wire e_stuff  = can_eng && !gate && s_pre && viol;
+  wire e_crc    = chk_delim && !crc_ok_q;
+  wire e_form   = chk_form && !b_pre;
+  wire e_ack    = chk_ack && b_pre && tx_busy && csr_can_ctrl[3];
+  wire can_err  = e_stuff || e_crc || e_form || e_ack;
+  wire f_done   = dbit && post && (post_k == 7'd9) && !can_err;      // last EOF bit
+  wire ack_go   = chk_delim && b_pre && crc_ok_q && !tx_busy && csr_can_ctrl[1];
+
+  // Bit boundary from Timer 1 (counts N-1..0, zero = sample point mid-bit):
+  // half a period after a sample point. Armed by the sample strobe, so the
+  // count passing the same value right after a re-sync (half-bit re-arm) is
+  // not taken for a boundary.
+  wire [15:0] bnd_val = csr_timer1_reload - 16'd1 - {1'b0, csr_timer1_reload[15:1]};
+  reg         bnd_d, bnd_arm;
+  wire        bnd     = (timer1_cnt == bnd_val);
+  wire        bnd_edge = bnd && !bnd_d && bnd_arm;
+  reg  [2:0]  drive_left;
+  reg  [4:0]  cstat;
+  reg         can_abort;
+  assign can_status = {3'b000, cstat};
+  assign rx_abort   = m_abort | can_abort;
 
   wire [3:0] rcnt_inc = (rcnt == 4'd15) ? 4'd15 : rcnt + 4'd1;
 
@@ -212,12 +275,76 @@ module sbb02_rx_decode (
       stuff_err <= 1'b0;
       gate      <= 1'b1;
       sof_sync  <= 1'b0;
+      idle_need <= 4'd0;
+      idx       <= 7'd0;
+      ide       <= 1'b0;
+      rtr       <= 1'b0;
+      dlc       <= 4'd0;
+      bnd_d     <= 1'b0;
+      bnd_arm   <= 1'b0;
+      drive_left <= 3'd0;
+      can_drive <= 1'b0;
+      can_abort <= 1'b0;
+      can_crc_reset <= 1'b0;
+      cstat     <= 5'd0;
     end else begin
-      sof_sync <= 1'b0;
-      if (err_clr) stuff_err <= 1'b0;
-      if (!can_gate || resync) gate <= 1'b1;
-      else if (sof)            begin gate <= 1'b0; sof_sync <= 1'b1; end
-      else if (eof && s_pre)   gate <= 1'b1;
+      sof_sync      <= 1'b0;
+      can_abort     <= 1'b0;
+      can_crc_reset <= 1'b0;
+      bnd_d         <= bnd;
+      if (rx_strobe_raw)  bnd_arm <= 1'b1;
+      else if (bnd_edge) bnd_arm <= 1'b0;
+      if (err_clr) begin stuff_err <= 1'b0; cstat <= 5'd0; end
+
+      // ---- gate, SOF and resynchronisation --------------------------------
+      if (!can_gate || resync) begin
+        gate      <= 1'b1;
+        idle_need <= 4'd0;
+      end else if (sof) begin
+        gate     <= 1'b0;
+        sof_sync <= 1'b1;
+        can_crc_reset <= can_eng;
+      end else begin
+        // re-sync on every recessive-to-dominant edge, except the one the engine
+        // makes itself (ACK, error flag): that edge is already on the bit grid
+        if (fall && !can_drive) sof_sync <= 1'b1;
+        if (eof && s_pre) gate <= 1'b1;
+        if (f_done) begin gate <= 1'b1; cstat[4] <= 1'b1; end
+        if (can_err) begin
+          gate      <= 1'b1;
+          idle_need <= 4'd11;                    // error delimiter + intermission
+          can_abort <= 1'b1;
+          stuff_err <= 1'b1;
+          cstat[3:0] <= cstat[3:0] | {e_ack, e_form, e_crc, e_stuff};
+        end else if (gate && idle_need != 4'd0 && s_pre) begin
+          idle_need <= b_pre ? idle_need - 4'd1 : 4'd11;
+        end
+      end
+
+      // ---- frame layout -----------------------------------------------------
+      if (sof) begin
+        idx <= 7'd0; ide <= 1'b0; rtr <= 1'b0; dlc <= 4'd0;
+      end else if (dbit) begin
+        if (idx != 7'd127) idx <= idx + 7'd1;
+        if (idx == 7'd12) rtr <= b_pre;
+        if (idx == 7'd13) ide <= b_pre;
+        if (idx == 7'd32 && ide) rtr <= b_pre;
+        if ((!ide && idx >= 7'd15 && idx <= 7'd18) || (ide && idx >= 7'd35 && idx <= 7'd38))
+          dlc <= {dlc[2:0], b_pre};
+      end
+
+      // ---- ACK and error flag drive (from bit boundary to bit boundary) -----
+      if (!can_eng) begin
+        drive_left <= 3'd0;
+        can_drive  <= 1'b0;
+      end else begin
+        if (can_err && csr_can_ctrl[2]) drive_left <= 3'd6;
+        else if (ack_go)                drive_left <= 3'd1;
+        else if (bnd_edge && drive_left != 3'd0) drive_left <= drive_left - 3'd1;
+        if (bnd_edge) can_drive <= (drive_left != 3'd0);
+      end
+
+      // ---- destuff run --------------------------------------------------------
       if (resync || sof) begin
         rcnt <= 4'd0;
         rval <= 1'b1;
@@ -229,7 +356,7 @@ module sbb02_rx_decode (
           rval <= b_pre;
           if (usb) rcnt <= b_run ? (viol ? 4'd1 : rcnt_inc) : 4'd0;
           else     rcnt <= (viol || rcnt == 4'd0 || b_pre != rval) ? 4'd1 : rcnt_inc;
-          if (viol) stuff_err <= 1'b1;
+          if (viol && !can_eng) stuff_err <= 1'b1;
         end
       end else if (rx_idle && !at_stuff && !stream) begin
         // Between frames the run state is cleared - unless the frame ended exactly

@@ -17,6 +17,7 @@ module sbb01_galois_crc (
     // Step & Reset Controls
     input  wire        crc_en,           // Step LFSR by 1 bit (from microcode or auto-strobe)
     input  wire        crc_reset,        // Reset LFSR to programmed seed
+    input  wire        app_en,           // Auto-step (TX/RX strobe) folded into crc_app; excludes the microcode step
     input  wire        data_in,          // Incoming serial bit (TX or RX)
 
     // CSR Configuration (from SBB-07)
@@ -28,7 +29,10 @@ module sbb01_galois_crc (
     // Status Outputs
     output reg  [31:0] crc_reg,          // Current LFSR accumulator value
     output wire [31:0] crc_out,          // Effective CRC value after reflection & XOR
-    output wire        crc_valid         // Combinational match against csr_crc_expect
+    output wire        crc_valid,        // Combinational match against csr_crc_expect
+    output wire [31:0] crc_out_rev,      // crc_out with the output reflection inverted (MSB-first append)
+    output wire        crc_app0,         // crc_out[0] after a step taken this cycle (first appended bit)
+    output wire        crc_app_rev0      // crc_out_rev[0] after a step taken this cycle
 );
 
   // Exact CRC width minus 1: 0 encodes 1 bit, 31 encodes 32 bits (SBB-07 §4)
@@ -74,7 +78,29 @@ module sbb01_galois_crc (
   reg  [31:0] crc_ref;
 
   wire [31:0] post_reflect = ref_out ? crc_ref : crc_reg;
+
+  // Output with the reflection inverted: the CRC sent MSB first by a
+  // left-aligned MSB-first shift (TX CRC append, SBB-01 word chaining).
+  wire [31:0] rev_reflect = ref_out ? crc_reg : crc_ref;
+  assign crc_out_rev = (xor_out ? (rev_reflect ^ width_mask) : rev_reflect) & width_mask;
   assign crc_out = (xor_out ? (post_reflect ^ width_mask) : post_reflect) & width_mask;
+
+  // TX CRC append: the first CRC bit goes out on the strobe that also steps the
+  // last data bit into the LFSR, so it is bit 0 of the output of the next
+  // state. Only the strobe-driven auto-steps (app_en) are folded in; a
+  // microcode step (bit 45) in that cycle is not. The bit feeds the next TX bit
+  // and the SBB-02 stuffer look-ahead, so it avoids the width-indexed logic:
+  // the mirror gives the top bit (crc_ref[0] == crc_reg[width-1]) and the
+  // polynomial's top bit (poly[width-1], bit 0 of the reflected polynomial) is
+  // registered from the CSRs.
+  // Equal to crc_out[0] / crc_out_rev[0] after the step once the CRC CSRs have
+  // been stable for a cycle and the CRC was reset with the current width.
+  reg  ref_poly0_q;
+  wire fb_fast   = crc_ref[0] ^ data_in;
+  wire fin_reg0  = app_en ? (fb_fast & csr_crc_poly[0]) : crc_reg[0];
+  wire fin_ref0  = app_en ? (crc_ref[1] ^ (fb_fast & ref_poly0_q)) : crc_ref[0];
+  assign crc_app0     = (ref_out ? fin_ref0 : fin_reg0) ^ xor_out;
+  assign crc_app_rev0 = (ref_out ? fin_reg0 : fin_ref0) ^ xor_out;
 
   // Continuous residue comparison
   assign crc_valid = ((crc_reg & width_mask) == (csr_crc_expect & width_mask));
@@ -82,6 +108,8 @@ module sbb01_galois_crc (
   // --------------------------------------------------------------------------
   // Sequential Register Update
   // --------------------------------------------------------------------------
+  always @(posedge clk) ref_poly0_q <= rst_n ? csr_crc_poly[csr_crc_config[4:0]] : 1'b0;
+
   always @(posedge clk) begin
     if (!rst_n) begin
       crc_reg <= 32'h0;

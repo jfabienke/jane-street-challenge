@@ -49,6 +49,7 @@ module sbb07_csr_bank (
     input  wire        rx_overrun,
     input  wire        rx_framing_err,
     input  wire        stuff_err,
+    input  wire [7:0]  can_status,       // SBB-02 CAN frame engine status (read-only)
     input  wire        tx_frame_done,
     input  wire        rx_frame_done,
     output reg         csr_error_clear,
@@ -102,6 +103,7 @@ module sbb07_csr_bank (
     // SBB-02 Line Coding CSRs
     output reg  [7:0]  csr_line_mod_config,
     output reg  [7:0]  csr_stuffer_config,
+    output reg  [7:0]  csr_can_ctrl,
 
     // SBB-04 I/O Crossbar CSRs
     output reg  [2:0]  csr_ch0_out_src,
@@ -230,6 +232,7 @@ module sbb07_csr_bank (
       csr_hft_cfg_upper    <= 1'b0;
       csr_line_mod_config  <= 8'h00;
       csr_stuffer_config   <= 8'h00;
+      csr_can_ctrl         <= 8'h00;
       // SBB-04 reset: CH0 = TX serializer, always driven (uio[0], as before
       // SBB-04); CH1-3 = pin latch, fixed input.
       csr_ch0_out_src      <= 3'd1;
@@ -296,6 +299,7 @@ module sbb07_csr_bank (
           CSR_DESER_IN_PIN:     csr_deser_in_pin     <= ucode_imm[2:0];
           CSR_LINE_MOD_CONFIG:  csr_line_mod_config  <= ucode_imm;
           CSR_STUFFER_CONFIG:   csr_stuffer_config   <= ucode_imm;
+          CSR_CAN_CTRL:         csr_can_ctrl         <= ucode_imm;
           CSR_CRC_CONFIG:       csr_crc_config       <= ucode_imm;
           CSR_CRC_POLY_B0:      csr_crc_poly_b0      <= ucode_imm;
           CSR_CRC_POLY_B1:      csr_crc_poly_b1      <= ucode_imm;
@@ -373,6 +377,7 @@ module sbb07_csr_bank (
           CSR_DESER_IN_PIN:     csr_deser_in_pin     <= host_csr_wdata[2:0];
           CSR_LINE_MOD_CONFIG:  csr_line_mod_config  <= host_csr_wdata;
           CSR_STUFFER_CONFIG:   csr_stuffer_config   <= host_csr_wdata;
+          CSR_CAN_CTRL:         csr_can_ctrl         <= host_csr_wdata;
           CSR_CRC_CONFIG:       csr_crc_config       <= host_csr_wdata;
           CSR_CRC_POLY_B0:      csr_crc_poly_b0      <= host_csr_wdata;
           CSR_CRC_POLY_B1:      csr_crc_poly_b1      <= host_csr_wdata;
@@ -441,6 +446,8 @@ module sbb07_csr_bank (
       CSR_DESER_IN_PIN:      host_csr_rdata = {5'b00000, csr_deser_in_pin};
       CSR_LINE_MOD_CONFIG:   host_csr_rdata = csr_line_mod_config;
       CSR_STUFFER_CONFIG:    host_csr_rdata = csr_stuffer_config;
+      CSR_CAN_CTRL:          host_csr_rdata = csr_can_ctrl;
+      CSR_CAN_STATUS:        host_csr_rdata = can_status;
       CSR_CRC_CONFIG:        host_csr_rdata = csr_crc_config;
       CSR_CRC_POLY_B0:       host_csr_rdata = csr_crc_poly_b0;
       CSR_CRC_POLY_B1:       host_csr_rdata = csr_crc_poly_b1;

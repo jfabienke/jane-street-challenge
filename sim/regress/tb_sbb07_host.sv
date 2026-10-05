@@ -108,6 +108,8 @@ module tb_sbb07_host;
   wire       csr_hft_cfg_upper;
   wire [7:0] csr_line_mod_config;
   wire [7:0] csr_stuffer_config;
+  wire [7:0] csr_can_ctrl;
+  wire [7:0] can_status = 8'h00;
   wire [2:0] csr_ch0_out_src;
   wire [2:0] csr_ch0_oe_src;
   wire [2:0] csr_ch1_out_src;

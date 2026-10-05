@@ -170,6 +170,8 @@ module proto_core (
   wire        stuff_insert, stuff_bit, tx_prev_stuff;
   wire        tx_ev_any, tx_ev_auto, tx_ev_term, tx_next_out;
   wire        tx_frame_start, tx_chain_load, tx_chain_xfer, tx_hold_full, sbb02_sof_sync;
+  wire [7:0]  csr_can_ctrl, can_status;
+  wire        can_crc_reset;
   wire        rx_pin_raw, rx_strobe_raw, rx_idle_w;
   wire        rx_dec_data, rx_dec_strobe, rx_manch_mode, rx_dec_abort;
   wire        arb_lost;
@@ -202,6 +204,7 @@ module proto_core (
       .tx_frame_done        (tx_frame_done),
       .rx_frame_done        (rx_frame_done),
       .stuff_err            (stuff_err),
+      .can_status           (can_status),
       .rx_overrun           (rx_overrun | rx_fifo_overflow),
       .tx_underrun          (tx_underrun),
       .rx_framing_err       (rx_framing_err),
@@ -279,6 +282,7 @@ module proto_core (
       .csr_io_spi_mode      (csr_io_spi_mode),
       .csr_line_mod_config  (csr_line_mod_config),
       .csr_stuffer_config   (csr_stuffer_config),
+      .csr_can_ctrl         (csr_can_ctrl),
 
       .ucode_imm_dest       (active_ucode[IMM_DEST_MSB:IMM_DEST_LSB]),
       .ucode_imm            (active_ucode[IMM_MSB:IMM_LSB]),
@@ -425,6 +429,7 @@ module proto_core (
       .shift_load          (active_ucode[SHIFT_LOAD_BIT]),
       .crc_en              (active_ucode[CRC_EN_BIT]),
       .crc_reset           (active_ucode[CRC_RESET_BIT]),
+      .can_crc_reset       (can_crc_reset),
       .rx_fifo_push_ucode  (active_ucode[RX_FIFO_PUSH_BIT]),
       .timer0_strobe       (timer0_zero),
       .timer1_strobe       (timer1_zero),
@@ -526,7 +531,12 @@ module proto_core (
       .rx_manch_mode        (rx_manch_mode),
       .rx_abort             (rx_dec_abort),
       .stuff_err            (stuff_err),
-      .sof_sync             (sbb02_sof_sync)
+      .sof_sync             (sbb02_sof_sync),
+      .csr_can_ctrl         (csr_can_ctrl),
+      .timer1_cnt           (timer1_cnt),
+      .crc_ok               (crc_valid),
+      .can_status           (can_status),
+      .can_crc_reset        (can_crc_reset)
   );
 
   // --------------------------------------------------------------------------

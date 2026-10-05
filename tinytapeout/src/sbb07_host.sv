@@ -71,6 +71,7 @@ module sbb07_host #(
     input  wire        tx_frame_done,        // SBB-01
     input  wire        rx_frame_done,        // SBB-01
     input  wire        stuff_err,            // SBB-02
+    input  wire [7:0]  can_status,           // SBB-02 CAN frame engine status (0x1B)
     input  wire        rx_overrun,           // SBB-01
     input  wire        tx_underrun,          // SBB-06
     input  wire        rx_framing_err,       // SBB-01
@@ -121,6 +122,7 @@ module sbb07_host #(
     // SBB-02 Line Coding CSRs
     output wire [7:0]  csr_line_mod_config,  // 0x18
     output wire [7:0]  csr_stuffer_config,   // 0x19
+    output wire [7:0]  csr_can_ctrl,         // 0x1A
 
     // SBB-04 I/O Crossbar CSRs
     output wire [2:0]  csr_ch0_out_src,      // 0x30
@@ -248,6 +250,7 @@ module sbb07_host #(
       .rx_overrun           (rx_overrun),
       .rx_framing_err       (rx_framing_err),
       .stuff_err            (stuff_err),
+      .can_status           (can_status),
       .tx_frame_done        (tx_frame_done),
       .rx_frame_done        (rx_frame_done),
       .csr_error_clear      (csr_error_clear),
@@ -293,6 +296,7 @@ module sbb07_host #(
       .csr_hft_cfg_upper    (csr_hft_cfg_upper),
       .csr_line_mod_config  (csr_line_mod_config),
       .csr_stuffer_config   (csr_stuffer_config),
+      .csr_can_ctrl         (csr_can_ctrl),
       .csr_ch0_out_src      (csr_ch0_out_src),
       .csr_ch0_oe_src       (csr_ch0_oe_src),
       .csr_ch1_out_src      (csr_ch1_out_src),

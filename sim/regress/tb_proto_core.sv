@@ -430,6 +430,64 @@ module tb_proto_core;
     end
   endtask
 
+
+  // --------------------------------------------------------------------------
+  // Tests 16/17 helpers: CAN golden vectors, a CAN bus model (wired AND of the
+  // testbench node and pad uio[0], seen on the RX pin uio[5]) and a CAN-rule
+  // stuffer for testbench-built frames.
+  // --------------------------------------------------------------------------
+  logic gu [0:3][0:255]; logic gw [0:3][0:255]; int gnu [0:3]; int gnw [0:3];
+  task automatic load_can_golden;
+    int fd, r, kk, nv, kind, x1, x2, x3, x4, x5, x6, x7;
+    begin
+      fd = $fopen("regress/sbb02_golden.txt", "r");
+      if (fd == 0) begin $display("FAIL tb_proto_core: cannot open regress/sbb02_golden.txt"); $finish(1); end
+      r = $fscanf(fd, "%d", nv);
+      for (int v = 0; v < 4; v = v + 1) begin
+        r = $fscanf(fd, "%d %d %d %d %d %d %d %d %d %d", kind, gnu[v], gnw[v], x1, x2, x3, x4, x5, x6, x7);
+        for (int i = 0; i < gnu[v]; i = i + 1) begin r = $fscanf(fd, "%d", kk); gu[v][i] = kk[0]; end
+        for (int i = 0; i < gnw[v]; i = i + 1) begin r = $fscanf(fd, "%d", kk); gw[v][i] = kk[0]; end
+      end
+      $fclose(fd);
+    end
+  endtask
+  logic can_bus = 1'b0, tb_can = 1'b1;
+  always @(*) if (can_bus) uio_in[5] = tb_can & uio_out[0];
+  int can_ph = 0;
+  logic cw [0:255]; int cwn;
+  task automatic can_stuff(input int v, input int flip);   // CAN-rule stuffing of gu[v] (bit 'flip' inverted)
+    int run; logic val, b;
+    begin
+      cwn = 0; run = 0; val = 1'b1;
+      for (int i = 0; i < gnu[v]; i = i + 1) begin
+        b = gu[v][i] ^ (i == flip);
+        cw[cwn] = b; cwn = cwn + 1;
+        if (i > 0 && b == val) run = run + 1; else run = 1;
+        val = b;
+        if (run == 5) begin cw[cwn] = ~b; cwn = cwn + 1; val = ~b; run = 1; end
+      end
+    end
+  endtask
+  // Drive one bit for 16 or 17 clocks (average 16.5, against the receiver's
+  // 16), sampling the bus in the middle.
+  task automatic can_bit(input logic b, output logic busv);
+    int len;
+    begin
+      len = 16 + (can_ph & 1); can_ph = can_ph + 1;
+      tb_can = b;
+      repeat (len / 2) @(posedge clk);
+      busv = uio_in[5];
+      repeat (len - len / 2) @(posedge clk);
+    end
+  endtask
+  logic tail_bus [0:15];
+  task automatic can_send(input int nbits);                // cw[0..nbits-1], then 13 recessive (tail + IFS)
+    logic bv;
+    begin
+      for (int i = 0; i < nbits; i = i + 1) can_bit(cw[i], bv);
+      for (int i = 0; i < 16; i = i + 1) begin can_bit(1'b1, bv); tail_bus[i] = bv; end
+    end
+  endtask
   // Test tracking
   int pass_count = 0;
   logic [7:0] rdata;
@@ -1358,8 +1416,368 @@ module tb_proto_core;
     $display("[PASS] Test 15: chained multi-word CAN TX and CAN stream RX match the golden frame");
     pass_count = pass_count + 1;
 
+    // ========================================================================
+    // Test 16: CAN TX with hardware CRC append, checked by the CAN frame engine
+    //   The 118-bit extended golden frame is sent as SOF..data (32+32+32+7
+    //   bits from the host) + the CRC word appended by hardware (chained
+    //   SHIFT_LOAD with CSR_TX_SHIFTER_CTRL[4] = 1, CRC-15 with output
+    //   reflection for MSB-first order) + a 10-bit tail. The CRC is stepped on
+    //   the RX side (the bus as the transceiver echoes it), and the frame
+    //   engine resets it at SOF. Pad = golden wire bits; RX FIFO = unstuffed
+    //   frame; CAN status: frame OK, no error.
+    // ========================================================================
+    $display("\n[Test 16] Testing CAN TX with hardware CRC append and the CAN frame engine...");
+    load_can_golden();
+    begin
+      int t16, nb16;
+      logic [31:0] w16 [0:4];
+      logic [7:0] st16;
+      logic [63:0] ld_first, ld_chain, ld_crc, ld_tail;
+      t16 = 16;
+      for (int w = 0; w < 4; w = w + 1) begin
+        w16[w] = 32'hFFFF_FFFF;
+        for (int b = 0; b < 32; b = b + 1) if (w * 32 + b < 103) w16[w][b] = gu[3][w * 32 + b];
+      end
+      w16[4] = 32'h0000_03FF;
+      sb2_core_setup(t16, 7, 64'd0);
+      host_write_csr(CSR_TX_FRAME_LEN, 8'd0);
+      host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h41);      // Timer 0, LSB first, chain mode, no TX CRC step
+      host_write_csr(CSR_STUFFER_CONFIG, 8'h95);       // stream mode, enable, N = 5, CAN rule
+      host_write_csr(CSR_CAN_CTRL, 8'h05);             // frame engine + active error flags
+      host_write_csr(CSR_CRC_POLY_B0, 8'h99);
+      host_write_csr(CSR_CRC_POLY_B1, 8'h45);
+      host_write_csr(CSR_CRC_POLY_B2, 8'h00);
+      host_write_csr(CSR_CRC_POLY_B3, 8'h00);
+      host_write_csr(CSR_CRC_CONFIG, 8'h4E);           // width 15, output reflected (MSB first on an LSB-first stream)
+      host_write_csr(CSR_DESER_IN_PIN, 8'd5);
+      host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h52);      // Timer 1 clocked, auto-push, LSB first, RX CRC step
+      host_write_csr(CSR_RX_FRAME_LEN, 8'd0);
+      ld_first = (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 17) | (64'd1 << 14) | (64'd1 << 42);
+      ld_chain = (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 42);
+      ld_crc   = (64'd1 << 46) | (64'd1 << 42);                       // chained CRC word: no FIFO pop
+      ld_tail  = (64'd1 << 46) | (64'd1 << 12);
+      host_write_sram(8'd0,  (64'd0  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+      host_write_sram(8'd1,  64'd0);
+      host_write_sram(8'd2,  ld_first);
+      host_write_sram(8'd3,  (64'd3  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+      host_write_sram(8'd4,  64'd0);
+      host_write_sram(8'd5,  ld_chain);
+      host_write_sram(8'd6,  (64'd6  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+      host_write_sram(8'd7,  64'd0);
+      host_write_sram(8'd8,  (64'd8  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+      host_write_sram(8'd9,  64'd0);
+      host_write_sram(8'd10, ld_chain);
+      host_write_sram(8'd11, (64'd11 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+      host_write_sram(8'd12, 64'd0);
+      host_write_sram(8'd13, (64'd7  << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
+      host_write_sram(8'd14, (64'd14 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+      host_write_sram(8'd15, 64'd0);
+      host_write_sram(8'd16, ld_chain);
+      host_write_sram(8'd17, (64'd17 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+      host_write_sram(8'd18, 64'd0);
+      host_write_sram(8'd19, (64'd15 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
+      host_write_sram(8'd20, (64'h51 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_SHIFTER_CTRL));
+      host_write_sram(8'd21, ld_crc);
+      host_write_sram(8'd22, (64'd22 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+      host_write_sram(8'd23, 64'd0);
+      host_write_sram(8'd24, (64'h41 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_SHIFTER_CTRL));
+      host_write_sram(8'd25, (64'd10 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
+      host_write_sram(8'd26, (64'd26 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+      host_write_sram(8'd27, 64'd0);
+      host_write_sram(8'd28, ld_tail);
+      host_write_sram(8'd29, (64'd29 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+      host_write_sram(8'd30, 64'd0);
+      host_write_sram(8'd31, (64'd31 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd14 << 34));
+      host_write_sram(8'd32, 64'd0);
+      host_write_sram(8'd33, (64'd33 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0  << 34));
+      host_write_sram(8'd34, 64'd0);
+      sb2_loop = 1'b1;
+      pad_n = 0; pad_rec = 1'b1;
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      for (int w = 0; w < 4; w = w + 1) host_stream_tx_word(w16[w]);
+      while (dut.tx_fifo_full === 1'b1) @(posedge clk);
+      host_stream_tx_word(w16[4]);
+      repeat (t16 * 200) @(posedge clk); #1;
+      pad_rec = 1'b0;
+      sb2_decode(t16, 1);
+      nb16 = 0;
+      for (int i = 0; i < gnw[3] && i < sb2_dec_n; i = i + 1) if (sb2_dec[i] !== gw[3][i]) nb16 = nb16 + 1;
+      if (nb16 != 0 || sb2_dec_n < gnw[3] - 6 || sb2_dec_n > gnw[3]) begin
+        $display("FAIL tb_proto_core: CRC-append TX: %0d wire bits decoded (golden %0d), %0d mismatches", sb2_dec_n, gnw[3], nb16);
+        for (int i = 0; i < gnw[3] && i < sb2_dec_n; i = i + 1)
+          if (sb2_dec[i] !== gw[3][i]) begin $display("      first mismatch at wire bit %0d", i); break; end
+        $finish(1);
+      end
+      $display("      TX: 103 host bits + hardware CRC-15 + tail -> %0d golden wire bits, no gap.", gnw[3]);
+      rx_read_words(6, cyc);
+      if (cyc != 4 || rx_words[0] !== w16[0] || rx_words[1] !== w16[1] || rx_words[2] !== w16[2]) begin
+        $display("FAIL tb_proto_core: CAN engine RX read %0d words %08X %08X %08X", cyc, rx_words[0], rx_words[1], rx_words[2]);
+        $finish(1);
+      end
+      for (int b = 0; b < 22; b = b + 1) if (rx_words[3][b] !== gu[3][96 + b]) begin
+        $display("FAIL tb_proto_core: CAN engine RX word 3 bit %0d", b); $finish(1); end
+      host_read_csr(CSR_CAN_STATUS, st16);
+      if (st16 !== 8'h10 || dut.stuff_err !== 1'b0) begin
+        $display("FAIL tb_proto_core: CAN status 0x%02X after the CRC-append frame (want 0x10: frame OK, no error)", st16);
+        $finish(1);
+      end
+      $display("      RX: frame engine followed IDE/DLC, CRC residue OK at the delimiter, EOF -> frame OK.");
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
+      sb2_loop = 1'b0; uio_in = 8'hFF;
+    end
+    $display("[PASS] Test 16: hardware CRC append on a chained word, CAN frame engine accepts the frame");
+    pass_count = pass_count + 1;
+
+    // Test 16B: the same frame with the CRC stepped by the TX strobe; the CRC
+    //   word is taken on the strobe that steps the last data bit, so the
+    //   appended value must include that step (crc_app next-state path).
+    $display("\n[Test 16B] Testing CAN TX CRC append with the TX CRC step (append in the stepping cycle)...");
+    load_can_golden();
+    begin
+      int t16b, nb16b;
+      logic [31:0] w16b [0:4];
+      logic [7:0] st16b;
+      logic [63:0] ld_first, ld_chain, ld_crc, ld_tail;
+      t16b = 16;
+      for (int w = 0; w < 4; w = w + 1) begin
+        w16b[w] = 32'hFFFF_FFFF;
+        for (int b = 0; b < 32; b = b + 1) if (w * 32 + b < 103) w16b[w][b] = gu[3][w * 32 + b];
+      end
+      w16b[4] = 32'h0000_03FF;
+      sb2_core_setup(t16b, 7, 64'd0);
+      host_write_csr(CSR_TX_FRAME_LEN, 8'd0);
+      host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h61);      // Timer 0, LSB first, chain mode, TX CRC step
+      host_write_csr(CSR_STUFFER_CONFIG, 8'h95);       // stream mode, enable, N = 5, CAN rule
+      host_write_csr(CSR_CAN_CTRL, 8'h00);             // frame engine off: the CRC follows the TX bits only
+      host_write_csr(CSR_CRC_POLY_B0, 8'h99);
+      host_write_csr(CSR_CRC_POLY_B1, 8'h45);
+      host_write_csr(CSR_CRC_POLY_B2, 8'h00);
+      host_write_csr(CSR_CRC_POLY_B3, 8'h00);
+      host_write_csr(CSR_CRC_CONFIG, 8'h4E);           // width 15, output reflected (MSB first on an LSB-first stream)
+      host_write_csr(CSR_DESER_IN_PIN, 8'd5);
+      host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h12);      // Timer 1 clocked, auto-push, no RX CRC step
+      host_write_csr(CSR_RX_FRAME_LEN, 8'd0);
+      ld_first = (64'd1 << 46) | (64'd1 << 44) | (64'd1 << 12) | (64'd1 << 17) | (64'd1 << 14) | (64'd1 << 42);  // + CRC_RESET
+      ld_chain = (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 42);
+      ld_crc   = (64'd1 << 46) | (64'd1 << 42);                       // chained CRC word: no FIFO pop
+      ld_tail  = (64'd1 << 46) | (64'd1 << 12);
+      host_write_sram(8'd0,  (64'd0  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+      host_write_sram(8'd1,  64'd0);
+      host_write_sram(8'd2,  ld_first);
+      host_write_sram(8'd3,  (64'd3  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+      host_write_sram(8'd4,  64'd0);
+      host_write_sram(8'd5,  ld_chain);
+      host_write_sram(8'd6,  (64'd6  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+      host_write_sram(8'd7,  64'd0);
+      host_write_sram(8'd8,  (64'd8  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+      host_write_sram(8'd9,  64'd0);
+      host_write_sram(8'd10, ld_chain);
+      host_write_sram(8'd11, (64'd11 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+      host_write_sram(8'd12, 64'd0);
+      host_write_sram(8'd13, (64'd7  << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
+      host_write_sram(8'd14, (64'd14 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+      host_write_sram(8'd15, 64'd0);
+      host_write_sram(8'd16, ld_chain);
+      host_write_sram(8'd17, (64'd17 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+      host_write_sram(8'd18, 64'd0);
+      host_write_sram(8'd19, (64'd15 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
+      host_write_sram(8'd20, (64'h71 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_SHIFTER_CTRL));
+      host_write_sram(8'd21, ld_crc);
+      host_write_sram(8'd22, (64'd22 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+      host_write_sram(8'd23, 64'd0);
+      host_write_sram(8'd24, (64'h61 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_SHIFTER_CTRL));
+      host_write_sram(8'd25, (64'd10 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
+      host_write_sram(8'd26, (64'd26 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+      host_write_sram(8'd27, 64'd0);
+      host_write_sram(8'd28, ld_tail);
+      host_write_sram(8'd29, (64'd29 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+      host_write_sram(8'd30, 64'd0);
+      host_write_sram(8'd31, (64'd31 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd14 << 34));
+      host_write_sram(8'd32, 64'd0);
+      host_write_sram(8'd33, (64'd33 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0  << 34));
+      host_write_sram(8'd34, 64'd0);
+      sb2_loop = 1'b1;
+      pad_n = 0; pad_rec = 1'b1;
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      for (int w = 0; w < 4; w = w + 1) host_stream_tx_word(w16b[w]);
+      while (dut.tx_fifo_full === 1'b1) @(posedge clk);
+      host_stream_tx_word(w16b[4]);
+      repeat (t16b * 200) @(posedge clk); #1;
+      pad_rec = 1'b0;
+      sb2_decode(t16b, 1);
+      nb16b = 0;
+      for (int i = 0; i < gnw[3] && i < sb2_dec_n; i = i + 1) if (sb2_dec[i] !== gw[3][i]) nb16b = nb16b + 1;
+      if (nb16b != 0 || sb2_dec_n < gnw[3] - 6 || sb2_dec_n > gnw[3]) begin
+        $display("FAIL tb_proto_core: TX-step CRC-append TX: %0d wire bits decoded (golden %0d), %0d mismatches", sb2_dec_n, gnw[3], nb16b);
+        for (int i = 0; i < gnw[3] && i < sb2_dec_n; i = i + 1)
+          if (sb2_dec[i] !== gw[3][i]) begin $display("      first mismatch at wire bit %0d", i); break; end
+        $finish(1);
+      end
+      $display("      TX: CRC stepped by the TX strobe, last data bit folded into the appended CRC -> %0d golden wire bits.", gnw[3]);
+      rx_read_words(6, cyc);                        // drain; the wire check above is the CRC check
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
+      sb2_loop = 1'b0; uio_in = 8'hFF;
+    end
+    $display("[PASS] Test 16B: CRC append with the TX CRC step (next-state CRC) bit-exact on the wire");
+    pass_count = pass_count + 1;
+
+    // Test 16C: MSB-first CRC append. 16 data bits 0x1A2B MSB first, CRC-8
+    //   (poly 0x07, seed 0, no reflection) stepped by the TX strobe and appended
+    //   by a chained CRC load (8 bits), left-aligned MSB first. Wire: 0x1A 0x2B
+    //   0x04, then idle (the CRC's first bit differs before and after the last
+    //   data bit's step, so the next-state bit is checked).
+    $display("\n[Test 16C] Testing MSB-first CRC append (CRC-8, TX CRC step)...");
+    begin
+      logic [23:0] exp16c;
+      int nb16c;
+      exp16c = 24'h1A2B04;
+      sb2_core_setup(16, 7, 64'd0);
+      host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h65);      // Timer 0, MSB first, TX CRC step, chain mode
+      host_write_csr(CSR_CRC_POLY_B0, 8'h07);
+      host_write_csr(CSR_CRC_POLY_B1, 8'h00);
+      host_write_csr(CSR_CRC_POLY_B2, 8'h00);
+      host_write_csr(CSR_CRC_POLY_B3, 8'h00);
+      host_write_csr(CSR_CRC_CONFIG, 8'h07);           // width 8, no reflection, no final XOR
+      // PC0 wait FIFO | PC2 load + pop + Timer 0 + CRC_RESET | PC3 FRAME_LEN = 8
+      // PC4 load source = CRC | PC5 chained CRC load | PC6 load source = FIFO
+      // PC7 wait while the CRC word is queued | PC9 wait while busy | PC11 halt
+      host_write_sram(8'd0,  (64'd0  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
+      host_write_sram(8'd1,  64'd0);
+      host_write_sram(8'd2,  (64'd1 << 46) | (64'd1 << 44) | (64'd1 << 12) | (64'd1 << 17) | (64'd1 << 14));
+      host_write_sram(8'd3,  (64'd8  << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
+      host_write_sram(8'd4,  (64'h75 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_SHIFTER_CTRL));
+      host_write_sram(8'd5,  (64'd1 << 46));
+      host_write_sram(8'd6,  (64'h65 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_SHIFTER_CTRL));
+      host_write_sram(8'd7,  (64'd7  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+      host_write_sram(8'd8,  64'd0);
+      host_write_sram(8'd9,  (64'd9  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd14 << 34));
+      host_write_sram(8'd10, 64'd0);
+      host_write_sram(8'd11, (64'd11 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0  << 34));
+      host_write_sram(8'd12, 64'd0);
+      pad_n = 0; pad_rec = 1'b1;
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      host_stream_tx_word(32'h1A2B_0000);
+      repeat (16 * 40) @(posedge clk); #1;
+      pad_rec = 1'b0;
+      sb2_decode(16, 1);
+      nb16c = 0;
+      // trailing ones merge into the idle level, so the decoder stops at the last 0
+      for (int i = 0; i < 24; i = i + 1)
+        if (i < sb2_dec_n ? (sb2_dec[i] !== exp16c[23 - i]) : (exp16c[23 - i] !== 1'b1)) nb16c = nb16c + 1;
+      if (sb2_dec_n < 20 || sb2_dec_n > 24) nb16c = nb16c + 1;
+      if (nb16c != 0 || dut.u_sbb01.u_tx_serializer.tx_frame_busy !== 1'b0) begin
+        $display("FAIL tb_proto_core: MSB-first CRC append: %0d of 24 wire bits wrong (%0d decoded)", nb16c, sb2_dec_n);
+        $finish(1);
+      end
+      $display("      TX: 0x1A2B + CRC-8 0x04 MSB first on the wire, frame ended after the CRC.");
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
+    end
+    $display("[PASS] Test 16C: MSB-first CRC append bit-exact on the wire");
+    pass_count = pass_count + 1;
+
+    // ========================================================================
+    // Test 17: CAN frame engine as a receiving node on a bus
+    //   The testbench node sends frames on a wired-AND bus (testbench & pad
+    //   uio[0], seen on uio[5]) with a 16/17-clock bit time against the
+    //   receiver's 16, so only edge resynchronisation keeps the samples in the
+    //   bits. A: golden standard frame -> RX FIFO, frame OK, the engine drives
+    //   the ACK slot dominant. B: CRC error (one data bit flipped, re-stuffed)
+    //   -> CRC error, 6-bit error flag on the bus, no ACK. C: after 11
+    //   recessive bits the next good frame is received again. D: 6 dominant
+    //   bits (broken stuff bit) -> stuff error and error flag.
+    // ========================================================================
+    $display("\n[Test 17] Testing the CAN frame engine as a receiving node (resync, ACK, error frames)...");
+    begin
+      logic [7:0] st17;
+      logic [31:0] e17;
+      int dom, maxdom;
+      sb2_core_setup(16, 7, 64'd0);
+      host_write_csr(CSR_STUFFER_CONFIG, 8'h95);
+      host_write_csr(CSR_CAN_CTRL, 8'h07);             // frame engine + ACK + active error flags
+      host_write_csr(CSR_CRC_POLY_B0, 8'h99);
+      host_write_csr(CSR_CRC_POLY_B1, 8'h45);
+      host_write_csr(CSR_CRC_POLY_B2, 8'h00);
+      host_write_csr(CSR_CRC_POLY_B3, 8'h00);
+      host_write_csr(CSR_CRC_CONFIG, 8'h4E);
+      host_write_csr(CSR_DESER_IN_PIN, 8'd5);
+      host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h52);
+      host_write_csr(CSR_RX_FRAME_LEN, 8'd0);
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      tb_can = 1'b1; can_bus = 1'b1;
+      repeat (16 * 12) @(posedge clk);
+
+      // ---- A: good frame, ACK -------------------------------------------------
+      can_stuff(0, -1);
+      if (cwn != gnw[0]) begin $display("FAIL tb_proto_core: testbench stuffer %0d bits, golden %0d", cwn, gnw[0]); $finish(1); end
+      can_send(cwn);
+      host_read_csr(CSR_CAN_STATUS, st17);
+      rx_read_words(4, cyc);
+      e17 = 32'hFFFF_FFFF;
+      for (int b = 0; b < 32; b = b + 1) begin
+        int i; i = 32 + b;
+        if (i < 50) e17[b] = gu[0][i];
+        else if (i == 51) e17[b] = 1'b0;                // ACK slot (driven by the engine)
+      end
+      if (st17 !== 8'h10 || tail_bus[1] !== 1'b0 || cyc != 2 || rx_words[1] !== e17) begin
+        $display("FAIL tb_proto_core: good frame: status 0x%02X (want 0x10), ACK slot bus %b (want 0), %0d words, word1 %08X (want %08X)",
+                 st17, tail_bus[1], cyc, rx_words[1], e17);
+        $finish(1);
+      end
+      for (int b = 0; b < 32; b = b + 1) if (rx_words[0][b] !== gu[0][b]) begin
+        $display("FAIL tb_proto_core: good frame word 0 bit %0d", b); $finish(1); end
+      $display("      A: golden frame received at a 16.5/16 clock ratio (edge resync), frame OK, ACK slot driven dominant.");
+      host_write_csr(CSR_IRQ_STATUS, 8'h08);            // clear status
+
+      // ---- B: CRC error -----------------------------------------------------
+      can_stuff(0, 25);                                 // data bit flipped, CRC field unchanged
+      can_send(cwn);
+      host_read_csr(CSR_CAN_STATUS, st17);
+      maxdom = 0; dom = 0;
+      for (int i = 0; i < 16; i = i + 1) begin
+        if (tail_bus[i] === 1'b0) begin dom = dom + 1; if (dom > maxdom) maxdom = dom; end else dom = 0;
+      end
+      if (st17[1] !== 1'b1 || st17[4] !== 1'b0 || dut.stuff_err !== 1'b1 || maxdom != 6 || tail_bus[0] !== 1'b1) begin
+        $display("FAIL tb_proto_core: CRC error frame: status 0x%02X (want CRC err, no frame OK), error flag %0d dominant bits (want 6), delimiter %b",
+                 st17, maxdom, tail_bus[0]);
+        $finish(1);
+      end
+      rx_read_words(4, cyc);                            // the words received before the error
+      $display("      B: CRC error detected at the delimiter, 6-bit active error flag, no ACK, status 0x%02X.", st17);
+      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+
+      // ---- C: recovery ------------------------------------------------------
+      repeat (16 * 4) @(posedge clk);
+      can_stuff(0, -1);
+      can_send(cwn);
+      host_read_csr(CSR_CAN_STATUS, st17);
+      rx_read_words(4, cyc);
+      if (st17 !== 8'h10 || tail_bus[1] !== 1'b0 || cyc != 2) begin
+        $display("FAIL tb_proto_core: frame after the error: status 0x%02X, ACK %b, %0d words", st17, tail_bus[1], cyc);
+        $finish(1);
+      end
+      $display("      C: after 11 recessive bits the next frame is received and acknowledged.");
+      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+
+      // ---- D: stuff error ---------------------------------------------------
+      for (int i = 0; i < gnw[2]; i = i + 1) cw[i] = gw[2][i];
+      cw[5] = 1'b0;                                     // first stuff bit broken: SOF + 5 zeros + 0
+      can_send(gnw[2]);
+      host_read_csr(CSR_CAN_STATUS, st17);
+      if (st17[0] !== 1'b1 || st17[4] !== 1'b0) begin
+        $display("FAIL tb_proto_core: stuff error frame: status 0x%02X (want stuff error)", st17);
+        $finish(1);
+      end
+      rx_read_words(4, cyc);
+      $display("      D: six dominant bits -> stuff error, status 0x%02X.", st17);
+      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
+      can_bus = 1'b0; uio_in = 8'hFF;
+    end
+    $display("[PASS] Test 17: CAN receiving node: resync, ACK, CRC/stuff error flags and recovery");
+    pass_count = pass_count + 1;
+
     $display("\n========================================================");
-    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/17)", pass_count);
+    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/21)", pass_count);
     $display("========================================================");
     $display("REGRESS PASS: tb_proto_core");
     $finish(0);
