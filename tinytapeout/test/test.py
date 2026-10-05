@@ -507,3 +507,170 @@ async def test_irda(dut):
     status = await csr_read(dut, CSR_CORE_STATUS)
     assert (status & 0x0E) == 0, f"error/framing bits set in CSR_CORE_STATUS (0x{status:02X})"
 
+
+CSR_CAN_CTRL = 0x1A
+CSR_CAN_STATUS = 0x1B
+CSR_CAN_TEC = 0x1C
+CSR_CAN_REC = 0x1D
+CSR_CRC_CONFIG = 0x20
+CSR_CRC_POLY_B0 = 0x21
+CSR_CRC_POLY_B1 = 0x22
+CSR_CRC_POLY_B2 = 0x23
+CSR_CRC_POLY_B3 = 0x24
+
+
+@cocotb.test()
+async def test_can_frame_engine(dut):
+    """Full CAN 2.0B multi-word frame with hardware CRC-15 append and CAN RX frame engine.
+    Transmits 103 data bits across 4 words with autonomous hardware CRC-15 append
+    and a 10-bit tail word. Loopback from TX pad uio[0] to RX pad uio[5].
+    Verifies:
+      - Clean reception with CSR_CAN_STATUS = 0x10 (frame_ok = 1, zero error flags)
+      - Read-only hardware error counters TEC = 0, REC = 0
+      - Unstuffed RX FIFO data matching the expected golden frame words.
+    """
+    t = 16
+    sample_pt = (t // 2) - 1
+
+    await reset(dut)
+    dut.uio_in.value = 0xFF
+
+    # Timers
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, sample_pt)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+
+    # Shifters & Line Engine
+    await csr_write(dut, CSR_TX_FRAME_LEN, 0)
+    await csr_write(dut, CSR_TX_SHIFTER_CTRL, 0x41)     # Timer 0, LSB first, chain mode
+    await csr_write(dut, CSR_STUFFER_CONFIG, 0x95)      # Stream mode, enable, N=5, CAN rule
+    await csr_write(dut, CSR_CAN_CTRL, 0x05)            # Enable frame engine + active error flags
+    await csr_write(dut, CSR_LINE_MOD_CONFIG, 0x00)     # NRZ
+
+    # CRC-15 CAN polynomial (0x4599), width 15, reflected output for MSB-first wire
+    await csr_write(dut, CSR_CRC_POLY_B0, 0x99)
+    await csr_write(dut, CSR_CRC_POLY_B1, 0x45)
+    await csr_write(dut, CSR_CRC_POLY_B2, 0x00)
+    await csr_write(dut, CSR_CRC_POLY_B3, 0x00)
+    await csr_write(dut, CSR_CRC_CONFIG, 0x4E)
+
+    # Deserializer & Pins
+    await csr_write(dut, CSR_DESER_IN_PIN, 5)           # uio[5] as RX
+    await csr_write(dut, CSR_RX_SHIFTER_CTRL, 0x52)     # Timer 1, auto-push, LSB first, RX CRC step
+    await csr_write(dut, CSR_RX_FRAME_LEN, 0)
+    await csr_write(dut, CSR_CH0_OUT_SRC, 2)            # SBB-02 line coder
+    await csr_write(dut, CSR_CH0_OE_SRC, 4)             # Fixed driven output
+    await csr_write(dut, CSR_IO_CROSSBAR_CH0, 0)        # uio[0]
+
+    # Microcode
+    ld_first = (1 << 46) | (1 << 12) | (1 << 17) | (1 << 14) | (1 << 42)
+    ld_chain = (1 << 46) | (1 << 12) | (1 << 42)
+    ld_crc = (1 << 46) | (1 << 42)
+    ld_tail = (1 << 46) | (1 << 12)
+
+    prog = [
+        (0 << 56) | (2 << 54) | (2 << 38) | (6 << 34),       # PC0: branch_abs 0 if TX FIFO empty
+        0,                                                    # PC1: NOP
+        ld_first,                                             # PC2: Word 0: load, pop, timer start, stuff_en
+        (3 << 56) | (2 << 54) | (2 << 38) | (6 << 34),       # PC3: branch_abs 3 if TX FIFO empty
+        0,                                                    # PC4: NOP
+        ld_chain,                                             # PC5: Word 1: chained load, pop, stuff_en
+        (6 << 56) | (2 << 54) | (2 << 38) | (13 << 34),      # PC6: branch_abs 6 while next-word full
+        0,                                                    # PC7: NOP
+        (8 << 56) | (2 << 54) | (2 << 38) | (6 << 34),       # PC8: branch_abs 8 if TX FIFO empty
+        0,                                                    # PC9: NOP
+        ld_chain,                                             # PC10: Word 2: chained load, pop, stuff_en
+        (11 << 56) | (2 << 54) | (2 << 38) | (13 << 34),     # PC11: branch_abs 11 while next-word full
+        0,                                                    # PC12: NOP
+        (7 << 56) | (3 << 54) | (1 << 7) | CSR_TX_FRAME_LEN,  # PC13: CSR_TX_FRAME_LEN = 7
+        (14 << 56) | (2 << 54) | (2 << 38) | (6 << 34),      # PC14: branch_abs 14 if TX FIFO empty
+        0,                                                    # PC15: NOP
+        ld_chain,                                             # PC16: Word 3 (7 bits): chained load, pop, stuff_en
+        (17 << 56) | (2 << 54) | (2 << 38) | (13 << 34),     # PC17: branch_abs 17 while next-word full
+        0,                                                    # PC18: NOP
+        (15 << 56) | (3 << 54) | (1 << 7) | CSR_TX_FRAME_LEN, # PC19: CSR_TX_FRAME_LEN = 15
+        (0x51 << 56) | (3 << 54) | (1 << 7) | CSR_TX_SHIFTER_CTRL,  # PC20: CSR_TX_SHIFTER_CTRL = 0x51 (CRC append)
+        ld_crc,                                               # PC21: Word 4 (15 bits CRC): chained load from CRC
+        (22 << 56) | (2 << 54) | (2 << 38) | (13 << 34),     # PC22: branch_abs 22 while next-word full
+        0,                                                    # PC23: NOP
+        (0x41 << 56) | (3 << 54) | (1 << 7) | CSR_TX_SHIFTER_CTRL,  # PC24: CSR_TX_SHIFTER_CTRL = 0x41 (FIFO source)
+        (10 << 56) | (3 << 54) | (1 << 7) | CSR_TX_FRAME_LEN,  # PC25: CSR_TX_FRAME_LEN = 10 (tail)
+        (26 << 56) | (2 << 54) | (2 << 38) | (6 << 34),      # PC26: branch_abs 26 if TX FIFO empty
+        0,                                                    # PC27: NOP
+        ld_tail,                                              # PC28: Word 5 (tail): chained load, pop, no stuff_en
+        (29 << 56) | (2 << 54) | (2 << 38) | (13 << 34),     # PC29: branch_abs 29 while next-word full
+        0,                                                    # PC30: NOP
+        (31 << 56) | (2 << 54) | (2 << 38) | (14 << 34),     # PC31: branch_abs 31 while TX frame busy
+        0,                                                    # PC32: NOP
+        (33 << 56) | (2 << 54) | (2 << 38) | (0 << 34),       # PC33: branch_abs 33 always (halt loop)
+        0,                                                    # PC34: NOP
+    ]
+    for pc, w in enumerate(prog):
+        await sram_write(dut, pc, w)
+
+    # Frame data words
+    words_tx = [
+        0x088F76C6,
+        0x18402008,
+        0x00000000,
+        0x00000000,
+    ]
+    tail_word = 0x000003FF
+
+    expected_rx_words = [
+        0x088F76C6,
+        0x18402008,
+        0x00000000,
+        0xFFCC2B00,
+    ]
+
+    # Loopback uio[0] -> uio[5]
+    async def loopback():
+        while True:
+            await ClockCycles(dut.clk, 1)
+            v = dut.uio_out.value
+            bit = (v.to_unsigned() & 1) if v.is_resolvable else 1
+            dut.uio_in.value = 0xDF | (bit << 5)
+
+    rec = cocotb.start_soon(loopback())
+
+    # Preload 4 words into TX FIFO
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    for w in words_tx:
+        await tx_push(dut, w)
+
+    # Start core
+    await csr_write(dut, CSR_IRQ_STATUS, 0xFF)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+
+    # Push tail word
+    await tx_push(dut, tail_word)
+
+    # Wait for frame to finish on the wire
+    await ClockCycles(dut.clk, 250 * t)
+    rec.cancel()
+    await csr_write(dut, CSR_CORE_CTRL, 0x00)
+
+    # Read RX words from RX FIFO
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    rx_words = []
+    for _ in range(4):
+        w = await rx_pop(dut)
+        rx_words.append(w)
+
+    dut._log.info(f"CAN RX words: {[f'0x{w:08X}' for w in rx_words]}")
+    assert rx_words == expected_rx_words, f"RX words mismatch: {rx_words} != {expected_rx_words}"
+
+    can_status = await csr_read(dut, CSR_CAN_STATUS)
+    can_tec = await csr_read(dut, CSR_CAN_TEC)
+    can_rec = await csr_read(dut, CSR_CAN_REC)
+    dut._log.info(f"CSR_CAN_STATUS = 0x{can_status:02X}, TEC = {can_tec}, REC = {can_rec}")
+
+    assert can_status == 0x10, f"CAN status 0x{can_status:02X} != 0x10 (want frame OK, zero error flags)"
+    assert can_tec == 0, f"TEC = {can_tec} (want 0)"
+    assert can_rec == 0, f"REC = {can_rec} (want 0)"
+    dut._log.info("CAN frame engine verified: autonomous CRC-15 append, frame OK (0x10), TEC=0, REC=0")
+
+
