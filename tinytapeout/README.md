@@ -115,7 +115,7 @@ make harden          # needs Docker; about 55 min on 2 cores, detailed routing d
    cp tt_submission/tt_um_proto_emu.v test/gate_level_netlist.v
    uv run --with-requirements test/requirements.txt make -C test GATES=yes PDK_ROOT="$HOME/.pdk"
    ```
-   All 5 cocotb tests (host bus & SRAM, microcode fetch, I/O crossbar, line coding/stuffing, and IrDA SIR) pass against the hardened netlist.
+   All 6 cocotb tests (host bus & SRAM, microcode fetch, I/O crossbar, line coding/stuffing, IrDA SIR, and CAN frame engine with autonomous CRC append) pass against the hardened netlist.
 
 ## First harden (2026-09-26)
 
@@ -383,6 +383,25 @@ Same flow and PDK versions (`IHP-Open-PDK` @ `2bbec75`, LibreLane 3.1.0.dev3 in 
 | GL test | 5/5 pass on `tt_submission/tt_um_proto_emu.v` |
 
 All 9 TT prechecks passed cleanly on `tt_submission/tt_um_proto_emu.gds`, and all 5 cocotb gate-level tests passed on the submission netlist.
+
+## Tenth harden (2026-10-05, corrected CAN fault confinement, stuffer timing fix & CAN gate-level signoff)
+
+Built from the corrected CAN fault-confinement replacement (read-only `CSR_CAN_TEC`/`REC`, new status register layout `[5]` bit error, `[6]` error passive, `[7]` bus-off), the stuffer timing fix, and the new gate-level CAN testbench (`test_can_frame_engine`). Flow and PDK versions: `IHP-Open-PDK` @ `2bbec75`, LibreLane 3.1.0.dev3 in Docker.
+
+| Check | Result |
+|-------|--------|
+| Setup, typ | +5.59 ns (was +5.56 ns; reg-to-reg +9.53 ns) |
+| Setup, slow | +3.03 ns, 0 violations (was +1.93 ns; reg-to-reg +3.03 ns) |
+| Setup, fast | +5.97 ns (was +5.95 ns; reg-to-reg +13.08 ns) |
+| Hold | +0.29 typ, +0.11 fast, +0.43 slow, 0 violations |
+| Standard cells | 16,931 (was 16,739), 1,522 sequential cells (+12 flops), 36.10 % utilisation with the macro (28.74 % stdcell) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean / 0 |
+| Wirelength | 858.65 mm (was 848.5 mm) |
+| Max cap / max slew | 5 pins per corner (warning only) / 49 pins slow corner (warning only) |
+| TT precheck | all 9 checks pass (full PDK DRC deck in 167.3 s) |
+| GL test | **6/6 pass** on `tt_submission/tt_um_proto_emu.v` (including `test_can_frame_engine`) |
+
+All 9 TT prechecks passed cleanly on `tt_submission/tt_um_proto_emu.gds`, and all 6 cocotb gate-level tests passed on the submission netlist (including autonomous hardware CRC-15 append and CAN RX frame engine validation).
 
 ## Before submission
 

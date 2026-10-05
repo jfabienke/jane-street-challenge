@@ -230,6 +230,35 @@ Same flow and PDK versions (`IHP-Open-PDK` @ `2bbec75`, LibreLane 3.1.0.dev3 in 
 - **Physical Verification:** 0 routing DRC errors, 0 KLayout DRC errors, 0 antenna violations, clean LVS (0 net differences, 0 device differences). All 9 Tiny Tapeout prechecks passed on `tt_submission/tt_um_proto_emu.gds`.
 - **Silicon Gate-Level Signoff:** All 5 cocotb gate-level simulation tests pass on `tt_submission/tt_um_proto_emu.v` (`test_host_bus_and_sram`, `test_microcode_fetch`, `test_io_crossbar`, `test_line_coding`, `test_irda`).
 
+## 12. Tenth Harden Run (2026-10-05, Corrected CAN Fault Confinement, Stuffer Timing Fix & CAN Gate-Level Signoff)
+
+Built from the corrected CAN fault-confinement replacement (read-only `CSR_CAN_TEC`/`REC`, new status register layout `[5]` bit error, `[6]` error passive, `[7]` bus-off), the stuffer timing fix, and the new gate-level CAN testbench (`test_can_frame_engine`). Flow and PDK versions: `IHP-Open-PDK` @ `2bbec75`, LibreLane 3.1.0.dev3 in Docker.
+
+| Check | Result |
+|---|---|
+| Setup, typ / slow / fast | +5.59 / +3.03 / +5.97 ns (was +5.56 / +1.93 / +5.95 ns) |
+| Reg-to-reg setup, typ / slow / fast | +9.53 / +3.03 / +13.08 ns |
+| Hold, typ / slow / fast | +0.29 / +0.43 / +0.11 ns, 0 violations |
+| Standard cells | 16,931 (was 16,739), 1,522 sequential cells (+12 flops), 36.10% utilisation with macro (28.74% stdcell) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean (0 net/device diffs) / 0 |
+| Wirelength | 858.65 mm (was 848.5 mm) |
+| Max cap / max slew | 5 pins per corner (warning only) / 49 pins slow corner (warning only) |
+| TT precheck | all 9 checks pass (full PDK DRC deck in 167.3 s) |
+| GL test | **6/6 pass** on `tt_submission/tt_um_proto_emu.v` (including `test_can_frame_engine`) |
+
+**Analysis:**
+- **Area & Headroom:** Standard cell count reached 16,931 (+192 cells over 9th harden), and sequential cells reached 1,522 (+12 flops). Total tile utilization is 36.10% with the macro (8.90% headroom remaining under the 45.0% `REQ-NFR-AREA-03` ceiling).
+- **Timing Closure:** Slow-corner setup slack improved to **+3.03 ns** at 50 MHz (1.08 V, 125 °C), with 0 setup violations and 0 hold violations (+0.107 ns worst hold slack).
+- **Physical Verification:** Zero DRC errors (routing and KLayout), zero antenna violations, clean LVS. All 9 Tiny Tapeout prechecks passed cleanly on `tt_submission/tt_um_proto_emu.gds`.
+- **Silicon Netlist Gate-Level Signoff:** All 6 cocotb gate-level simulation tests pass on `tt_submission/tt_um_proto_emu.v`:
+  1. `test_host_bus_and_sram`: Host bus protocol, chip ID, CSR read/write, SRAM walking ones/zeros/random patterns.
+  2. `test_microcode_fetch`: Microcode execution from SRAM macro.
+  3. `test_io_crossbar`: Registered pad states, TX channel remap, push-pull/open-drain pin commands, SPI clock modes 0–3.
+  4. `test_line_coding`: SBB-02 CAN stuffing (N=5), Manchester loopback, stuff violation flags and ACK.
+  5. `test_irda`: IrDA SIR 3/16-pulse wire encoding and RX decode.
+  6. `test_can_frame_engine`: **Full CAN 2.0B multi-word frame with autonomous hardware CRC-15 append**, bit-destuffing, CRC residue verification, EOF detection, verifying `CSR_CAN_STATUS = 0x10` (`frame_ok = 1`), `TEC = 0`, `REC = 0`, and exact destuffed golden words in RX FIFO.
+
+
 
 
 
