@@ -1,0 +1,145 @@
+// ============================================================================
+// File: compiler/proto-asm/examples/smbus_pec.pasm
+// Description: SMBus / PMBus Write Byte Transaction with Packet Error Checking (PEC)
+// Target: PMBus Power Controller / Smart Battery (Slave Address 0x5A)
+// Command: 0x21 (VOUT_MARGIN_HIGH), Data: 0x5A, PEC: 0x7B (CRC-8 x8+x2+x+1)
+// ============================================================================
+
+.org 0
+
+start_bus:
+    timer0 start periodic
+    pace_wait timer0, pin_out 0x6
+
+    // START Condition: SDA pulled Low while SCL is High
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_oe 0x2
+
+    // Byte 1: Slave Address 0x5A + Write (0xB4) (0xB4 = 10110100b)
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    // ACK: Release SDA, pulse SCL
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+
+    // Byte 2: Command Code 0x21 (VOUT_MARGIN_HIGH) (0x21 = 00100001b)
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    // ACK: Release SDA, pulse SCL
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+
+    // Byte 3: Data Byte 0x5A (Margin +5%) (0x5A = 01011010b)
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    // ACK: Release SDA, pulse SCL
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+
+    // Byte 4: SMBus PEC Byte 0x7B (CRC-8 x8+x2+x+1) (0x7B = 01111011b)
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+    // ACK: Release SDA, pulse SCL
+    pace_wait timer0, pin_out 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_oe 0x2
+
+    // STOP Condition: SDA rises while SCL is High
+    pace_wait timer0, pin_oe 0x4
+    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x4
+
+poll_done:
+    branch_abs poll_done always
+    nop
