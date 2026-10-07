@@ -225,7 +225,7 @@ def main():
         sys.exit(1)
 
     print("\n" + "=" * 72)
-    print("  [SUCCESS] SMBus / PMBus with PEC Transaction Verified on Silicon!")
+    print("  [SUCCESS] SMBus / PMBus with PEC Transaction runs to completion on the FPGA!")
     print(f"  START -> Addr(0x{addr_byte:02X}) -> CMD(0x{args.cmd:02X}) -> DATA(0x{args.data:02X}) -> PEC(0x{pec:02X}) -> STOP")
     print(f"  CRC-8 PEC residue is exactly 0x{residue:02X} (Valid error-free packet).")
     print("=" * 72)

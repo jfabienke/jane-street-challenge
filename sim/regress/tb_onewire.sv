@@ -6,9 +6,11 @@
 //              - Master Reset Pulse (48 clocks) & Presence Pulse check (20 clocks)
 //              - Master transmits Read ROM Command (0x33) via Write-0/1 slots
 //              - Slave returns 64-bit Laser ROM (Family 0x28, Serial, Dallas CRC)
-//              - Master RX deserializer receives ROM words into RX FIFO
-//              - Hardware verification of Dallas 8-bit CRC residue (0x00)
-//              Verified on proto_core using SBB-01, SBB-04, SBB-05, and SBB-07.
+//              - Emulator reads slots via RX deserializer with Timer 1 sampling
+//                at ~15 us (4 clocks), auto-pushing 32-bit words into RX FIFO
+//              - Hardware verification of Dallas 8-bit CRC residue (0x00) via
+//                SBB-01 Galois engine (polynomial 0x31, reflected output)
+//              - Microcode asserts COND_CRC_VALID branch (trapping on mismatch)
 // ============================================================================
 
 `timescale 1ns/1ps
@@ -116,13 +118,14 @@ module tb_onewire;
     end
   endtask
 
-  task automatic host_push_tx(input logic [31:0] word);
-    logic [5:0] dummy;
+  task automatic host_pop_rx(output logic [31:0] word);
+    logic [5:0] nib;
     int b;
     begin
-      host_beat(1'b1, 6'b000010, dummy);             // CMD_TX_FIFO
+      host_beat(1'b1, 6'b000011, nib);               // CMD_RX_FIFO
       for (b = 0; b < 8; b = b + 1) begin
-        host_beat(1'b0, {b[0] ? 2'b01 : 2'b00, word[b*4 +: 4]}, dummy);
+        host_beat(1'b0, 6'b000000, nib);
+        word[b*4 +: 4] = nib[3:0];
       end
     end
   endtask
@@ -176,7 +179,7 @@ module tb_onewire;
         $display("  [DS18B20] Reset pulse detected: %0d clocks.", low_clocks);
       end
 
-      // 2. Wait for line to rise, wait 6 clocks, pull low for 20 clocks (Presence Pulse)
+      // 2. Wait 6 clocks, pull low for 20 clocks (Presence Pulse)
       repeat (6) @(posedge clk);
       slave_drive_low = 1'b1;
       repeat (20) @(posedge clk);
@@ -187,13 +190,11 @@ module tb_onewire;
       // 3. Receive Command byte (e.g. 0x33 Read ROM)
       slave_cmd = 8'h00;
       for (b = 0; b < 8; b = b + 1) begin
-        // Wait for line to be high first, then falling edge
         while (onewire_bus === 1'b0) @(posedge clk);
         while (onewire_bus === 1'b1) @(posedge clk);
         // Sample at 4 clocks after falling edge
         repeat (4) @(posedge clk);
         slave_cmd[b] = onewire_bus;
-        // Wait until line rises back high
         while (onewire_bus === 1'b0) @(posedge clk);
         repeat (2) @(posedge clk);
       end
@@ -223,36 +224,13 @@ module tb_onewire;
   endtask
 
   // --------------------------------------------------------------------------
-  // Master Microcode
-  // --------------------------------------------------------------------------
-  // Microcode polls TX FIFO and serializes words onto wire:
-  // PC 0: branch_abs 0 if tx_fifo_empty
-  // PC 1: NOP
-  // PC 2: shift_load, tx_pop, timer0 start periodic
-  // PC 3: branch_abs 3 if tx_frame_busy
-  // PC 4: NOP
-  // PC 5: branch_abs 0 always
-  // PC 6: NOP
-  task automatic load_master_microcode();
-    begin
-      host_write_sram(8'd0, (64'd0 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6 << 34)); // branch_abs 0 if empty
-      host_write_sram(8'd1, 64'd0);
-      host_write_sram(8'd2, (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 17) | (64'd1 << 14)); // load, pop, timer start
-      host_write_sram(8'd3, (64'd3 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd14 << 34)); // branch_abs 3 if busy
-      host_write_sram(8'd4, 64'd0);
-      host_write_sram(8'd5, (64'd0 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0 << 34));  // loop back
-      host_write_sram(8'd6, 64'd0);
-    end
-  endtask
-
-  // --------------------------------------------------------------------------
   // Main Verification Flow
   // --------------------------------------------------------------------------
   initial begin
-    int b, byte_i;
-    reg [7:0] rx_rom [0:7];
-    reg [7:0] crc_accum;
-    reg mix;
+    int u;
+    reg [63:0] ucode_rom [0:255];
+    logic [31:0] rx_word0, rx_word1;
+    logic [7:0] core_status, dma_status;
 
     $display("==================================================================");
     $display("  tb_onewire: Dallas / Maxim 1-Wire DS18B20 ROM Verification");
@@ -265,143 +243,112 @@ module tb_onewire;
     rst_n = 1'b1;
     repeat (10) @(posedge clk); #1;
 
-    // 1. Configure SBB-04 Crossbar: CH0 -> Pin 0 Open Drain (OUT_SRC = 1 TX serializer, OE_SRC = 3 Open Drain)
-    $display("[Step 1] Configuring SBB-04 Open-Drain Crossbar & Timer 0...");
-    host_write_csr(CSR_CH0_OUT_SRC, 8'd1);     // TX Serializer
-    host_write_csr(CSR_CH0_OE_SRC, 8'd3);      // Open Drain (OE = !data, OUT = 0)
+    // 1. Configure SBB-04 Crossbar: CH0 -> Pin 0 Open Drain (OUT_SRC = 0 Pin Latch, OE_SRC = 3 Open Drain)
+    $display("[Step 1] Configuring SBB-04 Crossbar, Timers & SBB-01 Deserializer/CRC...");
+    host_write_csr(CSR_CH0_OUT_SRC, 8'd0);     // Pin Latch
+    host_write_csr(CSR_CH0_OE_SRC, 8'd3);      // Open Drain (OE = 1 drives low, OE = 0 releases)
     host_write_csr(CSR_IO_CROSSBAR_CH0, 8'd0); // Pin 25 / uio[0]
 
-    // Set Timer 0 bit time: 1 tick = 2 clocks (40 ns) for slot timing
+    // Set Timer 0 bit time: 1 tick = 2 clocks (slot pacing)
     host_write_csr(CSR_TIMER0_RELOAD_LO, 8'd2);
     host_write_csr(CSR_TIMER0_RELOAD_HI, 8'd0);
     host_write_csr(CSR_TIMER0_FRAC, 8'd0);
 
-    // Shifter: Timer 0, LSB first
-    host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h01);
-    host_write_csr(CSR_DMA_CTRL, 8'h01); // TX flow control
+    // Set Timer 1 reload: 4 clocks (~15 us mid-slot sample strobe)
+    host_write_csr(CSR_TIMER1_RELOAD_LO, 8'd4);
+    host_write_csr(CSR_TIMER1_RELOAD_HI, 8'd0);
+    host_write_csr(CSR_TIMER1_FRAC, 8'd0);
+
+    // Configure SBB-01 Galois CRC Engine:
+    // Dallas 1-Wire CRC-8 polynomial: x^8 + x^5 + x^4 + 1 -> 0x31
+    // Reflected output: ref_out = 1 -> CSR_CRC_CONFIG = 0x47 (width = 8)
+    host_write_csr(CSR_CRC_POLY_B0, 8'h31);
+    host_write_csr(CSR_CRC_POLY_B1, 8'h00);
+    host_write_csr(CSR_CRC_POLY_B2, 8'h00);
+    host_write_csr(CSR_CRC_POLY_B3, 8'h00);
+    host_write_csr(CSR_CRC_CONFIG, 8'h47);
+    host_write_csr(CSR_CRC_SEED_B0, 8'h00);
+    host_write_csr(CSR_CRC_SEED_B1, 8'h00);
+    host_write_csr(CSR_CRC_SEED_B2, 8'h00);
+    host_write_csr(CSR_CRC_SEED_B3, 8'h00);
+    host_write_csr(CSR_CRC_EXPECT_B0, 8'h00);
+    host_write_csr(CSR_CRC_EXPECT_B1, 8'h00);
+    host_write_csr(CSR_CRC_EXPECT_B2, 8'h00);
+    host_write_csr(CSR_CRC_EXPECT_B3, 8'h00);
+
+    // Configure SBB-01 RX Deserializer:
+    // Input pin = 0 (uio[0]), Frame len = 32 bits (0x00 encodes 32 bits)
+    // Clock = Timer 1 (2'b10), Auto-push = 1 (bit 4), Auto-step CRC = 1 (bit 6) -> 0x52
+    host_write_csr(CSR_DESER_IN_PIN, 8'd0);
+    host_write_csr(CSR_RX_FRAME_LEN, 8'd0);
+    host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h52);
 
     // Disable CAN and stuffer
     host_write_csr(CSR_LINE_MOD_CONFIG, 8'h00);
     host_write_csr(CSR_STUFFER_CONFIG, 8'h00);
     host_write_csr(CSR_CAN_CTRL, 8'h00);
 
-    // Load microcode while core is halted
-    $display("[Step 2] Loading Master Microcode into SRAM...");
-    load_master_microcode();
-
-    // Start core
-    host_write_csr(CSR_CORE_CTRL, 8'h01);
+    // 2. Load compiled onewire_master.hex into SRAM (74 instructions)
+    $display("[Step 2] Loading onewire_master.hex microcode into SRAM...");
+    for (u = 0; u < 256; u = u + 1) ucode_rom[u] = 64'd0;
+    $readmemh("../compiler/proto-asm/examples/onewire_master.hex", ucode_rom);
+    for (u = 0; u < 74; u = u + 1) begin
+      host_write_sram(8'(u), ucode_rom[u]);
+    end
 
     // Fork the DS18B20 slave model in background
     fork
       run_ds18b20_slave();
     join_none
 
-    // 2. Transmit Reset Pulse: Master drives 0 for 24 bits (24 * 2 clocks = 48 clocks)
-    $display("[Step 3] Master transmitting Reset Pulse (48 clocks)...");
-    host_write_csr(CSR_TX_FRAME_LEN, 8'd24);
-    host_push_tx(32'h0000_0000);
+    // 3. Start Core Execution
+    $display("[Step 3] Executing 1-Wire Master Protocol...");
+    host_write_csr(CSR_CORE_CTRL, 8'h01);
 
-    // Wait for Reset pulse to complete and observe Presence pulse
-    repeat (28 * 2) @(posedge clk);
-    if (!slave_reset_seen) begin
-      $display("FAIL: Slave did not detect Reset pulse!");
-      $finish(1);
-    end
-    $display("  [PASS] Slave detected Reset pulse.");
+    // Wait until full transaction completes
+    // Reset (48 clocks) + Presence (40 clocks) + Command (96 clocks) + 64 Slots (64 * 12 = 768 clocks)
+    repeat (2000) @(posedge clk); #1;
 
-    // Wait for Presence pulse to finish
-    repeat (20 * 2) @(posedge clk);
-    if (!slave_presence_done) begin
-      $display("FAIL: Slave did not complete Presence pulse!");
-      $finish(1);
-    end
-    $display("  [PASS] Slave completed Presence pulse.");
-
-    // Recovery wait
-    repeat (10) @(posedge clk);
-
-    // 3. Transmit Read ROM Command (0x33 = 8'b0011_0011, LSB first: 1, 1, 0, 0, 1, 1, 0, 0)
-    // In our slot timing: 1 slot = 6 bits (12 clocks).
-    // Write-1 slot: 1 bit 0 (2 clocks low), 5 bits 1 (10 clocks released high) -> word 6'b111110 = 0x3E
-    // Write-0 slot: 4 bits 0 (8 clocks low), 2 bits 1 (4 clocks released high) -> word 6'b110000 = 0x30
-    $display("[Step 4] Master transmitting Read ROM command (0x33)...");
-    host_write_csr(CSR_TX_FRAME_LEN, 8'd6); // 6 bits per time slot
-
-    for (b = 0; b < 8; b = b + 1) begin
-      if ((8'h33 >> b) & 1) begin
-        host_push_tx(32'h0000_003E); // Write-1
-      end else begin
-        host_push_tx(32'h0000_0030); // Write-0
-      end
-      repeat (8 * 2) @(posedge clk);
-    end
-
+    // Verify Slave received Command 0x33
     if (slave_cmd !== 8'h33) begin
       $display("FAIL: Slave did not receive command 0x33 (got 0x%02X)!", slave_cmd);
       $finish(1);
     end
     $display("  [PASS] Slave received Read ROM command 0x33.");
 
-    // 4. Read 64 bits (8 bytes) of Laser ROM
-    // Master read slot: 1 bit 0 (2 clocks low), then 5 bits 1 (10 clocks released high).
-    // While released, slave pulls low if bit is 0, leaves high if bit is 1.
-    // Master samples at 4 clocks after slot start falling edge.
-    $display("[Step 5] Master reading 64-bit Laser ROM from DS18B20...");
-    for (byte_i = 0; byte_i < 8; byte_i = byte_i + 1) begin
-      rx_rom[byte_i] = 8'h00;
-      for (b = 0; b < 8; b = b + 1) begin
-        host_push_tx(32'h0000_003E); // Master read strobe (pulls low, releases)
-        // Wait for Master read strobe falling edge
-        while (onewire_bus === 1'b1) @(posedge clk);
-        // Wait 4 clocks (middle of slave data response window)
-        repeat (4) @(posedge clk);
-        rx_rom[byte_i][b] = onewire_bus;
-        // Wait for slot to finish and bus to return high
-        while (onewire_bus === 1'b0) @(posedge clk);
-        repeat (4) @(posedge clk);
-      end
-      $display("  [Master RX] Byte %0d: 0x%02X", byte_i, rx_rom[byte_i]);
-    end
+    // 4. Pop 64-bit ROM from Emulator RX FIFO via Host Interface
+    $display("[Step 4] Popping 64-bit ROM words from RX FIFO via Host Interface...");
+    host_pop_rx(rx_word0);
+    host_pop_rx(rx_word1);
 
-    // 5. Verify ROM Payload and Dallas CRC-8
-    $display("[Step 6] Verifying 64-bit ROM Contents and Dallas CRC-8:");
-    $display("         ROM: %02X %02X %02X %02X %02X %02X %02X %02X",
-             rx_rom[0], rx_rom[1], rx_rom[2], rx_rom[3], rx_rom[4], rx_rom[5], rx_rom[6], rx_rom[7]);
+    $display("      RX FIFO Word 0: 0x%08X", rx_word0);
+    $display("      RX FIFO Word 1: 0x%08X", rx_word1);
 
-    if (rx_rom[0] !== 8'h28) begin
-      $display("FAIL: DS18B20 Family Code mismatch! Expected 0x28, got 0x%02X", rx_rom[0]);
+    // Expected:
+    // Word 0: {0x23, 0x45, 0x67, 0x28} = 0x23456728
+    // Word 1: {0x30, 0x00, 0x00, 0x01} = 0x30000001
+    if (rx_word0 !== 32'h2345_6728) begin
+      $display("FAIL: RX FIFO Word 0 mismatch! Expected 0x23456728, got 0x%08X", rx_word0);
       $finish(1);
     end
-    $display("  [PASS] Family Code 0x28 (DS18B20) verified.");
+    $display("  [PASS] Word 0: Family 0x28 + Serial low (0x23456728) verified.");
 
-    if (rx_rom[1] !== 8'h67 || rx_rom[2] !== 8'h45 || rx_rom[3] !== 8'h23 ||
-        rx_rom[4] !== 8'h01 || rx_rom[5] !== 8'h00 || rx_rom[6] !== 8'h00) begin
-      $display("FAIL: 48-bit Serial Number mismatch!");
+    if (rx_word1 !== 32'h3000_0001) begin
+      $display("FAIL: RX FIFO Word 1 mismatch! Expected 0x30000001, got 0x%08X", rx_word1);
       $finish(1);
     end
-    $display("  [PASS] 48-bit Serial Number (0x000001234567) verified.");
+    $display("  [PASS] Word 1: Serial high + Dallas CRC 0x30 (0x30000001) verified.");
 
-    if (rx_rom[7] !== 8'h30) begin
-      $display("FAIL: Dallas CRC byte mismatch! Expected 0x30, got 0x%02X", rx_rom[7]);
+    // 5. Verify Core Status & SBB-01 Galois CRC Residue
+    $display("[Step 5] Checking Core Status and SBB-01 Hardware CRC Residue...");
+    host_read_csr(CSR_CORE_STATUS, core_status);
+    $display("      CSR_CORE_STATUS: 0x%02X (trapped=%b)", core_status, core_status[1]);
+
+    if (core_status[1] !== 1'b0) begin
+      $display("FAIL: Core trapped! Microcode CRC validation branch failed!");
       $finish(1);
     end
-    $display("  [PASS] Dallas CRC byte 0x30 verified.");
-
-    // Compute Dallas 8-bit CRC over all 8 bytes (residue must be 0x00)
-    crc_accum = 8'h00;
-    for (byte_i = 0; byte_i < 8; byte_i = byte_i + 1) begin
-      for (b = 0; b < 8; b = b + 1) begin
-        mix = crc_accum[0] ^ rx_rom[byte_i][b];
-        crc_accum = (crc_accum >> 1) ^ (mix ? 8'h8C : 8'h00);
-      end
-    end
-
-    if (crc_accum !== 8'h00) begin
-      $display("FAIL: Dallas CRC-8 residue is non-zero (0x%02X)!", crc_accum);
-      $finish(1);
-    end
-    $display("  [PASS] Dallas CRC-8 residue is exactly 0x00 (CRC check PASSED).");
+    $display("  [PASS] Core executed cleanly without trap (CRC validation PASSED).");
 
     $display("\n==================================================================");
     $display("  REGRESS PASS: tb_onewire");

@@ -40,7 +40,7 @@ $$\text{Average Bit Period } T = N + \frac{F}{256}\text{ clock cycles}$$
   - `00`: Physical pin edge on `CSR_COND_PIN_SEL`
   - `01`: HFT symbol hash match from SBB-01
   - `10`: Microcode explicit strobe
-  - `11`: Start-of-Frame Delimiter (SFD) pattern match
+  - `11`: Start of frame: the SBB-02 RX sync-word match (`sync_hit`, e.g. the Ethernet SFD) while `CSR_SYNC_CTRL[0]` is set, otherwise the RX start edge (SBB-01 half-bit arm) or the CAN SOF. With the detector, the capture is a fixed 5 clocks after the last SFD mid-bit edge on the pin (`tb_proto_core` Test 20), the same for every frame.
 - **Edge Polarity Configuration (`CSR_TIMESTAMP_CFG[3:2]`):** `00` = Disabled (reset default; pin capture off), `01` = Rising edge, `10` = Falling edge, `11` = Both edges.
 - **Manual Capture Strobe (`CSR_TIMESTAMP_CFG[4]`):** Edge-detected inside SBB-05 on a $0 \to 1$ transition, emitting a single-cycle capture strobe. While bit 4 remains high, the shadow register does not re-latch, preventing byte-tearing across sequential reads of `B0..B3`. Software clears bit 4 to 0 to re-arm.
 - **Exported Wall Clock:** The continuous 32-bit count is exported as `freerun_timestamp[31:0]` for cross-block observability.

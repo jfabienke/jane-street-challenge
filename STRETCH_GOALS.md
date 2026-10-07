@@ -66,6 +66,7 @@ Rather than forcing a single 50 MHz clock onto protocols with incompatible bit w
   - [SBB-02](SBB-02.md): Hardware Manchester phase encoding (low-to-high for `1`, high-to-low for `0` per IEEE 802.3 Clause 14) and transition edge recovery.
   - [SBB-01](SBB-01.md): Streaming IEEE 802.3 CRC-32 calculation over packet payload bytes.
   - [SBB-06](SBB-06.md) & [SBB-07](SBB-07.md): DMA frame streaming between split FIFOs and companion MCU memory.
+- **Plan and status:** [docs/plans/10BASE-T.md](docs/plans/10BASE-T.md) (layer split, three RTL additions, microcode, board, clocking). Done so far: the RX sync-word detector that finds the SFD at any preamble length ([SBB-02](SBB-02.md) §1.8).
 
 ---
 

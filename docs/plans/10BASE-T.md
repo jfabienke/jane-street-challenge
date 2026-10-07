@@ -1,0 +1,111 @@
+# 10BASE-T Plan
+
+Status: plan. Item 3 below (the RX sync-word detector) is implemented and verified; items 1 and 2 are not started.
+Owner of this page: the stretch target in [STRETCH_GOALS.md](../../STRETCH_GOALS.md) §3.2 and `REQ-STR-ETH-10M-01` in [ARS.md](../../ARS.md).
+
+## 1. Goal
+
+A 10BASE-T node without a PHY chip: the emulator drives the TD pair and samples the RD pair through magnetics, a small line driver and a comparator. The companion host MCU runs the network stack (smoltcp) and moves frames through the host bus. The demo is ARP, ICMP echo and UDP between the board and a PC or a switch port.
+
+## 2. What runs where
+
+| Layer | Function | Where | Status |
+|---|---|---|---|
+| PHY | Manchester TX (IEEE 802.3 Clause 14 polarity) | SBB-02 line coder | done |
+| PHY | Manchester RX, self-clocked, re-centred on every mid-bit edge | SBB-02 RX decoder | done |
+| PHY | Differential TD from two pads (TD+ and its complement) | SBB-04 crossbar | **RTL item 1** |
+| PHY | Normal link pulses (100 ns every 16 ± 8 ms) | microcode: pin latch + Timer 0 with prescaler | microcode |
+| PHY | TP_IDL after the last bit (TD high for at least 250 ns, then idle) | microcode: pin latch | microcode |
+| PHY | Link integrity on RX (link pulses or frames seen in the last 50-150 ms) | host, from a pin-edge timestamp or RX activity | host |
+| PHY | Jabber (stop after 20-150 ms of TX) | microcode frame-length limit | microcode |
+| MAC | Preamble (7 × `0x55`) and SFD (`0xD5`) on TX | host words `0x55555555`, `0xD5555555` | host + microcode |
+| MAC | Find the SFD on RX at any preamble length | SBB-02 sync-word detector, pattern `0xAAAB`, 16 bits | **done (item 3)** |
+| MAC | CRC-32 on TX, appended by hardware | SBB-01 CRC append on a chained word | done (config to confirm, §5) |
+| MAC | CRC-32 check on RX (residue `0xC704DD7B`) | SBB-01 CRC, stepped on RX bits, reset by the SFD match | done (config to confirm, §5) |
+| MAC | Frame end on RX (carrier loss), last partial word | SBB-02 abort + SBB-01 deserializer | **RTL item 2** |
+| MAC | SFD timestamp | SBB-05 timestamp source `11` = sync match | done |
+| MAC | Inter-frame gap 9.6 µs | microcode: Timer 0 | microcode |
+| MAC | Collision detect (RD active while TD active), 32-bit jam | microcode: `COND_PIN_HIGH/LOW` on the RD pin while TX is busy | microcode |
+| MAC | Backoff and retry, padding to 64 bytes, address filter | host | host |
+| Upper | ARP, IPv4, ICMP, UDP | host (smoltcp) | host |
+
+Half duplex is the default: with normal link pulses and no auto-negotiation fast link pulses, a link partner that auto-negotiates falls back to 10BASE-T half duplex by parallel detection. Collision detection is therefore required, not optional.
+
+## 3. RTL additions
+
+### 3.1 Inverted line-coder output (`CSR_CHx_OUT_SRC = 6`)
+
+SBB-04 channel output source 6 = the line coder output inverted. With CH0 = source 2 on one pad and CH1 = source 6 on a second pad, the two pads swing in antiphase and form TD+/TD− for the line driver. Idle (no differential voltage) is both pads at the same level, set through the pin latch after TP_IDL. Cost: one mux input per channel. Both pads leave the same SBB-04 output register, so skew is the pad and board skew only.
+
+### 3.2 Manchester frame end with a bit count
+
+Today a Manchester sync loss raises `rx_abort` and the deserializer drops the partial word. A 10BASE-T frame ends exactly that way (carrier loss), so the last 1 to 3 bytes plus the CRC tail would be lost. Change: in stream mode with the sync detector locked, a sync loss after at least one payload bit pushes the partial word right-aligned and records its bit count in a read-only CSR (proposed `CSR_RX_LAST_BITS`, address 0x1F: `[5:0]` bits in the last word, `[7]` frame ended by carrier loss). The CRC residue is then checked over every bit up to the carrier loss, which is the whole frame. A sync loss before the detector locks still drops everything. Two sub-cases to test: the frame ends on a word boundary (push nothing, count 32), and the last bit's mid-bit edge is followed directly by TP_IDL (the line stays high, the decoder sees no next mid-bit edge).
+
+### 3.3 RX sync-word detector (implemented)
+
+`CSR_SYNC_PAT_HI:LO` (0x17:0x16), `CSR_SYNC_CTRL` (0x1E). Holds the decoded bits back until the last L bits equal the pattern, then lets the payload through word-aligned, resets the CRC and pulses the SFD timestamp. Details and verification in [SBB-02.md](../../SBB-02.md) §1.8. For Ethernet: pattern `0xAAAB`, L = 16 (last preamble byte and the SFD, wire order), `CSR_SYNC_CTRL = 0x3F`. A receiver that locks late (the decoder needs one falling edge, the comparator may miss the first preamble bits) still finds the SFD as long as 8 preamble bits remain.
+
+## 4. Clocking
+
+| Clock | Clocks per bit | Manchester half-bit | Notes |
+|---|---|---|---|
+| 40 MHz | 4 | 2 clocks (exact) | RX accept window [T/4, 3T/4] = ±1 clock (±25 ns). Recommended for the ASIC. |
+| 50 MHz | 5 | 2 / 3 clocks | Uneven halves (40 / 60 ns): about ±10 ns of TX duty distortion. RX works; TX is out of spec. Not used. |
+| 60 MHz | 6 | 3 clocks (exact) | Finer RX phase (±16.7 ns window). On the ASIC the tenth harden has +3.03 ns slow-corner slack at 20 ns, so about 16.97 ns of path against 16.67 ns at 60 MHz: about 0.3 ns short at the slow corner. FPGA only for now. |
+
+Tiny Tapeout: the demo board's RP2040 supplies the project clock; 40 MHz is a standard PLL setting (`REQ-FR-TIME-04`). FPGA: the Tang Nano 20K's 27 MHz oscillator through the Gowin PLL to 40 or 60 MHz (current FPGA Fmax 99-103 MHz over three seeds).
+
+## 5. Microcode and host (sketch)
+
+TX frame (host pushes the words; microcode paces):
+
+1. Wait out the inter-frame gap: Timer 0 for 9.6 µs (384 clocks at 40 MHz).
+2. Before each bit-time of the preamble, check `COND_PIN_*` on RD; if active, defer.
+3. `SHIFT_LOAD` the first preamble word with `LINE_MOD_EN`, chain the second (`0xD5555555`), then the payload words; the host has padded the frame to 60 bytes. Last word: a chained CRC append (`CSR_TX_SHIFTER_CTRL[4]`), CRC-32 with `CSR_CRC_CONFIG = 0xDF` (width 32, output reflected for the LSB-first serializer, output inverted), seed `0xFFFFFFFF`. The exact config is to be confirmed bit-exact against `ethernet_golden.json` (Test 21 below); the CAN path already proves the append mechanism with output reflection.
+4. While TX is busy, poll RD (`COND_PIN_HIGH/LOW` against the idle level) every half bit; activity = collision: load the 32-bit jam (`0x55555555`), end, raise the IRQ; the host backs off and retries.
+5. After the last bit: pin latch holds TD+ high for 300 ns (12 clocks), then both pads to idle.
+
+Link pulses: a microcode loop outside frames: Timer 0 with prescaler /16 for 16 ms (40,000 ticks at 40 MHz), then a 4-clock pulse on TD+ through the pin latch.
+
+RX: Manchester decode with Timer 1 reload = 4 (or 6), stream mode, auto-push 32-bit words LSB first (each word is four bytes in wire order, little-endian), sync detector on, CRC-32 stepped on RX bits with `CSR_CRC_CONFIG = 0x1F` and expect `0xC704DD7B`; on carrier loss (item 2) the microcode reads `COND_CRC_VALID` and the last-word bit count and pushes a status word.
+
+Host bus throughput: one 32-bit word every 3.2 µs at 10 Mbit/s. The ASIC FIFOs are 4 words deep (12.8 µs of buffering); the host must read a word in under 3.2 µs on average. A host-bus word is 8 nibble beats with Th + Tl ≥ 7 + D clocks each, about 1.6-2 µs at 40 MHz, so the margin is under 2× and the host must be DMA-driven (RP2040 PIO + DMA). The FPGA build can use deeper FIFOs (block RAM) to remove the risk for the demo.
+
+## 6. Board
+
+Candidate parts, not yet validated:
+
+- **Magnetics:** an RJ45 jack with integrated 1:1 transformers (10/100 MagJack type), so no separate transformer module.
+- **TX:** two 3.3 V pads in antiphase through series resistors into the TD transformer winding, sized for 2.2-2.8 V peak differential into 100 Ω (a resistor network, or a small differential line driver for margin).
+- **RX:** a fast comparator with hysteresis across the RD winding (biased at mid-rail) feeding an emulator input pad. The squelch threshold (about 300-585 mV peak per Clause 14) keeps noise from looking like carrier, which matters because carrier loss ends the frame.
+- **Pins:** TD+ and TD− on two uio pads (CH0, CH1), RD on one input pad; no clock pins.
+
+## 7. Verification plan
+
+| Step | Bench | Checks |
+|---|---|---|
+| Sync detector | `tb_proto_core` Test 20, `fv_sbb02_sync` | **done**: alignment at 8/22/56 preamble bits, CRC reset, SFD timestamp, re-arm, corrupted SFD, HDLC flag hunt |
+| Item 1 | `tb_sbb04_io` | source 6 is the exact complement of source 2 on another pad, same cycle |
+| Item 2 | `tb_sbb01_*` + `tb_proto_core` Test 21 | frame lengths 64..1518 bytes and 1-3 trailing bytes: last word right-aligned, bit count, CRC residue; word-aligned end; sync loss before lock drops everything |
+| TX frame | `tb_proto_core` Test 21 | `ethernet_golden.json` ARP frame bit-exact on the pad (preamble, SFD, payload, appended CRC-32), TP_IDL length, IFG |
+| Loopback | `tb_proto_core` Test 21 | pad looped to RD: RX words equal the frame, `COND_CRC_VALID`, timestamp |
+| Collision | `tb_proto_core` Test 21 | RD activity during TX: jam length, IRQ |
+| Link pulses | `tb_proto_core` | NLP period and width |
+| Gate level | cocotb `test.py` | one RX and one TX frame through `tt_um_proto_emu` |
+| Hardware | Tang Nano 20K + RJ45 board | link LED on a PC NIC, ARP reply and `ping` through smoltcp on the host MCU |
+
+## 8. Order of work
+
+1. RX sync-word detector (done).
+2. Item 2 (frame end with bit count), then Test 21 RX half (loopback with a TB-built frame).
+3. Item 1 (inverted output) and the TX microcode; Test 21 TX half against the golden frame, confirm the CRC configs.
+4. Link pulses, collision and jam, IFG in microcode.
+5. FPGA build at 40 MHz with deep FIFOs, board bring-up, smoltcp demo.
+6. ASIC: re-harden at 40 MHz target after items 1 and 2.
+
+## 9. Risks
+
+- Host bus bandwidth with 4-word ASIC FIFOs (§5): needs a DMA-driven host.
+- RX at T = 4 has a ±1 clock window: a partner at the 100 ppm limit drifts well under a clock over a 1518-byte frame, because every mid-bit edge re-centres the phase, but comparator delay asymmetry eats into the window. 60 MHz on the FPGA gives margin.
+- Comparator squelch and noise between frames: a false edge after carrier loss starts a decoder lock, which the sync detector then ignores (no SFD), so it costs nothing beyond a spurious abort.
+- No auto-negotiation: the partner runs half duplex. Full duplex would need fast link pulses (out of scope).

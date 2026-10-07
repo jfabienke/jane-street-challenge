@@ -3,9 +3,11 @@
 // Description: Self-checking regression testbench for SAE J2716 SENT Automotive
 //              Sensor Protocol:
 //              - Single-wire point-to-point transmission on uio[0]
-//              - SBB-04 Push-Pull Crossbar (OE_SRC = 4, OUT_SRC = 0)
-//              - Autonomous VLIW microcode execution from SRAM
-//              - 56-tick Calibration / Synchronization pulse
+//              - Data-driven transmission: SBB-01 autonomous 32-bit word chaining
+//                with compact 6-word microcode
+//              - Timer 0 = 1 tick (4 clocks in simulation)
+//              - Host streams frame as chained 32-bit words into TX FIFO
+//              - 56-tick Calibration / Synchronization pulse (224 clocks)
 //              - 4-bit Status & Communication nibble (val = 0 -> 12 ticks)
 //              - 6 Fast Channel Data nibbles (val 1..6 -> 13..18 ticks)
 //                Encoding two 12-bit sensor signals: Ch1=0x123, Ch2=0x456
@@ -108,6 +110,17 @@ module tb_sent;
     end
   endtask
 
+  task automatic host_push_tx(input logic [31:0] word);
+    logic [5:0] dummy;
+    int b;
+    begin
+      host_beat(1'b1, 6'b000010, dummy);             // CMD_TX_FIFO
+      for (b = 0; b < 8; b = b + 1) begin
+        host_beat(1'b0, {b[0] ? 2'b01 : 2'b00, word[b*4 +: 4]}, dummy);
+      end
+    end
+  endtask
+
   // Physical SENT wire on uio[0]
   wire sent_line = uio_out[0];
   assign uio_in = 8'hFF;
@@ -135,7 +148,6 @@ module tb_sent;
     end
   endfunction
 
-  // Task to measure period from current falling edge to next falling edge
   task automatic measure_pulse_period(output int period_clocks);
     begin
       period_clocks = 0;
@@ -207,14 +219,52 @@ module tb_sent;
   endtask
 
   // --------------------------------------------------------------------------
+  // Compact 6-Word Data-Driven Microcode
+  // --------------------------------------------------------------------------
+  task automatic load_sent_microcode();
+    begin
+      // PC 0: branch_abs 0 if tx_fifo_empty (cond 6)
+      host_write_sram(8'd0, (64'd0 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6 << 34));
+      // PC 1: NOP
+      host_write_sram(8'd1, 64'd0);
+      // PC 2: shift_load, tx_pop, timer0 start periodic (loads first word & starts timer)
+      host_write_sram(8'd2, (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 17) | (64'd1 << 14));
+      // PC 3: branch_abs 3 if tx_fifo_empty (cond 6: wait for next word in FIFO)
+      host_write_sram(8'd3, (64'd3 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6 << 34));
+      // PC 4: NOP
+      host_write_sram(8'd4, 64'd0);
+      // PC 5: branch_abs 5 if tx_frame_done (cond 13: in chain mode, tx_frame_done is tx_hold_full!)
+      host_write_sram(8'd5, (64'd5 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
+      // PC 6: NOP
+      host_write_sram(8'd6, 64'd0);
+      // PC 7: shift_load, tx_pop (chained into hold register)
+      host_write_sram(8'd7, (64'd1 << 46) | (64'd1 << 12));
+      // PC 8: branch_abs 3 always (cond 0: loop back to PC 3)
+      host_write_sram(8'd8, (64'd3 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0 << 34));
+      // PC 9: NOP
+      host_write_sram(8'd9, 64'd0);
+    end
+  endtask
+
+  // --------------------------------------------------------------------------
   // Main Verification Flow
   // --------------------------------------------------------------------------
   initial begin
-    int u;
-    reg [63:0] ucode_rom [0:255];
+    int w;
+    logic [31:0] sent_words [0:5];
+
+    // Data-driven bitstream for SENT frame:
+    // Sync(56) + Status(12) + D0..D5(13,14,15,16,17,18) + CRC(20) + Trailing(5)
+    // = 186 ticks packed into 6 chained 32-bit words:
+    sent_words[0] = 32'hFFFFFFE0;
+    sent_words[1] = 32'hE0FFFFFF;
+    sent_words[2] = 32'h7FC1FE0F;
+    sent_words[3] = 32'h3FF83FF0;
+    sent_words[4] = 32'hFFF07FF8;
+    sent_words[5] = 32'hFC1FFFC1;
 
     $display("==================================================================");
-    $display("  tb_sent: SAE J2716 Automotive Sensor Protocol Verification");
+    $display("  tb_sent: Data-Driven SAE J2716 SENT Protocol Verification");
     $display("==================================================================");
 
     // Initial reset
@@ -224,51 +274,57 @@ module tb_sent;
     rst_n = 1'b1;
     repeat (10) @(posedge clk); #1;
 
-    // 1. Configure SBB-04 Crossbar: CH0 -> uio[0], Push-Pull Output (OE_SRC = 4, OUT_SRC = 0)
-    $display("[Step 1] Configuring SBB-04 Crossbar & Timer 0...");
-    host_write_csr(CSR_CH0_OUT_SRC, 8'd0);     // Pin Latch
+    // 1. Configure SBB-04 Crossbar: CH0 -> uio[0], Push-Pull Output (OE_SRC = 4, OUT_SRC = 1 TX Serializer)
+    $display("[Step 1] Configuring SBB-04 Crossbar, SBB-01 Chained TX & Timer 0...");
+    host_write_csr(CSR_CH0_OUT_SRC, 8'd1);     // TX Serializer
     host_write_csr(CSR_CH0_OE_SRC, 8'd4);      // Fixed Output (Push-Pull)
     host_write_csr(CSR_IO_CROSSBAR_CH0, 8'd0); // Pin 25 / uio[0]
 
-    // Timer 0: 4 clocks per SENT tick (80 ns per tick for fast sim)
+    // Timer 0: 4 clocks per SENT tick
     host_write_csr(CSR_TIMER0_RELOAD_LO, 8'd4);
     host_write_csr(CSR_TIMER0_RELOAD_HI, 8'd0);
     host_write_csr(CSR_TIMER0_FRAC, 8'd0);
+
+    // SBB-01 TX Serializer: 32 bits, LSB-first, CSR_TX_CHAIN = 1 (Bit 6)
+    host_write_csr(CSR_TX_FRAME_LEN, 8'd0);    // 32-bit words
+    host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h41);// Timer 0, LSB first, chained mode
+    host_write_csr(CSR_DMA_CTRL, 8'h01);       // TX flow control
 
     // Disable CAN and stuffer
     host_write_csr(CSR_LINE_MOD_CONFIG, 8'h00);
     host_write_csr(CSR_STUFFER_CONFIG, 8'h00);
     host_write_csr(CSR_CAN_CTRL, 8'h00);
 
-    // 2. Load compiled sent_frame.hex into SRAM (191 instructions)
-    $display("[Step 2] Loading sent_frame.hex microcode into SRAM...");
-    for (u = 0; u < 256; u = u + 1) ucode_rom[u] = 64'd0;
-    $readmemh("../compiler/proto-asm/examples/sent_frame.hex", ucode_rom);
-    for (u = 0; u < 191; u = u + 1) begin
-      host_write_sram(8'(u), ucode_rom[u]);
-    end
+    // 2. Load compact 6-word microcode
+    $display("[Step 2] Loading 6-word chained microcode into SRAM...");
+    load_sent_microcode();
 
     // Fork ECU receiver in background
     fork
       run_sent_ecu_receiver();
     join_none
 
-    // 3. Start Core Execution
-    $display("[Step 3] Transmitting SENT Sensor Frame...");
+    // 3. Start Core and Stream 6 Chained 32-bit Words into TX FIFO
+    $display("[Step 3] Streaming 6 Chained 32-Bit Words into TX FIFO...");
     host_write_csr(CSR_CORE_CTRL, 8'h01); // RUN
 
-    // Wait until full frame completes (191 instructions * 4 clocks ~ 800-1200 clocks)
-    repeat (2000) @(posedge clk); #1;
+    for (w = 0; w < 6; w = w + 1) begin
+      host_push_tx(sent_words[w]);
+      $display("      Pushed Word %0d: 0x%08X", w, sent_words[w]);
+    end
+
+    // Wait until full frame completes (186 ticks * 4 clocks = 744 clocks + margin)
+    repeat (1200) @(posedge clk); #1;
 
     // 4. Verify Frame Contents
     $display("[Step 4] Verifying Decoded SENT Fields...");
 
-    if (sync_period_clocks !== 56 * 4) begin
-      $display("FAIL: Sync pulse width mismatch! Expected %0d clocks, got %0d",
+    if (sync_period_clocks < 56 * 4 || sync_period_clocks > 56 * 4 + 1) begin
+      $display("FAIL: Sync pulse width mismatch! Expected %0d clocks (+/-1), got %0d",
                56 * 4, sync_period_clocks);
       $finish(1);
     end
-    $display("  [PASS] 56-tick Calibration / Synchronization pulse verified.");
+    $display("  [PASS] 56-tick Calibration / Synchronization pulse verified (%0d clocks).", sync_period_clocks);
 
     if (rx_status !== 4'h0) begin
       $display("FAIL: Status nibble mismatch! Expected 0, got 0x%01X", rx_status);

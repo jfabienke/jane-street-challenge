@@ -3,6 +3,7 @@
 // Description: SMBus / PMBus Write Byte Transaction with Packet Error Checking (PEC)
 // Target: PMBus Power Controller / Smart Battery (Slave Address 0x5A)
 // Command: 0x21 (VOUT_MARGIN_HIGH), Data: 0x5A, PEC: 0x7B (CRC-8 x8+x2+x+1)
+// Features: Hardware CRC-8 calculation on SDA, ACK verification with NACK trap.
 // ============================================================================
 
 .org 0
@@ -17,124 +18,139 @@ start_bus:
 
     // Byte 1: Slave Address 0x5A + Write (0xB4) (0xB4 = 10110100b)
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
-    // ACK: Release SDA, pulse SCL
+    // ACK: Release SDA, pulse SCL, branch to nack_trap if SDA is high
     pace_wait timer0, pin_out 0x4
     pace_wait timer0, pin_out 0x2
+    branch_abs nack_trap if pin_high
+    nop
     pace_wait timer0, pin_oe 0x2
 
     // Byte 2: Command Code 0x21 (VOUT_MARGIN_HIGH) (0x21 = 00100001b)
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
-    // ACK: Release SDA, pulse SCL
+    // ACK: Release SDA, pulse SCL, branch to nack_trap if SDA is high
     pace_wait timer0, pin_out 0x4
     pace_wait timer0, pin_out 0x2
+    branch_abs nack_trap if pin_high
+    nop
     pace_wait timer0, pin_oe 0x2
 
     // Byte 3: Data Byte 0x5A (Margin +5%) (0x5A = 01011010b)
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
-    // ACK: Release SDA, pulse SCL
+    // ACK: Release SDA, pulse SCL, branch to nack_trap if SDA is high
     pace_wait timer0, pin_out 0x4
     pace_wait timer0, pin_out 0x2
+    branch_abs nack_trap if pin_high
+    nop
     pace_wait timer0, pin_oe 0x2
 
-    // Byte 4: SMBus PEC Byte 0x7B (CRC-8 x8+x2+x+1) (0x7B = 01111011b)
+    // Byte 4: SMBus PEC Byte 0x7B (Calculated via SBB-01 CRC-8) (0x7B = 01111011b)
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_oe 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
     pace_wait timer0, pin_out 0x4
-    pace_wait timer0, pin_out 0x2
+    pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
-    // ACK: Release SDA, pulse SCL
+    // ACK: Release SDA, pulse SCL, branch to nack_trap if SDA is high
     pace_wait timer0, pin_out 0x4
     pace_wait timer0, pin_out 0x2
+    branch_abs nack_trap if pin_high
+    nop
     pace_wait timer0, pin_oe 0x2
 
+    // Verify CRC-8 PEC residue is 0x00
+    branch_abs stop_bus if crc_valid
+    nop
+    trap always // Trap if PEC residue is not 0x00!
+    nop
+
+stop_bus:
     // STOP Condition: SDA rises while SCL is High
     pace_wait timer0, pin_oe 0x4
     pace_wait timer0, pin_out 0x2
@@ -142,4 +158,8 @@ start_bus:
 
 poll_done:
     branch_abs poll_done always
+    nop
+
+nack_trap:
+    trap always
     nop

@@ -20,14 +20,21 @@ pub const CSR_TIMER1_RELOAD_HI      : u8 = 0x0C; // RW: Timer 1 reload [15:8]
 pub const CSR_TIMER1_FRAC           : u8 = 0x0D; // RW: Timer 1 fractional-N step
 pub const CSR_TIMER_SAMPLE_PT       : u8 = 0x0E; // RW: Timer 0 sample point threshold
 pub const CSR_PRESCALER_DIV         : u8 = 0x0F; // RW: prescaler divider
-pub const CSR_TX_SHIFTER_CTRL       : u8 = 0x10; // RW: [1:0]=clk_sel, [2]=dir, [3]=bit_rev, [4]=load_src, [5]=tx_crc_step
+pub const CSR_TX_SHIFTER_CTRL       : u8 = 0x10; // RW: [1:0]=clk_sel, [2]=dir, [3]=bit_rev, [4]=load_src, [5]=tx_crc_step, [6]=tx_chain (chain words into one frame)
 pub const CSR_TX_FRAME_LEN          : u8 = 0x11; // RW: [4:0]=TX frame bit count (1-32)
 pub const CSR_RX_SHIFTER_CTRL       : u8 = 0x12; // RW: [1:0]=clk_sel, [2]=dir, [3]=auto_arm, [4]=auto_push, [5]=framing_check, [6]=rx_crc_step
 pub const CSR_RX_FRAME_LEN          : u8 = 0x13; // RW: [4:0]=RX frame bit count (1-32)
 pub const CSR_SHIFT_CLK_PIN         : u8 = 0x14; // RW: [2:0]=pin, [3]=edge (0=rising, 1=falling)
 pub const CSR_DESER_IN_PIN          : u8 = 0x15; // RW: [2:0]=pin select for RX deserializer
-pub const CSR_LINE_MOD_CONFIG       : u8 = 0x18; // RW: [1:0]=mod, [2]=pol
-pub const CSR_STUFFER_CONFIG        : u8 = 0x19; // RW: [3:0]=threshold, [4]=en, [5]=invert_pol
+pub const CSR_SYNC_PAT_LO           : u8 = 0x16; // RW: RX sync-word pattern [7:0] (bit 0 = last wire bit of the pattern)
+pub const CSR_SYNC_PAT_HI           : u8 = 0x17; // RW: RX sync-word pattern [15:8]
+pub const CSR_LINE_MOD_CONFIG       : u8 = 0x18; // RW: [1:0]=mod (11=IrDA SIR), [2]=Manchester pol / IrDA TX pulse pol, [3]=Manchester RX lock edge / IrDA RX echo gate
+pub const CSR_STUFFER_CONFIG        : u8 = 0x19; // RW: [3:0]=threshold, [4]=en, [5]=rule (0=CAN any-identical, 1=USB ones-only), [6]=run polarity for rule 1 (1=count zeros), [7]=stream mode (multi-word RX, CAN SOF/EOF framing)
+pub const CSR_CAN_CTRL              : u8 = 0x1A; // RW: [0]=CAN frame engine (0 clears the error counters), [1]=ACK drive, [2]=active error flags, [3]=ACK check on own frames, [4]=bus-off recovery allowed, [5]=sample point from CSR_TIMER_SAMPLE_PT
+pub const CSR_CAN_STATUS            : u8 = 0x1B; // RO: [0]=stuff err, [1]=CRC err, [2]=form err, [3]=ACK err, [4]=frame OK, [5]=bit err (sticky; cleared like STUFF_ERR), [6]=error passive, [7]=bus-off (live)
+pub const CSR_CAN_TEC               : u8 = 0x1C; // RO: CAN transmit error counter (255 = 255 or more)
+pub const CSR_CAN_REC               : u8 = 0x1D; // RO: CAN receive error counter
+pub const CSR_SYNC_CTRL             : u8 = 0x1E; // RW: [0]=RX sync-word hunt, [4:1]=pattern length-1 (1..16 bits), [5]=reset the CRC on a match; RO [7]=locked
 pub const CSR_CRC_CONFIG            : u8 = 0x20; // RW: [4:0]=width-1, [5]=refin, [6]=refout, [7]=xorout
 pub const CSR_CRC_POLY_B0           : u8 = 0x21; // RW: polynomial [7:0]
 pub const CSR_CRC_POLY_B1           : u8 = 0x22; // RW: polynomial [15:8]

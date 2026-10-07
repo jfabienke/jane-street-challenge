@@ -74,6 +74,7 @@ module sbb07_host #(
     input  wire [7:0]  can_status,           // SBB-02 CAN frame engine status (0x1B)
     input  wire [7:0]  can_tec,              // SBB-02 CAN transmit error counter (0x1C)
     input  wire [7:0]  can_rec,              // SBB-02 CAN receive error counter (0x1D)
+    input  wire        sync_locked,          // SBB-02 RX sync-word detector locked (0x1E[7])
     input  wire        rx_overrun,           // SBB-01
     input  wire        tx_underrun,          // SBB-06
     input  wire        rx_framing_err,       // SBB-01
@@ -125,6 +126,8 @@ module sbb07_host #(
     output wire [7:0]  csr_line_mod_config,  // 0x18
     output wire [7:0]  csr_stuffer_config,   // 0x19
     output wire [7:0]  csr_can_ctrl,         // 0x1A
+    output wire [15:0] csr_sync_pat,         // 0x17:0x16
+    output wire [5:0]  csr_sync_ctrl,        // 0x1E
 
     // SBB-04 I/O Crossbar CSRs
     output wire [2:0]  csr_ch0_out_src,      // 0x30
@@ -255,6 +258,7 @@ module sbb07_host #(
       .can_status           (can_status),
       .can_tec              (can_tec),
       .can_rec              (can_rec),
+      .sync_locked          (sync_locked),
       .tx_frame_done        (tx_frame_done),
       .rx_frame_done        (rx_frame_done),
       .csr_error_clear      (csr_error_clear),
@@ -301,6 +305,8 @@ module sbb07_host #(
       .csr_line_mod_config  (csr_line_mod_config),
       .csr_stuffer_config   (csr_stuffer_config),
       .csr_can_ctrl         (csr_can_ctrl),
+      .csr_sync_pat         (csr_sync_pat),
+      .csr_sync_ctrl        (csr_sync_ctrl),
       .csr_ch0_out_src      (csr_ch0_out_src),
       .csr_ch0_oe_src       (csr_ch0_oe_src),
       .csr_ch1_out_src      (csr_ch1_out_src),

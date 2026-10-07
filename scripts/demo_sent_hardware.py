@@ -67,55 +67,54 @@ def compute_sent_crc4(data_nibbles: list[int]) -> int:
     return crc
 
 
-def build_sent_microcode(status_nibble: int, data_nibbles: list[int], crc_nibble: int):
-    """Generates VLIW microcode program for SAE J2716 SENT frame:
-    Pin encoding on CH0 (Pin 25):
-      drive low : pin_oe 0x1 (out_src=0, so pin_oe drives registered out=0)
-      drive high: pin_out 0x1
+def generate_sent_words(status: int, nibbles: list[int], crc: int) -> list[int]:
+    """Packs SENT frame ticks into chained 32-bit words (LSB-first).
+    Each pulse consists of 5 ticks low (0) followed by (ticks - 5) ticks high (1).
     """
-    PIN_DRIVE_LOW  = 0x0000000000042000 # pin_oe 0x1, pace_wait timer0
-    PIN_DRIVE_HIGH = 0x0000000000402000 # pin_out 0x1, pace_wait timer0
+    pulses = [56, 12 + status] + [12 + n for n in nibbles[:6]] + [12 + crc, 5]
+    bits = []
+    for p in pulses:
+        bits.extend([0] * 5)
+        bits.extend([1] * (p - 5))
+    # Pad to multiple of 32 bits with idle high (1)
+    while len(bits) % 32 != 0:
+        bits.append(1)
+    words = []
+    for i in range(0, len(bits), 32):
+        chunk = bits[i:i+32]
+        w = 0
+        for b_idx, b in enumerate(chunk):
+            if b:
+                w |= (1 << b_idx)
+        words.append(w)
+    return words
 
-    ucode = [
-        0x0000000000024000, # PC 0: timer0 start periodic
-        PIN_DRIVE_HIGH,     # PC 1: idle line high
+
+def build_sent_microcode():
+    """Compact 10-instruction data-driven chained microcode pump:
+    PC 0: branch_abs 0 if tx_fifo_empty (cond 6)
+    PC 1: nop
+    PC 2: shift_load, tx_pop, timer0 start periodic
+    PC 3: branch_abs 3 if tx_fifo_empty (cond 6)
+    PC 4: nop
+    PC 5: branch_abs 5 if tx_frame_done (cond 13: in chain mode, tx_hold_full)
+    PC 6: nop
+    PC 7: shift_load, tx_pop (chained into hold register)
+    PC 8: branch_abs 3 always (cond 0)
+    PC 9: nop
+    """
+    return [
+        (0 << 56) | (2 << 54) | (2 << 38) | (6 << 34),       # PC0: branch_abs 0 if tx_fifo_empty
+        0,                                                    # PC1: NOP
+        (1 << 46) | (1 << 12) | (1 << 17) | (1 << 14),       # PC2: shift_load, tx_pop, timer0 start
+        (3 << 56) | (2 << 54) | (2 << 38) | (6 << 34),       # PC3: branch_abs 3 if tx_fifo_empty
+        0,                                                    # PC4: NOP
+        (5 << 56) | (2 << 54) | (2 << 38) | (13 << 34),      # PC5: branch_abs 5 if tx_frame_done
+        0,                                                    # PC6: NOP
+        (1 << 46) | (1 << 12),                                # PC7: shift_load, tx_pop
+        (3 << 56) | (2 << 54) | (2 << 38) | (0 << 34),       # PC8: branch_abs 3 always
+        0,                                                    # PC9: NOP
     ]
-
-    def emit_pulse(ticks: int):
-        low_ticks = 5
-        high_ticks = ticks - low_ticks
-        words = []
-        for _ in range(low_ticks):
-            words.append(PIN_DRIVE_LOW)
-        for _ in range(high_ticks):
-            words.append(PIN_DRIVE_HIGH)
-        return words
-
-    # 1. Sync pulse: 56 ticks
-    ucode += emit_pulse(56)
-
-    # 2. Status nibble: 12 + status
-    ucode += emit_pulse(12 + (status_nibble & 0x0F))
-
-    # 3. 6 Data nibbles: 12 + data[i]
-    for d in data_nibbles[:6]:
-        ucode += emit_pulse(12 + (d & 0x0F))
-
-    # 4. CRC nibble: 12 + crc
-    ucode += emit_pulse(12 + (crc_nibble & 0x0F))
-
-    # 5. Trailing low pulse (5 ticks) + return to idle high
-    for _ in range(5):
-        ucode.append(PIN_DRIVE_LOW)
-    ucode.append(PIN_DRIVE_HIGH)
-
-    poll_pc = len(ucode)
-    # Loop idle: branch_abs poll_pc
-    ucode += [
-        (poll_pc << 56) | (2 << 54) | (2 << 38) | (0 << 34),
-        0x0000000000000000  # NOP
-    ]
-    return ucode
 
 
 def main():
@@ -144,18 +143,20 @@ def main():
         (ch2 >> 0) & 0x0F,
     ]
     crc = compute_sent_crc4(nibbles)
-    ucode = build_sent_microcode(status, nibbles, crc)
+    sent_words = generate_sent_words(status, nibbles, crc)
+    ucode = build_sent_microcode()
 
     print("=" * 72)
     print("  Jane Street Protocol Emulator - SAE J2716 SENT Sensor Master Demo")
     print("=" * 72)
-    print("  Protocol      : SAE J2716 Single Edge Nibble Transmission")
+    print("  Protocol      : SAE J2716 Single Edge Nibble Transmission (Data-Driven)")
     print(f"  Tick Period   : 3.0 us (27 MHz / 81 = 3.000 us exact)")
     print(f"  Sync Pulse    : 56 ticks = 168.0 us")
     print(f"  Status Nibble : 0x{status:01X} ({12+status} ticks)")
     print(f"  Fast Ch 1 (12b): 0x{ch1:03X} (Nibbles: {[hex(n) for n in nibbles[:3]]})")
     print(f"  Fast Ch 2 (12b): 0x{ch2:03X} (Nibbles: {[hex(n) for n in nibbles[3:]]})")
     print(f"  CRC-4 Checksum: 0x{crc:01X} ({12+crc} ticks, poly=x4+x3+x2+1, seed=5)")
+    print(f"  Frame Stream  : {len(sent_words)} chained 32-bit words ({len(sent_words)*32} ticks)")
     print(f"  Microcode Size: {len(ucode)} instructions in SRAM")
     print("  Physical Pin  : Pin 25 (ext_uio[0], SENT Sensor Output Line)")
 
@@ -174,7 +175,7 @@ def main():
         print("[FAIL] Chip ID mismatch!")
         sys.exit(1)
 
-    print("\n[2/4] Configuring SBB-05 3.0 us Timer & SBB-04 Crossbar...")
+    print("\n[2/4] Configuring SBB-05 3.0 us Timer, SBB-01 Chained TX & SBB-04 Crossbar...")
     # Reset & halt core
     drv.write_csr(CSR_CORE_CTRL, 0x04)
     time.sleep(0.001)
@@ -196,8 +197,13 @@ def main():
     drv.write_csr(CSR_TIMER0_RELOAD_HI, (reload >> 8) & 0xFF)
     drv.write_csr(CSR_TIMER0_FRAC, 0x00)
 
-    # Crossbar: CH0 -> Pin 25, Push-Pull Fixed Output (OUT_SRC = 0, OE_SRC = 4)
-    drv.write_csr(CSR_CH0_OUT_SRC, 0)     # Pin latch
+    # SBB-01 TX Serializer: 32 bits, LSB-first, chained mode (Bit 6 = 1)
+    drv.write_csr(0x11, 0x00)            # CSR_TX_FRAME_LEN = 0 (32 bits)
+    drv.write_csr(0x10, 0x41)            # CSR_TX_SHIFTER_CTRL = Timer 0, LSB first, chained mode
+    drv.write_csr(CSR_DMA_CTRL, 0x01)    # TX flow control
+
+    # Crossbar: CH0 -> Pin 25, Push-Pull Output driven by TX Serializer (OUT_SRC = 1, OE_SRC = 4)
+    drv.write_csr(CSR_CH0_OUT_SRC, 1)     # TX serializer
     drv.write_csr(CSR_CH0_OE_SRC, 4)      # Fixed output
     drv.write_csr(CSR_IO_CROSSBAR_CH0, 0) # Pin 25
 
@@ -207,11 +213,14 @@ def main():
 
     print(f"      Loaded {len(ucode)} microcode instructions into SRAM.")
 
-    print("\n[3/4] Transmitting SENT Sensor Frame...")
+    print("\n[3/4] Streaming Chained Words into TX FIFO...")
     drv.write_csr(CSR_CORE_CTRL, 0x01)
-    print("      SENT sensor emulation running...")
 
-    # Wait for frame transmission (approx 190 instructions * 3.0 us ~ 600 us)
+    for idx, w in enumerate(sent_words):
+        drv.write_tx_word(w)
+        print(f"      Streamed Word {idx}: 0x{w:08X}")
+
+    # Wait for frame transmission (approx 192 ticks * 3.0 us ~ 600 us)
     time.sleep(0.010)
 
     print("\n[4/4] Verifying Core Status...")
@@ -225,8 +234,9 @@ def main():
         sys.exit(1)
 
     print("\n" + "=" * 72)
-    print("  [SUCCESS] SAE J2716 SENT Automotive Sensor Frame Generated on Silicon!")
+    print("  [SUCCESS] SAE J2716 SENT Automotive Sensor Frame runs to completion on the FPGA!")
     print(f"  56-tick Sync (168 us), Status 0x{status:01X}, Ch1=0x{ch1:03X}, Ch2=0x{ch2:03X}, CRC4=0x{crc:01X}.")
+    print(f"  Continuous data-driven transmission across {len(sent_words)} chained 32-bit words.")
     print("=" * 72)
 
 

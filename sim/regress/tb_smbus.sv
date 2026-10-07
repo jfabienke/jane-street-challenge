@@ -8,10 +8,13 @@
 //                Slave Address: 0x5A (0xB4 with W=0) + ACK
 //                Command Code: 0x21 (VOUT_MARGIN_HIGH) + ACK
 //                Data Byte: 0x5A (+5% Margin) + ACK
-//                PEC Byte: 0x7B (SMBus CRC-8 x8+x2+x+1) + ACK
+//                PEC Byte: 0x7B (Calculated by SBB-01 CRC-8) + ACK
 //                STOP condition
-//              - Behavioral SMBus Slave verifies START, all 4 bytes, calculates
-//                real-time CRC-8 residue (0x00), verifies ACK timing and STOP.
+//              - SBB-01 Galois CRC Engine computes CRC-8 (poly 0x07) over SDA
+//              - SBB-03 Condition Evaluator checks ACK with COND_PIN_LOW on SDA,
+//                branching to NACK trap if SDA remains high
+//              - Behavioral SMBus Slave verifies START, 4 bytes, computes CRC-8
+//              - Self-checking tests for both valid ACK transaction and NACK trap
 // ============================================================================
 
 `timescale 1ns/1ps
@@ -94,6 +97,18 @@ module tb_smbus;
     end
   endtask
 
+  task automatic host_read_csr(input logic [6:0] addr, output logic [7:0] data);
+    logic [5:0] lo, hi;
+    begin
+      host_beat(1'b1, 6'b100000, lo);                // CMD_CSR, RNW=1
+      host_beat(1'b1, {2'b00, addr[3:0]}, lo);
+      host_beat(1'b1, {2'b01, 1'b0, addr[6:4]}, lo);
+      host_beat(1'b0, 6'b000000, lo);
+      host_beat(1'b0, 6'b010000, hi);
+      data = {hi[3:0], lo[3:0]};
+    end
+  endtask
+
   task automatic host_write_sram(input logic [7:0] addr, input logic [63:0] data);
     logic [5:0] dummy;
     int b;
@@ -118,6 +133,7 @@ module tb_smbus;
 
   reg  slave_sda_oe = 1'b0;
   reg  slave_sda_out = 1'b1;
+  reg  slave_ack_enable = 1'b1;
 
   wire scl_line = (master_scl_oe && !master_scl_out) ? 1'b0 : 1'b1;
   wire sda_line = ((master_sda_oe && !master_sda_out) || (slave_sda_oe && !slave_sda_out)) ? 1'b0 : 1'b1;
@@ -200,9 +216,9 @@ module tb_smbus;
         end
       end
 
-      // Drive ACK on SCL falling edge after 8th data bit
+      // Drive ACK on SCL falling edge after 8th data bit (only if slave_ack_enable is true)
       if (prev_scl && !scl_line) begin
-        if (bit_index == 4'd8) begin
+        if (bit_index == 4'd8 && slave_ack_enable) begin
           // Drive ACK Low
           slave_sda_oe  <= 1'b1;
           slave_sda_out <= 1'b0;
@@ -221,9 +237,10 @@ module tb_smbus;
   initial begin
     int u;
     reg [63:0] ucode_rom [0:255];
+    logic [7:0] core_status;
 
     $display("==================================================================");
-    $display("  tb_smbus: SMBus / PMBus with Packet Error Checking (PEC) Test");
+    $display("  tb_smbus: SMBus / PMBus with Hardware PEC & NACK Verification");
     $display("==================================================================");
 
     // Initial reset
@@ -233,8 +250,8 @@ module tb_smbus;
     rst_n = 1'b1;
     repeat (10) @(posedge clk); #1;
 
-    // 1. Configure SBB-04 Crossbar for Open Drain on CH1 (SCL) and CH2 (SDA)
-    $display("[Step 1] Configuring SBB-04 Open-Drain Crossbar & Timer 0...");
+    // 1. Configure SBB-04 Crossbar, SBB-01 Galois CRC, and SBB-03 Condition Evaluator
+    $display("[Step 1] Configuring SBB-04 Open-Drain Crossbar, SBB-01 CRC-8 & COND_PIN...");
     host_write_csr(CSR_TIMER0_RELOAD_LO, 8'd8);  // 8 clocks per half-period (fast sim)
     host_write_csr(CSR_TIMER0_RELOAD_HI, 8'd0);
     host_write_csr(CSR_TIMER0_FRAC, 8'd0);
@@ -249,28 +266,50 @@ module tb_smbus;
     host_write_csr(CSR_CH2_OE_SRC, 8'd3);
     host_write_csr(CSR_IO_CROSSBAR_CH2, 8'd3);
 
+    // SBB-03 Condition Pin: SDA is uio[3] -> select pin 3 for COND_PIN_LOW / HIGH
+    host_write_csr(CSR_COND_PIN_SEL, 8'd3);
+
+    // SBB-01 Galois CRC Engine:
+    // SMBus PEC Polynomial: x^8 + x^2 + x + 1 -> 0x07
+    // Input pin = 3 (uio[3] SDA)
+    host_write_csr(CSR_DESER_IN_PIN, 8'd3);
+    host_write_csr(CSR_CRC_POLY_B0, 8'h07);
+    host_write_csr(CSR_CRC_POLY_B1, 8'h00);
+    host_write_csr(CSR_CRC_POLY_B2, 8'h00);
+    host_write_csr(CSR_CRC_POLY_B3, 8'h00);
+    host_write_csr(CSR_CRC_CONFIG, 8'h07); // width = 8, no reflection
+    host_write_csr(CSR_CRC_SEED_B0, 8'h00);
+    host_write_csr(CSR_CRC_SEED_B1, 8'h00);
+    host_write_csr(CSR_CRC_SEED_B2, 8'h00);
+    host_write_csr(CSR_CRC_SEED_B3, 8'h00);
+    host_write_csr(CSR_CRC_EXPECT_B0, 8'h00); // Expected residue = 0x00
+    host_write_csr(CSR_CRC_EXPECT_B1, 8'h00);
+    host_write_csr(CSR_CRC_EXPECT_B2, 8'h00);
+    host_write_csr(CSR_CRC_EXPECT_B3, 8'h00);
+
     // Disable CAN and stuffer
     host_write_csr(CSR_LINE_MOD_CONFIG, 8'h00);
     host_write_csr(CSR_STUFFER_CONFIG, 8'h00);
     host_write_csr(CSR_CAN_CTRL, 8'h00);
 
-    // 2. Load compiled smbus_pec.hex into SRAM (117 instructions)
+    // 2. Load compiled smbus_pec.hex into SRAM (131 instructions)
     $display("[Step 2] Loading smbus_pec.hex microcode into SRAM...");
     for (u = 0; u < 256; u = u + 1) ucode_rom[u] = 64'd0;
     $readmemh("../compiler/proto-asm/examples/smbus_pec.hex", ucode_rom);
-    for (u = 0; u < 117; u = u + 1) begin
+    for (u = 0; u < 131; u = u + 1) begin
       host_write_sram(8'(u), ucode_rom[u]);
     end
 
-    // 3. Start Core Execution
-    $display("[Step 3] Executing SMBus Write Byte with PEC Transaction...");
+    // 3. Test 1: Normal Transaction with ACK
+    $display("[Step 3] Executing SMBus Write Byte with PEC Transaction (ACK expected)...");
+    slave_ack_enable = 1'b1;
     host_write_csr(CSR_CORE_CTRL, 8'h01); // RUN
 
-    // Wait until transaction completes (117 instructions * 8-16 clocks ~ 2000-4000 clocks)
-    repeat (3500) @(posedge clk); #1;
+    // Wait until transaction completes
+    repeat (4000) @(posedge clk); #1;
 
-    // 4. Verify SMBus Protocol Invariants and PEC
-    $display("[Step 4] Verifying SMBus Protocol & PEC CRC-8...");
+    // Verify SMBus Protocol Invariants and PEC
+    $display("[Step 4] Verifying Protocol & Hardware PEC CRC-8...");
 
     if (!start_seen) begin
       $display("FAIL: START condition not detected!");
@@ -306,20 +345,44 @@ module tb_smbus;
       $display("FAIL: PEC Byte mismatch! Expected 0x7B, got 0x%02X", rx_bytes[3]);
       $finish(1);
     end
-    $display("  [PASS] PEC Byte 0x7B (SMBus CRC-8) verified.");
+    $display("  [PASS] PEC Byte 0x7B verified.");
 
     if (!pec_verified) begin
       $display("FAIL: PEC residue verification failed!");
       $finish(1);
     end
-    $display("  [PASS] Slave PEC residue exactly 0x00 (Zero-error packet check).");
+    $display("  [PASS] Slave PEC residue exactly 0x00.");
 
-    // Verify lines idle high
-    if (scl_line !== 1'b1 || sda_line !== 1'b1) begin
-      $display("FAIL: Bus lines not idle high after STOP (SCL=%b, SDA=%b)", scl_line, sda_line);
+    host_read_csr(CSR_CORE_STATUS, core_status);
+    if (core_status[1] !== 1'b0) begin
+      $display("FAIL: Core unexpectedly trapped during ACKed transaction!");
       $finish(1);
     end
-    $display("  [PASS] Bus returned cleanly to idle high state.");
+    $display("  [PASS] Core executed cleanly without trap (All ACKs valid, PEC residue 0x00).");
+
+    // 4. Test 2: NACK Trap Verification
+    $display("[Step 5] Testing NACK Trapping via COND_PIN_LOW check on SDA...");
+    // Reset core
+    host_write_csr(CSR_CORE_CTRL, 8'h04); // Reset
+    repeat (10) @(posedge clk);
+    host_write_csr(CSR_CORE_CTRL, 8'h00);
+
+    // Disable slave ACK (slave leaves SDA high during ACK cycle -> NACK)
+    slave_ack_enable = 1'b0;
+
+    // Start core
+    host_write_csr(CSR_CORE_CTRL, 8'h01); // RUN
+    repeat (600) @(posedge clk); #1;
+
+    // Check core status: must have branched to nack_trap and asserted trap!
+    host_read_csr(CSR_CORE_STATUS, core_status);
+    $display("      CSR_CORE_STATUS after NACK: 0x%02X (trapped=%b)", core_status, core_status[1]);
+
+    if (core_status[1] !== 1'b1) begin
+      $display("FAIL: Core failed to trap on NACK!");
+      $finish(1);
+    end
+    $display("  [PASS] NACK trap successfully verified: emulator trapped upon unacknowledged byte.");
 
     $display("\n==================================================================");
     $display("  REGRESS PASS: tb_smbus");

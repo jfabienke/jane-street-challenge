@@ -41,6 +41,7 @@ module sbb05_time (
     input  wire [15:0] timer1_arm_val,        // SBB-02 CAN: edge-to-sample delay (programmable sample point)
     input  wire        timer1_arm_full_bit,   // SBB-01: RX start bit confirmed
     input  wire        timer1_abort_halt,     // SBB-01: RX abort / frame done
+    input  wire        sfd_event,             // Timestamp source 11: RX start edge / CAN SOF, or SBB-02 sync-word match
     input  wire        hft_match,             // SBB-01: Symbol match trigger
     input  wire        glitch_arm_strobe,     // External / CSR arm strobe
     input  wire        clear_glitch_trig,     // Status flag acknowledge
@@ -275,7 +276,7 @@ module sbb05_time (
       .pin_edge_trig    (pin_edge_trig),
       .hft_match_trig   (hft_match),
       .ucode_trig       (1'b0), // Manual capture via csr_timestamp_cfg[4]
-      .sfd_match_trig   (timer1_arm_half_bit),
+      .sfd_match_trig   (sfd_event),
       .timestamp_cfg    (csr_timestamp_cfg),
       .csr_timestamp_b0 (csr_timestamp_b0),
       .csr_timestamp_b1 (csr_timestamp_b1),

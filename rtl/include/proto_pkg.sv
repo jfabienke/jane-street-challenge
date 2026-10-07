@@ -161,12 +161,15 @@ package proto_pkg;
   localparam logic [6:0] CSR_RX_FRAME_LEN      = 7'h13; // RW: [4:0]=RX frame bit count (1-32)
   localparam logic [6:0] CSR_SHIFT_CLK_PIN     = 7'h14; // RW: [2:0]=pin, [3]=edge (0=rising, 1=falling)
   localparam logic [6:0] CSR_DESER_IN_PIN      = 7'h15; // RW: [2:0]=pin select for RX deserializer
+  localparam logic [6:0] CSR_SYNC_PAT_LO       = 7'h16; // RW: RX sync-word pattern [7:0] (bit 0 = last wire bit of the pattern)
+  localparam logic [6:0] CSR_SYNC_PAT_HI       = 7'h17; // RW: RX sync-word pattern [15:8]
   localparam logic [6:0] CSR_LINE_MOD_CONFIG   = 7'h18; // RW: [1:0]=mod (11=IrDA SIR), [2]=Manchester pol / IrDA TX pulse pol, [3]=Manchester RX lock edge / IrDA RX echo gate
   localparam logic [6:0] CSR_STUFFER_CONFIG    = 7'h19; // RW: [3:0]=threshold, [4]=en, [5]=rule (0=CAN any-identical, 1=USB ones-only), [6]=run polarity for rule 1 (1=count zeros), [7]=stream mode (multi-word RX, CAN SOF/EOF framing)
   localparam logic [6:0] CSR_CAN_CTRL          = 7'h1A; // RW: [0]=CAN frame engine (0 clears the error counters), [1]=ACK drive, [2]=active error flags, [3]=ACK check on own frames, [4]=bus-off recovery allowed, [5]=sample point from CSR_TIMER_SAMPLE_PT
   localparam logic [6:0] CSR_CAN_STATUS        = 7'h1B; // RO: [0]=stuff err, [1]=CRC err, [2]=form err, [3]=ACK err, [4]=frame OK, [5]=bit err (sticky; cleared like STUFF_ERR), [6]=error passive, [7]=bus-off (live)
   localparam logic [6:0] CSR_CAN_TEC           = 7'h1C; // RO: CAN transmit error counter (255 = 255 or more)
   localparam logic [6:0] CSR_CAN_REC           = 7'h1D; // RO: CAN receive error counter
+  localparam logic [6:0] CSR_SYNC_CTRL         = 7'h1E; // RW: [0]=RX sync-word hunt, [4:1]=pattern length-1 (1..16 bits), [5]=reset the CRC on a match; RO [7]=locked
   localparam logic [6:0] CSR_CRC_CONFIG        = 7'h20; // RW: [4:0]=width-1, [5]=refin, [6]=refout, [7]=xorout
   localparam logic [6:0] CSR_CRC_POLY_B0       = 7'h21; // RW: polynomial [7:0]
   localparam logic [6:0] CSR_CRC_POLY_B1       = 7'h22; // RW: polynomial [15:8]

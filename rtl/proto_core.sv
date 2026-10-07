@@ -172,6 +172,9 @@ module proto_core (
   wire        tx_frame_start, tx_chain_load, tx_chain_xfer, tx_hold_full, sbb02_sof_sync;
   wire [7:0]  csr_can_ctrl, can_status, can_tec, can_rec;
   wire        can_crc_reset;
+  wire [15:0] csr_sync_pat;
+  wire [5:0]  csr_sync_ctrl;
+  wire        sync_hit, sync_locked;
   wire        rx_pin_raw, rx_strobe_raw, rx_idle_w;
   wire        rx_dec_data, rx_dec_strobe, rx_manch_mode, rx_dec_abort;
   wire        arb_lost, tx_mon, can_drive, can_arm_sel;
@@ -208,6 +211,7 @@ module proto_core (
       .can_status           (can_status),
       .can_tec              (can_tec),
       .can_rec              (can_rec),
+      .sync_locked          (sync_locked),
       .rx_overrun           (rx_overrun | rx_fifo_overflow),
       .tx_underrun          (tx_underrun),
       .rx_framing_err       (rx_framing_err),
@@ -286,6 +290,8 @@ module proto_core (
       .csr_line_mod_config  (csr_line_mod_config),
       .csr_stuffer_config   (csr_stuffer_config),
       .csr_can_ctrl         (csr_can_ctrl),
+      .csr_sync_pat         (csr_sync_pat),
+      .csr_sync_ctrl        (csr_sync_ctrl),
 
       .ucode_imm_dest       (active_ucode[IMM_DEST_MSB:IMM_DEST_LSB]),
       .ucode_imm            (active_ucode[IMM_MSB:IMM_LSB]),
@@ -407,6 +413,9 @@ module proto_core (
       .timer1_arm_val       (can_arm_val),
       .timer1_arm_full_bit  (timer1_arm_full_bit),
       .timer1_abort_halt    (timer1_abort_halt),
+      // Timestamp "SFD" source: the RX sync-word match while the detector is
+      // on, otherwise the RX start edge / CAN SOF (as before).
+      .sfd_event            (csr_sync_ctrl[0] ? sync_hit : (timer1_arm_half_bit | sbb02_sof_sync)),
       .hft_match            (hft_symbol_match),
       .glitch_arm_strobe    (1'b0),
       .clear_glitch_trig    (1'b0),
@@ -553,7 +562,11 @@ module proto_core (
       .can_tec              (can_tec),
       .can_rec              (can_rec),
       .can_crc_reset        (can_crc_reset),
-      .can_drive            (can_drive)
+      .can_drive            (can_drive),
+      .csr_sync_ctrl        (csr_sync_ctrl),
+      .csr_sync_pat         (csr_sync_pat),
+      .sync_hit             (sync_hit),
+      .sync_locked          (sync_locked)
   );
 
   // --------------------------------------------------------------------------

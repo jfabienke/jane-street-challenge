@@ -67,7 +67,12 @@ module sbb02_line (
     output wire [7:0] can_status,            // 0x1B
     output wire [7:0] can_tec,               // 0x1C
     output wire [7:0] can_rec,               // 0x1D
-    output wire       can_crc_reset,         // reset the CRC at SOF
+    output wire       can_crc_reset,         // reset the CRC (CAN SOF, sync-word match)
+    // RX sync-word detector
+    input  wire [5:0] csr_sync_ctrl,         // 0x1E [5:0]
+    input  wire [15:0] csr_sync_pat,         // 0x17:0x16
+    output wire       sync_hit,              // sync word matched (pulse; SBB-05 SFD timestamp)
+    output wire       sync_locked,           // 0x1E[7]
     output wire       can_drive              // engine drives the bus (ACK, error flag): SBB-04 keeps the pad on after ARB_LOST
 );
 
@@ -139,7 +144,11 @@ module sbb02_line (
       .can_arm_val         (can_arm_val),
       .can_tec             (can_tec),
       .can_rec             (can_rec),
-      .can_busoff          (can_busoff)
+      .can_busoff          (can_busoff),
+      .csr_sync_ctrl       (csr_sync_ctrl),
+      .csr_sync_pat        (csr_sync_pat),
+      .sync_hit            (sync_hit),
+      .sync_locked         (sync_locked)
   );
 
 endmodule

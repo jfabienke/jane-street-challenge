@@ -52,6 +52,7 @@ module sbb07_csr_bank (
     input  wire [7:0]  can_status,       // SBB-02 CAN frame engine status (read-only)
     input  wire [7:0]  can_tec,          // SBB-02 CAN transmit error counter (read-only)
     input  wire [7:0]  can_rec,          // SBB-02 CAN receive error counter (read-only)
+    input  wire        sync_locked,      // SBB-02 RX sync-word detector locked (CSR_SYNC_CTRL[7], read-only)
     input  wire        tx_frame_done,
     input  wire        rx_frame_done,
     output reg         csr_error_clear,
@@ -106,6 +107,8 @@ module sbb07_csr_bank (
     output reg  [7:0]  csr_line_mod_config,
     output reg  [7:0]  csr_stuffer_config,
     output reg  [7:0]  csr_can_ctrl,
+    output wire [15:0] csr_sync_pat,     // 0x17:0x16
+    output reg  [5:0]  csr_sync_ctrl,    // 0x1E [5:0]
 
     // SBB-04 I/O Crossbar CSRs
     output reg  [2:0]  csr_ch0_out_src,
@@ -125,6 +128,10 @@ module sbb07_csr_bank (
     output reg  [2:0]  csr_io_arb_ctrl,       // 0x3E: [0] enable, [2:1] channel
     output reg  [1:0]  csr_io_spi_mode        // 0x3F: [0] CPHA, [1] CPOL
 );
+
+  // RX sync-word pattern (SBB-02), written a byte at a time
+  reg [7:0] csr_sync_pat_lo, csr_sync_pat_hi;
+  assign csr_sync_pat = {csr_sync_pat_hi, csr_sync_pat_lo};
 
   // Status computation
   wire core_error = stuff_err | rx_overrun | rx_framing_err | core_trapped | tx_underrun;
@@ -235,6 +242,9 @@ module sbb07_csr_bank (
       csr_line_mod_config  <= 8'h00;
       csr_stuffer_config   <= 8'h00;
       csr_can_ctrl         <= 8'h00;
+      csr_sync_pat_lo      <= 8'h00;
+      csr_sync_pat_hi      <= 8'h00;
+      csr_sync_ctrl        <= 6'h00;
       // SBB-04 reset: CH0 = TX serializer, always driven (uio[0], as before
       // SBB-04); CH1-3 = pin latch, fixed input.
       csr_ch0_out_src      <= 3'd1;
@@ -302,6 +312,9 @@ module sbb07_csr_bank (
           CSR_LINE_MOD_CONFIG:  csr_line_mod_config  <= ucode_imm;
           CSR_STUFFER_CONFIG:   csr_stuffer_config   <= ucode_imm;
           CSR_CAN_CTRL:         csr_can_ctrl         <= ucode_imm;
+          CSR_SYNC_PAT_LO:      csr_sync_pat_lo      <= ucode_imm;
+          CSR_SYNC_PAT_HI:      csr_sync_pat_hi      <= ucode_imm;
+          CSR_SYNC_CTRL:        csr_sync_ctrl        <= ucode_imm[5:0];
           CSR_CRC_CONFIG:       csr_crc_config       <= ucode_imm;
           CSR_CRC_POLY_B0:      csr_crc_poly_b0      <= ucode_imm;
           CSR_CRC_POLY_B1:      csr_crc_poly_b1      <= ucode_imm;
@@ -380,6 +393,9 @@ module sbb07_csr_bank (
           CSR_LINE_MOD_CONFIG:  csr_line_mod_config  <= host_csr_wdata;
           CSR_STUFFER_CONFIG:   csr_stuffer_config   <= host_csr_wdata;
           CSR_CAN_CTRL:         csr_can_ctrl         <= host_csr_wdata;
+          CSR_SYNC_PAT_LO:      csr_sync_pat_lo      <= host_csr_wdata;
+          CSR_SYNC_PAT_HI:      csr_sync_pat_hi      <= host_csr_wdata;
+          CSR_SYNC_CTRL:        csr_sync_ctrl        <= host_csr_wdata[5:0];
           CSR_CRC_CONFIG:       csr_crc_config       <= host_csr_wdata;
           CSR_CRC_POLY_B0:      csr_crc_poly_b0      <= host_csr_wdata;
           CSR_CRC_POLY_B1:      csr_crc_poly_b1      <= host_csr_wdata;
@@ -452,6 +468,9 @@ module sbb07_csr_bank (
       CSR_CAN_STATUS:        host_csr_rdata = can_status;
       CSR_CAN_TEC:           host_csr_rdata = can_tec;
       CSR_CAN_REC:           host_csr_rdata = can_rec;
+      CSR_SYNC_PAT_LO:       host_csr_rdata = csr_sync_pat_lo;
+      CSR_SYNC_PAT_HI:       host_csr_rdata = csr_sync_pat_hi;
+      CSR_SYNC_CTRL:         host_csr_rdata = {sync_locked, 1'b0, csr_sync_ctrl};
       CSR_CRC_CONFIG:        host_csr_rdata = csr_crc_config;
       CSR_CRC_POLY_B0:       host_csr_rdata = csr_crc_poly_b0;
       CSR_CRC_POLY_B1:       host_csr_rdata = csr_crc_poly_b1;

@@ -197,7 +197,7 @@ def main():
         sys.exit(1)
 
     print("\n" + "=" * 72)
-    print("  [SUCCESS] ANSI E1.11 DMX512 Master Frame Successfully Generated on Silicon!")
+    print("  [SUCCESS] ANSI E1.11 DMX512 Master Frame runs to completion on the FPGA!")
     print("  250 kbaud rate, 88 us Break, 8 us MAB, and 8N2 channel framing verified.")
     print("=" * 72)
 

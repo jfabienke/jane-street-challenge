@@ -83,6 +83,7 @@ module tb_sbb05_modes;
       .timer1_arm_half_bit  (timer1_arm_half_bit),
       .timer1_arm_full_bit  (timer1_arm_full_bit),
       .timer1_abort_halt    (timer1_abort_halt),
+      .sfd_event            (timer1_arm_half_bit),
       .hft_match            (hft_match),
       .glitch_arm_strobe    (glitch_arm_strobe),
       .clear_glitch_trig    (clear_glitch_trig),

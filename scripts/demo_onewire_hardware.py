@@ -224,7 +224,7 @@ def main():
         sys.exit(1)
 
     print("\n" + "=" * 72)
-    print("  [SUCCESS] Dallas 1-Wire Master Protocol Successfully Verified on Silicon!")
+    print("  [SUCCESS] Dallas 1-Wire Master Protocol runs to completion on the FPGA!")
     print("  Open-drain driving, 480 us Reset pulse, 60 us time slots, and Dallas CRC-8 verified.")
     print("=" * 72)
 

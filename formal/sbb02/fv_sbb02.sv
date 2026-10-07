@@ -13,6 +13,12 @@
 //      sent (delivered unchanged and in order)
 //   P6 a stream produced by the stuffer never raises the violation flag
 //   P7 (rx alone) a delivered run longer than N always has the flag set
+// fv_sbb02_sync      : RX sync-word detector against a reference model
+//   P8  a hunting detector delivers no bit to the deserializer
+//   P9  sync_hit exactly when the last L bits received while hunting (all of
+//       them after the last re-arm) equal the pattern, unless re-armed first
+//   P10 locked follows the model (set by a match, cleared by a re-arm)
+//   P11 a locked detector delivers every bit
 // Run with formal/sbb02/run_formal.sh (Yosys sat, bounded model check).
 // ============================================================================
 `default_nettype none
@@ -141,6 +147,7 @@ module fv_sbb02_roundtrip (input wire clk, input wire rst_n,
       .csr_stuffer_config(cfg), .csr_timer1_reload(16'd8),
       .rx_pin(wire_bit), .rx_strobe_raw(wire_ev), .rx_idle(rx_idle), .tx_busy(1'b0), .err_clr(1'b0), .resync(1'b0), .sof_sync(), .csr_can_ctrl(8'h00), .timer1_cnt(16'h0), .crc_ok(1'b0),
       .can_drive(), .can_crc_reset(), .can_status(), .arb_lost(1'b0), .tx_line(1'b1), .csr_timer_sample_pt(8'd0), .can_arm_sel(), .can_arm_val(), .can_tec(), .can_rec(), .can_busoff(),
+      .csr_sync_ctrl(6'h00), .csr_sync_pat(16'h0000), .sync_hit(), .sync_locked(),
       .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(rx_manch),
       .rx_abort(rx_abort), .stuff_err(stuff_err));
 
@@ -179,6 +186,56 @@ module fv_sbb02_roundtrip (input wire clk, input wire rst_n,
       assert (rx_data == wire_bit);                                                  // P5: unchanged
     end
     assert (!stuff_err);                                                             // P6
+  end
+endmodule
+
+// -------------------------------------------------------------------------
+module fv_sbb02_sync (input wire clk, input wire rst_n,
+                      input wire rx_pin, input wire rx_strobe_raw,
+                      input wire en, input wire resync);
+  (* anyconst *) reg [15:0] fv_pat;
+  (* anyconst *) reg [3:0]  fv_lm1;
+  reg started = 1'b0;
+  always @(posedge clk) started <= 1'b1;
+  always @(*) if (started) assume (rst_n);
+  reg strobe_d = 1'b0;
+  always @(posedge clk) strobe_d <= rx_strobe_raw;
+  always @(*) assume (!(rx_strobe_raw && strobe_d));        // >= 2 clocks per bit
+
+  wire rx_strobe, rx_data, sync_hit, sync_locked;
+  sbb02_rx_decode u_rx (.clk(clk), .rst_n(rst_n), .csr_line_mod_config(8'h00),
+      .csr_stuffer_config(8'h00), .csr_timer1_reload(16'd8),
+      .rx_pin(rx_pin), .rx_strobe_raw(rx_strobe_raw), .rx_idle(1'b0), .tx_busy(1'b0), .err_clr(1'b0), .resync(resync),
+      .sof_sync(), .csr_can_ctrl(8'h00), .timer1_cnt(16'h0), .crc_ok(1'b0),
+      .can_drive(), .can_crc_reset(), .can_status(), .arb_lost(1'b0), .tx_line(1'b1), .csr_timer_sample_pt(8'd0), .can_arm_sel(), .can_arm_val(), .can_tec(), .can_rec(), .can_busoff(),
+      .csr_sync_ctrl({1'b1, fv_lm1, en}), .csr_sync_pat(fv_pat), .sync_hit(sync_hit), .sync_locked(sync_locked),
+      .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(), .rx_abort(), .stuff_err());
+
+  // reference model
+  reg  [15:0] hw = 16'h0;  reg [4:0] hs = 5'd0;
+  reg         h_locked = 1'b0, cand_q = 1'b0, exp_hit = 1'b0;
+  wire        rearm   = !en || resync;
+  wire        hunting = en && !h_locked;
+  wire [15:0] hw_n    = {hw[14:0], rx_pin};
+  wire [4:0]  hs_n    = hs[4] ? hs : hs + 5'd1;
+  wire [15:0] mask    = 16'hFFFF >> (4'd15 - fv_lm1);
+  wire        cand    = rx_strobe_raw && hunting && !rearm && (hs_n > {1'b0, fv_lm1}) && (((hw_n ^ fv_pat) & mask) == 16'h0);
+  always @(posedge clk) begin
+    if (!rst_n) begin hw <= 16'h0; hs <= 5'd0; h_locked <= 1'b0; cand_q <= 1'b0; exp_hit <= 1'b0; end
+    else begin
+      cand_q  <= cand;
+      exp_hit <= cand_q && !rearm;
+      if (rx_strobe_raw && hunting) begin hw <= hw_n; hs <= hs_n; end
+      if (rearm) begin h_locked <= 1'b0; hs <= 5'd0; end
+      else if (cand_q) h_locked <= 1'b1;
+    end
+  end
+
+  always @(posedge clk) if (started && rst_n) begin
+    if (hunting) assert (!rx_strobe);                                              // P8
+    assert (sync_hit == exp_hit);                                                  // P9
+    assert (sync_locked == h_locked);                                              // P10
+    if (h_locked) assert (rx_strobe == rx_strobe_raw && rx_data == rx_pin);       // P11
   end
 endmodule
 `default_nettype wire

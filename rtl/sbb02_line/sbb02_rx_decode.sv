@@ -35,6 +35,19 @@
 //                 start-edge detector sees the start-bit pulse's falling edge.
 //                 [3] = 1 ignores RX pulses while a TX frame is busy (the
 //                 transceiver echoes its own transmission).
+//   Sync word   : (CSR_SYNC_CTRL[0]) the decoded bits are held back from the
+//                 deserializer until the last L bits (L = CSR_SYNC_CTRL[4:1]+1)
+//                 equal the pattern in CSR_SYNC_PAT (bit L-1 first on the wire,
+//                 bit 0 last). The match locks the detector: the next bit is the
+//                 first bit the deserializer sees, so RX words are aligned to the
+//                 payload (Ethernet: preamble tail + SFD, pattern 0xAAAB, L = 16;
+//                 HDLC: the opening flag 0x7E, L = 8). While hunting the destuff
+//                 run is held at zero, so a pattern with a long run (HDLC flag)
+//                 raises no stuff error. A match pulses sync_hit (SBB-05 SFD
+//                 timestamp) and, with CSR_SYNC_CTRL[5], resets the CRC. The
+//                 detector re-arms on a line abort (Manchester sync loss, CAN
+//                 error), on microcode STUFF_ERR_CLR and when it is disabled.
+//                 Needs >= 2 clocks per bit (the compare is registered).
 //   With NRZ and no destuffing the block is a combinational pass-through.
 // ============================================================================
 `default_nettype none
@@ -59,6 +72,8 @@ module sbb02_rx_decode (
     input  wire [15:0] timer1_cnt,            // SBB-05 Timer 1 count (bit boundary for ACK / error flag drive)
     input  wire [7:0] csr_timer_sample_pt,    // CSR_TIMER_SAMPLE_PT: CAN sample point (CSR_CAN_CTRL[5])
     input  wire       crc_ok,                 // SBB-01 crc_valid (RX CRC residue == expect)
+    input  wire [5:0] csr_sync_ctrl,          // CSR_SYNC_CTRL: [0] hunt, [4:1] length-1, [5] CRC reset on match
+    input  wire [15:0] csr_sync_pat,          // CSR_SYNC_PAT_HI:LO
 
     output wire       rx_data,                // Decoded bit
     output wire       rx_strobe,              // Sample strobe (stuff bits removed)
@@ -67,7 +82,9 @@ module sbb02_rx_decode (
     output reg        stuff_err,              // Sticky run-length violation flag (any CAN error in engine mode)
     output reg        sof_sync,               // CAN stream: SOF / resync edge, arm Timer 1 for a half bit
     output reg        can_drive,              // CAN frame engine: drive the bus dominant (ACK, error flag)
-    output reg        can_crc_reset,          // CAN frame engine: reset the CRC at SOF
+    output reg        can_crc_reset,          // reset the CRC: CAN frame engine at SOF, sync-word match (CSR_SYNC_CTRL[5])
+    output reg        sync_hit,               // sync word matched (1-cycle pulse)
+    output reg        sync_locked,            // sync word found; bits flow to the deserializer
     output wire [7:0] can_status,             // CSR_CAN_STATUS
     output wire [7:0] can_tec,                // CSR_CAN_TEC (saturates at 255; bus-off in can_status[7])
     output wire [7:0] can_rec,                // CSR_CAN_REC
@@ -316,8 +333,50 @@ module sbb02_rx_decode (
 
   wire [3:0] rcnt_inc = (rcnt == 4'd15) ? 4'd15 : rcnt + 4'd1;
 
+  // --------------------------------------------------------------------------
+  // Sync-word detector (CSR_SYNC_CTRL[0]). The bits a hunting detector holds
+  // back go into a 16-bit window; the compare runs one cycle later on the
+  // registered window (keeps it off the RX pin path), which is in time for the
+  // next bit at >= 2 clocks per bit.
+  // --------------------------------------------------------------------------
+  wire        sync_en   = csr_sync_ctrl[0];
+  wire [3:0]  sync_lm1  = csr_sync_ctrl[4:1];
+  wire        sync_hold = sync_en && !sync_locked;
+  wire        sync_dv   = s_pre && !drop && !(can_gate && gate);
+  wire [15:0] sync_mask = 16'hFFFF >> (4'd15 - sync_lm1);
+  reg  [15:0] sync_win;
+  reg  [4:0]  sync_seen;                       // bits in the window since (re)arming, saturates at 16
+  reg         sync_chk;
+  wire        sync_rearm = !sync_en || rx_abort || resync;
+  wire        sync_match = sync_chk && (sync_seen > {1'b0, sync_lm1}) &&
+                           (((sync_win ^ csr_sync_pat) & sync_mask) == 16'h0000);
+
   assign rx_data   = flush ? 1'b1 : b_pre;
-  assign rx_strobe = flush ? 1'b1 : (suppress ? 1'b0 : (s_pre && !drop));
+  assign rx_strobe = flush ? 1'b1 : ((suppress || sync_hold) ? 1'b0 : (s_pre && !drop));
+
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      sync_win    <= 16'h0000;
+      sync_seen   <= 5'd0;
+      sync_chk    <= 1'b0;
+      sync_locked <= 1'b0;
+      sync_hit    <= 1'b0;
+    end else begin
+      sync_chk <= sync_dv && sync_hold && !sync_rearm;
+      sync_hit <= 1'b0;
+      if (sync_dv && sync_hold) begin
+        sync_win <= {sync_win[14:0], b_pre};
+        if (!sync_seen[4]) sync_seen <= sync_seen + 5'd1;
+      end
+      if (sync_rearm) begin
+        sync_locked <= 1'b0;
+        sync_seen   <= 5'd0;
+      end else if (sync_match) begin
+        sync_locked <= 1'b1;
+        sync_hit    <= 1'b1;
+      end
+    end
+  end
 
   always @(posedge clk) begin
     if (!rst_n) begin
@@ -355,7 +414,7 @@ module sbb02_rx_decode (
     end else begin
       sof_sync      <= 1'b0;
       can_abort     <= 1'b0;
-      can_crc_reset <= 1'b0;
+      can_crc_reset <= sync_match && !sync_rearm && csr_sync_ctrl[5];
       bnd_d         <= bnd;
       if (rx_strobe_raw)  bnd_arm <= 1'b1;
       else if (bnd_edge) bnd_arm <= 1'b0;
@@ -477,7 +536,7 @@ module sbb02_rx_decode (
       end
 
       // ---- destuff run --------------------------------------------------------
-      if (resync || sof) begin
+      if (resync || sof || sync_hold) begin
         rcnt <= 4'd0;
         rval <= 1'b1;
       end else if (s_pre && !(can_gate && gate)) begin

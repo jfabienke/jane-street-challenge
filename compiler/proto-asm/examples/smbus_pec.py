@@ -5,116 +5,130 @@ ucode_words = [
     0x0000000000102000, # PC  2: pin_oe 0x4, pace_wait timer0
     0x0000000000082000, # PC  3: pin_oe 0x2, pace_wait timer0
     0x0000000001002000, # PC  4: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC  5: pin_out 0x2, pace_wait timer0
+    0x0000200000802000, # PC  5: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC  6: pin_oe 0x2, pace_wait timer0
     0x0000000000102000, # PC  7: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC  8: pin_out 0x2, pace_wait timer0
+    0x0000200000802000, # PC  8: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC  9: pin_oe 0x2, pace_wait timer0
     0x0000000001002000, # PC 10: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 11: pin_out 0x2, pace_wait timer0
+    0x0000200000802000, # PC 11: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC 12: pin_oe 0x2, pace_wait timer0
     0x0000000001002000, # PC 13: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 14: pin_out 0x2, pace_wait timer0
+    0x0000200000802000, # PC 14: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC 15: pin_oe 0x2, pace_wait timer0
     0x0000000000102000, # PC 16: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 17: pin_out 0x2, pace_wait timer0
+    0x0000200000802000, # PC 17: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC 18: pin_oe 0x2, pace_wait timer0
     0x0000000001002000, # PC 19: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 20: pin_out 0x2, pace_wait timer0
+    0x0000200000802000, # PC 20: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC 21: pin_oe 0x2, pace_wait timer0
     0x0000000000102000, # PC 22: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 23: pin_out 0x2, pace_wait timer0
+    0x0000200000802000, # PC 23: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC 24: pin_oe 0x2, pace_wait timer0
     0x0000000000102000, # PC 25: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 26: pin_out 0x2, pace_wait timer0
+    0x0000200000802000, # PC 26: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC 27: pin_oe 0x2, pace_wait timer0
     0x0000000001002000, # PC 28: pin_out 0x4, pace_wait timer0
     0x0000000000802000, # PC 29: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 30: pin_oe 0x2, pace_wait timer0
-    0x0000000000102000, # PC 31: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 32: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 33: pin_oe 0x2, pace_wait timer0
-    0x0000000000102000, # PC 34: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 35: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 36: pin_oe 0x2, pace_wait timer0
-    0x0000000001002000, # PC 37: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 38: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 39: pin_oe 0x2, pace_wait timer0
-    0x0000000000102000, # PC 40: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 41: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 42: pin_oe 0x2, pace_wait timer0
-    0x0000000000102000, # PC 43: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 44: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 45: pin_oe 0x2, pace_wait timer0
-    0x0000000000102000, # PC 46: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 47: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 48: pin_oe 0x2, pace_wait timer0
-    0x0000000000102000, # PC 49: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 50: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 51: pin_oe 0x2, pace_wait timer0
-    0x0000000001002000, # PC 52: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 53: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 54: pin_oe 0x2, pace_wait timer0
-    0x0000000001002000, # PC 55: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 56: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 57: pin_oe 0x2, pace_wait timer0
-    0x0000000000102000, # PC 58: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 59: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 60: pin_oe 0x2, pace_wait timer0
-    0x0000000001002000, # PC 61: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 62: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 63: pin_oe 0x2, pace_wait timer0
-    0x0000000000102000, # PC 64: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 65: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 66: pin_oe 0x2, pace_wait timer0
-    0x0000000001002000, # PC 67: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 68: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 69: pin_oe 0x2, pace_wait timer0
-    0x0000000001002000, # PC 70: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 71: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 72: pin_oe 0x2, pace_wait timer0
-    0x0000000000102000, # PC 73: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 74: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 75: pin_oe 0x2, pace_wait timer0
-    0x0000000001002000, # PC 76: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 77: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 78: pin_oe 0x2, pace_wait timer0
-    0x0000000000102000, # PC 79: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 80: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 81: pin_oe 0x2, pace_wait timer0
-    0x0000000001002000, # PC 82: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 83: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 84: pin_oe 0x2, pace_wait timer0
-    0x0000000000102000, # PC 85: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 86: pin_out 0x2, pace_wait timer0
-    0x0000000000082000, # PC 87: pin_oe 0x2, pace_wait timer0
-    0x0000000001002000, # PC 88: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 89: pin_out 0x2, pace_wait timer0
+    0x8180008400000000, # PC 30: branch_abs 129 if pin_high
+    0x0000000000000000, # PC 31: nop
+    0x0000000000082000, # PC 32: pin_oe 0x2, pace_wait timer0
+    0x0000000000102000, # PC 33: pin_oe 0x4, pace_wait timer0
+    0x0000200000802000, # PC 34: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 35: pin_oe 0x2, pace_wait timer0
+    0x0000000000102000, # PC 36: pin_oe 0x4, pace_wait timer0
+    0x0000200000802000, # PC 37: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 38: pin_oe 0x2, pace_wait timer0
+    0x0000000001002000, # PC 39: pin_out 0x4, pace_wait timer0
+    0x0000200000802000, # PC 40: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 41: pin_oe 0x2, pace_wait timer0
+    0x0000000000102000, # PC 42: pin_oe 0x4, pace_wait timer0
+    0x0000200000802000, # PC 43: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 44: pin_oe 0x2, pace_wait timer0
+    0x0000000000102000, # PC 45: pin_oe 0x4, pace_wait timer0
+    0x0000200000802000, # PC 46: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 47: pin_oe 0x2, pace_wait timer0
+    0x0000000000102000, # PC 48: pin_oe 0x4, pace_wait timer0
+    0x0000200000802000, # PC 49: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 50: pin_oe 0x2, pace_wait timer0
+    0x0000000000102000, # PC 51: pin_oe 0x4, pace_wait timer0
+    0x0000200000802000, # PC 52: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 53: pin_oe 0x2, pace_wait timer0
+    0x0000000001002000, # PC 54: pin_out 0x4, pace_wait timer0
+    0x0000200000802000, # PC 55: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 56: pin_oe 0x2, pace_wait timer0
+    0x0000000001002000, # PC 57: pin_out 0x4, pace_wait timer0
+    0x0000000000802000, # PC 58: pin_out 0x2, pace_wait timer0
+    0x8180008400000000, # PC 59: branch_abs 129 if pin_high
+    0x0000000000000000, # PC 60: nop
+    0x0000000000082000, # PC 61: pin_oe 0x2, pace_wait timer0
+    0x0000000000102000, # PC 62: pin_oe 0x4, pace_wait timer0
+    0x0000200000802000, # PC 63: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 64: pin_oe 0x2, pace_wait timer0
+    0x0000000001002000, # PC 65: pin_out 0x4, pace_wait timer0
+    0x0000200000802000, # PC 66: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 67: pin_oe 0x2, pace_wait timer0
+    0x0000000000102000, # PC 68: pin_oe 0x4, pace_wait timer0
+    0x0000200000802000, # PC 69: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 70: pin_oe 0x2, pace_wait timer0
+    0x0000000001002000, # PC 71: pin_out 0x4, pace_wait timer0
+    0x0000200000802000, # PC 72: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 73: pin_oe 0x2, pace_wait timer0
+    0x0000000001002000, # PC 74: pin_out 0x4, pace_wait timer0
+    0x0000200000802000, # PC 75: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 76: pin_oe 0x2, pace_wait timer0
+    0x0000000000102000, # PC 77: pin_oe 0x4, pace_wait timer0
+    0x0000200000802000, # PC 78: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 79: pin_oe 0x2, pace_wait timer0
+    0x0000000001002000, # PC 80: pin_out 0x4, pace_wait timer0
+    0x0000200000802000, # PC 81: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 82: pin_oe 0x2, pace_wait timer0
+    0x0000000000102000, # PC 83: pin_oe 0x4, pace_wait timer0
+    0x0000200000802000, # PC 84: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 85: pin_oe 0x2, pace_wait timer0
+    0x0000000001002000, # PC 86: pin_out 0x4, pace_wait timer0
+    0x0000000000802000, # PC 87: pin_out 0x2, pace_wait timer0
+    0x8180008400000000, # PC 88: branch_abs 129 if pin_high
+    0x0000000000000000, # PC 89: nop
     0x0000000000082000, # PC 90: pin_oe 0x2, pace_wait timer0
-    0x0000000001002000, # PC 91: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 92: pin_out 0x2, pace_wait timer0
+    0x0000000000102000, # PC 91: pin_oe 0x4, pace_wait timer0
+    0x0000200000802000, # PC 92: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC 93: pin_oe 0x2, pace_wait timer0
     0x0000000001002000, # PC 94: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 95: pin_out 0x2, pace_wait timer0
+    0x0000200000802000, # PC 95: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC 96: pin_oe 0x2, pace_wait timer0
     0x0000000001002000, # PC 97: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 98: pin_out 0x2, pace_wait timer0
+    0x0000200000802000, # PC 98: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC 99: pin_oe 0x2, pace_wait timer0
-    0x0000000000102000, # PC 100: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 101: pin_out 0x2, pace_wait timer0
+    0x0000000001002000, # PC 100: pin_out 0x4, pace_wait timer0
+    0x0000200000802000, # PC 101: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC 102: pin_oe 0x2, pace_wait timer0
     0x0000000001002000, # PC 103: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 104: pin_out 0x2, pace_wait timer0
+    0x0000200000802000, # PC 104: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC 105: pin_oe 0x2, pace_wait timer0
-    0x0000000001002000, # PC 106: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 107: pin_out 0x2, pace_wait timer0
+    0x0000000000102000, # PC 106: pin_oe 0x4, pace_wait timer0
+    0x0000200000802000, # PC 107: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC 108: pin_oe 0x2, pace_wait timer0
     0x0000000001002000, # PC 109: pin_out 0x4, pace_wait timer0
-    0x0000000000802000, # PC 110: pin_out 0x2, pace_wait timer0
+    0x0000200000802000, # PC 110: crc_en, pin_out 0x2, pace_wait timer0
     0x0000000000082000, # PC 111: pin_oe 0x2, pace_wait timer0
-    0x0000000000102000, # PC 112: pin_oe 0x4, pace_wait timer0
-    0x0000000000802000, # PC 113: pin_out 0x2, pace_wait timer0
-    0x0000000001002000, # PC 114: pin_out 0x4, pace_wait timer0
-    0x7380008000000000, # PC 115: branch_abs 115
-    0x0000000000000000, # PC 116: nop
+    0x0000000001002000, # PC 112: pin_out 0x4, pace_wait timer0
+    0x0000200000802000, # PC 113: crc_en, pin_out 0x2, pace_wait timer0
+    0x0000000000082000, # PC 114: pin_oe 0x2, pace_wait timer0
+    0x0000000001002000, # PC 115: pin_out 0x4, pace_wait timer0
+    0x0000000000802000, # PC 116: pin_out 0x2, pace_wait timer0
+    0x8180008400000000, # PC 117: branch_abs 129 if pin_high
+    0x0000000000000000, # PC 118: nop
+    0x0000000000082000, # PC 119: pin_oe 0x2, pace_wait timer0
+    0x7C80009400000000, # PC 120: branch_abs 124 if crc_valid
+    0x0000000000000000, # PC 121: nop
+    0x0000010000000000, # PC 122: trap
+    0x0000000000000000, # PC 123: nop
+    0x0000000000102000, # PC 124: pin_oe 0x4, pace_wait timer0
+    0x0000000000802000, # PC 125: pin_out 0x2, pace_wait timer0
+    0x0000000001002000, # PC 126: pin_out 0x4, pace_wait timer0
+    0x7F80008000000000, # PC 127: branch_abs 127
+    0x0000000000000000, # PC 128: nop
+    0x0000010000000000, # PC 129: trap
+    0x0000000000000000, # PC 130: nop
 ]

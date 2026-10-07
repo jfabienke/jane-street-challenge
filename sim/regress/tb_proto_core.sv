@@ -548,6 +548,55 @@ module tb_proto_core;
     end
   endtask
 
+  // --------------------------------------------------------------------------
+  // Test 20 helpers (SBB-02 RX sync-word detector): Manchester frames driven on
+  // uio_in[5] (IEEE: 1 = low then high), a CRC-16/CCITT-FALSE bit model and a
+  // record of the freerunning timestamp at the last pattern bit's mid edge.
+  // --------------------------------------------------------------------------
+  logic m20 [0:511]; int m20_n;
+  logic [31:0] ts20_edge;                                  // dut freerun count at the last pattern bit's mid edge
+  int   m20_mark;                                          // index of the last pattern bit (-1: none)
+  task automatic m20_add(input logic b); begin m20[m20_n] = b; m20_n = m20_n + 1; end endtask
+  task automatic m20_send(input int t);
+    begin
+      for (int i = 0; i < m20_n; i = i + 1) begin
+        uio_in[5] = ~m20[i]; repeat (t / 2) @(posedge clk);
+        uio_in[5] =  m20[i];
+        if (i == m20_mark) ts20_edge = dut.freerun_timestamp;
+        repeat (t / 2) @(posedge clk);
+      end
+      uio_in[5] = 1'b1;
+      repeat (6 * t) @(posedge clk); #1;                   // carrier off: decoder loses sync
+    end
+  endtask
+  // payload (LSB first) + CRC-16 (poly 0x1021, seed 0xFFFF, register MSB first)
+  task automatic m20_payload(input logic [31:0] d);
+    logic [15:0] c; logic fb;
+    begin
+      c = 16'hFFFF;
+      for (int i = 0; i < 32; i = i + 1) begin
+        m20_add(d[i]);
+        fb = c[15] ^ d[i]; c = {c[14:0], 1'b0}; if (fb) c = c ^ 16'h1021;
+      end
+      for (int i = 15; i >= 0; i = i - 1) m20_add(c[i]);
+    end
+  endtask
+  // wire bits [from, from+16) as an LSB-first 16-bit RX word
+  function automatic logic [31:0] m20_word(input int from);
+    logic [31:0] w; w = 32'h0;
+    for (int i = 0; i < 16; i = i + 1) w[i] = m20[from + i];
+    return w;
+  endfunction
+  // does any L-bit window of the frame (bits [0, upto)) equal the pattern?
+  function automatic bit m20_has(input logic [15:0] pat, input int len, input int upto);
+    logic [15:0] win; win = 16'h0;
+    for (int i = 0; i < upto; i = i + 1) begin
+      win = {win[14:0], m20[i]};
+      if (i >= len - 1 && ((win ^ pat) & (16'hFFFF >> (16 - len))) == 16'h0) return 1'b1;
+    end
+    return 1'b0;
+  endfunction
+
   // Test tracking
   int pass_count = 0;
   logic [7:0] rdata;
@@ -2170,8 +2219,170 @@ module tb_proto_core;
     $display("[PASS] Test 19: CAN programmable sample point, overload frames, SOF in intermission bit 3");
     pass_count = pass_count + 1;
 
+    // ========================================================================
+    // Test 20: SBB-02 RX sync-word detector (10BASE-T preamble/SFD, HDLC-style
+    // flag hunting)
+    //   A: Manchester frames with preambles of 8, 22 and 56 bits + SFD (pattern
+    //      0xAAAB, 16 bits): RX words aligned to the payload, nothing from the
+    //      preamble reaches the FIFO, the CRC (reset by the match, stepped on the
+    //      RX bits) checks the appended CRC-16, the SFD timestamp is taken a
+    //      fixed delay after the last SFD bit, the detector re-arms after each
+    //      frame (carrier loss) and reads back locked while a frame is open.
+    //   B: a frame with a corrupted SFD: no match, no words.
+    //   C: pattern 101010 (6 bits): a re-armed detector needs 6 new bits even
+    //      though its window still ends in the old match.
+    //   D: HDLC flag 0x7E (8 bits) with zero-insertion destuffing: the flag's
+    //      six 1s raise no stuff error, the stuffed payload arrives aligned.
+    // ========================================================================
+    $display("\n[Test 20] Testing the SBB-02 RX sync-word detector (preamble/SFD hunt)...");
+    begin
+      int t20, plen [0:2], nw, lat20, lat_first;
+      logic [31:0] d20;
+      logic [7:0] r8, ts8 [0:3];
+      logic [31:0] ts_cap;
+      logic locked_mid;
+      t20 = 16;
+      plen[0] = 8; plen[1] = 22; plen[2] = 56;
+      sb2_core_setup(t20, 7, 64'd0);
+      host_write_csr(CSR_LINE_MOD_CONFIG, 8'h02);      // Manchester, IEEE polarity
+      host_write_csr(CSR_DESER_IN_PIN, 8'd5);
+      host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h52);      // auto-push, LSB first, RX CRC step
+      host_write_csr(CSR_CRC_CONFIG, 8'h0F);           // CRC-16, no reflection
+      host_write_csr(CSR_CRC_POLY_B0, 8'h21);
+      host_write_csr(CSR_CRC_POLY_B1, 8'h10);
+      host_write_csr(CSR_CRC_SEED_B0, 8'hFF);
+      host_write_csr(CSR_CRC_SEED_B1, 8'hFF);
+      host_write_csr(CSR_TIMESTAMP_CFG, 8'h03);        // timestamp source: SFD / sync match
+      host_write_csr(CSR_SYNC_PAT_LO, 8'hAB);
+      host_write_csr(CSR_SYNC_PAT_HI, 8'hAA);
+      host_write_csr(CSR_SYNC_CTRL, 8'h3F);            // hunt, 16 bits, CRC reset on match
+      host_read_csr(CSR_SYNC_CTRL, r8);
+      if (r8 !== 8'h3F) begin $display("FAIL tb_proto_core: CSR_SYNC_CTRL reads 0x%02X (want 0x3F, not locked)", r8); $finish(1); end
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      lat_first = -1;
+
+      // ---- A: three preamble lengths ------------------------------------------
+      for (int f = 0; f < 3; f = f + 1) begin
+        d20 = 32'hC0DE_0000 ^ (32'h1357_9BDF * (f + 1));
+        m20_n = 0;
+        for (int i = 0; i < plen[f]; i = i + 1) m20_add(i % 2 == 0);
+        for (int i = 0; i < 8; i = i + 1) m20_add(i == 7 ? 1'b1 : (i % 2 == 0));   // SFD 0xD5, LSB first
+        m20_mark = m20_n - 1;
+        m20_payload(d20);
+        fork
+          m20_send(t20);
+          begin
+            // the detector reads back locked while the payload is on the wire
+            repeat ((m20_mark + 3) * t20) @(posedge clk); #1;
+            host_read_csr(CSR_SYNC_CTRL, r8);
+            locked_mid = (r8 === 8'hBF);
+          end
+        join
+        if (!locked_mid) begin $display("FAIL tb_proto_core: preamble %0d: CSR_SYNC_CTRL 0x%02X during the payload (want 0xBF, locked)", plen[f], r8); $finish(1); end
+        rx_read_words(4, nw);
+        if (nw != 3 || rx_words[0] !== {16'h0, d20[15:0]} || rx_words[1] !== {16'h0, d20[31:16]} ||
+            rx_words[2] !== m20_word(m20_mark + 33)) begin
+          $display("FAIL tb_proto_core: preamble %0d: %0d words 0x%04X 0x%04X 0x%04X (want 3: 0x%04X 0x%04X CRC 0x%04X)",
+                   plen[f], nw, rx_words[0][15:0], rx_words[1][15:0], rx_words[2][15:0], d20[15:0], d20[31:16], m20_word(m20_mark + 33));
+          $finish(1);
+        end
+        if (dut.crc_valid !== 1'b1) begin $display("FAIL tb_proto_core: preamble %0d: CRC-16 residue check failed", plen[f]); $finish(1); end
+        host_read_csr(CSR_TIMESTAMP_B0, ts8[0]); host_read_csr(CSR_TIMESTAMP_B1, ts8[1]);
+        host_read_csr(CSR_TIMESTAMP_B2, ts8[2]); host_read_csr(CSR_TIMESTAMP_B3, ts8[3]);
+        ts_cap = {ts8[3], ts8[2], ts8[1], ts8[0]};
+        lat20 = int'(ts_cap - ts20_edge);
+        if (lat20 < 1 || lat20 > 12 || (lat_first >= 0 && lat20 != lat_first)) begin
+          $display("FAIL tb_proto_core: preamble %0d: SFD timestamp %0d clk after the last SFD edge (want 1..12, same every frame: %0d)",
+                   plen[f], lat20, lat_first);
+          $finish(1);
+        end
+        lat_first = lat20;
+        host_read_csr(CSR_SYNC_CTRL, r8);
+        if (r8 !== 8'h3F) begin $display("FAIL tb_proto_core: preamble %0d: detector not re-armed after carrier loss (0x%02X)", plen[f], r8); $finish(1); end
+        $display("      preamble %0d + SFD: payload 0x%08X aligned, CRC-16 OK, timestamp +%0d clk, re-armed.", plen[f], d20, lat20);
+      end
+
+      // ---- B: corrupted SFD -------------------------------------------------------
+      m20_n = 0;
+      for (int i = 0; i < 56; i = i + 1) m20_add(i % 2 == 0);
+      for (int i = 0; i < 8; i = i + 1) m20_add(i % 2 == 0);                         // 0x55: last SFD bit wrong
+      m20_mark = -1;
+      m20_payload(32'h1234_5678);
+      if (m20_has(16'hAAAB, 16, m20_n)) begin $display("FAIL tb_proto_core: Test 20 B decoy contains the pattern"); $finish(1); end
+      m20_send(t20);
+      rx_read_words(4, nw);
+      if (nw != 0 || dut.sync_locked !== 1'b0) begin
+        $display("FAIL tb_proto_core: corrupted SFD: %0d words, locked %b (want none)", nw, dut.sync_locked);
+        $finish(1);
+      end
+      $display("      corrupted SFD: no match, nothing delivered.");
+
+      // ---- C: short periodic pattern, re-armed window ---------------------------
+      host_write_csr(CSR_SYNC_PAT_LO, 8'h2A);
+      host_write_csr(CSR_SYNC_PAT_HI, 8'h00);
+      host_write_csr(CSR_SYNC_CTRL, 8'h2B);            // hunt, 6 bits, CRC reset on match
+      for (int f = 0; f < 2; f = f + 1) begin
+        d20 = 32'hA5F0_0F5A + f;
+        m20_n = 0;
+        for (int i = 0; i < 6; i = i + 1) m20_add(i % 2 == 0);
+        m20_mark = 5;
+        m20_payload(d20);
+        m20_send(t20);
+        rx_read_words(4, nw);
+        if (nw != 3 || rx_words[0] !== {16'h0, d20[15:0]} || rx_words[1] !== {16'h0, d20[31:16]} || dut.crc_valid !== 1'b1) begin
+          $display("FAIL tb_proto_core: 6-bit pattern frame %0d: %0d words 0x%04X 0x%04X, CRC %b (want 0x%04X 0x%04X, CRC 1)",
+                   f, nw, rx_words[0][15:0], rx_words[1][15:0], dut.crc_valid, d20[15:0], d20[31:16]);
+          $finish(1);
+        end
+      end
+      $display("      6-bit pattern 101010: two frames aligned (re-armed window needs 6 new bits).");
+
+      // ---- D: HDLC-style flag hunt with zero-insertion destuffing --------------
+      // A lead-in 1 (Manchester lock), the flag 01111110, then payload + CRC
+      // with a 0 inserted after every five 1s. The flag's six 1s must not raise
+      // a stuff error (the destuff run is held while hunting).
+      host_write_csr(CSR_SYNC_PAT_LO, 8'h7E);
+      host_write_csr(CSR_SYNC_CTRL, 8'h2F);            // hunt, 8 bits, CRC reset on match
+      host_write_csr(CSR_STUFFER_CONFIG, 8'hB5);       // destuff: N = 5, ones rule, stream (run kept across RX words)
+      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      begin
+        logic tmp20 [0:255]; int n0, k20, run20;
+        d20 = 32'hF7FF_FFBF;
+        m20_n = 0;
+        m20_add(1'b1);
+        for (int i = 0; i < 8; i = i + 1) m20_add(i != 0 && i != 7);
+        m20_mark = m20_n - 1;
+        n0 = m20_n;
+        m20_payload(d20);
+        k20 = 0; for (int i = n0; i < m20_n; i = i + 1) begin tmp20[k20] = m20[i]; k20 = k20 + 1; end
+        m20_n = n0; run20 = 0;
+        for (int i = 0; i < k20; i = i + 1) begin
+          m20_add(tmp20[i]);
+          run20 = tmp20[i] ? run20 + 1 : 0;
+          if (run20 == 5) begin m20_add(1'b0); run20 = 0; end
+        end
+        if (m20_n - n0 == k20) begin $display("FAIL tb_proto_core: Test 20 D frame has no stuff bits"); $finish(1); end
+      end
+      m20_send(t20);
+      rx_read_words(4, nw);
+      if (nw != 3 || rx_words[0] !== {16'h0, d20[15:0]} || rx_words[1] !== {16'h0, d20[31:16]} ||
+          dut.crc_valid !== 1'b1 || dut.stuff_err !== 1'b0) begin
+        $display("FAIL tb_proto_core: HDLC flag hunt: %0d words 0x%04X 0x%04X, CRC %b, stuff_err %b (want 0x%04X 0x%04X, CRC 1, no error)",
+                 nw, rx_words[0][15:0], rx_words[1][15:0], dut.crc_valid, dut.stuff_err, d20[15:0], d20[31:16]);
+        $finish(1);
+      end
+      $display("      HDLC flag 0x7E hunt + zero-insertion destuffing: payload aligned, CRC OK, no stuff error.");
+      host_write_csr(CSR_STUFFER_CONFIG, 8'h00);
+      host_write_csr(CSR_SYNC_CTRL, 8'h00);
+      host_write_csr(CSR_TIMESTAMP_CFG, 8'h00);
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
+      uio_in = 8'hFF;
+    end
+    $display("[PASS] Test 20: RX sync-word detector: payload alignment, CRC reset, SFD timestamp, re-arm");
+    pass_count = pass_count + 1;
+
     $display("\n========================================================");
-    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/23)", pass_count);
+    $display("  ALL proto_core INTEGRATION TESTS PASSED (%0d/24)", pass_count);
     $display("========================================================");
     $display("REGRESS PASS: tb_proto_core");
     $finish(0);
