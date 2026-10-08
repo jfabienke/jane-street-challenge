@@ -2,7 +2,8 @@
 // File: sim/regress/tb_eth_10baset.sv
 // Description: Self-checking regression testbench for 10BASE-T Ethernet MAC
 //              features without a PHY chip:
-//              1. Normal Link Pulse (NLP) 16 ms periodic beacon on TD+ (100 ns)
+//              1. Normal Link Pulse (NLP) beacon on TD+ (100 ns pulses; 40-clock
+//                 interval in this bench, 16 ms is not exercised)
 //              2. Carrier Sense Deferral on RD
 //              3. Clean frame transmission with Manchester line coding & TP_IDL
 //              4. In-flight Collision Detection on RD and 32-bit Jam generation
@@ -202,7 +203,8 @@ module tb_eth_10baset;
     host_write_csr(CSR_PRESCALER_DIV, 8'h00);
 
     // Timer 1: Normal Link Pulse (NLP) Beacon Interval
-    // In simulation: 40 clocks (1.0 us) representing 16 ms beacon interval
+    // Simulation shortcut: 40 clocks (1.0 us). 16 ms is not exercised and is not
+    // reachable while Timer 0 runs at /1 (shared CSR_PRESCALER_DIV).
     host_write_csr(CSR_TIMER1_RELOAD_LO, 8'd40);
     host_write_csr(CSR_TIMER1_RELOAD_HI, 8'd0);
 
@@ -306,7 +308,7 @@ module tb_eth_10baset;
     // Wait until transmission completes
     wait (!dut.tx_frame_busy);
 
-    // Wait for TP_IDL pulse (300 ns high delimiter) on TD+
+    // Wait for the TP_IDL high level on TD+
     @(posedge td_plus);
     pulse_start = $time;
     @(negedge td_plus);
@@ -314,11 +316,15 @@ module tb_eth_10baset;
     pulse_width_ns = (pulse_end - pulse_start);
     $display("  [TP_IDL] Measured TP_IDL delimiter duration = %0.1f ns (%0d clocks)",
              pulse_width_ns, (pulse_end - pulse_start) / 25);
-    if ((pulse_end - pulse_start) < 250 || (pulse_end - pulse_start) > 550) begin
-      $display("FAIL: TP_IDL delimiter duration %0.1f ns outside IEEE 802.3 spec (250..550 ns)!", pulse_width_ns);
+    if ((pulse_end - pulse_start) < 250) begin
+      $display("FAIL: TP_IDL delimiter duration %0.1f ns below the 250 ns minimum!", pulse_width_ns);
       $finish(1);
     end
-    $display("  [PASS] TP_IDL delimiter duration verified in-spec: >= 250 ns (%0.1f ns / %0d clocks).",
+    // Upper bound: 550 ns has no cited source in the repo yet (IEEE 802.3
+    // Clause 14 to be checked), so it is reported, not enforced.
+    if ((pulse_end - pulse_start) > 550)
+      $display("  WARN: TP_IDL delimiter duration %0.1f ns above 550 ns (unsourced bound, not enforced)", pulse_width_ns);
+    $display("  [PASS] TP_IDL delimiter duration >= 250 ns (%0.1f ns / %0d clocks).",
              pulse_width_ns, (pulse_end - pulse_start) / 25);
 
     // Measure Inter-Frame Gap (IFG): exactly 9.6 us from TP_IDL end to Host IRQ assertion
