@@ -28,13 +28,19 @@ if command -v iverilog >/dev/null 2>&1; then
     IVL_FLAGS="-B /opt/zb/lib/ivl"
   fi
 fi
+TIMEOUT_CMD=""
+if command -v timeout >/dev/null 2>&1; then
+  TIMEOUT_CMD="timeout 120"
+elif command -v gtimeout >/dev/null 2>&1; then
+  TIMEOUT_CMD="gtimeout 120"
+fi
 run_one() {
   local name=$1; shift
   local srcs="$*"
   local log=obj_dir/regress/$name.log
   if [ -z "${REGRESS_SIM:-}" ] && command -v iverilog >/dev/null 2>&1 || [ "${REGRESS_SIM:-}" = "iverilog" ]; then
     iverilog $IVL_FLAGS -g2012 $INC -o obj_dir/regress/$name.vvp $PKG $srcs regress/$name.sv >"$log" 2>&1 \
-      && vvp -N obj_dir/regress/$name.vvp >>"$log" 2>&1
+      && $TIMEOUT_CMD vvp -N obj_dir/regress/$name.vvp >>"$log" 2>&1
   else
     verilator --binary --timing -Wno-fatal -Wno-DECLFILENAME -Wno-UNUSEDSIGNAL -Wno-UNUSEDPARAM -Wno-IMPORTSTAR \
       $INC --Mdir obj_dir/regress/$name --top-module $name $PKG $srcs regress/$name.sv >"$log" 2>&1 \
@@ -77,5 +83,6 @@ run_one tb_onewire        "$CORE"
 run_one tb_dmx512         "$CORE"
 run_one tb_smbus          "$CORE"
 run_one tb_sent           "$CORE"
+run_one tb_eth_10baset    "$CORE"
 run_one tb_fpga_uart_loopback "$CORE $SHIM ../fpga/rtl/fpga_oracle_bist.sv ../fpga/rtl/fpga_sram_macro.sv ../fpga/rtl/fpga_top.sv"
 exit $fail
