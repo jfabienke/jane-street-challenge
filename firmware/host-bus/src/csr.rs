@@ -1,5 +1,5 @@
 //! CSR register addresses and bitfield definitions for SBB-07.
-//! Automatically generated from rtl/include/proto_pkg.sv by scripts/gen_csr.py.
+//! Automatically generated from spec/isa_csr.toml by scripts/gen_isa_csr.py.
 //! DO NOT HAND EDIT - REQ-FR-COMP-07 single-source architecture.
 
 #![allow(dead_code)]
@@ -35,6 +35,7 @@ pub const CSR_CAN_STATUS            : u8 = 0x1B; // RO: [0]=stuff err, [1]=CRC e
 pub const CSR_CAN_TEC               : u8 = 0x1C; // RO: CAN transmit error counter (255 = 255 or more)
 pub const CSR_CAN_REC               : u8 = 0x1D; // RO: CAN receive error counter
 pub const CSR_SYNC_CTRL             : u8 = 0x1E; // RW: [0]=RX sync-word hunt, [4:1]=pattern length-1 (1..16 bits), [5]=reset the CRC on a match; RO [7]=locked
+pub const CSR_PUSH_RX_STATUS        : u8 = 0x1F; // WO: Push tagged RX status word to RX FIFO (Layer 1 contract, Phase F4)
 pub const CSR_CRC_CONFIG            : u8 = 0x20; // RW: [4:0]=width-1, [5]=refin, [6]=refout, [7]=xorout
 pub const CSR_CRC_POLY_B0           : u8 = 0x21; // RW: polynomial [7:0]
 pub const CSR_CRC_POLY_B1           : u8 = 0x22; // RW: polynomial [15:8]
@@ -76,50 +77,84 @@ pub const CSR_HFT_HASH_HI           : u8 = 0x49; // RW: HFT hash match [15:8]
 pub const CSR_HFT_CFG               : u8 = 0x4A; // RW: [0]=slice (0=bits[15:0], 1=bits[31:16])
 pub const CSR_CHIP_ID_REV           : u8 = 0x7F; // RO: Silicon signature 0x53 ('S')
 
-/// CSR_CORE_CTRL (0x00) Bit definitions
+/// CoreCtrl (CSR_CORE_CTRL) Bit definitions
 pub struct CoreCtrl;
 impl CoreCtrl {
-    pub const RUN: u8   = 1 << 0;
-    pub const STEP: u8  = 1 << 1;
-    pub const RESET: u8 = 1 << 2;
+    pub const RUN                 : u8 = 1 << 0; // Core Run (1=Execute, 0=Pause without state loss)
+    pub const STEP                : u8 = 1 << 1; // Single-Step (advances 1 instruction through pipeline)
+    pub const RESET               : u8 = 1 << 2; // Core Reset (1-cycle synchronous reset to PC=0)
 }
 
-/// CSR_CORE_STATUS (0x01) Bit definitions
+/// CoreStatus (CSR_CORE_STATUS) Bit definitions
 pub struct CoreStatus;
 impl CoreStatus {
-    pub const HALTED: u8         = 1 << 0;
-    pub const TRAPPED: u8        = 1 << 1;
-    pub const ERROR: u8          = 1 << 2;
-    pub const RX_FRAMING_ERR: u8 = 1 << 3;
+    pub const HALTED              : u8 = 1 << 0; // Sequencer is halted
+    pub const TRAPPED             : u8 = 1 << 1; // Exception trap condition asserted
+    pub const ERROR               : u8 = 1 << 2; // Core error latched
+    pub const RX_FRAMING_ERR      : u8 = 1 << 3; // RX framing error latched
 }
 
-/// CSR_DMA_CTRL (0x02) Bit definitions
+/// DmaCtrl (CSR_DMA_CTRL) Bit definitions
 pub struct DmaCtrl;
 impl DmaCtrl {
-    pub const DMA_EN: u8 = 1 << 0;
-    pub const DIR_RX: u8 = 1 << 1; // 0 = TX, 1 = RX
-    pub const WATERMARK_MASK: u8    = 0x0C;
-    pub const WM_NOT_FULL_EMPTY: u8 = 0x00;
-    pub const WM_HALF: u8           = 0x04;
-    pub const WM_NEAR: u8           = 0x08;
-    pub const WM_EMPTY_FULL: u8     = 0x0C;
+    pub const DMA_EN              : u8 = 1 << 0; // DMA Enable
+    pub const DIR_RX              : u8 = 1 << 1; // 0 = TX (Host-to-ASIC), 1 = RX (ASIC-to-Host)
+    pub const WATERMARK_MASK      : u8 = 0x0C; // Watermark selection mask
+    pub const WM_NOT_FULL_EMPTY   : u8 = 0x00; // Watermark: not full (TX) / not empty (RX)
+    pub const WM_HALF             : u8 = 0x04; // Watermark: half (2 words)
+    pub const WM_NEAR             : u8 = 0x08; // Watermark: near empty (TX) / near full (RX)
+    pub const WM_EMPTY_FULL       : u8 = 0x0C; // Watermark: empty (TX) / full (RX)
 }
 
-/// CSR_DMA_STATUS (0x03) Bit definitions
+/// DmaStatus (CSR_DMA_STATUS) Bit definitions
 pub struct DmaStatus;
 impl DmaStatus {
-    pub const TX_OCC_MASK: u8    = 0x07;
-    pub const RX_OCC_MASK: u8    = 0x38;
-    pub const RX_OVERRUN: u8     = 1 << 6;
-    pub const TX_UNDERRUN: u8    = 1 << 7;
+    pub const TX_OCC_MASK         : u8 = 0x07; // TX FIFO occupancy (0..4 words)
+    pub const RX_OCC_MASK         : u8 = 0x38; // RX FIFO occupancy (0..4 words)
+    pub const RX_OVERRUN          : u8 = 1 << 6; // RX FIFO overrun (sticky; cleared by TRAP_ACK)
+    pub const TX_UNDERRUN         : u8 = 1 << 7; // TX FIFO underrun (sticky; cleared by TRAP_ACK)
 }
 
-/// CSR_IRQ_STATUS (0x05) & CSR_IRQ_MASK (0x04) Bit definitions
+/// IrqFlags (CSR_IRQ_STATUS) Bit definitions
 pub struct IrqFlags;
 impl IrqFlags {
-    pub const TX_EMPTY: u8   = 1 << 0;
-    pub const RX_READY: u8   = 1 << 1;
-    pub const FRAME_DONE: u8 = 1 << 2;
-    pub const TRAP_ACK: u8   = 1 << 3;
-    pub const UCODE_IRQ: u8  = 1 << 4;
+    pub const TX_EMPTY            : u8 = 1 << 0; // TX FIFO empty interrupt
+    pub const RX_READY            : u8 = 1 << 1; // RX FIFO ready (data available) interrupt
+    pub const FRAME_DONE          : u8 = 1 << 2; // Frame transmission/reception complete
+    pub const TRAP_ACK            : u8 = 1 << 3; // Error / stuff trap interrupt (write 1 to acknowledge)
+    pub const UCODE_IRQ           : u8 = 1 << 4; // Microcode-asserted interrupt (irq_assert instruction)
+}
+
+/// CanStatus (CSR_CAN_STATUS) Bit definitions
+pub struct CanStatus;
+impl CanStatus {
+    pub const STUFF_ERR           : u8 = 1 << 0; // Stuff error
+    pub const CRC_ERR             : u8 = 1 << 1; // CRC error
+    pub const FORM_ERR            : u8 = 1 << 2; // Form error
+    pub const ACK_ERR             : u8 = 1 << 3; // ACK error
+    pub const FRAME_OK            : u8 = 1 << 4; // Frame received OK
+    pub const BIT_ERR             : u8 = 1 << 5; // Transmitter bit error
+    pub const ERROR_PASSIVE       : u8 = 1 << 6; // Error passive state
+    pub const BUS_OFF             : u8 = 1 << 7; // Bus-off state
+}
+
+/// ChOutSrc (CSR_CH0_OUT_SRC) Bit definitions
+pub struct ChOutSrc;
+impl ChOutSrc {
+    pub const PIN_LATCH           : u8 = 0x00; // Microcode pin latch
+    pub const TX_SHIFT            : u8 = 0x01; // Autonomous TX shifter
+    pub const LINE_CODER          : u8 = 0x02; // SBB-02 line coder (NRZ/NRZI/Manchester/IrDA)
+    pub const TIMER_CLK           : u8 = 0x03; // Timer clock (toggles on Timer 0 strobe)
+    pub const GLITCH              : u8 = 0x04; // Glitch pulse generator
+    pub const SPI_CLK             : u8 = 0x05; // SPI clock (CPOL/CPHA from CSR_IO_SPI_MODE)
+}
+
+/// ChOeSrc (CSR_CH0_OE_SRC) Bit definitions
+pub struct ChOeSrc;
+impl ChOeSrc {
+    pub const PIN_LATCH           : u8 = 0x00; // Microcode pin OE latch
+    pub const FIXED_IN            : u8 = 0x01; // Fixed input (OE = 0)
+    pub const TX_ACTIVE           : u8 = 0x02; // Active during TX frame transmission
+    pub const OD_ACTIVE_LOW       : u8 = 0x03; // Open-drain active-low
+    pub const FIXED_OUT           : u8 = 0x04; // Fixed output (OE = 1)
 }

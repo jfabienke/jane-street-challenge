@@ -175,3 +175,44 @@ In accordance with [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md), develop
 2. **Phase 2 (Official Stretch):** USB Low-Speed (1.5 Mbps @ 48 MHz) and 10BASE-T Ethernet (10 Mbps @ 40/60 MHz).
 3. **Phase 3 (Novel Capability):** 20 ns Cycle-Exact Hardware Glitcher and HFT Binary Stream Filter.
 4. **Phase 4 (Extended / Research):** USB 2.0 Full-Speed (12 Mbps @ 48 MHz) and CAN-FD (5.0 Mbps @ 50 MHz). *(Note: RMII tap and 10BASE-T1S SPE were pruned to prevent pin contention and cross-clock domain hazards on the 24-pin Tiny Tapeout package).*
+
+---
+
+## 9. Architectural Principles & Hardware Block Audit (Phase F2 Adoption)
+
+### 9.1 Principle 1: Placement by Deadline
+
+Every protocol action is placed on the cheapest execution tier whose guaranteed latency satisfies the action's physical deadline:
+
+| Tier | Reaction Time | Placement Rule |
+|---|---|---|
+| **Generic Hardware** | $\le 1$ core clock cycle (20–25 ns) | Assigned when the physical wire deadline is shorter than microcode loop latency (e.g. sub-bit line modulation, bit stuffing, CRC LFSR update). |
+| **Microcode (VLIW)** | 2–4 core clock cycles (50–100 ns) | Assigned when the deadline is within a field or bit-time, shorter than host bus latency (e.g. start/stop bit validation, ACK/NAK generation, collision trap abort). |
+| **Host Firmware (DPU)** | ~1.5–3.0 µs on RP2040 PIO (13 ms BL616 debug baseline) | Assigned for frame-level or session-level logic where deadline $\ge$ host latency (e.g. packet routing, CAN fault confinement state transitions, retransmissions). |
+
+#### Companion Rules:
+- **Rule A (Placement by Deadline):** No action is pushed into hardware or microcode if host firmware can meet its deadline.
+- **Rule B (Generality for Hardware):** Every hardware feature must be a parameterised primitive used by at least two distinct protocols. Single-protocol fixed-function hardware is strictly prohibited.
+- **Rule C (Data by DMA):** All payload words move strictly via hardware DMA channels (`HOST_DREQ` flow control); the host never performs per-word polling.
+
+#### Review Test:
+1. *For every hardware feature:* (a) Is its deadline strictly shorter than microcode reaction time? (b) Is it a parameterised primitive used by $\ge 2$ protocols? If not, it moves to microcode or is generalised.
+2. *For every microcode function:* Is its deadline strictly shorter than the host's guaranteed response latency? If not, it moves to host firmware.
+
+---
+
+### 9.2 Hardware Block Audit Table
+
+Applying the Review Test across all current and proposed hardware blocks:
+
+| Hardware Block | Current Location | Review Test Verdict | Active Protocol Users / Architectural Justification | Target Implementation Plan |
+|---|---|---|---|---|
+| **CAN Frame Engine** | SBB-02 (`sbb02_can_engine`) | **REMOVE** | Fails Rule B. Single-protocol fixed state machine with hardcoded frame format. Violates "programmable, not fixed-function". | Replaced in F5/F6 by microcode receiving/transmitting over generic bit-timer + firmware fault confinement on Layer 1. |
+| **IrDA 3/16 Pulse Modulator** | SBB-02 (`CSR_LINE_MOD_CONFIG`) | **GENERALISE** | Fails Rule B as an ad-hoc line coder branch. Generalises into a fractional bit-pulse shaper. | Folded into Glitch Generator / Bit-Timer primitive. Users: (1) IrDA SIR optical pulses, (2) 10BASE-T NLP link beacons. |
+| **USB SE0 Line Detector / Emitter** | SBB-04 / SBB-02 | **GENERALISE** | Fails Rule B if dedicated. Dual-line state (`D+ == 0 && D- == 0`) is evaluated via crossbar bit condition. | Evaluated via SBB-04 Crossbar bit-condition selection. Users: (1) USB Low-Speed EOP/Reset, (2) Differential idle/squelch detection. |
+| **HFT Symbol Filter** | SBB-01 (`sbb01_hft_filter.sv`) | **GENERALISE / REMOVE** | Fails Rule B in hardcoded 16-bit hash form. Generalises into a masked pattern match. | Replaced by generic masked pattern comparator. Users: (1) P4-style match-action packet filtering, (2) Multi-byte sync word hunting. |
+| **Glitch Generator** | SBB-05 (`sbb05_glitch_gen.sv`) | **KEEP & FIX** | Passes Rule B. Parameterised cycle counter (1–255 clocks). Fix: unfreeze `clear_glitch_trig` from `1'b0` at `proto_core.sv:421`. | Users: (1) Hardware security fault injection / glitch test, (2) 10BASE-T 100 ns NLP pulses, (3) Optical pulse shaping. |
+| **Hardware Timestamp Counter** | SBB-05 (`sbb05_timestamp.sv`) | **KEEP** | Passes Rule B. 32-bit freerunning counter with 4 configurable capture strobe sources. | Users: (1) 10BASE-T SFD frame arrival timestamping, (2) CAN arbitration latency profiling, (3) Host bus latency measurement. |
+| **RX Sync Detector** | SBB-02 (`CSR_SYNC_*`) | **KEEP** | Passes Rule B. Parameterised 1–16 bit pattern correlator with autonomous CRC LFSR reset. | Users: (1) 10BASE-T Ethernet preamble + SFD (`0xAAAB`), (2) HDLC flag hunt (`0x7E`), (3) Custom framed packet preambles. |
+| **Generic Event Latch** | SBB-03 / SBB-05 (New) | **ADD (GENERALISE)** | Passes Rule B with 4 distinct protocol users. Sticky event flag set by edge/strobe, cleared by microcode/CSR. | Users: (1) 10BASE-T RD wire Manchester edge/collision detection, (2) Single-cycle timer strobes (`timer_zero`), (3) UART/CAN start edges, (4) Re-armable trigger latch for glitch generator. |
+

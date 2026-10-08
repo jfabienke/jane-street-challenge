@@ -1,0 +1,279 @@
+# ============================================================================
+# File: spec/isa_csr.toml
+# Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
+# Authoritative Machine-Readable Specification: Microcode ISA & CSR Map
+# Single source of truth for:
+#   - rtl/include/proto_pkg.sv & tinytapeout/src/proto_pkg.sv
+#   - compiler/proto-asm/src/isa.rs
+#   - firmware/host-bus/src/csr.rs
+#   - scripts/proto_constants.py
+# ============================================================================
+
+[meta]
+project = "Jane Street Protocol Emulator ASIC"
+release = "2.4"
+description = "VLIW Microcode ISA, condition codes, CSR address declarations, and architectural constants"
+generated_notice = "DO NOT HAND EDIT - generated from spec/isa_csr.toml by scripts/gen_isa_csr.py"
+
+[microcode]
+width = 64
+
+# [63:56] Immediate Operand (8 bits)
+imm_msb = 63
+imm_lsb = 56
+imm_width = 8
+
+# [55:54] Immediate Destination Selector (2 bits)
+imm_dest_msb = 55
+imm_dest_lsb = 54
+
+[microcode.imm_dest]
+IMM_DEST_LOOP_COUNT    = { value = 0, name = "LoopCount",    sv = "IMM_DEST_LOOP_COUNT",    code = "2'b00", desc = "Loop count register (LOOP_LOAD)" }
+IMM_DEST_TIMER0_RELOAD = { value = 1, name = "Timer0Reload", sv = "IMM_DEST_TIMER0_RELOAD", code = "2'b01", desc = "Timer 0 reload integer low byte" }
+IMM_DEST_BRANCH_ABS    = { value = 2, name = "BranchAbs",    sv = "IMM_DEST_BRANCH_ABS",    code = "2'b10", desc = "Absolute branch PC target" }
+IMM_DEST_CSR_DATA      = { value = 3, name = "CsrData",      sv = "IMM_DEST_CSR_DATA",      code = "2'b11", desc = "CSR data write byte" }
+
+[microcode.sbb01]
+shift_dir_bit  = { bit = 53, sv = "SHIFT_DIR_BIT",  desc = "0 = Right (LSB first), 1 = Left (MSB first)" }
+shift_en_bit   = { bit = 52, sv = "SHIFT_EN_BIT",   desc = "Manual shift strobe" }
+shift_amt_msb  = { bit = 51, sv = "SHIFT_AMT_MSB",  desc = "5-bit barrel shift amount MSB (0 = shift 1 bit)" }
+shift_amt_lsb  = { bit = 47, sv = "SHIFT_AMT_LSB",  desc = "5-bit barrel shift amount LSB" }
+shift_load_bit = { bit = 46, sv = "SHIFT_LOAD_BIT", desc = "Parallel load TX serializer from TX FIFO / CRC" }
+crc_en_bit     = { bit = 45, sv = "CRC_EN_BIT",     desc = "Advance Galois CRC by 1 bit" }
+crc_reset_bit  = { bit = 44, sv = "CRC_RESET_BIT",  desc = "Reset CRC register to seed" }
+
+[microcode.sbb02]
+line_mod_en_bit   = { bit = 43, sv = "LINE_MOD_EN_BIT",   desc = "Enable line modulation" }
+stuff_en_bit      = { bit = 42, sv = "STUFF_EN_BIT",      desc = "Enable bit-stuffing/destuffing" }
+stuff_err_clr_bit = { bit = 41, sv = "STUFF_ERR_CLR_BIT", desc = "Clear bit-stuff violation exception" }
+
+[microcode.sbb03]
+next_addr_msb = 40
+next_addr_lsb = 38
+
+[microcode.next_addr_sel]
+NEXT_PC_PLUS_1  = { value = 0, name = "PcPlus1",   sv = "NEXT_PC_PLUS_1",  code = "3'b000", desc = "PC + 1 (sequential)" }
+NEXT_BRANCH_REL = { value = 1, name = "BranchRel", sv = "NEXT_BRANCH_REL", code = "3'b001", desc = "Relative branch (PC + signed 6-bit offset)" }
+NEXT_BRANCH_ABS = { value = 2, name = "BranchAbs", sv = "NEXT_BRANCH_ABS", code = "3'b010", desc = "Absolute branch to immediate target" }
+NEXT_LOOP_RET   = { value = 3, name = "LoopRet",   sv = "NEXT_LOOP_RET",   code = "3'b011", desc = "Return from loop" }
+NEXT_TRAP_VEC   = { value = 4, name = "TrapVec",   sv = "NEXT_TRAP_VEC",   code = "3'b100", desc = "Branch to trap vector" }
+
+[microcode.shift_clk_sel]
+SHIFT_CLK_UCODE   = { value = 0, name = "Ucode",   sv = "SHIFT_CLK_UCODE",   code = "2'b00", desc = "Microcode-driven shift" }
+SHIFT_CLK_TIMER0  = { value = 1, name = "Timer0",  sv = "SHIFT_CLK_TIMER0",  code = "2'b01", desc = "Timer 0 baud pacer" }
+SHIFT_CLK_TIMER1  = { value = 2, name = "Timer1",  sv = "SHIFT_CLK_TIMER1",  code = "2'b10", desc = "Timer 1 sample pacer" }
+SHIFT_CLK_EXT_PIN = { value = 3, name = "ExtPin",  sv = "SHIFT_CLK_EXT_PIN", code = "2'b11", desc = "External shift clock pin" }
+
+[microcode.cond_code]
+COND_ALWAYS         = { value = 0x0, name = "Always",        sv = "COND_ALWAYS",        code = "4'b0000", desc = "Unconditional (always true)" }
+COND_PIN_HIGH       = { value = 0x1, name = "PinHigh",       sv = "COND_PIN_HIGH",       code = "4'b0001", desc = "Selected pin is logic high" }
+COND_PIN_LOW        = { value = 0x2, name = "PinLow",        sv = "COND_PIN_LOW",        code = "4'b0010", desc = "Selected pin is logic low" }
+COND_TIMER0_ZERO    = { value = 0x3, name = "Timer0Zero",    sv = "COND_TIMER0_ZERO",    code = "4'b0011", desc = "Timer 0 expired (underflow strobe)" }
+COND_TIMER1_ZERO    = { value = 0x4, name = "Timer1Zero",    sv = "COND_TIMER1_ZERO",    code = "4'b0100", desc = "Timer 1 expired (underflow strobe)" }
+COND_CRC_VALID      = { value = 0x5, name = "CrcValid",      sv = "COND_CRC_VALID",      code = "4'b0101", desc = "CRC residue matches CSR_CRC_EXPECT" }
+COND_TX_FIFO_EMPTY  = { value = 0x6, name = "TxFifoEmpty",   sv = "COND_TX_FIFO_EMPTY",  code = "4'b0110", desc = "TX FIFO has 0 entries" }
+COND_TX_FIFO_FULL   = { value = 0x7, name = "TxFifoFull",    sv = "COND_TX_FIFO_FULL",   code = "4'b0111", desc = "TX FIFO has 4 entries (full)" }
+COND_RX_FIFO_EMPTY  = { value = 0x8, name = "RxFifoEmpty",   sv = "COND_RX_FIFO_EMPTY",  code = "4'b1000", desc = "RX FIFO has 0 entries" }
+COND_RX_FIFO_FULL   = { value = 0x9, name = "RxFifoFull",    sv = "COND_RX_FIFO_FULL",   code = "4'b1001", desc = "RX FIFO has 4 entries (full)" }
+COND_STUFF_ERR      = { value = 0xA, name = "StuffErr",      sv = "COND_STUFF_ERR",      code = "4'b1010", desc = "Bit stuffing violation detected" }
+COND_ARB_LOST       = { value = 0xB, name = "ArbLost",       sv = "COND_ARB_LOST",       code = "4'b1011", desc = "CAN bus arbitration lost" }
+COND_GLITCH_TRIG    = { value = 0xC, name = "GlitchTrig",    sv = "COND_GLITCH_TRIG",    code = "4'b1100", desc = "Glitch generator active / triggered" }
+COND_TX_FRAME_DONE  = { value = 0xD, name = "TxFrameDone",   sv = "COND_TX_FRAME_DONE",  code = "4'b1101", desc = "Autonomous TX shifter finished word" }
+COND_TX_FRAME_BUSY  = { value = 0xE, name = "TxFrameBusy",   sv = "COND_TX_FRAME_BUSY",  code = "4'b1110", desc = "Autonomous TX shifter actively serializing" }
+COND_RX_FRAME_DONE  = { value = 0xF, name = "RxFrameDone",   sv = "COND_RX_FRAME_DONE",  code = "4'b1111", desc = "Autonomous RX deserializer finished word" }
+
+[microcode.loop_ctrl]
+LOOP_NOP         = { value = 0, name = "Nop",        sv = "LOOP_NOP",         code = "2'b00", desc = "No loop operation" }
+LOOP_LOAD        = { value = 1, name = "Load",       sv = "LOOP_LOAD",        code = "2'b01", desc = "Load loop counter from immediate" }
+LOOP_DECR_BRANCH = { value = 2, name = "DecrBranch", sv = "LOOP_DECR_BRANCH", code = "2'b10", desc = "Decrement loop counter and branch if != 0" }
+LOOP_POP         = { value = 3, name = "Pop",        sv = "LOOP_POP",         code = "2'b11", desc = "Pop / return loop" }
+
+[microcode.branch_target]
+msb = 31
+lsb = 26
+desc = "Signed 6-bit relative offset (-32..+31)"
+
+[microcode.sbb04]
+pin_out_msb = 25
+pin_out_lsb = 22
+pin_oe_msb  = 21
+pin_oe_lsb  = 18
+
+[microcode.sbb05]
+timer_start_bit = 17
+timer_sel_bit   = 16
+timer_mode_msb  = 15
+timer_mode_lsb  = 14
+pace_wait_bit   = 13
+
+[microcode.timer_mode]
+TIMER_MODE_ONESHOT  = { value = 0, name = "Oneshot",  sv = "TIMER_MODE_ONESHOT",  code = "2'b00", desc = "One-shot countdown" }
+TIMER_MODE_PERIODIC = { value = 1, name = "Periodic", sv = "TIMER_MODE_PERIODIC", code = "2'b01", desc = "Periodic auto-reload countdown" }
+TIMER_MODE_RESERVED = { value = 2, name = "Reserved", sv = "TIMER_MODE_RESERVED", code = "2'b10", desc = "Reserved mode" }
+TIMER_MODE_HALT     = { value = 3, name = "Halt",     sv = "TIMER_MODE_HALT",     code = "2'b11", desc = "Stop / halt countdown" }
+
+[microcode.timestamp_trig]
+TS_TRIG_PIN_EDGE  = { value = 0, name = "PinEdge",  sv = "TS_TRIG_PIN_EDGE",  code = "2'b00", desc = "Selected pin edge" }
+TS_TRIG_HFT_MATCH = { value = 1, name = "HftMatch", sv = "TS_TRIG_HFT_MATCH", code = "2'b01", desc = "HFT symbol match" }
+TS_TRIG_UCODE     = { value = 2, name = "Ucode",    sv = "TS_TRIG_UCODE",    code = "2'b10", desc = "Explicit microcode trigger" }
+TS_TRIG_SFD_MATCH = { value = 3, name = "SfdMatch", sv = "TS_TRIG_SFD_MATCH", code = "2'b11", desc = "SFD / RX start edge trigger" }
+
+[microcode.sbb06]
+tx_fifo_pop_bit  = { bit = 12, sv = "TX_FIFO_POP_BIT",  desc = "Pop head word from TX FIFO" }
+rx_fifo_push_bit = { bit = 11, sv = "RX_FIFO_PUSH_BIT", desc = "Push holding word to RX FIFO" }
+rx_src_sel_bit   = { bit = 10, sv = "RX_SRC_SEL_BIT",   desc = "0 = Deserializer holding reg, 1 = Pin capture" }
+
+[microcode.sbb07]
+dma_req_trig_bit = { bit = 9, sv = "DMA_REQ_TRIG_BIT", desc = "Pulse or set sticky HOST_DREQ" }
+irq_assert_bit   = { bit = 8, sv = "IRQ_ASSERT_BIT",   desc = "Assert host IRQ line" }
+csr_strobe_bit   = { bit = 7, sv = "CSR_STROBE_BIT",   desc = "CSR write strobe" }
+csr_addr_msb     = 6
+csr_addr_lsb     = 0
+
+# ============================================================================
+# Flat 128-Byte CSR Map (0x00 - 0x7F) - SBB-07 §4
+# ============================================================================
+
+[csr]
+CSR_CORE_CTRL         = { addr = 0x00, access = "RW",  desc = "RW: [0]=run, [1]=single_step, [2]=reset" }
+CSR_CORE_STATUS       = { addr = 0x01, access = "RO",  desc = "RO: [0]=halted, [1]=trapped, [2]=error, [3]=rx_framing_err, [7:4]=0" }
+CSR_DMA_CTRL          = { addr = 0x02, access = "RW",  desc = "RW: [0]=dma_en, [1]=dir, [3:2]=watermark" }
+CSR_DMA_STATUS        = { addr = 0x03, access = "RO",  desc = "RO: [2:0]=tx_occ (0-4), [5:3]=rx_occ (0-4), [6]=rx_overrun, [7]=tx_underrun" }
+CSR_IRQ_MASK          = { addr = 0x04, access = "RW",  desc = "RW: [0]=tx_empty, [1]=rx_ready, [2]=frame_done, [3]=error_trap" }
+CSR_IRQ_STATUS        = { addr = 0x05, access = "W1C", desc = "W1C: latched IRQ flags" }
+CSR_TRAP_VECTOR       = { addr = 0x06, access = "RW",  desc = "RW: 8-bit PC address for hardware exceptions" }
+CSR_COND_PIN_SEL      = { addr = 0x07, access = "RW",  desc = "RW: [2:0] physical pin for COND_PIN_HIGH/LOW" }
+CSR_TIMER0_RELOAD_LO  = { addr = 0x08, access = "RW",  desc = "RW: Timer 0 reload [7:0]" }
+CSR_TIMER0_RELOAD_HI  = { addr = 0x09, access = "RW",  desc = "RW: Timer 0 reload [15:8]" }
+CSR_TIMER0_FRAC       = { addr = 0x0A, access = "RW",  desc = "RW: Timer 0 fractional-N step" }
+CSR_TIMER1_RELOAD_LO  = { addr = 0x0B, access = "RW",  desc = "RW: Timer 1 reload [7:0]" }
+CSR_TIMER1_RELOAD_HI  = { addr = 0x0C, access = "RW",  desc = "RW: Timer 1 reload [15:8]" }
+CSR_TIMER1_FRAC       = { addr = 0x0D, access = "RW",  desc = "RW: Timer 1 fractional-N step" }
+CSR_TIMER_SAMPLE_PT   = { addr = 0x0E, access = "RW",  desc = "RW: Timer 0 sample point threshold" }
+CSR_PRESCALER_DIV     = { addr = 0x0F, access = "RW",  desc = "RW: prescaler divider" }
+CSR_TX_SHIFTER_CTRL   = { addr = 0x10, access = "RW",  desc = "RW: [1:0]=clk_sel, [2]=dir, [3]=bit_rev, [4]=load_src, [5]=tx_crc_step, [6]=tx_chain (chain words into one frame)" }
+CSR_TX_FRAME_LEN      = { addr = 0x11, access = "RW",  desc = "RW: [4:0]=TX frame bit count (1-32)" }
+CSR_RX_SHIFTER_CTRL   = { addr = 0x12, access = "RW",  desc = "RW: [1:0]=clk_sel, [2]=dir, [3]=auto_arm, [4]=auto_push, [5]=framing_check, [6]=rx_crc_step" }
+CSR_RX_FRAME_LEN      = { addr = 0x13, access = "RW",  desc = "RW: [4:0]=RX frame bit count (1-32)" }
+CSR_SHIFT_CLK_PIN     = { addr = 0x14, access = "RW",  desc = "RW: [2:0]=pin, [3]=edge (0=rising, 1=falling)" }
+CSR_DESER_IN_PIN      = { addr = 0x15, access = "RW",  desc = "RW: [2:0]=pin select for RX deserializer" }
+CSR_SYNC_PAT_LO       = { addr = 0x16, access = "RW",  desc = "RW: RX sync-word pattern [7:0] (bit 0 = last wire bit of the pattern)" }
+CSR_SYNC_PAT_HI       = { addr = 0x17, access = "RW",  desc = "RW: RX sync-word pattern [15:8]" }
+CSR_LINE_MOD_CONFIG   = { addr = 0x18, access = "RW",  desc = "RW: [1:0]=mod (11=IrDA SIR), [2]=Manchester pol / IrDA TX pulse pol, [3]=Manchester RX lock edge / IrDA RX echo gate" }
+CSR_STUFFER_CONFIG    = { addr = 0x19, access = "RW",  desc = "RW: [3:0]=threshold, [4]=en, [5]=rule (0=CAN any-identical, 1=USB ones-only), [6]=run polarity for rule 1 (1=count zeros), [7]=stream mode (multi-word RX, CAN SOF/EOF framing)" }
+CSR_CAN_CTRL          = { addr = 0x1A, access = "RW",  desc = "RW: [0]=CAN frame engine (0 clears the error counters), [1]=ACK drive, [2]=active error flags, [3]=ACK check on own frames, [4]=bus-off recovery allowed, [5]=sample point from CSR_TIMER_SAMPLE_PT" }
+CSR_CAN_STATUS        = { addr = 0x1B, access = "RO",  desc = "RO: [0]=stuff err, [1]=CRC err, [2]=form err, [3]=ACK err, [4]=frame OK, [5]=bit err (sticky; cleared like STUFF_ERR), [6]=error passive, [7]=bus-off (live)" }
+CSR_CAN_TEC           = { addr = 0x1C, access = "RO",  desc = "RO: CAN transmit error counter (255 = 255 or more)" }
+CSR_CAN_REC           = { addr = 0x1D, access = "RO",  desc = "RO: CAN receive error counter" }
+CSR_SYNC_CTRL         = { addr = 0x1E, access = "RW",  desc = "RW: [0]=RX sync-word hunt, [4:1]=pattern length-1 (1..16 bits), [5]=reset the CRC on a match; RO [7]=locked" }
+CSR_PUSH_RX_STATUS    = { addr = 0x1F, access = "WO",  desc = "WO: Push tagged RX status word to RX FIFO (Layer 1 contract, Phase F4)" }
+CSR_CRC_CONFIG        = { addr = 0x20, access = "RW",  desc = "RW: [4:0]=width-1, [5]=refin, [6]=refout, [7]=xorout" }
+CSR_CRC_POLY_B0       = { addr = 0x21, access = "RW",  desc = "RW: polynomial [7:0]" }
+CSR_CRC_POLY_B1       = { addr = 0x22, access = "RW",  desc = "RW: polynomial [15:8]" }
+CSR_CRC_POLY_B2       = { addr = 0x23, access = "RW",  desc = "RW: polynomial [23:16]" }
+CSR_CRC_POLY_B3       = { addr = 0x24, access = "RW",  desc = "RW: polynomial [31:24]" }
+CSR_CRC_SEED_B0       = { addr = 0x25, access = "RW",  desc = "RW: seed [7:0]" }
+CSR_CRC_SEED_B1       = { addr = 0x26, access = "RW",  desc = "RW: seed [15:8]" }
+CSR_CRC_SEED_B2       = { addr = 0x27, access = "RW",  desc = "RW: seed [23:16]" }
+CSR_CRC_SEED_B3       = { addr = 0x28, access = "RW",  desc = "RW: seed [31:24]" }
+CSR_CRC_EXPECT_B0     = { addr = 0x29, access = "RW",  desc = "RW: expected residue [7:0]" }
+CSR_CRC_EXPECT_B1     = { addr = 0x2A, access = "RW",  desc = "RW: expected residue [15:8]" }
+CSR_CRC_EXPECT_B2     = { addr = 0x2B, access = "RW",  desc = "RW: expected residue [23:16]" }
+CSR_CRC_EXPECT_B3     = { addr = 0x2C, access = "RW",  desc = "RW: expected residue [31:24]" }
+CSR_CH0_OUT_SRC       = { addr = 0x30, access = "RW",  desc = "RW: [2:0] channel 0 out mux" }
+CSR_CH0_OE_SRC        = { addr = 0x31, access = "RW",  desc = "RW: [2:0] channel 0 oe mux" }
+CSR_CH1_OUT_SRC       = { addr = 0x32, access = "RW",  desc = "RW: [2:0] channel 1 out mux" }
+CSR_CH1_OE_SRC        = { addr = 0x33, access = "RW",  desc = "RW: [2:0] channel 1 oe mux" }
+CSR_CH2_OUT_SRC       = { addr = 0x34, access = "RW",  desc = "RW: [2:0] channel 2 out mux" }
+CSR_CH2_OE_SRC        = { addr = 0x35, access = "RW",  desc = "RW: [2:0] channel 2 oe mux" }
+CSR_CH3_OUT_SRC       = { addr = 0x36, access = "RW",  desc = "RW: [2:0] channel 3 out mux" }
+CSR_CH3_OE_SRC        = { addr = 0x37, access = "RW",  desc = "RW: [2:0] channel 3 oe mux" }
+CSR_IO_CROSSBAR_CH0   = { addr = 0x38, access = "RW",  desc = "RW: [2:0] pin for logical ch0" }
+CSR_IO_CROSSBAR_CH1   = { addr = 0x39, access = "RW",  desc = "RW: [2:0] pin for logical ch1" }
+CSR_IO_CROSSBAR_CH2   = { addr = 0x3A, access = "RW",  desc = "RW: [2:0] pin for logical ch2" }
+CSR_IO_CROSSBAR_CH3   = { addr = 0x3B, access = "RW",  desc = "RW: [2:0] pin for logical ch3" }
+CSR_IO_SYNC_STAGES    = { addr = 0x3C, access = "RW",  desc = "RW: [0]=stages (0=2-stage, 1=3-stage)" }
+CSR_IO_GLITCH_CFG     = { addr = 0x3D, access = "RW",  desc = "RW: [1:0]=glitch filter depth" }
+CSR_IO_ARB_CTRL       = { addr = 0x3E, access = "RW",  desc = "RW: [0]=CAN arbitration enable, [2:1]=arbitration channel" }
+CSR_IO_SPI_MODE       = { addr = 0x3F, access = "RW",  desc = "RW: [0]=CPHA, [1]=CPOL of the SPI clock output source" }
+CSR_GLITCH_WIDTH      = { addr = 0x40, access = "RW",  desc = "RW: glitch pulse width in cycles" }
+CSR_GLITCH_TRIGGER    = { addr = 0x41, access = "RW",  desc = "RW: glitch trigger condition" }
+CSR_TIMESTAMP_B0      = { addr = 0x42, access = "RO",  desc = "RO: timestamp [7:0]" }
+CSR_TIMESTAMP_B1      = { addr = 0x43, access = "RO",  desc = "RO: timestamp [15:8]" }
+CSR_TIMESTAMP_B2      = { addr = 0x44, access = "RO",  desc = "RO: timestamp [23:16]" }
+CSR_TIMESTAMP_B3      = { addr = 0x45, access = "RO",  desc = "RO: timestamp [31:24]" }
+CSR_TIMESTAMP_CFG     = { addr = 0x46, access = "RW",  desc = "RW: timestamp capture config" }
+CSR_HFT_HASH_LO       = { addr = 0x48, access = "RW",  desc = "RW: HFT hash match [7:0]" }
+CSR_HFT_HASH_HI       = { addr = 0x49, access = "RW",  desc = "RW: HFT hash match [15:8]" }
+CSR_HFT_CFG           = { addr = 0x4A, access = "RW",  desc = "RW: [0]=slice (0=bits[15:0], 1=bits[31:16])" }
+CSR_CHIP_ID_REV       = { addr = 0x7F, access = "RO",  desc = "RO: Silicon signature 0x53 ('S')" }
+
+# ============================================================================
+# Named Bitfield Structs & Enums for Host Firmware
+# ============================================================================
+
+[bitfields.CoreCtrl]
+csr = "CSR_CORE_CTRL"
+RUN   = { bit = 0, desc = "Core Run (1=Execute, 0=Pause without state loss)" }
+STEP  = { bit = 1, desc = "Single-Step (advances 1 instruction through pipeline)" }
+RESET = { bit = 2, desc = "Core Reset (1-cycle synchronous reset to PC=0)" }
+
+[bitfields.CoreStatus]
+csr = "CSR_CORE_STATUS"
+HALTED         = { bit = 0, desc = "Sequencer is halted" }
+TRAPPED        = { bit = 1, desc = "Exception trap condition asserted" }
+ERROR          = { bit = 2, desc = "Core error latched" }
+RX_FRAMING_ERR = { bit = 3, desc = "RX framing error latched" }
+
+[bitfields.DmaCtrl]
+csr = "CSR_DMA_CTRL"
+DMA_EN             = { bit = 0, desc = "DMA Enable" }
+DIR_RX             = { bit = 1, desc = "0 = TX (Host-to-ASIC), 1 = RX (ASIC-to-Host)" }
+WATERMARK_MASK     = { mask = 0x0C, desc = "Watermark selection mask" }
+WM_NOT_FULL_EMPTY  = { val = 0x00, desc = "Watermark: not full (TX) / not empty (RX)" }
+WM_HALF            = { val = 0x04, desc = "Watermark: half (2 words)" }
+WM_NEAR            = { val = 0x08, desc = "Watermark: near empty (TX) / near full (RX)" }
+WM_EMPTY_FULL      = { val = 0x0C, desc = "Watermark: empty (TX) / full (RX)" }
+
+[bitfields.DmaStatus]
+csr = "CSR_DMA_STATUS"
+TX_OCC_MASK  = { mask = 0x07, desc = "TX FIFO occupancy (0..4 words)" }
+RX_OCC_MASK  = { mask = 0x38, desc = "RX FIFO occupancy (0..4 words)" }
+RX_OVERRUN   = { bit = 6, desc = "RX FIFO overrun (sticky; cleared by TRAP_ACK)" }
+TX_UNDERRUN  = { bit = 7, desc = "TX FIFO underrun (sticky; cleared by TRAP_ACK)" }
+
+[bitfields.IrqFlags]
+csr = "CSR_IRQ_STATUS"
+TX_EMPTY   = { bit = 0, desc = "TX FIFO empty interrupt" }
+RX_READY   = { bit = 1, desc = "RX FIFO ready (data available) interrupt" }
+FRAME_DONE = { bit = 2, desc = "Frame transmission/reception complete" }
+TRAP_ACK   = { bit = 3, desc = "Error / stuff trap interrupt (write 1 to acknowledge)" }
+UCODE_IRQ  = { bit = 4, desc = "Microcode-asserted interrupt (irq_assert instruction)" }
+
+[bitfields.CanStatus]
+csr = "CSR_CAN_STATUS"
+STUFF_ERR     = { bit = 0, desc = "Stuff error" }
+CRC_ERR       = { bit = 1, desc = "CRC error" }
+FORM_ERR      = { bit = 2, desc = "Form error" }
+ACK_ERR       = { bit = 3, desc = "ACK error" }
+FRAME_OK      = { bit = 4, desc = "Frame received OK" }
+BIT_ERR       = { bit = 5, desc = "Transmitter bit error" }
+ERROR_PASSIVE = { bit = 6, desc = "Error passive state" }
+BUS_OFF       = { bit = 7, desc = "Bus-off state" }
+
+[bitfields.ChOutSrc]
+csr = "CSR_CH0_OUT_SRC"
+PIN_LATCH  = { val = 0, desc = "Microcode pin latch" }
+TX_SHIFT   = { val = 1, desc = "Autonomous TX shifter" }
+LINE_CODER = { val = 2, desc = "SBB-02 line coder (NRZ/NRZI/Manchester/IrDA)" }
+TIMER_CLK  = { val = 3, desc = "Timer clock (toggles on Timer 0 strobe)" }
+GLITCH     = { val = 4, desc = "Glitch pulse generator" }
+SPI_CLK    = { val = 5, desc = "SPI clock (CPOL/CPHA from CSR_IO_SPI_MODE)" }
+
+[bitfields.ChOeSrc]
+csr = "CSR_CH0_OE_SRC"
+PIN_LATCH    = { val = 0, desc = "Microcode pin OE latch" }
+FIXED_IN     = { val = 1, desc = "Fixed input (OE = 0)" }
+TX_ACTIVE    = { val = 2, desc = "Active during TX frame transmission" }
+OD_ACTIVE_LOW= { val = 3, desc = "Open-drain active-low" }
+FIXED_OUT    = { val = 4, desc = "Fixed output (OE = 1)" }

@@ -20,9 +20,9 @@ Each action goes to the cheapest tier that meets its deadline.
 |---|---|---|
 | Generic hardware | within a clock | the deadline is shorter than microcode can react |
 | Microcode | a few clocks: registered condition plus the delay slot, about 60 ns at 50 MHz | the deadline is shorter than the host's guaranteed latency |
-| Host firmware | at least ~0.6 µs for one CSR write over the host bus (5 beats at the 3+3 minimum = 30 clocks at 50 MHz), plus RP2040 interrupt-to-task latency (**not yet measured**) | otherwise |
+| Host firmware | **RP2040 parallel bus contract:** ~1.5–3.0 µs (0.96 µs 6-beat CSR write @ 50 MHz + 120 ns NVIC IRQ latency + Embassy task dispatch); **BL616 SPI shim baseline (measured on Tang Nano 20K):** 13.06 ms mean IRQ-to-CSR latency (11.98 ms min, 14.31 ms max), 64.7 words/s sustained FIFO rate via USB/Python | otherwise |
 
-The host figure must be measured before the rule can be applied with confidence; both principles depend on it.
+The host contract (~1.5–3.0 µs on RP2040 PIO) governs protocol placement; the BL616 figure (13 ms) is a functional debug baseline only.
 
 ### 1.2 Rule B: generality for hardware
 

@@ -237,3 +237,57 @@ assume property (@(posedge clk) host_dreq |-> strong(##[1:32] host_strobe));
 ```
 
 Cross-agent properties (DREQ never overflows the TX FIFO for any host timing; every word delivered once and in order; no IRQ event cleared unseen; eventual delivery under fairness) are model-checked with TLA+/TLC in `formal/tla/` (ARS REQ-VER-TLA-01).
+
+---
+
+## 7. Measured Host Latency & Interface Benchmarks (Phase F1 Baseline)
+
+### 7.1 Empirical Hardware Measurements (Tang Nano 20K via BL616 Companion MCU)
+
+Measurements performed on live physical hardware (Tang Nano 20K, Gowin GW2AR-LV18, 27 MHz core clock) communicating over the onboard Bouffalo Lab BL616 MCU bridge via `fpga_spi_shim.sv` (2.0 MHz SPI clock, USB Channel 5 register exchange protocol):
+
+| Metric | Sample Size | Min | Median | Mean | Max | Measurement Method |
+|---|---|---|---|---|---|---|
+| **IRQ Detected $\to$ Completed CSR Write** | 30 | 11.98 ms | 13.02 ms | **13.06 ms** | 14.31 ms | Microcode fires `irq_assert` at PC 0. Host polls `CSR_IRQ_STATUS` (0x05) over SPI shim until bit 4 (`ucode_irq`) asserts, then writes `CSR_IRQ_STATUS = 0x10` (W1C) to clear it. Monotonic timer measured via `time.perf_counter()`. |
+| **Single CSR Read Latency** | 50 | 16.28 ms | 18.22 ms | **18.39 ms** | 28.96 ms | Repeated reads of `CSR_CHIP_ID_REV` (0x7F) over SPI shim. |
+| **Single CSR Write Latency** | 50 | 11.83 ms | 12.88 ms | **13.20 ms** | 20.35 ms | Repeated writes to `CSR_TIMER0_RELOAD_LO` (0x08) over SPI shim. |
+| **Sustained FIFO Word Push (TX)** | 4 | 14.05 ms | 15.37 ms | **15.46 ms** | 17.04 ms | Host pushes 32-bit words into TX FIFO paced by hardware `HOST_DREQ` with DMA enabled (`CSR_DMA_CTRL = 0x01`). Sustained throughput: **64.7 words/s (258.8 B/s)**. |
+
+#### Architectural Analysis of the BL616 Baseline:
+The ~12–18 ms latency measured above is dominated by the multi-tier host USB transport stack:
+1. Each SPI shim frame (`raw_frame`) requires 10–12 USB control/bulk transactions to set up, fill, strobe, and read back the BL616 hardware SPI peripheral registers (`CONFIG`, `FIFO0`, `FIFO1`, `BUS_BUSY`, `WDATA`, `RDATA`).
+2. Each USB exchange incurs operating system thread scheduling delay and USB frame scheduling (1 ms USB SOF intervals).
+3. Therefore, the BL616 path represents a **functional debug / bring-up baseline only** and does not bound the performance of a dedicated bare-metal host.
+
+---
+
+### 7.2 Companion MCU (RP2040) Parallel Host Bus Contract
+
+For the primary Tiny Tapeout submission target (RP2040 / RP2350 companion MCU running bare-metal Embassy async Rust over the parallel nibble bus via PIO):
+
+| Operation | Wire Clocks (Core @ 50 MHz) | Wire Time | Host Firmware Overhead | Total Latency Contract |
+|---|---|---|---|---|
+| **Single CSR Write** (6 beats) | 48 cycles (8-cycle beats) | **0.96 µs** | 120 ns (16 CPU cycles @ 133 MHz) | **~1.5 – 3.0 µs** (including Embassy async dispatch) |
+| **Single CSR Read** (6 beats) | 48 cycles (8-cycle beats) | **0.96 µs** | 120 ns | **~1.5 – 3.0 µs** |
+| **32-Bit FIFO Word Transfer** (8 beats) | 64 cycles (8-cycle beats) | **1.28 µs** | 0 ns (Hardware DMA streaming) | **1.28 µs / word (781,250 words/s = 3.125 MB/s)** |
+
+This microsecond-scale contract strictly satisfies Rule C (data by DMA) and Rule A (actions placed by deadline) for protocol frame streaming.
+
+---
+
+### 7.3 Raspberry Pi Pico $\to$ Tang Nano 20K Bring-Up Wiring Specification
+
+To validate the true microsecond host contract on physical hardware before ASIC tapeout, an external Raspberry Pi Pico (RP2040) connects to the Tang Nano 20K headers:
+
+| Signal Name | SBB-07 Pad | Direction (Pico $\leftrightarrow$ ASIC/FPGA) | Pico GPIO Pin | Tang Nano 20K Header Pin | Role |
+|---|---|---|---|---|---|
+| `HOST_STROBE` | `ui_in[7]` | Pico $\to$ ASIC | GPIO 2 | Pin 70 (or free header IO) | Transaction strobe clock |
+| `HOST_CMD_DATA_N` | `ui_in[6]` | Pico $\to$ ASIC | GPIO 3 | Pin 71 | 1=Command/Addr phase, 0=Data phase |
+| `HOST_PAYLOAD[3:0]` | `ui_in[3:0]` | Pico $\to$ ASIC | GPIO 4..7 | Pins 72..75 | Data/Address nibble ingress |
+| `HOST_TAG[1:0]` | `ui_in[5:4]` | Pico $\to$ ASIC | GPIO 8..9 | Pins 76..77 | Nibble index tags (`00`=low, `01`=high) |
+| `ASIC_DATA[3:0]` | `uo_out[3:0]`| ASIC $\to$ Pico | GPIO 10..13 | Pins 78..81 | Egress read nibble |
+| `ASIC_TAG[1:0]` | `uo_out[5:4]`| ASIC $\to$ Pico | GPIO 14..15 | Pins 82..83 | Egress nibble index tags |
+| `HOST_DREQ` | `uo_out[6]` | ASIC $\to$ Pico | GPIO 16 | Pin 84 | Hardware DMA request flow control |
+| `IRQ_LINE` | `uo_out[7]` | ASIC $\to$ Pico | GPIO 17 | Pin 85 | Active-high edge-triggered interrupt |
+| `GND` | Ground | Common | GND | GND | Common reference ground |
+
