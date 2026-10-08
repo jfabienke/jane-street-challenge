@@ -36,7 +36,7 @@ The compiler starts at **G1**: when the ISA, the CSR map and the layer-1 contrac
 
 | Step | Content | Exit criterion | Touches RTL |
 |---|---|---|---|
-| **F0** | Decisions (§4). Apply the two pending microcode fixes: 10BASE-T prescaler switching (`Claude outputs/eth_10baset_prescaler.patch`, with the link-pulse-after-frame and 16 ms bench patches) and SMBus `crc_reset` on entry with a slave-model reset | decisions recorded; `tb_eth_10baset` shows a 16 ms link-pulse interval; `tb_smbus` Step 6 fails a flipped PEC | no |
+| **F0** | Decisions (§4). Apply the two pending microcode fixes: 10BASE-T prescaler switching (`Claude outputs/eth_10baset_prescaler.patch`, with the link-pulse-after-frame and 16 ms bench patches) and SMBus `crc_reset` on entry with a slave-model reset | decisions recorded; `tb_eth_10baset` shows a 16 ms link-pulse interval (`tb_eth_10baset_16ms`); `tb_smbus` Step 6 fails a flipped PEC | **done** (no RTL) |
 | **F1** | Measure worst-case host latency: IRQ to completed CSR write, and sustained FIFO word rate under DMA. Tang Nano 20K uses an on-board BL616 MCU over SPI shim; measure the BL616 first as a baseline only (it goes through the SPI shim, a different path from the RP2040's PIO, so its figure is not a bound on the RP2040's latency in either direction), while bringing up wiring to a Raspberry Pi Pico (or TT carrier) for true RP2040 host-latency & PIO DMA rates | numbers in SBB-07 with method and spread; the host row of principle 1 filled in | no |
 | **F2** | Draft an ADD section adopting principle 1 (rules A-C, review test). Audit every hardware block with the review test: CAN engine, IrDA 3/16, USB SE0, `sbb01_hft_filter.sv`, glitch generator, timestamp, sync detector. Generalise the compiler's `activity` into a generic **event latch** (sticky flag set by selected edge/strobe, cleared by microcode/CSR) serving 10BASE-T RD, single-cycle timer strobes, UART/CAN start edges, and re-armable glitch triggering (fixing `clear_glitch_trig` tied to `1'b0` at `rtl/proto_core.sv:421`) | one table: each block **keep / generalise / remove**, with its two users or the reason it goes | no (decides F5/F6) |
 | **F3** | One machine-readable ISA/CSR description that generates `rtl/include/proto_pkg.sv`, `tinytapeout/src/proto_pkg.sv`, `compiler/proto-asm/src/isa.rs`, `firmware/host-bus/src/csr.rs` (replacing `scripts/gen_csr.py`), Python demo scripts constant tables, and doc tables (OCaml types added in C1) | generated `proto_pkg.sv` and `csr.rs` equivalent to today's; every example `.hex` byte-identical; all benches pass | generated file only |
@@ -68,12 +68,12 @@ Notes:
 
 | # | Decision | Options | Recommendation | State |
 |---|---|---|---|---|
-| D1 | Lift the RTL freeze for one batched window ending in an eleventh harden | yes / no | yes; without it F4-F6 cannot happen | pending |
-| D2 | ISA scope | (a) full redesign merged with CAN, about 5 weeks; (b) "ISA 2.5": `wait until condition` (spare `NEXT_ADDR_SEL`), load loop counter from received field (`LOOP_CTRL = 11`), and `CSR_COND_PIN_SEL` internal signals (8-15); (c) none | **(b)**: (a) leaves about 3 weeks for the compiler | pending |
-| D3 | CAN rebuild in this window | yes / defer | yes, if F2 confirms; it is the strongest answer to the brief's "programmable, not fixed-function" | pending |
-| D4 | Two-direction DREQ | add / keep the CSR switch | decide after F1 | pending |
-| D5 | 10BASE-T scope for submission | transmit-only, clearly stated / add RX (items 1-2 in the RTL window) | add item 2 only if layer 1 lands on time | pending |
-| D6 | ISA/CSR description format | TOML / JSON / OCaml data | a language-neutral file (TOML), so SV, Rust and OCaml all generate from it | pending |
+| D1 | Lift the RTL freeze for one batched window ending in an eleventh harden | yes / no | yes; without it F4-F6 cannot happen | **decided: yes** (batched RTL window for F4–F6, freeze at F7) |
+| D2 | ISA scope | (a) full redesign merged with CAN, about 5 weeks; (b) "ISA 2.5": `wait until condition` (spare `NEXT_ADDR_SEL`), load loop counter from received field (`LOOP_CTRL = 11`), and `CSR_COND_PIN_SEL` internal signals (8-15); (c) none | **(b)**: (a) leaves about 3 weeks for the compiler | **decided: (b) ISA 2.5** |
+| D3 | CAN rebuild in this window | yes / defer | yes, if F2 confirms; it is the strongest answer to the brief's "programmable, not fixed-function" | **decided: yes**, subject to F2 audit and F5 `i2c_eeprom` loop rewrite compaction check |
+| D4 | Two-direction DREQ | add / keep the CSR switch | decide after F1 | **decide after F1** (needs host latency and DMA word rate data) |
+| D5 | 10BASE-T scope for submission | transmit-only, clearly stated / add RX (items 1-2 in the RTL window) | add item 2 only if layer 1 lands on time | **conditional on F4**: TX base done; add RX item 2 only if layer 1 lands on schedule |
+| D6 | ISA/CSR description format | TOML / JSON / OCaml data | a language-neutral file (TOML), so SV, Rust and OCaml all generate from it | **decided: TOML** |
 
 ## 5. Schedule (rough; not based on measured velocity)
 

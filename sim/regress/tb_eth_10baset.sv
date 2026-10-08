@@ -348,6 +348,22 @@ module tb_eth_10baset;
     end
     $display("  [PASS] Clean frame transmission, TP_IDL and 9.6 us IFG completed with Host IRQ assertion.");
 
+    // Link pulses must resume on their own after a clean frame (CH0 back on the glitch generator)
+    begin : nlp_after_frame
+      integer kk;
+      reg seen_nlp;
+      seen_nlp = 1'b0;
+      for (kk = 0; kk < 2000 && !seen_nlp; kk = kk + 1) begin
+        @(posedge clk);
+        if (td_plus === 1'b1) seen_nlp = 1'b1;
+      end
+      if (!seen_nlp) begin
+        $display("FAIL: no NLP pulse after a clean frame (CH0 not returned to the glitch generator)");
+        $finish(1);
+      end
+      $display("  [PASS] Link pulses resumed after clean frame.");
+    end
+
     // Clear IRQ status (W1C)
     host_write_csr(CSR_IRQ_STATUS, 8'h10);
 

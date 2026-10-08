@@ -8,11 +8,11 @@
 
 .org 0
 
-// Note on CRC seed: SMBus specifies initial seed 0x00. The SBB-01 CRC engine initializes
-// to 0x00 at core reset; microcode does not pulse crc_reset since the initial seed is 0x00.
+// Note on CRC seed: SMBus specifies initial seed 0x00. Microcode asserts crc_reset
+// on entry (bundled with the first pace_wait) to reset the SBB-01 CRC engine to seed 0x00.
 start_bus:
     timer0 start periodic
-    pace_wait timer0, pin_out 0x6
+    pace_wait timer0, pin_out 0x6, crc_reset
 
     // START Condition: SDA pulled Low while SCL is High
     pace_wait timer0, pin_oe 0x4

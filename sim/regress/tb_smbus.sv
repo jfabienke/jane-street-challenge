@@ -420,6 +420,8 @@ module tb_smbus;
     // Corrupt bit 2 of PEC byte in SRAM (PC 100: release SDA high instead of driving low)
     host_write_sram(8'd100, 64'h0000000000102000);
     slave_ack_enable = 1'b1;
+    in_transaction = 1'b0; bit_index = 4'd0; byte_count = 0; slave_sda_oe = 1'b0; // slave model back to idle
+    repeat (4) @(posedge clk);
 
     // Start core
     host_write_csr(CSR_CORE_CTRL, 8'h01); // RUN

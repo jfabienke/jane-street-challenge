@@ -45,6 +45,7 @@ init:
     csr_write 0x40, 0x04 // CSR_GLITCH_WIDTH = 4 clock cycles (100 ns)
     csr_write 0x41, 0x03 // CSR_GLITCH_TRIGGER = 3 (timer1_zero)
     csr_write 0x30, 0x04 // CSR_CH0_OUT_SRC = 4 (glitch_pulse)
+    csr_write 0x0F, 0x04 // CSR_PRESCALER_DIV = /16 while idle: Timer 1 reaches the ~16 ms link-pulse interval
     pin_oe 0x1, timer0 start periodic
     timer1 start periodic
     nop
@@ -61,7 +62,12 @@ check_defer:
     branch_abs check_defer if pin_high
     nop
 
-    // RD is idle: Switch Channel 0 to Line Coder (OUT_SRC = 2) for Manchester frame
+    // RD is idle: the prescaler is shared by both timers, so go back to /1 for the 10 Mbit/s
+    // bit clock and restart Timer 0 so the first bit starts on a fresh tick
+    csr_write 0x0F, 0x00
+    timer0 start periodic
+
+    // Switch Channel 0 to Line Coder (OUT_SRC = 2) for Manchester frame
     csr_write 0x30, 0x02
 
     // Load first 32-bit word from TX FIFO into serializer and pop FIFO
@@ -115,8 +121,9 @@ tx_ifg:
     loop_decr_branch tx_ifg
     nop
 
-    // Restore CH0 to glitch generator for autonomous link pulses and restart timer1
+    // Restore CH0 to glitch generator for autonomous link pulses, /16 prescaler, restart Timer 1
     csr_write 0x30, 0x04
+    csr_write 0x0F, 0x04
     timer1 start periodic
 
     irq_assert
@@ -161,8 +168,9 @@ jam_ifg:
     loop_decr_branch jam_ifg
     nop
 
-    // 8. Restore CH0 to glitch generator for autonomous link pulses and restart timer1
+    // 8. Restore CH0 to glitch generator for autonomous link pulses, /16 prescaler, restart Timer 1
     csr_write 0x30, 0x04
+    csr_write 0x0F, 0x04
     timer1 start periodic
 
     // 9. Signal Host IRQ for Collision / Backoff

@@ -93,13 +93,13 @@ Candidate parts, not yet validated:
 | TX frame | `tb_proto_core` Test 21 | `ethernet_golden.json` ARP frame bit-exact on the pad (preamble, SFD, payload, appended CRC-32), TP_IDL length, IFG |
 | Loopback | `tb_proto_core` Test 21 | pad looped to RD: RX words equal the frame, `COND_CRC_VALID`, timestamp |
 | Collision | `tb_eth_10baset`, `tb_proto_core` Test 21 | **sim level check done**: RD active during TX triggers in-flight collision trap, aborts serializer, emits 32-bit jam (`0x55555555`), asserts Host IRQ (bit 4); wire Manchester check pending event latch (FOUNDATIONS F2/F5) |
-| Link pulses | `tb_eth_10baset`, `tb_proto_core` | **partial**: periodic NLP beaconing, exact 100.0 ns unipolar pulse (4 clocks @ 40 MHz), interval verified at 40 clocks only; the 16 ms interval needs the prescaler fix, to be applied in FOUNDATIONS F0 |
+| Link pulses | `tb_eth_10baset`, `tb_eth_10baset_16ms`, `tb_proto_core` | **done**: periodic NLP beaconing, exact 100.0 ns unipolar pulse (4 clocks @ 40 MHz), full 16 ms interval verified in `tb_eth_10baset_16ms` (16,000,000 ns); autonomous resumption after clean frame and collision recovery verified in `tb_eth_10baset` |
 | Gate level | cocotb `test.py` | one RX and one TX frame through `tt_um_proto_emu` |
 | Hardware | Tang Nano 20K + RJ45 board | link LED on a PC NIC, ARP reply and `ping` through smoltcp on the host MCU |
 
 ## 8. Order of work
 
-1. **Foundations F0:** Apply 10BASE-T prescaler patch for 16 ms link pulses in simulation and verify.
+1. **Foundations F0:** Apply 10BASE-T prescaler patch for 16 ms link pulses in simulation and verify (done).
 2. **Foundations F2/F5:** Event latch for wire-level Manchester RD transition/carrier and collision detection.
 3. **Foundations F4 (RTL Item 2):** Carrier loss frame end pushing tagged status word to RX FIFO via `CSR_PUSH_RX_STATUS`.
 4. **Foundations RTL window, decision D5 (RTL item 1):** Inverted output source 6 for differential TD−/TD+. Not part of layer 1 (F4); goes into the same batched RTL window if D5 adds it.
