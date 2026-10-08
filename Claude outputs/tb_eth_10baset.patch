@@ -1,0 +1,71 @@
+--- a/sim/regress/tb_eth_10baset.sv	2026-10-08 11:04:02.862594978 +0200
++++ b/sim/regress/tb_eth_10baset.sv	2026-10-08 11:05:39.775295637 +0200
+@@ -93,11 +93,11 @@
+   task automatic host_read_csr(input logic [6:0] addr, output logic [7:0] data);
+     logic [5:0] resp_lo, resp_hi;
+     begin
+-      host_beat(1'b1, 6'b000001, resp_lo);           // CMD_CSR, RNW=1
++      host_beat(1'b1, 6'b100000, resp_lo);           // CMD_CSR, RNW=1
+       host_beat(1'b1, {2'b00, addr[3:0]}, resp_lo);
+       host_beat(1'b1, {2'b01, 1'b0, addr[6:4]}, resp_lo);
+       host_beat(1'b0, 6'b000000, resp_lo);          // Read response low
+-      host_beat(1'b0, 6'b000000, resp_hi);          // Read response high
++      host_beat(1'b0, 6'b010000, resp_hi);          // Read response high
+       data = {resp_hi[3:0], resp_lo[3:0]};
+     end
+   endtask
+@@ -106,7 +106,7 @@
+     logic [5:0] dummy;
+     int n;
+     begin
+-      host_beat(1'b1, 6'b000100, dummy);             // CMD_SRAM, RNW=0
++      host_beat(1'b1, 6'b000001, dummy);             // CMD_SRAM, RNW=0
+       host_beat(1'b1, {2'b00, addr[3:0]}, dummy);   // Addr low
+       host_beat(1'b1, {2'b01, addr[7:4]}, dummy);   // Addr high
+       for (n = 0; n < 16; n = n + 1) begin
+@@ -137,6 +137,13 @@
+   time pulse_start, pulse_end;
+   real pulse_width_ns;
+ 
++  // Global watchdog: no step may hang the regression
++  initial begin
++    #20_000_000; // 20 ms
++    $display("FAIL: tb_eth_10baset watchdog expired");
++    $finish(1);
++  end
++
+   initial begin
+     $display("==================================================================");
+     $display("  tb_eth_10baset: 10BASE-T MAC Collision / Jam / Link Regress");
+@@ -323,6 +330,31 @@
+     end
+     $display("  [PASS] In-flight collision detected, 32-bit Jam transmitted, and Host IRQ signaled for backoff.");
+ 
++    // ------------------------------------------------------------------------
++    // Step 7: Recovery after collision (core must return to idle, TX path usable)
++    // ------------------------------------------------------------------------
++    $display("[Step 7] Checking recovery after collision (TX idle, FIFO drained, NLP resumes)...");
++    repeat (600) @(posedge clk);
++    if (dut.tx_frame_busy || !dut.tx_fifo_empty) begin
++      $display("FAIL: after collision tx_frame_busy=%b tx_fifo_empty=%b (stale word retransmitted or TX wedged), exec_pc=0x%02X",
++               dut.tx_frame_busy, dut.tx_fifo_empty, dut.exec_pc);
++      $finish(1);
++    end
++    begin : wait_nlp
++      integer k;
++      reg seen;
++      seen = 1'b0;
++      for (k = 0; k < 2000 && !seen; k = k + 1) begin
++        @(posedge clk);
++        if (td_plus === 1'b1) seen = 1'b1;
++      end
++      if (!seen) begin
++        $display("FAIL: no NLP pulse after collision recovery");
++        $finish(1);
++      end
++    end
++    $display("  [PASS] Core back in idle after collision.");
++
+     $display("\n==================================================================");
+     $display("  REGRESS PASS: tb_eth_10baset");
+     $display("==================================================================");

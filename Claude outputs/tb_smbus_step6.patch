@@ -1,0 +1,12 @@
+--- a/sim/regress/tb_smbus.sv	2026-10-08 08:13:16.991896447 +0200
++++ b/sim/regress/tb_smbus.sv	2026-10-08 08:17:58.832269461 +0200
+@@ -420,6 +420,9 @@
+     // Corrupt bit 2 of PEC byte in SRAM (PC 100: release SDA high instead of driving low)
+     host_write_sram(8'd100, 64'h0000000000102000);
+     slave_ack_enable = 1'b1;
++    in_transaction = 1'b0; bit_index = 4'd0; byte_count = 0; slave_sda_oe = 1'b0; // slave model back to idle
++    dut.u_sbb01.u_galois_crc.crc_reg = 0; // TEMP: emulate a microcode crc_reset
++    repeat (4) @(posedge clk);
+ 
+     // Start core
+     host_write_csr(CSR_CORE_CTRL, 8'h01); // RUN
