@@ -1,6 +1,6 @@
 //! Mock HostBus implementation for software testing and simulation.
 
-use crate::{csr, HostBus, HostStatus};
+use crate::{csr, HostBus, HostStatus, RxStatus, TaggedWord};
 
 #[derive(Clone, Debug)]
 pub struct MockHostBus {
@@ -10,8 +10,9 @@ pub struct MockHostBus {
     /// IRQ events latched since the host last read `CSR_IRQ_STATUS`
     /// (`irq_since_read` in sbb07_csr_bank.sv); W1C cannot clear these.
     pub irq_since_read: u8,
-    /// RX FIFO (SBB-06): up to `RX_FIFO_DEPTH` received words, oldest first.
-    pub rx_fifo: [u32; MockHostBus::RX_FIFO_DEPTH],
+    /// RX FIFO (SBB-06): up to `RX_FIFO_DEPTH` received words, oldest first,
+    /// annotated with Layer 1 status tags.
+    pub rx_fifo: [TaggedWord; MockHostBus::RX_FIFO_DEPTH],
     pub rx_count: usize,
 }
 
@@ -22,7 +23,7 @@ impl Default for MockHostBus {
             ucode_ram: [0u64; 256],
             status: HostStatus::default(),
             irq_since_read: 0,
-            rx_fifo: [0u32; MockHostBus::RX_FIFO_DEPTH],
+            rx_fifo: [TaggedWord::default(); MockHostBus::RX_FIFO_DEPTH],
             rx_count: 0,
         }
     }
@@ -39,9 +40,19 @@ impl MockHostBus {
     /// the RX FIFO, or dropped with RX overrun (`CSR_DMA_STATUS[6]`) when the
     /// FIFO is full, as in sbb06_fifo.sv. Returns whether it was kept.
     pub fn push_rx_word(&mut self, word: u32) -> bool {
+        self.push_rx_tagged(TaggedWord::data(word))
+    }
+
+    /// Push a tagged frame status word to the RX FIFO.
+    pub fn push_rx_status_word(&mut self, status_word: u32) -> bool {
+        self.push_rx_tagged(TaggedWord::status(status_word))
+    }
+
+    /// Push an arbitrary tagged word to the RX FIFO.
+    pub fn push_rx_tagged(&mut self, tagged: TaggedWord) -> bool {
         let kept = self.rx_count < Self::RX_FIFO_DEPTH;
         if kept {
-            self.rx_fifo[self.rx_count] = word;
+            self.rx_fifo[self.rx_count] = tagged;
             self.rx_count += 1;
         } else {
             self.csrs[csr::CSR_DMA_STATUS as usize] |= csr::DmaStatus::RX_OVERRUN;
@@ -50,9 +61,31 @@ impl MockHostBus {
         kept
     }
 
+    /// Push a complete frame consisting of payload data words followed by a terminating status word.
+    pub fn push_rx_frame(&mut self, data: &[u32], status: RxStatus) -> bool {
+        for &w in data {
+            if !self.push_rx_word(w) {
+                return false;
+            }
+        }
+        self.push_rx_status_word(status.to_raw())
+    }
+
     fn update_rx_occ(&mut self) {
         let st = &mut self.csrs[csr::CSR_DMA_STATUS as usize];
         *st = (*st & !csr::DmaStatus::RX_OCC_MASK) | (((self.rx_count as u8) << 3) & csr::DmaStatus::RX_OCC_MASK);
+    }
+
+    fn pop_rx_fifo(&mut self) -> TaggedWord {
+        if self.rx_count > 0 {
+            let w = self.rx_fifo[0];
+            self.rx_fifo.copy_within(1.., 0);
+            self.rx_count -= 1;
+            self.update_rx_occ();
+            w
+        } else {
+            TaggedWord::default()
+        }
     }
 
     fn rx_flow_control(&self) -> bool {
@@ -95,6 +128,33 @@ impl HostBus for MockHostBus {
                 // W1C, except events the host has not read yet (SBB-07 §4)
                 self.csrs[idx] = (self.csrs[idx] & !val) | self.irq_since_read;
             }
+            csr::CSR_PUSH_RX_STATUS => {
+                // Hardware packs status word and pushes to RX FIFO (SBB-07 §8.3)
+                let ts = self.csrs[csr::CSR_TIMESTAMP_B0 as usize];
+                let len = self.csrs[csr::CSR_RX_FRAME_LEN as usize] & 0x1F;
+                let last_bits = if len == 0 { 32 } else { len };
+                let mut hw_flags = 0u8;
+                if self.csrs[csr::CSR_IRQ_STATUS as usize] & csr::IrqFlags::FRAME_DONE != 0 {
+                    hw_flags |= 1 << 7;
+                }
+                if self.csrs[csr::CSR_CRC_CONFIG as usize] & 0x80 != 0 {
+                    hw_flags |= 1 << 6;
+                }
+                let status = RxStatus {
+                    ucode_flags: val,
+                    timestamp: ts,
+                    rx_frame_done: (hw_flags & (1 << 7)) != 0,
+                    crc_valid: true,
+                    rx_framing_err: false,
+                    rx_overrun: (self.csrs[csr::CSR_DMA_STATUS as usize] & csr::DmaStatus::RX_OVERRUN) != 0,
+                    stuff_err: false,
+                    sync_locked: false,
+                    tx_underrun: false,
+                    last_word_bits: last_bits,
+                    raw: 0,
+                };
+                self.push_rx_status_word(status.to_raw());
+            }
             _ => {
                 self.csrs[idx] = val;
             }
@@ -123,16 +183,13 @@ impl HostBus for MockHostBus {
     /// Pops the oldest word. On an empty FIFO the hardware ignores the pop and
     /// the host reads a stale word (a host-rule violation); the mock returns 0.
     fn read_rx_fifo(&mut self) -> impl core::future::Future<Output = Result<u32, Self::Error>> {
-        let word = if self.rx_count > 0 {
-            let w = self.rx_fifo[0];
-            self.rx_fifo.copy_within(1.., 0);
-            self.rx_count -= 1;
-            self.update_rx_occ();
-            w
-        } else {
-            0
-        };
+        let word = self.pop_rx_fifo().data;
         async move { Ok(word) }
+    }
+
+    fn read_rx_tagged(&mut self) -> impl core::future::Future<Output = Result<TaggedWord, Self::Error>> {
+        let tagged = self.pop_rx_fifo();
+        async move { Ok(tagged) }
     }
 }
 

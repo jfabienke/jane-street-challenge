@@ -36,14 +36,17 @@ module sbb06_fifos #(
     output wire        tx_full,
     output wire [2:0]  tx_occ,
 
-    // RX: SBB-01 deserializer / pins -> FIFO -> host bridge
+    // RX: SBB-01 deserializer / pins / status -> FIFO -> host bridge
     input  wire        rx_auto_push,     // SBB-01 frame complete with auto push
     input  wire        ucode_rx_push,    // microcode RX_FIFO_PUSH [11]
     input  wire        ucode_rx_src_sel, // microcode RX_SRC_SEL [10]
     input  wire [31:0] rx_holding_data,  // SBB-01 RX holding register
     input  wire [7:0]  sync_pins,        // synchronized uio_in
+    input  wire        status_rx_push,   // CSR_PUSH_RX_STATUS write strobe (Layer 1 status word)
+    input  wire [31:0] status_rx_wdata,  // Packed 32-bit status word
     input  wire        host_rx_pop,      // SBB-07 framer CMD_RX_FIFO word read
     output wire [31:0] rx_head,
+    output wire        rx_head_is_status,// Bit 32: 1=tagged status word, 0=payload data
     output wire        rx_empty,
     output wire        rx_full,
     output wire [2:0]  rx_occ,
@@ -71,23 +74,30 @@ module sbb06_fifos #(
       .underflow (tx_udf)
   );
 
-  wire        rx_push  = rx_auto_push | ucode_rx_push;
-  wire        pin_cap  = ucode_rx_push & ucode_rx_src_sel & ~rx_auto_push;
-  wire [31:0] rx_wdata = pin_cap ? {24'h000000, sync_pins} : rx_holding_data;
+  wire        rx_data_push  = rx_auto_push | ucode_rx_push;
+  wire        pin_cap       = ucode_rx_push & ucode_rx_src_sel & ~rx_auto_push;
+  wire [31:0] rx_wdata_data = pin_cap ? {24'h000000, sync_pins} : rx_holding_data;
 
-  sbb06_fifo #(.DEPTH(DEPTH), .WIDTH(32)) u_rx_fifo (
+  wire        rx_push  = rx_data_push | status_rx_push;
+  wire [32:0] rx_wdata = status_rx_push ? {1'b1, status_rx_wdata} : {1'b0, rx_wdata_data};
+  wire [32:0] rx_head_33;
+
+  sbb06_fifo #(.DEPTH(DEPTH), .WIDTH(33)) u_rx_fifo (
       .clk       (clk),
       .rst_n     (rst_n),
       .push      (rx_push),
       .wdata     (rx_wdata),
       .pop       (host_rx_pop),
-      .rdata     (rx_head),
+      .rdata     (rx_head_33),
       .empty     (rx_empty),
       .full      (rx_full),
       .occ       (rx_occ),
       .overflow  (rx_ovf),
       .underflow (rx_udf_unused)    // host obeys HOST_DREQ (rx_avail); pop on empty is ignored
   );
+
+  assign rx_head           = rx_head_33[31:0];
+  assign rx_head_is_status = rx_head_33[32];
 
   always_ff @(posedge clk) begin
     if (!rst_n) begin

@@ -75,10 +75,13 @@ module proto_core (
 
   wire        rx_fifo_pop;       // SBB-07 framer: CMD_RX_FIFO word read
   wire [31:0] rx_fifo_head;
+  wire        rx_fifo_head_is_status; // SBB-06: 1=tagged status word, 0=payload data
   wire        rx_fifo_empty;
   wire        rx_fifo_full;
   wire [2:0]  rx_fifo_occ;
   wire        rx_fifo_overflow;
+  wire        status_rx_push;    // SBB-07 -> SBB-06: push tagged status word
+  wire [31:0] status_rx_wdata;   // SBB-07 -> SBB-06: packed 32-bit status word
 
   // --------------------------------------------------------------------------
   // 3. Inter-Module Routing Signals
@@ -204,9 +207,13 @@ module proto_core (
       .rx_fifo_occ          (rx_fifo_occ),
       .rx_fifo_pop          (rx_fifo_pop),
       .rx_fifo_rdata        (rx_fifo_head),
+      .rx_fifo_is_status    (rx_fifo_head_is_status),
+      .status_rx_push       (status_rx_push),
+      .status_rx_wdata      (status_rx_wdata),
 
       .tx_frame_done        (tx_frame_done),
       .rx_frame_done        (rx_frame_done),
+      .crc_valid            (crc_valid),
       .stuff_err            (stuff_err),
       .can_status           (can_status),
       .can_tec              (can_tec),
@@ -587,8 +594,11 @@ module proto_core (
       .ucode_rx_src_sel (active_ucode[RX_SRC_SEL_BIT]),
       .rx_holding_data  (rx_holding_data),
       .sync_pins        (sync_uio_in),
+      .status_rx_push   (status_rx_push),
+      .status_rx_wdata  (status_rx_wdata),
       .host_rx_pop      (rx_fifo_pop),
       .rx_head          (rx_fifo_head),
+      .rx_head_is_status(rx_fifo_head_is_status),
       .rx_empty         (rx_fifo_empty),
       .rx_full          (rx_fifo_full),
       .rx_occ           (rx_fifo_occ),

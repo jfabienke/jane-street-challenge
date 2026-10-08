@@ -47,6 +47,7 @@ module sbb07_framer (
     output wire [31:0] tx_fifo_wdata,
     output reg         rx_fifo_pop,
     input  wire [31:0] rx_fifo_rdata,
+    input  wire        rx_fifo_is_status,
 
     // Flow-control / IRQ bookkeeping (formal/tla findings F1, F2)
     output wire        host_csr_rd_take,  // this edge loads csr_read_snapshot from host_csr_raddr
@@ -138,11 +139,16 @@ module sbb07_framer (
       input logic [3:0]  b_cnt,
       input logic [7:0]  csr_rd,
       input logic [31:0] rx_rd,
+      input logic        rx_is_status,
       input logic [63:0] sram_rd
   );
     logic [1:0] tag;
     logic [3:0] nib;
-    tag = b_cnt[0] ? 2'b01 : 2'b00;
+    if (c_type == CMD_RX_FIFO) begin
+      tag = {rx_is_status, b_cnt[0]};
+    end else begin
+      tag = {1'b0, b_cnt[0]};
+    end
     case (c_type)
       CMD_CSR: begin
         nib = b_cnt[0] ? csr_rd[7:4] : csr_rd[3:0];
@@ -200,7 +206,7 @@ module sbb07_framer (
       // keep refreshing it while the host is between words (strobe low, no
       // beat in progress). The fall branch below still takes precedence.
       if (rx_between_words) begin
-        uo_data_out <= calc_egress_nibble(CMD_RX_FIFO, 4'd0, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
+        uo_data_out <= calc_egress_nibble(CMD_RX_FIFO, 4'd0, csr_read_snapshot, rx_fifo_rdata, rx_fifo_is_status, sram_read_word);
       end
 
       // ----------------------------------------------------------------------
@@ -381,38 +387,38 @@ module sbb07_framer (
             // Address phase just finished -> snapshot byte and drive Nibble 0
             beat_cnt          <= 4'd0;
             csr_read_snapshot <= host_csr_rdata;
-            uo_data_out       <= calc_egress_nibble(cmd_type, 4'd0, host_csr_rdata, rx_fifo_rdata, sram_read_word);
+            uo_data_out       <= calc_egress_nibble(cmd_type, 4'd0, host_csr_rdata, rx_fifo_rdata, rx_fifo_is_status, sram_read_word);
           end else begin
             // Read beat completed -> advance beat index and register next nibble
             case (cmd_type)
               CMD_CSR: begin
                 if (!beat_cnt[0]) begin
                   beat_cnt    <= 4'd1;
-                  uo_data_out <= calc_egress_nibble(CMD_CSR, 4'd1, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
+                  uo_data_out <= calc_egress_nibble(CMD_CSR, 4'd1, csr_read_snapshot, rx_fifo_rdata, rx_fifo_is_status, sram_read_word);
                 end else begin
                   beat_cnt          <= 4'd0;
                   csr_read_snapshot <= host_csr_rdata;
-                  uo_data_out       <= calc_egress_nibble(CMD_CSR, 4'd0, host_csr_rdata, rx_fifo_rdata, sram_read_word);
+                  uo_data_out       <= calc_egress_nibble(CMD_CSR, 4'd0, host_csr_rdata, rx_fifo_rdata, rx_fifo_is_status, sram_read_word);
                 end
               end
 
               CMD_RX_FIFO: begin
                 if (beat_cnt == 4'd7) begin
                   beat_cnt    <= 4'd0;
-                  uo_data_out <= calc_egress_nibble(CMD_RX_FIFO, 4'd0, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
+                  uo_data_out <= calc_egress_nibble(CMD_RX_FIFO, 4'd0, csr_read_snapshot, rx_fifo_rdata, rx_fifo_is_status, sram_read_word);
                 end else begin
                   beat_cnt    <= beat_cnt + 4'd1;
-                  uo_data_out <= calc_egress_nibble(CMD_RX_FIFO, beat_cnt + 4'd1, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
+                  uo_data_out <= calc_egress_nibble(CMD_RX_FIFO, beat_cnt + 4'd1, csr_read_snapshot, rx_fifo_rdata, rx_fifo_is_status, sram_read_word);
                 end
               end
 
               CMD_SRAM: begin
                 if (beat_cnt == 4'd15) begin
                   beat_cnt    <= 4'd0;
-                  uo_data_out <= calc_egress_nibble(CMD_SRAM, 4'd0, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
+                  uo_data_out <= calc_egress_nibble(CMD_SRAM, 4'd0, csr_read_snapshot, rx_fifo_rdata, rx_fifo_is_status, sram_read_word);
                 end else begin
                   beat_cnt    <= beat_cnt + 4'd1;
-                  uo_data_out <= calc_egress_nibble(CMD_SRAM, beat_cnt + 4'd1, csr_read_snapshot, rx_fifo_rdata, sram_read_word);
+                  uo_data_out <= calc_egress_nibble(CMD_SRAM, beat_cnt + 4'd1, csr_read_snapshot, rx_fifo_rdata, rx_fifo_is_status, sram_read_word);
                 end
               end
 
@@ -422,7 +428,7 @@ module sbb07_framer (
         end else if (state == ST_ADDR_HI && host_cmd_data_n && cmd_rnw) begin
           // Preparing for ST_DATA_READ from high address nibble
           beat_cnt    <= 4'd0;
-          uo_data_out <= calc_egress_nibble(cmd_type, 4'd0, host_csr_rdata, rx_fifo_rdata, sram_read_word);
+          uo_data_out <= calc_egress_nibble(cmd_type, 4'd0, host_csr_rdata, rx_fifo_rdata, rx_fifo_is_status, sram_read_word);
         end
       end
     end

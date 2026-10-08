@@ -76,6 +76,7 @@ run_one tb_sbb07_bus       $SBB07
 run_one tb_fpga_shim      "$SBB06 $SBB07 $SHIM"
 run_one tb_fpga_bist      "$BIST"
 run_one tb_proto_core     "$CORE"
+run_one tb_layer1_stream   "$CORE"
 run_one tb_spi_flash      "$CORE"
 run_one tb_i2c_eeprom     "$CORE"
 run_one tb_lin            "$CORE"

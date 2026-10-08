@@ -71,10 +71,14 @@ def tx_cases():
 # ---------------------------------------------------------------- RX model
 RX_PROPS = [("InOrderRx", "inv"), ("NoUnderflow", "inv"), ("AllDelivered", "prop")]
 
-def rx(n=3, depth=2, beats=8, th=4, tl=4, sync=2, reserve=True, refresh=True, sticky="off"):
+def rx(n=3, depth=2, beats=8, th=4, tl=4, sync=2, reserve=True, refresh=True, sticky="off", status_words=None):
+    if status_words is None:
+        sw = f"{{{n}}}" if n < 3 else f"{{2, {n}}}"
+    else:
+        sw = status_words
     return dict(N=n, Depth=depth, Beats=beats, Th=th, Tl=tl, HostSync=sync,
                 Reserve="TRUE" if reserve else "FALSE", Refresh="TRUE" if refresh else "FALSE",
-                Sticky=f'"{sticky}"')
+                Sticky=f'"{sticky}"', StatusWords=sw)
 
 def rx_cases():
     yield ("rx_current", "SBB07RxStream", rx(), RX_PROPS,

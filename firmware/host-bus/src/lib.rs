@@ -9,11 +9,15 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 
 pub mod csr;
+pub mod layer1;
 pub mod mock;
+pub mod parallel;
 pub mod spi_shim;
 
 pub use csr::*;
+pub use layer1::*;
 pub use mock::MockHostBus;
+pub use parallel::*;
 pub use spi_shim::{SpiDriverError, SpiHostBus, SpiTransport};
 
 /// Raw hardware status flags queried from the emulator.
@@ -65,6 +69,18 @@ pub trait HostBus {
     /// stale word. Use `try_read_rx_fifo()` to poll without waiting.
     fn read_rx_fifo(&mut self) -> impl core::future::Future<Output = Result<u32, Self::Error>>;
 
+    /// Read (and pop) one 32-bit word from the RX FIFO along with its Layer 1 status tag.
+    ///
+    /// For drivers supporting Layer 1 tagging (e.g. `ParallelHostBus`, `MockHostBus`),
+    /// this detects whether the word is a normal data payload word or the frame-terminating
+    /// status word (`is_status = true`). Drivers without tag support return `is_status = false`.
+    fn read_rx_tagged(&mut self) -> impl core::future::Future<Output = Result<TaggedWord, Self::Error>> {
+        async move {
+            let data = self.read_rx_fifo().await?;
+            Ok(TaggedWord { data, is_status: false })
+        }
+    }
+
     /// Read one RX word if `HOST_DREQ` says one is waiting, else `None`.
     /// Requires RX flow control (`enable_rx_flow_control()`).
     fn try_read_rx_fifo(&mut self) -> impl core::future::Future<Output = Result<Option<u32>, Self::Error>> {
@@ -72,6 +88,18 @@ pub trait HostBus {
             let status = self.query_status().await?;
             if status.dreq && !status.busy {
                 Ok(Some(self.read_rx_fifo().await?))
+            } else {
+                Ok(None)
+            }
+        }
+    }
+
+    /// Read one tagged RX word if `HOST_DREQ` says one is waiting, else `None`.
+    fn try_read_rx_tagged(&mut self) -> impl core::future::Future<Output = Result<Option<TaggedWord>, Self::Error>> {
+        async move {
+            let status = self.query_status().await?;
+            if status.dreq && !status.busy {
+                Ok(Some(self.read_rx_tagged().await?))
             } else {
                 Ok(None)
             }

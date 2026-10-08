@@ -291,3 +291,76 @@ To validate the true microsecond host contract on physical hardware before ASIC 
 | `IRQ_LINE` | `uo_out[7]` | ASIC $\to$ Pico | GPIO 17 | Pin 85 | Active-high edge-triggered interrupt |
 | `GND` | Ground | Common | GND | GND | Common reference ground |
 
+---
+
+## 8. Layer 1: Frame-Stream Contract & Tagged Status Word (Phase F4)
+
+### 8.1 Purpose & Architectural Role
+As defined in [DESIGN_PRINCIPLES.md](claude/DESIGN_PRINCIPLES.md) and [FOUNDATIONS.md](docs/plans/FOUNDATIONS.md) Step F4, Layer 1 establishes a strict boundary between protocol physical-layer timing (microcode running on the ASIC core) and protocol state machine logic (host driver running on the companion MCU):
+1. **Unambiguous Multi-Frame Demarcation:** In high-speed protocols (e.g. 10BASE-T at 10 Mbit/s, CAN 2.0B at 1 Mbit/s), multiple frames or frame fragments may queue in the 4-word RX staging FIFO. Reading frame metadata (CRC validity, last-word bit count, framing error flags) out-of-band via separate CSRs is inherently ambiguous once multiple frames are queued.
+2. **Atomic In-Band Status Delivery:** Every received frame stream consists of $K \ge 0$ payload data words followed by exactly one **tagged status word**. The status word is queued directly into the RX FIFO as a 33-bit entry.
+3. **No Direct Register Polling:** Protocol host firmware talks strictly to the Layer 1 frame stream (`read_frame`, `write_frame`, status flags), never polling protocol CSRs directly during streaming.
+
+### 8.2 33-Bit RX FIFO & Tagged Read Nibble Protocol (`uo_out[5:0]`)
+The SBB-06 RX FIFO storage width is expanded from 32 bits to 33 bits (+4 DFFs for a 4-word FIFO):
+- `[31:0]`: 32-bit word payload (data or packed status).
+- `[32]`: `is_status` indicator (`1'b0` = normal data word, `1'b1` = tagged status word).
+
+During `CMD_RX_FIFO` egress over `uo_out[5:0]`, the 2-bit tag field (`uo_out[5:4]`) encodes both the nibble phase and the word type:
+
+| Tag `uo_out[5:4]` | Tag Bit 5 (`uo_out[5]`) | Tag Bit 4 (`uo_out[4]`) | Meaning |
+|---|---|---|---|
+| `2'b00` | `0` (Data) | `0` (Low Nibble) | Normal payload data word, low nibble (`beat_cnt[0] == 0`) |
+| `2'b01` | `0` (Data) | `1` (High Nibble) | Normal payload data word, high nibble (`beat_cnt[0] == 1`) |
+| `2'b10` | `1` (Status) | `0` (Low Nibble) | Tagged frame status word, low nibble (`beat_cnt[0] == 0`) |
+| `2'b11` | `1` (Status) | `1` (High Nibble) | Tagged frame status word, high nibble (`beat_cnt[0] == 1`) |
+
+**Key Properties:**
+- **Zero Pad Changes:** Utilises previously reserved tag values `10` and `11` on existing `uo_out[5:4]` pins.
+- **Backwards Compatibility:** Legacy host code or testbenches that only inspect tag bit 4 for low/high alternating phase continue to function without modification.
+- **Immediate Demarcation:** The host DMA or PIO transport inspects bit 5; when bit 5 is high, the word is recognized as the frame-terminating status word.
+
+### 8.3 Push Status Word CSR (`CSR_PUSH_RX_STATUS = 0x1F`)
+To avoid modifying the microcode instruction word format or changing the 1-bit `RX_SRC_SEL` field in ISA 2.4, status words are pushed into the RX FIFO via a dedicated write-only CSR:
+- **Address:** `0x1F` (`CSR_PUSH_RX_STATUS`, WO).
+- **Trigger:** Written by microcode via standard `csr_write` (using `ucode_imm`), or written by host during diagnostics/loopback.
+- **Hardware Packing:** Upon a write strobe, hardware automatically captures and packs user flags with real-time hardware metadata into a 32-bit word and pushes it into the RX FIFO with `is_status = 1'b1`:
+
+```
++-------------------------------------------------------------------------------+
+|                       32-BIT TAGGED RX STATUS WORD FORMAT                     |
+|                                                                               |
+| 31          24 23          16 15  14  13  12  11  10   9   8 7              0 |
+| +-------------+-------------+---+---+---+---+---+---+---+---+---------------+ |
+| | UCODE_FLAGS |  TIMESTAMP  |FD |CV |FE |OV |SE |SL |TU |RES| LAST_WORD_BITS| |
+| +-------------+-------------+---+---+---+---+---+---+---+---+---------------+ |
++-------------------------------------------------------------------------------+
+```
+
+| Bit Field | Name | Source | Description |
+|---|---|---|---|
+| `[31:24]` | `UCODE_FLAGS` | `ucode_imm` / `host_wdata` | Protocol-specific user flags or event code (written to `CSR_PUSH_RX_STATUS`) |
+| `[23:16]` | `TIMESTAMP` | `csr_timestamp_b0` | Captured low 8 bits of free-running timer / timestamp counter |
+| `[15]` | `FD` (`rx_frame_done`) | SBB-01 | Sticky frame completion flag |
+| `[14]` | `CV` (`crc_valid`) | SBB-01 | Hardware CRC expected residue match flag |
+| `[13]` | `FE` (`rx_framing_err`)| SBB-01 | RX deserializer stop-bit framing error flag |
+| `[12]` | `OV` (`rx_overrun`) | SBB-01 / SBB-06 | RX holding register overrun or RX FIFO overflow |
+| `[11]` | `SE` (`stuff_err`) | SBB-02 | Line coding / destuffing error flag |
+| `[10]` | `SL` (`sync_locked`) | SBB-02 | RX sync-word detector lock state |
+| `[9]` | `TU` (`tx_underrun`) | SBB-06 | TX FIFO underrun flag |
+| `[8]` | `RES` | Hardwired `1'b0` | Reserved |
+| `[7:0]` | `LAST_WORD_BITS` | `csr_rx_frame_len` | Number of valid bits in the last received word (1..32; `0` encodes 32) |
+
+### 8.4 Layer 1 Guarantees & Host Contracts
+Based on the empirical benchmarks in §7 and the formal verification invariants in §6, Layer 1 provides the following hard contracts to host drivers:
+1. **FIFO Capacity & Deadlines:**
+   - 4-word FIFO depth provides 16 bytes of staging in each direction.
+   - At 10BASE-T (10 Mbit/s = 3.2 µs per 32-bit word), the host has a maximum service window of $4 \times 3.2\text{ µs} = 12.8\text{ µs}$.
+2. **Sustained Word Transfer Rate:**
+   - Companion MCU PIO + DMA achieves 1.28 µs per 32-bit word (8 beats @ 8-cycle divider, 50 MHz core), providing $> 2.5\times$ margin over 10BASE-T line rate.
+3. **Flow Control Rule:**
+   - Host PIO/DMA samples `HOST_DREQ` before beat 0 of each 32-bit word. If `HOST_DREQ` is asserted, the transfer is guaranteed safe without mid-word checks.
+4. **Configuration Contract:**
+   - Host configures protocol operational mode by loading the 256×64 microcode SRAM image followed by applying the static CSR initialisation table.
+
+

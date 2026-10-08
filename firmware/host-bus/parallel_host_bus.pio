@@ -1,0 +1,90 @@
+; ============================================================================
+; File: firmware/host-bus/parallel_host_bus.pio
+; Project: Jane Street Protocol Emulator ASIC (Tiny Tapeout IHP SG13G2)
+; Description: RP2040 / RP2350 PIO Transport Programs for SBB-07 Parallel Bus
+;
+; Pin Mapping (SBB-07 §7.3):
+;   GPIO 2:      HOST_STROBE       (Assigned to Side-Set pin, 1 bit mandatory)
+;   GPIO 3:      HOST_CMD_DATA_N   (Assigned to OUT base + 0)
+;   GPIO 4..7:   HOST_PAYLOAD[3:0] (Assigned to OUT base + 1..4)
+;   GPIO 8..9:   HOST_TAG[1:0]     (Assigned to OUT base + 5..6)
+;   GPIO 10..13: ASIC_DATA[3:0]    (Assigned to IN base + 0..3)
+;   GPIO 14..15: ASIC_TAG[1:0]     (Assigned to IN base + 4..5; bit 15 = is_status)
+;   GPIO 16:     HOST_DREQ         (Assigned to WAIT / DREQ pin)
+;   GPIO 17:     IRQ_LINE          (Assigned to external IRQ / JMP pin)
+;
+; Timing Contract (SBB-07 §2.3, §7.2, §7.3, OCAML-DSL §7.3):
+;   - Default beat: 8 cycles (4 cycles high, 4 cycles low = 6.25 MHz @ 50 MHz core)
+;   - Minimum beat: 6 cycles (3 high, 3 low)
+;   - F2 check: Th + Tl >= 7 + D (where D is host DREQ synchronizer delay)
+;   - Host sampling rule: sample uo_out immediately before de-asserting STROBE.
+; ============================================================================
+
+.program parallel_tx
+.side_set 1
+
+; Stream 32-bit words from MCU memory/DMA into ASIC TX FIFO.
+; Paced by HOST_DREQ before beat 0 of each word.
+; Each 32-bit word is transmitted as 8 tagged nibbles (LSB first).
+
+.wrap_target
+    pull block              side 0       ; Wait for 32-bit word from TX FIFO / DMA
+    wait 1 gpio 16          side 0       ; Paced on HOST_DREQ before beat 0 (SBB-07 §2.5)
+    set x, 7                side 0       ; Loop counter for 8 nibbles (x = 7 downto 0)
+tx_loop:
+    out pins, 7             side 1 [3]   ; Output beat to GPIO 3..9, STROBE high for 4 cycles
+    nop                     side 0 [2]   ; De-assert STROBE low (3 cycles)
+    jmp x-- tx_loop         side 0       ; 4th low cycle: loop back for next nibble
+.wrap
+
+; ----------------------------------------------------------------------------
+
+.program parallel_rx
+.side_set 1
+
+; Stream 32-bit words from ASIC RX FIFO into MCU memory/DMA.
+; Paced by HOST_DREQ before beat 0 of each word.
+; Samples 4-bit data nibbles immediately before STROBE deassertion.
+; If GPIO 15 (is_status) is high during the word, asserts PIO IRQ 0 for demarcation.
+
+.wrap_target
+    wait 1 gpio 16          side 0       ; Paced on HOST_DREQ before beat 0 (SBB-07 §2.5)
+    jmp pin frame_status    side 0       ; If GPIO 15 (is_status) is high, branch to status handler
+    set x, 7                side 0       ; Loop counter for 8 nibbles
+rx_data_loop:
+    nop                     side 1 [2]   ; STROBE high (cycles 1..3)
+    in pins, 4              side 1 [0]   ; STROBE high (cycle 4): sample ASIC_DATA[3:0] before fall
+    nop                     side 0 [2]   ; STROBE low (cycles 1..3)
+    jmp x-- rx_data_loop    side 0       ; STROBE low (cycle 4): loop back
+    push block              side 0       ; Push complete 32-bit data word to MCU / DMA
+    jmp end_word            side 0
+
+frame_status:
+    irq set 0               side 0       ; Signal MCU: frame status word arrived (demarcation)
+    set x, 7                side 0       ; Receive status word
+rx_status_loop:
+    nop                     side 1 [2]   ; STROBE high (cycles 1..3)
+    in pins, 4              side 1 [0]   ; STROBE high (cycle 4): sample packed status nibble
+    nop                     side 0 [2]   ; STROBE low (cycles 1..3)
+    jmp x-- rx_status_loop  side 0       ; STROBE low (cycle 4): loop back
+    push block              side 0       ; Push complete 32-bit status word to MCU
+end_word:
+.wrap
+
+; ----------------------------------------------------------------------------
+
+.program parallel_beat
+.side_set 1
+
+; Single flexible beat for command headers, CSR addresses, and control registers.
+; Host pushes a 16-bit word to TX FIFO:
+;   [6:0]: {HOST_TAG[1:0], HOST_PAYLOAD[3:0], HOST_CMD_DATA_N}
+; PIO asserts STROBE, samples uo_out[5:0] before fall, and pushes 6-bit result to RX FIFO.
+
+.wrap_target
+    pull block              side 0       ; Pull command/address beat descriptor
+    out pins, 7             side 1 [3]   ; Output to GPIO 3..9, STROBE high for 4 cycles
+    in pins, 6              side 1 [0]   ; Sample ASIC_TAG[1:0] + ASIC_DATA[3:0] on last high cycle
+    nop                     side 0 [3]   ; De-assert STROBE low (4 cycles)
+    push block              side 0       ; Return sampled egress nibble to CPU
+.wrap

@@ -35,16 +35,19 @@ CONSTANTS
     HostSync,   \* clk cycles between the DREQ pad and the value the host acts on
     Sticky,     \* microcode DMA_REQ_TRIG: "off" | "raw" (forces DREQ) | "gated" (only with rx_avail)
     Reserve,    \* rx_word_open reservation in rx_avail
-    Refresh     \* nibble-0 refresh between words
+    Refresh,    \* nibble-0 refresh between words
+    StatusWords \* set of word IDs that represent tagged status words (Layer 1 contract)
 
 ASSUME N \in 1..6 /\ Depth \in 1..4 /\ Beats \in 1..8
 ASSUME Th \in 1..8 /\ Tl \in 1..8 /\ HostSync \in 0..4
 ASSUME Reserve \in BOOLEAN /\ Refresh \in BOOLEAN /\ Sticky \in {"off", "raw", "gated"}
+ASSUME StatusWords \subseteq 1..N
 
-Ids   == 0..N                                  \* 0 = stale / never-written storage
-Nib   == [w : Ids, k : 0..7]                   \* nibble k of word w
-Pin   == [s : {0, 1}, c : {0, 1}]
-Idle  == [s |-> 0, c |-> 0]
+Ids         == 0..N                                  \* 0 = stale / never-written storage
+IsStatus(w) == w \in StatusWords
+Nib         == [w : Ids, k : 0..7, isStatus : BOOLEAN] \* nibble k of word w with status tag
+Pin         == [s : {0, 1}, c : {0, 1}]
+Idle        == [s |-> 0, c |-> 0]
 
 VARIABLES
     pins, sync0, sync1, sync2, riseD, fallD,
@@ -70,7 +73,7 @@ Init ==
     /\ pins = Idle /\ sync0 = Idle /\ sync1 = Idle /\ sync2 = Idle
     /\ riseD = FALSE /\ fallD = FALSE
     /\ fstate = "IDLE" /\ beat = 0
-    /\ uo = [w |-> 0, k |-> 0]
+    /\ uo = [w |-> 0, k |-> 0, isStatus |-> FALSE]
     /\ popReg = FALSE /\ popped = FALSE
     /\ q = <<>> /\ stale = 0
     /\ dreqReg = FALSE /\ sticky = FALSE
@@ -126,14 +129,14 @@ Framer ==
     /\ CASE riseD /\ sync1.c = 1 ->
               /\ beat' = 0 /\ UNCHANGED uo
          [] fallD /\ fstate = "READ" /\ sync1.c = 1 ->      \* header beat fall
-              /\ beat' = 0 /\ uo' = [w |-> FifoHead, k |-> 0]
+              /\ beat' = 0 /\ uo' = [w |-> FifoHead, k |-> 0, isStatus |-> IsStatus(FifoHead)]
          [] fallD /\ fstate = "READ" /\ sync1.c = 0 ->      \* data beat fall
               IF beat = Beats - 1
-              THEN /\ beat' = 0 /\ uo' = [w |-> FifoHead, k |-> 0]
-              ELSE /\ beat' = beat + 1 /\ uo' = [w |-> FifoHead, k |-> beat + 1]
+              THEN /\ beat' = 0 /\ uo' = [w |-> FifoHead, k |-> 0, isStatus |-> IsStatus(FifoHead)]
+              ELSE /\ beat' = beat + 1 /\ uo' = [w |-> FifoHead, k |-> beat + 1, isStatus |-> IsStatus(FifoHead)]
          [] Refresh /\ fstate = "READ" /\ beat = 0
                     /\ sync0.s = 0 /\ sync1.s = 0 /\ sync2.s = 0 ->  \* between words
-              /\ UNCHANGED beat /\ uo' = [w |-> FifoHead, k |-> 0]
+              /\ UNCHANGED beat /\ uo' = [w |-> FifoHead, k |-> 0, isStatus |-> IsStatus(FifoHead)]
          [] OTHER -> UNCHANGED <<beat, uo>>
 
 (* RX FIFO (sbb06_fifo.sv) with the deserializer as its writer.            *)
@@ -187,12 +190,20 @@ Kept == LET ids == {i \in 1..(nextId - 1) : i \notin dropped}
                               IN <<m>> \o Sorted(S \ {m})
         IN Sorted(ids)
 
-\* Each word the host assembles is one whole frame, nibbles in order.
-Clean(wd) == \A i \in 1..Beats : wd[i].w = wd[1].w /\ wd[i].k = i - 1 /\ wd[1].w # 0
+\* Each word the host assembles is one whole frame, nibbles in order, with uniform status tag.
+Clean(wd) ==
+    /\ \A i \in 1..Beats :
+        /\ wd[i].w = wd[1].w
+        /\ wd[i].k = i - 1
+        /\ wd[i].isStatus = wd[1].isStatus
+    /\ wd[1].w # 0
 
-\* REQ-VER-TLA-01 RX: every kept frame is delivered once, in order, intact.
+\* REQ-VER-TLA-01 RX: every kept frame is delivered once, in order, intact with correct status tag.
 InOrderRx == \A i \in 1..Len(delivered) :
-                 Clean(delivered[i]) /\ i <= Len(Kept) /\ delivered[i][1].w = Kept[i]
+                 /\ Clean(delivered[i])
+                 /\ i <= Len(Kept)
+                 /\ delivered[i][1].w = Kept[i]
+                 /\ delivered[i][1].isStatus = IsStatus(Kept[i])
 
 \* The host never makes the framer pop an empty FIFO.
 NoUnderflow == popReg => Len(q) > 0

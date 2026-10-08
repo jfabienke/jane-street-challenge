@@ -63,13 +63,17 @@ module sbb07_host #(
     input  wire [2:0]  tx_fifo_occ,          // From SBB-06 (occupancy 0..4)
     output wire        rx_fifo_pop,          // Pop strobe when host finishes reading 32-bit word
     input  wire [31:0] rx_fifo_rdata,        // Head 32-bit word from RX FIFO
+    input  wire        rx_fifo_is_status,    // Head word is_status bit from SBB-06
     input  wire        rx_fifo_full,         // From SBB-06
     input  wire        rx_fifo_empty,        // From SBB-06
     input  wire [2:0]  rx_fifo_occ,          // From SBB-06 (occupancy 0..4)
+    output wire        status_rx_push,       // Strobe to push tagged status word to RX FIFO
+    output wire [31:0] status_rx_wdata,      // 32-bit status word payload to RX FIFO
 
     // Status & Error flags from engine-lets
     input  wire        tx_frame_done,        // SBB-01
     input  wire        rx_frame_done,        // SBB-01
+    input  wire        crc_valid,            // SBB-01 CRC expected residue match flag
     input  wire        stuff_err,            // SBB-02
     input  wire [7:0]  can_status,           // SBB-02 CAN frame engine status (0x1B)
     input  wire [7:0]  can_tec,              // SBB-02 CAN transmit error counter (0x1C)
@@ -195,6 +199,7 @@ module sbb07_host #(
       .tx_fifo_wdata    (tx_fifo_wdata),
       .rx_fifo_pop      (rx_fifo_pop),
       .rx_fifo_rdata    (rx_fifo_rdata),
+      .rx_fifo_is_status(rx_fifo_is_status),
       .host_csr_rd_take (host_csr_rd_take),
       .tx_word_open     (tx_word_open),
       .rx_word_open     (rx_word_open)
@@ -259,9 +264,12 @@ module sbb07_host #(
       .can_tec              (can_tec),
       .can_rec              (can_rec),
       .sync_locked          (sync_locked),
+      .crc_valid            (crc_valid),
       .tx_frame_done        (tx_frame_done),
       .rx_frame_done        (rx_frame_done),
       .csr_error_clear      (csr_error_clear),
+      .status_rx_push       (status_rx_push),
+      .status_rx_wdata      (status_rx_wdata),
       .csr_irq_mask         (csr_irq_mask),
       .csr_irq_status       (csr_irq_status),
       .csr_timer0_reload_lo (csr_timer0_reload_lo),

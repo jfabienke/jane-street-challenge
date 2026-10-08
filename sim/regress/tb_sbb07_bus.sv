@@ -60,13 +60,17 @@ module tb_sbb07_bus;
 
   wire        rx_fifo_pop;
   reg  [31:0] rx_fifo_rdata;
+  reg         rx_fifo_is_status;
   reg         rx_fifo_full;
   reg         rx_fifo_empty;
-  reg  [1:0]  rx_fifo_occ;
+  reg  [2:0]  rx_fifo_occ;
+  wire        status_rx_push;
+  wire [31:0] status_rx_wdata;
 
   // Status & error inputs
   reg        tx_frame_done;
   reg        rx_frame_done;
+  reg        crc_valid;
   reg        stuff_err;
   reg        rx_overrun;
   reg        tx_underrun;
@@ -252,11 +256,13 @@ module tb_sbb07_bus;
     tx_fifo_empty      = 1'b1;
     tx_fifo_occ        = 2'd0;
     rx_fifo_rdata      = 32'h0;
+    rx_fifo_is_status  = 1'b0;
     rx_fifo_full       = 1'b0;
     rx_fifo_empty      = 1'b1;
-    rx_fifo_occ        = 2'd0;
+    rx_fifo_occ        = 3'd0;
     tx_frame_done      = 1'b0;
     rx_frame_done      = 1'b0;
+    crc_valid          = 1'b0;
     stuff_err          = 1'b0;
     rx_overrun         = 1'b0;
     tx_underrun        = 1'b0;

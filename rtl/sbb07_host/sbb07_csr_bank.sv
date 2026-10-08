@@ -53,9 +53,14 @@ module sbb07_csr_bank (
     input  wire [7:0]  can_tec,          // SBB-02 CAN transmit error counter (read-only)
     input  wire [7:0]  can_rec,          // SBB-02 CAN receive error counter (read-only)
     input  wire        sync_locked,      // SBB-02 RX sync-word detector locked (CSR_SYNC_CTRL[7], read-only)
+    input  wire        crc_valid,        // SBB-01 CRC expected residue match flag
     input  wire        tx_frame_done,
     input  wire        rx_frame_done,
     output reg         csr_error_clear,
+
+    // Layer 1 Status Word Push (SBB-06 / Host)
+    output wire        status_rx_push,
+    output wire [31:0] status_rx_wdata,
 
     // IRQ Mask & Status
     output reg  [4:0]  csr_irq_mask,
@@ -162,6 +167,16 @@ module sbb07_csr_bank (
     else if (irq_status_read) irq_since_read <= irq_edges;
     else                      irq_since_read <= irq_since_read | irq_edges;
   end
+
+  // Layer 1 Frame-Stream Contract (Phase F4): Push Tagged RX Status Word
+  wire ucode_push_status = core_run && ucode_csr_strobe && (ucode_csr_addr == CSR_PUSH_RX_STATUS);
+  wire host_push_status  = host_csr_we && (host_csr_addr == CSR_PUSH_RX_STATUS);
+  assign status_rx_push  = ucode_push_status || host_push_status;
+
+  wire [7:0] status_flags     = host_push_status ? host_csr_wdata : ucode_imm;
+  wire [7:0] status_last_bits = (csr_rx_frame_len == 5'd0) ? 8'd32 : {3'b000, csr_rx_frame_len};
+  wire [7:0] status_hw_flags  = {rx_frame_done, crc_valid, rx_framing_err, rx_overrun, stuff_err, sync_locked, tx_underrun, 1'b0};
+  assign status_rx_wdata      = {status_flags, csr_timestamp_b0, status_hw_flags, status_last_bits};
 
   // Synchronous reset
   always_ff @(posedge clk) begin
@@ -471,6 +486,7 @@ module sbb07_csr_bank (
       CSR_SYNC_PAT_LO:       host_csr_rdata = csr_sync_pat_lo;
       CSR_SYNC_PAT_HI:       host_csr_rdata = csr_sync_pat_hi;
       CSR_SYNC_CTRL:         host_csr_rdata = {sync_locked, 1'b0, csr_sync_ctrl};
+      CSR_PUSH_RX_STATUS:    host_csr_rdata = 8'h00;
       CSR_CRC_CONFIG:        host_csr_rdata = csr_crc_config;
       CSR_CRC_POLY_B0:       host_csr_rdata = csr_crc_poly_b0;
       CSR_CRC_POLY_B1:       host_csr_rdata = csr_crc_poly_b1;
