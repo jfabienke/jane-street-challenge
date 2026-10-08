@@ -155,6 +155,8 @@ module tb_smbus;
   reg [7:0] pec_crc = 8'h00;
   reg pec_verified = 1'b0;
 
+  reg [7:0] dut_crc_at_ack [0:3];
+
   reg prev_sda, prev_scl;
   always @(posedge clk) begin
     prev_sda <= sda_line;
@@ -201,6 +203,9 @@ module tb_smbus;
         end else if (bit_index == 4'd8) begin
           // 9th clock: ACK bit period
           bit_index <= 4'd0;
+          if (byte_count < 4) begin
+            dut_crc_at_ack[byte_count] <= dut.u_sbb01.u_galois_crc.crc_reg[7:0];
+          end
           $display("  [SMBus Slave] Byte %0d received: 0x%02X (Accumulated CRC: 0x%02X)",
                    byte_count, rx_bytes[byte_count], pec_crc);
           if (byte_count == 3) begin
@@ -209,7 +214,7 @@ module tb_smbus;
               pec_verified <= 1'b1;
               $display("  [SMBus Slave] PEC Check PASSED! CRC-8 residue is 0x00.");
             end else begin
-              $display("  [SMBus Slave FAIL] PEC Check failed! CRC-8 residue: 0x%02X", pec_crc);
+              $display("  [SMBus Slave] PEC Check detected invalid residue: 0x%02X", pec_crc);
             end
           end
           byte_count <= byte_count + 1;
@@ -278,6 +283,8 @@ module tb_smbus;
     host_write_csr(CSR_CRC_POLY_B2, 8'h00);
     host_write_csr(CSR_CRC_POLY_B3, 8'h00);
     host_write_csr(CSR_CRC_CONFIG, 8'h07); // width = 8, no reflection
+    // Note: SMBus specifies initial CRC seed 0x00. Microcode does not pulse crc_reset;
+    // the SBB-01 CRC engine starts at 0x00 from CSR configuration / power-on reset.
     host_write_csr(CSR_CRC_SEED_B0, 8'h00);
     host_write_csr(CSR_CRC_SEED_B1, 8'h00);
     host_write_csr(CSR_CRC_SEED_B2, 8'h00);
@@ -353,6 +360,15 @@ module tb_smbus;
     end
     $display("  [PASS] Slave PEC residue exactly 0x00.");
 
+    // Verify DUT SBB-01 Galois CRC-8 dynamically tracked SDA bits
+    if (dut_crc_at_ack[0] !== 8'h05 || dut_crc_at_ack[1] !== 8'hFC ||
+        dut_crc_at_ack[2] !== 8'h7B || dut_crc_at_ack[3] !== 8'h00) begin
+      $display("FAIL: DUT hardware CRC engine did not track SDA! Got [0x%02X, 0x%02X, 0x%02X, 0x%02X], expected [0x05, 0xFC, 0x7B, 0x00]. CSR_DESER_IN_PIN wiring fault!",
+               dut_crc_at_ack[0], dut_crc_at_ack[1], dut_crc_at_ack[2], dut_crc_at_ack[3]);
+      $finish(1);
+    end
+    $display("  [PASS] DUT SBB-01 Galois CRC-8 engine tracked SDA dynamically (0x05 -> 0xFC -> 0x7B -> 0x00 residue).");
+
     host_read_csr(CSR_CORE_STATUS, core_status);
     if (core_status[1] !== 1'b0) begin
       $display("FAIL: Core unexpectedly trapped during ACKed transaction!");
@@ -361,7 +377,7 @@ module tb_smbus;
     $display("  [PASS] Core executed cleanly without trap (All ACKs valid, PEC residue 0x00).");
 
     // 4. Test 2: NACK Trap Verification
-    $display("[Step 5] Testing NACK Trapping via COND_PIN_LOW check on SDA...");
+    $display("[Step 5] Testing NACK Trapping via COND_PIN_HIGH (pin_high) check on SDA...");
     // Reset core
     host_write_csr(CSR_CORE_CTRL, 8'h04); // Reset
     repeat (10) @(posedge clk);
@@ -372,7 +388,17 @@ module tb_smbus;
 
     // Start core
     host_write_csr(CSR_CORE_CTRL, 8'h01); // RUN
-    repeat (600) @(posedge clk); #1;
+    fork : wait_nack_trap
+      begin
+        repeat (1000) @(posedge clk);
+      end
+      begin
+        wait (dut.trapped);
+        @(posedge clk);
+      end
+    join_any
+    disable wait_nack_trap;
+    host_write_csr(CSR_CORE_CTRL, 8'h00); // Stop core
 
     // Check core status: must have branched to nack_trap and asserted trap!
     host_read_csr(CSR_CORE_STATUS, core_status);
@@ -383,6 +409,44 @@ module tb_smbus;
       $finish(1);
     end
     $display("  [PASS] NACK trap successfully verified: emulator trapped upon unacknowledged byte.");
+
+    // 5. Test 3: Hardware CRC-8 Residue Mismatch Trapping (Mutation Test)
+    $display("[Step 6] Testing PEC CRC-8 Mismatch Trapping with flipped PEC bit (Negative Test)...");
+    // Reset core
+    host_write_csr(CSR_CORE_CTRL, 8'h04); // Reset
+    repeat (10) @(posedge clk);
+    host_write_csr(CSR_CORE_CTRL, 8'h00);
+
+    // Corrupt bit 2 of PEC byte in SRAM (PC 100: release SDA high instead of driving low)
+    host_write_sram(8'd100, 64'h0000000000102000);
+    slave_ack_enable = 1'b1;
+
+    // Start core
+    host_write_csr(CSR_CORE_CTRL, 8'h01); // RUN
+    fork : wait_trap
+      begin
+        repeat (3000) @(posedge clk);
+      end
+      begin
+        wait (dut.trapped);
+        @(posedge clk);
+      end
+    join_any
+    disable wait_trap;
+    host_write_csr(CSR_CORE_CTRL, 8'h00); // Stop core
+
+    // Check core status: microcode must fail crc_valid check and execute trap!
+    host_read_csr(CSR_CORE_STATUS, core_status);
+    $display("      CSR_CORE_STATUS after corrupted PEC: 0x%02X (trapped=%b)", core_status, core_status[1]);
+
+    if (core_status[1] !== 1'b1) begin
+      $display("FAIL: Core failed to trap on corrupted PEC CRC-8 residue mismatch!");
+      $finish(1);
+    end
+    $display("  [PASS] PEC mismatch trap successfully verified: emulator trapped on non-zero CRC residue.");
+
+    // Restore pristine SRAM word 100
+    host_write_sram(8'd100, ucode_rom[100]);
 
     $display("\n==================================================================");
     $display("  REGRESS PASS: tb_smbus");

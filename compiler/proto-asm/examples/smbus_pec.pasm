@@ -3,11 +3,13 @@
 // Description: SMBus / PMBus Write Byte Transaction with Packet Error Checking (PEC)
 // Target: PMBus Power Controller / Smart Battery (Slave Address 0x5A)
 // Command: 0x21 (VOUT_MARGIN_HIGH), Data: 0x5A, PEC: 0x7B (CRC-8 x8+x2+x+1)
-// Features: Hardware CRC-8 calculation on SDA, ACK verification with NACK trap.
+// Features: Hardware CRC-8 in-flight zero-residue verification on SDA, ACK verification with NACK trap.
 // ============================================================================
 
 .org 0
 
+// Note on CRC seed: SMBus specifies initial seed 0x00. The SBB-01 CRC engine initializes
+// to 0x00 at core reset; microcode does not pulse crc_reset since the initial seed is 0x00.
 start_bus:
     timer0 start periodic
     pace_wait timer0, pin_out 0x6
@@ -112,7 +114,7 @@ start_bus:
     nop
     pace_wait timer0, pin_oe 0x2
 
-    // Byte 4: SMBus PEC Byte 0x7B (Calculated via SBB-01 CRC-8) (0x7B = 01111011b)
+    // Byte 4: SMBus PEC Byte 0x7B (verified via SBB-01 CRC-8 zero-residue check) (0x7B = 01111011b)
     pace_wait timer0, pin_oe 0x4
     pace_wait timer0, pin_out 0x2, crc_en
     pace_wait timer0, pin_oe 0x2
