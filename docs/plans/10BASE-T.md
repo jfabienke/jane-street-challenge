@@ -20,12 +20,12 @@ A 10BASE-T node without a PHY chip: the emulator drives the TD pair and samples 
 | PHY | Jabber (stop after 20-150 ms of TX) | microcode frame-length limit | microcode |
 | MAC | Preamble (7 × `0x55`) and SFD (`0xD5`) on TX | host words `0x55555555`, `0xD5555555` | host + microcode |
 | MAC | Find the SFD on RX at any preamble length | SBB-02 sync-word detector, pattern `0xAAAB`, 16 bits | **done (item 3)** |
-| MAC | CRC-32 on TX, appended by hardware | SBB-01 CRC append on a chained word | done (config to confirm, §5) |
+| MAC | CRC-32 on TX, appended by hardware | SBB-01 CRC append on a chained word | **mechanism done**; config unverified against Ethernet IEEE 802.3 (Test 21 not built yet, §5) |
 | MAC | CRC-32 check on RX (residue `0xC704DD7B`) | SBB-01 CRC, stepped on RX bits, reset by the SFD match | done (config to confirm, §5) |
-| MAC | Frame end on RX (carrier loss), last partial word | SBB-02 abort + SBB-01 deserializer | **RTL item 2** |
+| MAC | Frame end on RX (carrier loss), last partial word | SBB-02 abort + SBB-01 deserializer + layer-1 status push | **RTL item 2** (FOUNDATIONS F4) |
 | MAC | SFD timestamp | SBB-05 timestamp source `11` = sync match | done |
 | MAC | Inter-frame gap 9.6 µs | microcode: 96 bit times paced by Timer 0 (enforced after frame TX and collision Jam) | **done** (`eth_10baset.pasm`, `tb_eth_10baset.sv`) |
-| MAC | Collision detect (RD active while TD active), 32-bit jam | microcode: RD pin level check during TX, aborts shifter, 32-bit Jam, drains FIFO, 9.6 µs IFG, Host IRQ (single-ended TD+; transition activity detector planned) | **done** (`eth_10baset.pasm`, `tb_eth_10baset.sv`) |
+| MAC | Collision detect (RD active while TD active), 32-bit jam | microcode: RD pin level check during TX, aborts shifter, 32-bit Jam, drains FIFO, 9.6 µs IFG, Host IRQ | **sim done** (`tb_eth_10baset.sv` tests constant-level RD; real wire Manchester RD needs generic event latch, FOUNDATIONS F2/F5) |
 | MAC | Backoff and retry, padding to 64 bytes, address filter | host | host |
 | Upper | ARP, IPv4, ICMP, UDP | host (smoltcp) | host |
 
@@ -89,22 +89,23 @@ Candidate parts, not yet validated:
 |---|---|---|
 | Sync detector | `tb_proto_core` Test 20, `fv_sbb02_sync` | **done**: alignment at 8/22/56 preamble bits, CRC reset, SFD timestamp, re-arm, corrupted SFD, HDLC flag hunt |
 | Item 1 | `tb_sbb04_io` | source 6 is the exact complement of source 2 on another pad, same cycle |
-| Item 2 | `tb_sbb01_*` + `tb_proto_core` Test 21 | frame lengths 64..1518 bytes and 1-3 trailing bytes: last word right-aligned, bit count, CRC residue; word-aligned end; sync loss before lock drops everything |
+| Item 2 | `tb_sbb01_*` + `tb_proto_core` Test 21 | frame lengths 64..1518 bytes and 1-3 trailing bytes: last word right-aligned, status word push, CRC residue; word-aligned end; sync loss before lock drops everything |
 | TX frame | `tb_proto_core` Test 21 | `ethernet_golden.json` ARP frame bit-exact on the pad (preamble, SFD, payload, appended CRC-32), TP_IDL length, IFG |
 | Loopback | `tb_proto_core` Test 21 | pad looped to RD: RX words equal the frame, `COND_CRC_VALID`, timestamp |
-| Collision | `tb_eth_10baset`, `tb_proto_core` Test 21 | **done**: RD activity during TX triggers in-flight collision trap, aborts serializer, emits 32-bit jam (`0x55555555`), asserts Host IRQ (bit 4) |
-| Link pulses | `tb_eth_10baset`, `tb_proto_core` | **done**: periodic NLP beaconing, exact 100.0 ns unipolar pulse (4 clocks @ 40 MHz) |
+| Collision | `tb_eth_10baset`, `tb_proto_core` Test 21 | **sim level check done**: RD active during TX triggers in-flight collision trap, aborts serializer, emits 32-bit jam (`0x55555555`), asserts Host IRQ (bit 4); wire Manchester check pending event latch (FOUNDATIONS F2/F5) |
+| Link pulses | `tb_eth_10baset`, `tb_proto_core` | **partial**: periodic NLP beaconing, exact 100.0 ns unipolar pulse (4 clocks @ 40 MHz), interval verified at 40 clocks only; the 16 ms interval needs the prescaler fix, to be applied in FOUNDATIONS F0 |
 | Gate level | cocotb `test.py` | one RX and one TX frame through `tt_um_proto_emu` |
 | Hardware | Tang Nano 20K + RJ45 board | link LED on a PC NIC, ARP reply and `ping` through smoltcp on the host MCU |
 
 ## 8. Order of work
 
-1. RX sync-word detector (done).
-2. Item 2 (frame end with bit count), then Test 21 RX half (loopback with a TB-built frame).
-3. Item 1 (inverted output) and the TX microcode; Test 21 TX half against the golden frame, confirm the CRC configs.
-4. Link pulses, collision and jam, IFG in microcode.
-5. FPGA build at 40 MHz with deep FIFOs, board bring-up, smoltcp demo.
-6. ASIC: re-harden at 40 MHz target after items 1 and 2.
+1. **Foundations F0:** Apply 10BASE-T prescaler patch for 16 ms link pulses in simulation and verify.
+2. **Foundations F2/F5:** Event latch for wire-level Manchester RD transition/carrier and collision detection.
+3. **Foundations F4 (RTL Item 2):** Carrier loss frame end pushing tagged status word to RX FIFO via `CSR_PUSH_RX_STATUS`.
+4. **Foundations RTL window, decision D5 (RTL item 1):** Inverted output source 6 for differential TD−/TD+. Not part of layer 1 (F4); goes into the same batched RTL window if D5 adds it.
+5. **Test 21:** Bit-exact verification against `ethernet_golden.json` (preamble, SFD, payload, appended CRC-32) and loopback.
+6. **Compiler C3:** 10BASE-T wire part lowered from typed OCaml spec with prescaler switching.
+7. **Board bring-up:** Tang Nano 20K + RJ45 MagJack board, smoltcp demo.
 
 ## 9. Risks
 

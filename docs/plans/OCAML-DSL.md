@@ -171,10 +171,11 @@ let eth_10baset =
 **The 10BASE-T sketch exercises the shared-field check on purpose.** `hw_pulse ~period:(ms 16)` on Timer 1 needs prescaler /16, and `timer0_reload (clocks 4)` needs /1, on the one shared `CSR_PRESCALER_DIV`. The lowering must schedule the switch (/16 while idle, /1 during a frame, Timer 0 restarted, the pulse-interval error reported), as the hand-written fix in FOUNDATIONS F0 does, or reject the spec with both requirements named.
 
 Notes:
-- `activity` stands for edge or transition detection over a window. It needs RTL that does not exist yet (a latched edge flag or a transition watchdog). Under principle 1 rule B, that RTL is added only if FOUNDATIONS F2 names a second protocol that uses it; otherwise the compiler reports `activity` as unsupported rather than falling back to sampling a level.
+- `activity` stands for edge or transition detection over a window. In the ASIC architecture, this is backed by the generic **event latch** defined in FOUNDATIONS F2/F5 (a re-armable sticky flag set by a selected edge or strobe, cleared by microcode/CSR). This satisfies DESIGN_PRINCIPLES Rule B by serving 10BASE-T RD transitions, single-cycle timer strobes (`timer_zero`), UART/CAN start edges, and re-armable glitch triggering (with `clear_glitch_trig` unfrozen from `1'b0`).
+- The `~deadline:(bit_times 1)` on collision detection is 4 clocks at 40 MHz. Today's hand-written TX monitor loop takes 4 clocks per pass (branch, nop, branch, nop), sitting exactly at the deadline limit. Under ISA 2.5, using `wait until condition` drops detection latency to 1–2 cycles, giving comfortable margin.
 - `hw_pulse` lowers to the SBB-05 glitch generator. The simulation build overrides the period and records the override.
 - `tp_idl ~max` is left out until it has a source; the 550 ns figure in `tb_eth_10baset` is a warning only.
-- `event` writes a layer-1 event code and raises the IRQ; `on_frame` receives the payload and its status word.
+- `event` writes a layer-1 event code and raises the IRQ; `on_frame` receives the payload and its tagged status word pushed via `CSR_PUSH_RX_STATUS` (FOUNDATIONS F4).
 - `retry` follows IEEE 802.3 truncated binary exponential backoff: after collision n, wait r slot times with r uniform in [0, 2^min(n,10) - 1]; give up after 16 attempts.
 
 A second protocol, for the initialise-on-entry check:
