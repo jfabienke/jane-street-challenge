@@ -13,7 +13,7 @@ CSR_DMA_STATUS             = 0x03 # RO: [2:0]=tx_occ (0-4), [5:3]=rx_occ (0-4), 
 CSR_IRQ_MASK               = 0x04 # RW: [0]=tx_empty, [1]=rx_ready, [2]=frame_done, [3]=error_trap
 CSR_IRQ_STATUS             = 0x05 # W1C: latched IRQ flags
 CSR_TRAP_VECTOR            = 0x06 # RW: 8-bit PC address for hardware exceptions
-CSR_COND_PIN_SEL           = 0x07 # RW: [2:0] physical pin for COND_PIN_HIGH/LOW
+CSR_COND_PIN_SEL           = 0x07 # RW: [3:0] physical pin (0-7) or internal signal (8-15) for COND_PIN_HIGH/LOW
 CSR_TIMER0_RELOAD_LO       = 0x08 # RW: Timer 0 reload [7:0]
 CSR_TIMER0_RELOAD_HI       = 0x09 # RW: Timer 0 reload [15:8]
 CSR_TIMER0_FRAC            = 0x0A # RW: Timer 0 fractional-N step
@@ -32,7 +32,7 @@ CSR_SYNC_PAT_LO            = 0x16 # RW: RX sync-word pattern [7:0] (bit 0 = last
 CSR_SYNC_PAT_HI            = 0x17 # RW: RX sync-word pattern [15:8]
 CSR_LINE_MOD_CONFIG        = 0x18 # RW: [1:0]=mod (11=IrDA SIR), [2]=Manchester pol / IrDA TX pulse pol, [3]=Manchester RX lock edge / IrDA RX echo gate
 CSR_STUFFER_CONFIG         = 0x19 # RW: [3:0]=threshold, [4]=en, [5]=rule (0=CAN any-identical, 1=USB ones-only), [6]=run polarity for rule 1 (1=count zeros), [7]=stream mode (multi-word RX, CAN SOF/EOF framing)
-CSR_CAN_CTRL               = 0x1A # RW: [0]=CAN frame engine (0 clears the error counters), [1]=ACK drive, [2]=active error flags, [3]=ACK check on own frames, [4]=bus-off recovery allowed, [5]=sample point from CSR_TIMER_SAMPLE_PT
+CSR_CAN_CTRL               = 0x1A # RW: [0]=CAN frame engine (0 clears error counters), [1]=ACK drive, [2]=active error flags, [3]=ACK check on own frames, [4]=bus-off recovery allowed, [5]=sample point, [6]=error passive, [7]=bus off
 CSR_CAN_STATUS             = 0x1B # RO: [0]=stuff err, [1]=CRC err, [2]=form err, [3]=ACK err, [4]=frame OK, [5]=bit err (sticky; cleared like STUFF_ERR), [6]=error passive, [7]=bus-off (live)
 CSR_CAN_TEC                = 0x1C # RO: CAN transmit error counter (255 = 255 or more)
 CSR_CAN_REC                = 0x1D # RO: CAN receive error counter
@@ -65,15 +65,16 @@ CSR_IO_CROSSBAR_CH2        = 0x3A # RW: [2:0] pin for logical ch2
 CSR_IO_CROSSBAR_CH3        = 0x3B # RW: [2:0] pin for logical ch3
 CSR_IO_SYNC_STAGES         = 0x3C # RW: [0]=stages (0=2-stage, 1=3-stage)
 CSR_IO_GLITCH_CFG          = 0x3D # RW: [1:0]=glitch filter depth
-CSR_IO_ARB_CTRL            = 0x3E # RW: [0]=CAN arbitration enable, [2:1]=arbitration channel
+CSR_IO_ARB_CTRL            = 0x3E # RW: [0]=enable, [2:1]=channel, [3]=mode (0=arb/release OE, 1=bit monitor/keep driving)
 CSR_IO_SPI_MODE            = 0x3F # RW: [0]=CPHA, [1]=CPOL of the SPI clock output source
 CSR_GLITCH_WIDTH           = 0x40 # RW: glitch pulse width in cycles
-CSR_GLITCH_TRIGGER         = 0x41 # RW: glitch trigger condition
+CSR_GLITCH_TRIGGER         = 0x41 # RW: [2:0]=glitch trigger condition, [7]=W1C clear trigger flag / re-arm event latch
 CSR_TIMESTAMP_B0           = 0x42 # RO: timestamp [7:0]
 CSR_TIMESTAMP_B1           = 0x43 # RO: timestamp [15:8]
 CSR_TIMESTAMP_B2           = 0x44 # RO: timestamp [23:16]
 CSR_TIMESTAMP_B3           = 0x45 # RO: timestamp [31:24]
 CSR_TIMESTAMP_CFG          = 0x46 # RW: timestamp capture config
+CSR_TIMER_RESYNC           = 0x47 # RW: [0]=enable, [2:1]=edge (00=fall, 01=rise, 10=both), [3]=sample point arm, [4]=ignore own TX
 CSR_HFT_HASH_LO            = 0x48 # RW: HFT hash match [7:0]
 CSR_HFT_HASH_HI            = 0x49 # RW: HFT hash match [15:8]
 CSR_HFT_CFG                = 0x4A # RW: [0]=slice (0=bits[15:0], 1=bits[31:16])
@@ -103,6 +104,7 @@ NEXT_BRANCH_REL            = 0x1 # Relative branch (PC + signed 6-bit offset)
 NEXT_BRANCH_ABS            = 0x2 # Absolute branch to immediate target
 NEXT_LOOP_RET              = 0x3 # Return from loop
 NEXT_TRAP_VEC              = 0x4 # Branch to trap vector
+NEXT_WAIT_COND             = 0x5 # Wait until condition met (stall without bubble/delay slot)
 
 # Microcode Shift Clock Selectors
 SHIFT_CLK_UCODE            = 0x0 # Microcode-driven shift
@@ -114,4 +116,4 @@ SHIFT_CLK_EXT_PIN          = 0x3 # External shift clock pin
 LOOP_NOP                   = 0x0 # No loop operation
 LOOP_LOAD                  = 0x1 # Load loop counter from immediate
 LOOP_DECR_BRANCH           = 0x2 # Decrement loop counter and branch if != 0
-LOOP_POP                   = 0x3 # Pop / return loop
+LOOP_LOAD_RX               = 0x3 # Load loop counter from RX holding data [7:0] (masked by imm if non-zero)

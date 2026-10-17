@@ -130,7 +130,7 @@ module proto_core (
   wire        trap_ack;
   wire        csr_error_clear;
   wire [7:0]  csr_trap_vector;
-  wire [2:0]  csr_cond_pin_sel;
+  wire [3:0]  csr_cond_pin_sel;
   wire [7:0]  csr_timer0_reload_lo;
   wire [7:0]  csr_timer0_reload_hi;
   wire [7:0]  csr_timer0_frac;
@@ -142,6 +142,8 @@ module proto_core (
   wire [7:0]  csr_glitch_width;
   wire [7:0]  csr_glitch_trigger;
   wire [7:0]  csr_timestamp_cfg;
+  wire [7:0]  csr_timer_resync;
+  wire        clear_glitch_trig;
   wire [7:0]  csr_tx_shifter_ctrl;
   wire [4:0]  csr_tx_frame_len;
   wire [7:0]  csr_rx_shifter_ctrl;
@@ -162,7 +164,7 @@ module proto_core (
   wire [11:0] csr_xbar;
   wire        csr_io_sync_stages;
   wire [1:0]  csr_io_glitch_cfg;
-  wire [2:0]  csr_io_arb_ctrl;
+  wire [3:0]  csr_io_arb_ctrl;
   wire [1:0]  csr_io_spi_mode;
   wire [7:0]  csr_line_mod_config;
   wire [7:0]  csr_stuffer_config;
@@ -174,6 +176,13 @@ module proto_core (
   wire        tx_ev_any, tx_ev_auto, tx_ev_term, tx_next_out, tx_next_auto;
   wire        tx_frame_start, tx_chain_load, tx_chain_xfer, tx_hold_full, sbb02_sof_sync;
   wire [7:0]  csr_can_ctrl, can_status, can_tec, can_rec;
+  wire        host_error_passive, host_bus_off;
+  wire        error_passive = can_status[6] | host_error_passive;
+  wire        bus_off       = can_status[7] | host_bus_off;
+  wire        bit_monitor_err;
+  wire        event_latch;
+  wire        timer0_running;
+  wire        timer1_running;
   wire        can_crc_reset;
   wire [15:0] csr_sync_pat;
   wire [5:0]  csr_sync_ctrl;
@@ -183,6 +192,14 @@ module proto_core (
   wire        arb_lost, tx_mon, can_drive, can_arm_sel;
   wire [15:0] can_arm_val;
   wire        tx_last_bit;
+
+  reg         rx_sampled_bit;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n)
+      rx_sampled_bit <= 1'b0;
+    else if (rx_dec_strobe)
+      rx_sampled_bit <= rx_dec_data;
+  end
 
   // --------------------------------------------------------------------------
   // SBB-07: Host Interface, DPU Bridge & CSR Bank
@@ -251,6 +268,8 @@ module proto_core (
       .csr_glitch_width     (csr_glitch_width),
       .csr_glitch_trigger   (csr_glitch_trigger),
       .csr_timestamp_cfg    (csr_timestamp_cfg),
+      .csr_timer_resync     (csr_timer_resync),
+      .clear_glitch_trig    (clear_glitch_trig),
       .csr_timestamp_b0     (csr_timestamp_b0),
       .csr_timestamp_b1     (csr_timestamp_b1),
       .csr_timestamp_b2     (csr_timestamp_b2),
@@ -297,6 +316,8 @@ module proto_core (
       .csr_line_mod_config  (csr_line_mod_config),
       .csr_stuffer_config   (csr_stuffer_config),
       .csr_can_ctrl         (csr_can_ctrl),
+      .host_error_passive   (host_error_passive),
+      .host_bus_off         (host_bus_off),
       .csr_sync_pat         (csr_sync_pat),
       .csr_sync_ctrl        (csr_sync_ctrl),
 
@@ -344,6 +365,7 @@ module proto_core (
       .timer0_sample_strobe (timer0_sample_strobe),
       .can_drive            (can_drive),
       .arb_lost             (arb_lost),
+      .bit_monitor_err      (bit_monitor_err),
       .tx_mon               (tx_mon)
   );
 
@@ -373,6 +395,15 @@ module proto_core (
       .tx_frame_done     (csr_tx_shifter_ctrl[6] ? tx_hold_full : tx_frame_done),  // chain mode: next-word register full
       .tx_frame_busy     (tx_frame_busy),
       .rx_frame_done     (rx_frame_done),
+      .rx_sampled_bit    (rx_sampled_bit),
+      .bit_monitor_err   (bit_monitor_err),
+      .event_latch       (event_latch),
+      .error_passive     (error_passive),
+      .bus_off           (bus_off),
+      .timer0_running    (timer0_running),
+      .timer1_running    (timer1_running),
+      .sync_locked       (sync_locked),
+      .rx_field_val      (rx_holding_data[7:0]),
       .csr_trap_vector   (csr_trap_vector),
       .pc                (core_pc),
       .exec_pc           (exec_pc),
@@ -413,8 +444,11 @@ module proto_core (
       .csr_glitch_width     (csr_glitch_width),
       .csr_glitch_trigger   (csr_glitch_trigger),
       .csr_timestamp_cfg    (csr_timestamp_cfg),
+      .csr_timer_resync     (csr_timer_resync),
       .csr_cond_pin_sel     (csr_cond_pin_sel),
+      .csr_deser_in_pin     (csr_deser_in_pin),
       .sync_uio_in          (sync_uio_in),
+      .tx_frame_busy        (tx_frame_busy),
       .timer1_arm_half_bit  (timer1_arm_half_bit | sbb02_sof_sync),  // SBB-01 start edge or SBB-02 CAN SOF
       .timer1_arm_sel       (can_arm_sel),
       .timer1_arm_val       (can_arm_val),
@@ -425,12 +459,15 @@ module proto_core (
       .sfd_event            (csr_sync_ctrl[0] ? sync_hit : (timer1_arm_half_bit | sbb02_sof_sync)),
       .hft_match            (hft_symbol_match),
       .glitch_arm_strobe    (1'b0),
-      .clear_glitch_trig    (1'b0),
+      .clear_glitch_trig    (clear_glitch_trig),
       .timer0_zero          (timer0_zero),
       .timer1_zero          (timer1_zero),
       .timer0_sample_strobe (timer0_sample_strobe),
       .glitch_pulse_out     (glitch_pulse_out),
       .glitch_trig          (glitch_trig),
+      .event_latch          (event_latch),
+      .timer0_running       (timer0_running),
+      .timer1_running       (timer1_running),
       .csr_timestamp_b0     (csr_timestamp_b0),
       .csr_timestamp_b1     (csr_timestamp_b1),
       .csr_timestamp_b2     (csr_timestamp_b2),

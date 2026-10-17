@@ -67,8 +67,9 @@ module sbb03_pc_gen (
   // Branch evaluation:
   // Loop branch has strict execution priority over NEXT_ADDR_SEL.
   // Suppressed during bubble cycles.
+  // NEXT_WAIT_COND is a synchronous wait without branch delay slot overhead.
   wire is_loop_branch   = loop_branch_req;
-  wire is_ucode_branch  = (next_addr_sel != NEXT_PC_PLUS_1) && cond_met;
+  wire is_ucode_branch  = (next_addr_sel != NEXT_PC_PLUS_1 && next_addr_sel != NEXT_WAIT_COND) && cond_met;
   wire branch_evaluated = !bubble && (is_loop_branch || is_ucode_branch);
 
   // Illegal branch in delay slot detection
@@ -97,6 +98,7 @@ module sbb03_pc_gen (
         NEXT_BRANCH_ABS: computed_target = imm_val;              // Absolute branch
         NEXT_LOOP_RET:   computed_target = exec_pc + rel_offset; // Loop return
         NEXT_TRAP_VEC:   computed_target = csr_trap_vector;      // Explicit trap
+        NEXT_WAIT_COND:  computed_target = pc_reg + 8'd1;        // Sequential (zero delay slot)
         default:         computed_target = pc_reg + 8'd1;        // Sequential
       endcase
     end

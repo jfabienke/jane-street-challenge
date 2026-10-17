@@ -36,7 +36,7 @@ module sbb07_csr_bank (
     input  wire        core_trapped,
     input  wire [4:0]  core_active_ucode,
     output reg  [7:0]  csr_trap_vector,
-    output reg  [2:0]  csr_cond_pin_sel,
+    output reg  [3:0]  csr_cond_pin_sel,
     output reg         trap_ack,
 
     // DMA Control & Status (SBB-06 / Host)
@@ -78,6 +78,8 @@ module sbb07_csr_bank (
     output reg  [7:0]  csr_glitch_width,
     output reg  [7:0]  csr_glitch_trigger,
     output reg  [7:0]  csr_timestamp_cfg,
+    output reg  [7:0]  csr_timer_resync,      // 0x47
+    output reg         clear_glitch_trig,     // Strobe on CSR_GLITCH_TRIGGER write with bit 7=1
     input  wire [7:0]  csr_timestamp_b0,
     input  wire [7:0]  csr_timestamp_b1,
     input  wire [7:0]  csr_timestamp_b2,
@@ -112,8 +114,10 @@ module sbb07_csr_bank (
     output reg  [7:0]  csr_line_mod_config,
     output reg  [7:0]  csr_stuffer_config,
     output reg  [7:0]  csr_can_ctrl,
-    output wire [15:0] csr_sync_pat,     // 0x17:0x16
-    output reg  [5:0]  csr_sync_ctrl,    // 0x1E [5:0]
+    output wire        host_error_passive,   // CSR_CAN_CTRL[6]
+    output wire        host_bus_off,         // CSR_CAN_CTRL[7]
+    output wire [15:0] csr_sync_pat,         // 0x17:0x16
+    output reg  [5:0]  csr_sync_ctrl,        // 0x1E [5:0]
 
     // SBB-04 I/O Crossbar CSRs
     output reg  [2:0]  csr_ch0_out_src,
@@ -130,9 +134,12 @@ module sbb07_csr_bank (
     output reg  [2:0]  csr_io_crossbar_ch3,
     output reg         csr_io_sync_stages,
     output reg  [1:0]  csr_io_glitch_cfg,
-    output reg  [2:0]  csr_io_arb_ctrl,       // 0x3E: [0] enable, [2:1] channel
+    output reg  [3:0]  csr_io_arb_ctrl,       // 0x3E: [0] enable, [2:1] channel, [3] mode
     output reg  [1:0]  csr_io_spi_mode        // 0x3F: [0] CPHA, [1] CPOL
 );
+
+  assign host_error_passive = csr_can_ctrl[6];
+  assign host_bus_off       = csr_can_ctrl[7];
 
   // RX sync-word pattern (SBB-02), written a byte at a time
   reg [7:0] csr_sync_pat_lo, csr_sync_pat_hi;
@@ -216,7 +223,7 @@ module sbb07_csr_bank (
       trap_ack             <= 1'b0;
       csr_error_clear      <= 1'b0;
       csr_trap_vector      <= 8'h00;
-      csr_cond_pin_sel     <= 3'b000;
+      csr_cond_pin_sel     <= 4'd0;
       csr_dma_ctrl         <= 4'h0;
       csr_irq_mask         <= 5'h00;
       csr_irq_status       <= 5'h00;
@@ -231,6 +238,7 @@ module sbb07_csr_bank (
       csr_glitch_width     <= 8'h01;
       csr_glitch_trigger   <= 8'h00;
       csr_timestamp_cfg    <= 8'h00;
+      csr_timer_resync     <= 8'h00;
       csr_tx_shifter_ctrl  <= 8'h00;
       csr_tx_frame_len     <= 5'd0;
       csr_rx_shifter_ctrl  <= 8'h00;
@@ -276,14 +284,16 @@ module sbb07_csr_bank (
       csr_io_crossbar_ch3  <= 3'd3;
       csr_io_sync_stages   <= 1'b0;
       csr_io_glitch_cfg    <= 2'd0;
-      csr_io_arb_ctrl      <= 3'd0;
+      csr_io_arb_ctrl      <= 4'd0;
       csr_io_spi_mode      <= 2'd0;
+      clear_glitch_trig    <= 1'b0;
     end else begin
       // Default single-cycle strobes deassert
       core_step            <= 1'b0;
       core_reset           <= 1'b0;
       trap_ack             <= 1'b0;
       csr_error_clear      <= 1'b0;
+      clear_glitch_trig    <= 1'b0;
       csr_timestamp_cfg[4] <= 1'b0; // True W1P: manual strobe bit self-clears (Defect 3)
 
       // Latch hardware interrupt events
@@ -309,7 +319,7 @@ module sbb07_csr_bank (
           CSR_DMA_CTRL:         csr_dma_ctrl         <= ucode_imm[3:0];
           CSR_IRQ_MASK:         csr_irq_mask         <= ucode_imm[4:0];
           CSR_TRAP_VECTOR:      csr_trap_vector      <= ucode_imm;
-          CSR_COND_PIN_SEL:     csr_cond_pin_sel     <= ucode_imm[2:0];
+          CSR_COND_PIN_SEL:     csr_cond_pin_sel     <= ucode_imm[3:0];
           CSR_TIMER0_RELOAD_LO: csr_timer0_reload_lo <= ucode_imm;
           CSR_TIMER0_RELOAD_HI: csr_timer0_reload_hi <= ucode_imm;
           CSR_TIMER0_FRAC:      csr_timer0_frac      <= ucode_imm;
@@ -317,6 +327,7 @@ module sbb07_csr_bank (
           CSR_TIMER1_RELOAD_HI: csr_timer1_reload_hi <= ucode_imm;
           CSR_TIMER1_FRAC:      csr_timer1_frac      <= ucode_imm;
           CSR_TIMER_SAMPLE_PT:  csr_timer_sample_pt  <= ucode_imm;
+          CSR_TIMER_RESYNC:     csr_timer_resync     <= ucode_imm;
           CSR_PRESCALER_DIV:    csr_prescaler_div    <= ucode_imm;
           CSR_TX_SHIFTER_CTRL:  csr_tx_shifter_ctrl  <= ucode_imm;
           CSR_TX_FRAME_LEN:     csr_tx_frame_len     <= ucode_imm[4:0];
@@ -357,10 +368,13 @@ module sbb07_csr_bank (
           CSR_IO_CROSSBAR_CH3:  csr_io_crossbar_ch3  <= ucode_imm[2:0];
           CSR_IO_SYNC_STAGES:   csr_io_sync_stages   <= ucode_imm[0];
           CSR_IO_GLITCH_CFG:    csr_io_glitch_cfg    <= ucode_imm[1:0];
-          CSR_IO_ARB_CTRL:      csr_io_arb_ctrl      <= ucode_imm[2:0];
+          CSR_IO_ARB_CTRL:      csr_io_arb_ctrl      <= ucode_imm[3:0];
           CSR_IO_SPI_MODE:      csr_io_spi_mode      <= ucode_imm[1:0];
           CSR_GLITCH_WIDTH:     csr_glitch_width     <= ucode_imm;
-          CSR_GLITCH_TRIGGER:   csr_glitch_trigger   <= ucode_imm;
+          CSR_GLITCH_TRIGGER:   begin
+            csr_glitch_trigger <= ucode_imm;
+            if (ucode_imm[7]) clear_glitch_trig <= 1'b1;
+          end
           CSR_TIMESTAMP_CFG:    csr_timestamp_cfg    <= ucode_imm;
           CSR_HFT_HASH_LO:      csr_hft_hash_lo      <= ucode_imm;
           CSR_HFT_HASH_HI:      csr_hft_hash_hi      <= ucode_imm;
@@ -390,7 +404,7 @@ module sbb07_csr_bank (
             end
           end
           CSR_TRAP_VECTOR:      csr_trap_vector      <= host_csr_wdata;
-          CSR_COND_PIN_SEL:     csr_cond_pin_sel     <= host_csr_wdata[2:0];
+          CSR_COND_PIN_SEL:     csr_cond_pin_sel     <= host_csr_wdata[3:0];
           CSR_TIMER0_RELOAD_LO: csr_timer0_reload_lo <= host_csr_wdata;
           CSR_TIMER0_RELOAD_HI: csr_timer0_reload_hi <= host_csr_wdata;
           CSR_TIMER0_FRAC:      csr_timer0_frac      <= host_csr_wdata;
@@ -398,6 +412,7 @@ module sbb07_csr_bank (
           CSR_TIMER1_RELOAD_HI: csr_timer1_reload_hi <= host_csr_wdata;
           CSR_TIMER1_FRAC:      csr_timer1_frac      <= host_csr_wdata;
           CSR_TIMER_SAMPLE_PT:  csr_timer_sample_pt  <= host_csr_wdata;
+          CSR_TIMER_RESYNC:     csr_timer_resync     <= host_csr_wdata;
           CSR_PRESCALER_DIV:    csr_prescaler_div    <= host_csr_wdata;
           CSR_TX_SHIFTER_CTRL:  csr_tx_shifter_ctrl  <= host_csr_wdata;
           CSR_TX_FRAME_LEN:     csr_tx_frame_len     <= host_csr_wdata[4:0];
@@ -438,10 +453,13 @@ module sbb07_csr_bank (
           CSR_IO_CROSSBAR_CH3:  csr_io_crossbar_ch3  <= host_csr_wdata[2:0];
           CSR_IO_SYNC_STAGES:   csr_io_sync_stages   <= host_csr_wdata[0];
           CSR_IO_GLITCH_CFG:    csr_io_glitch_cfg    <= host_csr_wdata[1:0];
-          CSR_IO_ARB_CTRL:      csr_io_arb_ctrl      <= host_csr_wdata[2:0];
+          CSR_IO_ARB_CTRL:      csr_io_arb_ctrl      <= host_csr_wdata[3:0];
           CSR_IO_SPI_MODE:      csr_io_spi_mode      <= host_csr_wdata[1:0];
           CSR_GLITCH_WIDTH:     csr_glitch_width     <= host_csr_wdata;
-          CSR_GLITCH_TRIGGER:   csr_glitch_trigger   <= host_csr_wdata;
+          CSR_GLITCH_TRIGGER:   begin
+            csr_glitch_trigger   <= host_csr_wdata;
+            if (host_csr_wdata[7]) clear_glitch_trig <= 1'b1;
+          end
           CSR_TIMESTAMP_CFG:    csr_timestamp_cfg    <= host_csr_wdata;
           CSR_HFT_HASH_LO:      csr_hft_hash_lo      <= host_csr_wdata;
           CSR_HFT_HASH_HI:      csr_hft_hash_hi      <= host_csr_wdata;
@@ -462,7 +480,7 @@ module sbb07_csr_bank (
       CSR_IRQ_MASK:          host_csr_rdata = {3'b000, csr_irq_mask};
       CSR_IRQ_STATUS:        host_csr_rdata = {3'b000, csr_irq_status};
       CSR_TRAP_VECTOR:       host_csr_rdata = csr_trap_vector;
-      CSR_COND_PIN_SEL:      host_csr_rdata = {5'b00000, csr_cond_pin_sel};
+      CSR_COND_PIN_SEL:      host_csr_rdata = {4'b0000, csr_cond_pin_sel};
       CSR_TIMER0_RELOAD_LO:  host_csr_rdata = csr_timer0_reload_lo;
       CSR_TIMER0_RELOAD_HI:  host_csr_rdata = csr_timer0_reload_hi;
       CSR_TIMER0_FRAC:       host_csr_rdata = csr_timer0_frac;
@@ -470,6 +488,7 @@ module sbb07_csr_bank (
       CSR_TIMER1_RELOAD_HI:  host_csr_rdata = csr_timer1_reload_hi;
       CSR_TIMER1_FRAC:       host_csr_rdata = csr_timer1_frac;
       CSR_TIMER_SAMPLE_PT:   host_csr_rdata = csr_timer_sample_pt;
+      CSR_TIMER_RESYNC:      host_csr_rdata = csr_timer_resync;
       CSR_PRESCALER_DIV:     host_csr_rdata = csr_prescaler_div;
       CSR_TX_SHIFTER_CTRL:   host_csr_rdata = csr_tx_shifter_ctrl;
       CSR_TX_FRAME_LEN:      host_csr_rdata = {3'b000, csr_tx_frame_len};
@@ -514,7 +533,7 @@ module sbb07_csr_bank (
       CSR_IO_CROSSBAR_CH3:   host_csr_rdata = {5'b00000, csr_io_crossbar_ch3};
       CSR_IO_SYNC_STAGES:    host_csr_rdata = {7'b0000000, csr_io_sync_stages};
       CSR_IO_GLITCH_CFG:     host_csr_rdata = {6'b000000, csr_io_glitch_cfg};
-      CSR_IO_ARB_CTRL:       host_csr_rdata = {5'b00000, csr_io_arb_ctrl};
+      CSR_IO_ARB_CTRL:       host_csr_rdata = {4'b0000, csr_io_arb_ctrl};
       CSR_IO_SPI_MODE:       host_csr_rdata = {6'b000000, csr_io_spi_mode};
       CSR_GLITCH_WIDTH:      host_csr_rdata = csr_glitch_width;
       CSR_GLITCH_TRIGGER:    host_csr_rdata = csr_glitch_trigger;

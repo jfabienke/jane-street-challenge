@@ -32,10 +32,13 @@ module sbb05_time (
     input  wire [7:0]  csr_glitch_width,      // 0x40 (in clock cycles)
     input  wire [7:0]  csr_glitch_trigger,    // 0x41
     input  wire [7:0]  csr_timestamp_cfg,     // 0x46 [1:0]=src, [3:2]=edge, [4]=strobe
-    input  wire [2:0]  csr_cond_pin_sel,      // 0x07
+    input  wire [7:0]  csr_timer_resync,      // 0x47 [0]=en, [2:1]=edge, [3]=sample_pt, [4]=ignore_tx
+    input  wire [3:0]  csr_cond_pin_sel,      // 0x07
+    input  wire [2:0]  csr_deser_in_pin,      // 0x15
 
     // External and inter-engine signals
     input  wire [7:0]  sync_uio_in,           // Synchronized physical I/O pins
+    input  wire        tx_frame_busy,         // SBB-01: Serializer active (for ignore_own_tx)
     input  wire        timer1_arm_half_bit,   // SBB-01: RX falling start edge
     input  wire        timer1_arm_sel,        // SBB-02 CAN: arm with timer1_arm_val instead of half a period
     input  wire [15:0] timer1_arm_val,        // SBB-02 CAN: edge-to-sample delay (programmable sample point)
@@ -52,6 +55,9 @@ module sbb05_time (
     output wire        timer0_sample_strobe,  // CAN arbitration sample point
     output wire        glitch_pulse_out,      // Active glitch pulse (to Crossbar CH3)
     output wire        glitch_trig,           // Condition code flag (COND_GLITCH_TRIG)
+    output wire        event_latch,           // Generic event latch output (CSR_COND_PIN_SEL = 10)
+    output wire        timer0_running,        // Timer 0 active status (CSR_COND_PIN_SEL = 13)
+    output wire        timer1_running,        // Timer 1 active status (CSR_COND_PIN_SEL = 14)
     output wire [7:0]  csr_timestamp_b0,      // 0x42
     output wire [7:0]  csr_timestamp_b1,      // 0x43
     output wire [7:0]  csr_timestamp_b2,      // 0x44
@@ -69,6 +75,37 @@ module sbb05_time (
   wire timer1_active;
   wire timer1_ucode_start = (ucode_timer_start && (ucode_timer_sel == 1'b1));
   wire timer1_start = timer1_ucode_start || (timer1_arm_full_bit && !timer1_active);
+
+  // --------------------------------------------------------------------------
+  // Timer 1: Reload, Half-Bit & Generic Edge-Resync (ISA 2.5, REQ-FR-TIME-04)
+  // --------------------------------------------------------------------------
+  wire [15:0] timer1_reload = {csr_timer1_reload_hi, csr_timer1_reload_lo};
+  wire [15:0] timer1_half_bit = timer1_arm_sel ? timer1_arm_val : {1'b0, timer1_reload[15:1]}; // Floor(N/2) or CAN sample point
+
+  wire rx_resync_pin = sync_uio_in[csr_deser_in_pin];
+  reg  rx_resync_pin_d;
+  always @(posedge clk or negedge rst_n) begin
+    if (!rst_n) rx_resync_pin_d <= 1'b1;
+    else        rx_resync_pin_d <= rx_resync_pin;
+  end
+
+  wire rx_fall_edge = (rx_resync_pin_d == 1'b1) && (rx_resync_pin == 1'b0);
+  wire rx_rise_edge = (rx_resync_pin_d == 1'b0) && (rx_resync_pin == 1'b1);
+  wire rx_both_edge = rx_resync_pin ^ rx_resync_pin_d;
+
+  wire resync_en     = csr_timer_resync[0];
+  wire [1:0] edge_sel= csr_timer_resync[2:1];
+  wire arm_sample_pt = csr_timer_resync[3];
+  wire ignore_own_tx = csr_timer_resync[4];
+
+  wire sel_edge = (edge_sel == 2'b00) ? rx_fall_edge :
+                  (edge_sel == 2'b01) ? rx_rise_edge : rx_both_edge;
+
+  wire resync_arm_strobe = resync_en && sel_edge && (!ignore_own_tx || !tx_frame_busy);
+  wire [15:0] resync_arm_val = arm_sample_pt ? {8'h00, csr_timer_sample_pt} : {1'b0, timer1_reload[15:1]};
+
+  wire eff_t1_arm = timer1_arm_half_bit || resync_arm_strobe;
+  wire [15:0] eff_t1_arm_val = resync_arm_strobe ? resync_arm_val : timer1_half_bit;
 
   // --------------------------------------------------------------------------
   // Reference Clock Prescaler Dividers (Decoupled per Timer)
@@ -92,7 +129,7 @@ module sbb05_time (
     if (!rst_n) begin
       prescaler1_cnt <= 7'd0;
     end else if (!core_paused) begin
-      if (timer1_start || timer1_arm_half_bit) begin
+      if (timer1_start || eff_t1_arm) begin
         prescaler1_cnt <= 7'd0;
       end else begin
         prescaler1_cnt <= prescaler1_cnt + 7'd1;
@@ -173,17 +210,14 @@ module sbb05_time (
   // --------------------------------------------------------------------------
   // Timer 1: Dual-Mode RX Bit Clock / Watchdog Counter with Fractional-N
   // --------------------------------------------------------------------------
-  wire [15:0] timer1_reload = {csr_timer1_reload_hi, csr_timer1_reload_lo};
-  wire [15:0] timer1_half_bit = timer1_arm_sel ? timer1_arm_val : {1'b0, timer1_reload[15:1]}; // Floor(N/2) or CAN sample point
-
   reg [1:0] timer1_mode_reg;
-  wire [1:0] timer1_eff_mode = (timer1_arm_half_bit || timer1_arm_full_bit) ? TIMER_MODE_PERIODIC :
+  wire [1:0] timer1_eff_mode = (eff_t1_arm || timer1_arm_full_bit) ? TIMER_MODE_PERIODIC :
                                timer1_ucode_start ? ucode_timer_mode : timer1_mode_reg;
 
   always @(posedge clk) begin
     if (!rst_n) begin
       timer1_mode_reg <= TIMER_MODE_PERIODIC;
-    end else if (timer1_arm_half_bit || timer1_arm_full_bit) begin
+    end else if (eff_t1_arm || timer1_arm_full_bit) begin
       timer1_mode_reg <= TIMER_MODE_PERIODIC;
     end else if (timer1_ucode_start) begin
       timer1_mode_reg <= ucode_timer_mode;
@@ -197,7 +231,7 @@ module sbb05_time (
       .clk           (clk),
       .rst_n         (rst_n),
       .core_paused   (core_paused),
-      .clear_acc     (timer1_start || timer1_arm_half_bit),
+      .clear_acc     (timer1_start || eff_t1_arm),
       .timer_zero    (timer1_zero),
       .frac_step     (csr_timer1_frac),
       .carry_stretch (timer1_carry_stretch),
@@ -213,8 +247,8 @@ module sbb05_time (
       .prescaler_tick (prescaler1_tick),
       .carry_stretch  (timer1_carry_stretch),
       .reload_val     (timer1_reload),
-      .half_bit_arm   (timer1_arm_half_bit),
-      .half_bit_val   (timer1_half_bit),
+      .half_bit_arm   (eff_t1_arm),
+      .half_bit_val   (eff_t1_arm_val),
       .abort_halt     (timer1_abort_halt),
       .counter_val    (timer1_cnt),
       .timer_zero     (timer1_zero),
@@ -224,7 +258,7 @@ module sbb05_time (
   // --------------------------------------------------------------------------
   // Pin Edge Detector (for Timestamping & Glitch Trigger)
   // --------------------------------------------------------------------------
-  wire selected_pin = sync_uio_in[csr_cond_pin_sel];
+  wire selected_pin = sync_uio_in[csr_cond_pin_sel[2:0]];
   reg  selected_pin_d;
   always @(posedge clk) begin
     if (!rst_n) selected_pin_d <= 1'b0;
@@ -284,6 +318,10 @@ module sbb05_time (
       .csr_timestamp_b3 (csr_timestamp_b3),
       .freerun_cnt      (freerun_timestamp)
   );
+
+  assign event_latch    = glitch_trig;
+  assign timer0_running = timer0_active;
+  assign timer1_running = timer1_active;
 
 endmodule
 `default_nettype wire

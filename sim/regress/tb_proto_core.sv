@@ -1013,7 +1013,7 @@ module tb_proto_core;
     if (rdata !== 8'h05) begin $display("FAIL tb_proto_core: CH2_OE_SRC readback 0x%02X", rdata); $finish(1); end
     host_write_csr(CSR_IO_ARB_CTRL, 8'hFF);
     host_read_csr(CSR_IO_ARB_CTRL, rdata);
-    if (rdata !== 8'h07) begin $display("FAIL tb_proto_core: IO_ARB_CTRL readback 0x%02X", rdata); $finish(1); end
+    if (rdata !== 8'h0F) begin $display("FAIL tb_proto_core: IO_ARB_CTRL readback 0x%02X", rdata); $finish(1); end
     host_write_csr(CSR_IO_SPI_MODE, 8'hFF);
     host_read_csr(CSR_IO_SPI_MODE, rdata);
     if (rdata !== 8'h03) begin $display("FAIL tb_proto_core: IO_SPI_MODE readback 0x%02X", rdata); $finish(1); end

@@ -37,7 +37,7 @@ module sbb07_host #(
     input  wire        core_trapped,         // From SBB-03 (trapped flag)
     input  wire [4:0]  core_active_ucode,    // From SBB-03 (active ucode index / status)
     output wire [7:0]  csr_trap_vector,      // To SBB-03 (0x06)
-    output wire [2:0]  csr_cond_pin_sel,     // To SBB-03 and SBB-05 (0x07)
+    output wire [3:0]  csr_cond_pin_sel,     // To SBB-03 and SBB-05 (0x07)
     output wire        trap_ack,             // 1-cycle strobe on W1C of CSR_IRQ_STATUS[3] to SBB-03
 
     // Microcode CSR Write Interface (from SBB-03 microcode execution)
@@ -96,6 +96,8 @@ module sbb07_host #(
     output wire [7:0]  csr_glitch_width,     // 0x40
     output wire [7:0]  csr_glitch_trigger,   // 0x41
     output wire [7:0]  csr_timestamp_cfg,    // 0x46
+    output wire [7:0]  csr_timer_resync,     // 0x47
+    output wire        clear_glitch_trig,    // Clear strobe on CSR_GLITCH_TRIGGER write bit 7
     input  wire [7:0]  csr_timestamp_b0,     // 0x42 (from SBB-05)
     input  wire [7:0]  csr_timestamp_b1,     // 0x43 (from SBB-05)
     input  wire [7:0]  csr_timestamp_b2,     // 0x44 (from SBB-05)
@@ -130,6 +132,8 @@ module sbb07_host #(
     output wire [7:0]  csr_line_mod_config,  // 0x18
     output wire [7:0]  csr_stuffer_config,   // 0x19
     output wire [7:0]  csr_can_ctrl,         // 0x1A
+    output wire        host_error_passive,   // CSR_CAN_CTRL[6]
+    output wire        host_bus_off,         // CSR_CAN_CTRL[7]
     output wire [15:0] csr_sync_pat,         // 0x17:0x16
     output wire [5:0]  csr_sync_ctrl,        // 0x1E
 
@@ -148,7 +152,7 @@ module sbb07_host #(
     output wire [2:0]  csr_io_crossbar_ch3,  // 0x3B
     output wire        csr_io_sync_stages,   // 0x3C
     output wire [1:0]  csr_io_glitch_cfg,    // 0x3D
-    output wire [2:0]  csr_io_arb_ctrl,      // 0x3E
+    output wire [3:0]  csr_io_arb_ctrl,      // 0x3E
     output wire [1:0]  csr_io_spi_mode       // 0x3F
 );
 
@@ -283,6 +287,8 @@ module sbb07_host #(
       .csr_glitch_width     (csr_glitch_width),
       .csr_glitch_trigger   (csr_glitch_trigger),
       .csr_timestamp_cfg    (csr_timestamp_cfg),
+      .csr_timer_resync     (csr_timer_resync),
+      .clear_glitch_trig    (clear_glitch_trig),
       .csr_timestamp_b0     (csr_timestamp_b0),
       .csr_timestamp_b1     (csr_timestamp_b1),
       .csr_timestamp_b2     (csr_timestamp_b2),
@@ -313,6 +319,8 @@ module sbb07_host #(
       .csr_line_mod_config  (csr_line_mod_config),
       .csr_stuffer_config   (csr_stuffer_config),
       .csr_can_ctrl         (csr_can_ctrl),
+      .host_error_passive   (host_error_passive),
+      .host_bus_off         (host_bus_off),
       .csr_sync_pat         (csr_sync_pat),
       .csr_sync_ctrl        (csr_sync_ctrl),
       .csr_ch0_out_src      (csr_ch0_out_src),

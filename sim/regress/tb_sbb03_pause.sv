@@ -53,6 +53,18 @@ module tb_sbb03_pause;
   wire        illegal_insn_trap;
   wire        in_delay_slot;
 
+  reg [7:0]  sync_uio_in = 8'h00;
+  reg [3:0]  csr_cond_pin_sel = 4'd0;
+  reg        rx_sampled_bit = 0;
+  reg        bit_monitor_err = 0;
+  reg        event_latch = 0;
+  reg        error_passive = 0;
+  reg        bus_off = 0;
+  reg        timer0_running = 0;
+  reg        timer1_running = 0;
+  reg        sync_locked = 0;
+  reg [7:0]  rx_field_val = 8'h00;
+
   // DUT Instance
   sbb03_seq dut (
       .clk               (clk),
@@ -61,8 +73,8 @@ module tb_sbb03_pause;
       .single_step       (single_step),
       .instr_word        (sram_q),
       .trap_ack          (trap_ack),
-      .sync_uio_in       (8'h00),
-      .csr_cond_pin_sel  (3'd0),
+      .sync_uio_in       (sync_uio_in),
+      .csr_cond_pin_sel  (csr_cond_pin_sel),
       .timer0_zero       (1'b0),
       .timer1_zero       (1'b0),
       .crc_valid         (1'b0),
@@ -76,6 +88,15 @@ module tb_sbb03_pause;
       .tx_frame_done     (1'b0),
       .tx_frame_busy     (1'b0),
       .rx_frame_done     (1'b0),
+      .rx_sampled_bit    (rx_sampled_bit),
+      .bit_monitor_err   (bit_monitor_err),
+      .event_latch       (event_latch),
+      .error_passive     (error_passive),
+      .bus_off           (bus_off),
+      .timer0_running    (timer0_running),
+      .timer1_running    (timer1_running),
+      .sync_locked       (sync_locked),
+      .rx_field_val      (rx_field_val),
       .csr_trap_vector   (csr_trap_vector),
       .pc                (pc),
       .exec_pc           (exec_pc),
@@ -625,10 +646,107 @@ module tb_sbb03_pause;
     end
     check(errors == 0, "Hardware loop 30 single-steps match running trace exactly (loop counter survived all steps)");
 
+    // ========================================================================
+    // Property Test 9: ISA 2.5 "wait until condition" (NEXT_WAIT_COND)
+    // ========================================================================
+    $display("\n[Property Test 9] Testing ISA 2.5 'wait until condition' zero-overhead stall...");
+    for (i = 0; i < 256; i = i + 1) mem[i] = 64'd0;
+    // PC 0: wait until PIN_HIGH (NEXT_WAIT_COND=5, COND_PIN_HIGH=1)
+    mem[0] = (64'd5 << 38) | (64'd1 << 34);
+    // PC 1: Next instruction
+    mem[1] = (64'd42 << 56) | (64'd1 << 54);
+
+    rst_n = 0; core_run = 0; single_step = 0;
+    csr_cond_pin_sel = 4'd0; sync_uio_in = 8'h00;
+    repeat (2) step_cycle(did_exec, sampled_pc);
+    rst_n = 1; core_run = 1;
+    repeat (2) step_cycle(did_exec, sampled_pc);
+
+    // Pin is low: core must stall at exec_pc = 0
+    for (i = 0; i < 5; i = i + 1) begin
+      step_cycle(did_exec, sampled_pc);
+      if (sampled_pc != 8'd0 || did_exec) begin
+        $display("FAIL: wait until condition did not stall: exec_pc=%0d did_exec=%b (expected pc=0, did_exec=0)", sampled_pc, did_exec);
+        check(0, "wait until condition stalls while condition false");
+        break;
+      end
+    end
+    check(sampled_pc == 8'd0 && !did_exec, "wait until condition stalled at PC 0 with issue_valid=0 while condition false");
+
+    // Condition becomes true: the waiting instruction at PC 0 executes
+    sync_uio_in[0] = 1'b1;
+    step_cycle(did_exec, sampled_pc);
+    check(did_exec == 1'b1 && sampled_pc == 8'd0, "wait until instruction issues on match");
+
+    // On the very next cycle, sequencer advances to PC 1 with zero delay slot overhead
+    step_cycle(did_exec, sampled_pc);
+    check(did_exec == 1'b1 && sampled_pc == 8'd1, "sequencer advances to PC 1 on next cycle with 0 delay/bubble cycles");
+
+    // ========================================================================
+    // Property Test 10: ISA 2.5 loop_load_rx (LOOP_LOAD_RX)
+    // ========================================================================
+    $display("\n[Property Test 10] Testing ISA 2.5 loop_load_rx (masked and unmasked)...");
+    for (i = 0; i < 256; i = i + 1) mem[i] = 64'd0;
+    // PC 0: loop_load_rx mask=7 (LOOP_LOAD_RX=3, imm_val=7, imm_dest=0)
+    mem[0] = (64'd7 << 56) | (64'd0 << 54) | (64'd3 << 32);
+    // PC 1: loop_load_rx mask=0 (unmasked full byte)
+    mem[1] = (64'd0 << 56) | (64'd0 << 54) | (64'd3 << 32);
+    mem[2] = 64'd0;
+
+    rst_n = 0; core_run = 0;
+    rx_field_val = 8'h25; // 0x25 & 0x07 = 5
+    repeat (2) step_cycle(did_exec, sampled_pc);
+    rst_n = 1; core_run = 1;
+
+    // Execute PC 0
+    step_cycle(did_exec, sampled_pc);
+    step_cycle(did_exec, sampled_pc);
+    check(loop_cnt == 8'd5, "loop_load_rx with mask 7 correctly masked 0x25 to 5");
+
+    // Execute PC 1 unmasked
+    rx_field_val = 8'h3A;
+    step_cycle(did_exec, sampled_pc);
+    check(loop_cnt == 8'h3A, "loop_load_rx unmasked correctly loaded 0x3A");
+
+    // ========================================================================
+    // Property Test 11: Internal signals on CSR_COND_PIN_SEL (8 to 15)
+    // ========================================================================
+    $display("\n[Property Test 11] Testing internal signals on CSR_COND_PIN_SEL 8..15...");
+    for (int sel = 8; sel <= 15; sel = sel + 1) begin
+      csr_cond_pin_sel = sel[3:0];
+      // Test when signal = 0
+      case (sel)
+        8:  rx_sampled_bit  = 1'b0;
+        9:  bit_monitor_err = 1'b0;
+        10: event_latch     = 1'b0;
+        11: error_passive   = 1'b0;
+        12: bus_off         = 1'b0;
+        13: timer0_running  = 1'b0;
+        14: timer1_running  = 1'b0;
+        15: sync_locked     = 1'b0;
+      endcase
+      #1;
+      check(dut.u_cond_eval.sel_pin_val == 1'b0, "Internal condition signal reads 0 when deasserted");
+
+      // Test when signal = 1
+      case (sel)
+        8:  rx_sampled_bit  = 1'b1;
+        9:  bit_monitor_err = 1'b1;
+        10: event_latch     = 1'b1;
+        11: error_passive   = 1'b1;
+        12: bus_off         = 1'b1;
+        13: timer0_running  = 1'b1;
+        14: timer1_running  = 1'b1;
+        15: sync_locked     = 1'b1;
+      endcase
+      #1;
+      check(dut.u_cond_eval.sel_pin_val == 1'b1, "Internal condition signal reads 1 when asserted");
+    end
+
     // Clean finish
     if (errors == 0) begin
       $display("\n========================================================");
-      $display("  ALL SBB-03 PAUSE, STEP, TRAP & LOOP PROPERTY TESTS PASSED (8/8)");
+      $display("  ALL SBB-03 PAUSE, STEP, TRAP, LOOP & ISA 2.5 TESTS PASSED (11/11)");
       $display("========================================================");
       $display("REGRESS PASS: tb_sbb03_pause");
     end else begin

@@ -57,6 +57,7 @@ NEXT_BRANCH_REL = { value = 1, name = "BranchRel", sv = "NEXT_BRANCH_REL", code 
 NEXT_BRANCH_ABS = { value = 2, name = "BranchAbs", sv = "NEXT_BRANCH_ABS", code = "3'b010", desc = "Absolute branch to immediate target" }
 NEXT_LOOP_RET   = { value = 3, name = "LoopRet",   sv = "NEXT_LOOP_RET",   code = "3'b011", desc = "Return from loop" }
 NEXT_TRAP_VEC   = { value = 4, name = "TrapVec",   sv = "NEXT_TRAP_VEC",   code = "3'b100", desc = "Branch to trap vector" }
+NEXT_WAIT_COND  = { value = 5, name = "WaitCond",  sv = "NEXT_WAIT_COND",  code = "3'b101", desc = "Wait until condition met (stall without bubble/delay slot)" }
 
 [microcode.shift_clk_sel]
 SHIFT_CLK_UCODE   = { value = 0, name = "Ucode",   sv = "SHIFT_CLK_UCODE",   code = "2'b00", desc = "Microcode-driven shift" }
@@ -86,7 +87,7 @@ COND_RX_FRAME_DONE  = { value = 0xF, name = "RxFrameDone",   sv = "COND_RX_FRAME
 LOOP_NOP         = { value = 0, name = "Nop",        sv = "LOOP_NOP",         code = "2'b00", desc = "No loop operation" }
 LOOP_LOAD        = { value = 1, name = "Load",       sv = "LOOP_LOAD",        code = "2'b01", desc = "Load loop counter from immediate" }
 LOOP_DECR_BRANCH = { value = 2, name = "DecrBranch", sv = "LOOP_DECR_BRANCH", code = "2'b10", desc = "Decrement loop counter and branch if != 0" }
-LOOP_POP         = { value = 3, name = "Pop",        sv = "LOOP_POP",         code = "2'b11", desc = "Pop / return loop" }
+LOOP_LOAD_RX     = { value = 3, name = "LoadRx",     sv = "LOOP_LOAD_RX",     code = "2'b11", desc = "Load loop counter from RX holding data [7:0] (masked by imm if non-zero)" }
 
 [microcode.branch_target]
 msb = 31
@@ -142,7 +143,7 @@ CSR_DMA_STATUS        = { addr = 0x03, access = "RO",  desc = "RO: [2:0]=tx_occ 
 CSR_IRQ_MASK          = { addr = 0x04, access = "RW",  desc = "RW: [0]=tx_empty, [1]=rx_ready, [2]=frame_done, [3]=error_trap" }
 CSR_IRQ_STATUS        = { addr = 0x05, access = "W1C", desc = "W1C: latched IRQ flags" }
 CSR_TRAP_VECTOR       = { addr = 0x06, access = "RW",  desc = "RW: 8-bit PC address for hardware exceptions" }
-CSR_COND_PIN_SEL      = { addr = 0x07, access = "RW",  desc = "RW: [2:0] physical pin for COND_PIN_HIGH/LOW" }
+CSR_COND_PIN_SEL      = { addr = 0x07, access = "RW",  desc = "RW: [3:0] physical pin (0-7) or internal signal (8-15) for COND_PIN_HIGH/LOW" }
 CSR_TIMER0_RELOAD_LO  = { addr = 0x08, access = "RW",  desc = "RW: Timer 0 reload [7:0]" }
 CSR_TIMER0_RELOAD_HI  = { addr = 0x09, access = "RW",  desc = "RW: Timer 0 reload [15:8]" }
 CSR_TIMER0_FRAC       = { addr = 0x0A, access = "RW",  desc = "RW: Timer 0 fractional-N step" }
@@ -161,7 +162,7 @@ CSR_SYNC_PAT_LO       = { addr = 0x16, access = "RW",  desc = "RW: RX sync-word 
 CSR_SYNC_PAT_HI       = { addr = 0x17, access = "RW",  desc = "RW: RX sync-word pattern [15:8]" }
 CSR_LINE_MOD_CONFIG   = { addr = 0x18, access = "RW",  desc = "RW: [1:0]=mod (11=IrDA SIR), [2]=Manchester pol / IrDA TX pulse pol, [3]=Manchester RX lock edge / IrDA RX echo gate" }
 CSR_STUFFER_CONFIG    = { addr = 0x19, access = "RW",  desc = "RW: [3:0]=threshold, [4]=en, [5]=rule (0=CAN any-identical, 1=USB ones-only), [6]=run polarity for rule 1 (1=count zeros), [7]=stream mode (multi-word RX, CAN SOF/EOF framing)" }
-CSR_CAN_CTRL          = { addr = 0x1A, access = "RW",  desc = "RW: [0]=CAN frame engine (0 clears the error counters), [1]=ACK drive, [2]=active error flags, [3]=ACK check on own frames, [4]=bus-off recovery allowed, [5]=sample point from CSR_TIMER_SAMPLE_PT" }
+CSR_CAN_CTRL          = { addr = 0x1A, access = "RW",  desc = "RW: [0]=CAN frame engine (0 clears error counters), [1]=ACK drive, [2]=active error flags, [3]=ACK check on own frames, [4]=bus-off recovery allowed, [5]=sample point, [6]=error passive, [7]=bus off" }
 CSR_CAN_STATUS        = { addr = 0x1B, access = "RO",  desc = "RO: [0]=stuff err, [1]=CRC err, [2]=form err, [3]=ACK err, [4]=frame OK, [5]=bit err (sticky; cleared like STUFF_ERR), [6]=error passive, [7]=bus-off (live)" }
 CSR_CAN_TEC           = { addr = 0x1C, access = "RO",  desc = "RO: CAN transmit error counter (255 = 255 or more)" }
 CSR_CAN_REC           = { addr = 0x1D, access = "RO",  desc = "RO: CAN receive error counter" }
@@ -194,15 +195,16 @@ CSR_IO_CROSSBAR_CH2   = { addr = 0x3A, access = "RW",  desc = "RW: [2:0] pin for
 CSR_IO_CROSSBAR_CH3   = { addr = 0x3B, access = "RW",  desc = "RW: [2:0] pin for logical ch3" }
 CSR_IO_SYNC_STAGES    = { addr = 0x3C, access = "RW",  desc = "RW: [0]=stages (0=2-stage, 1=3-stage)" }
 CSR_IO_GLITCH_CFG     = { addr = 0x3D, access = "RW",  desc = "RW: [1:0]=glitch filter depth" }
-CSR_IO_ARB_CTRL       = { addr = 0x3E, access = "RW",  desc = "RW: [0]=CAN arbitration enable, [2:1]=arbitration channel" }
+CSR_IO_ARB_CTRL       = { addr = 0x3E, access = "RW",  desc = "RW: [0]=enable, [2:1]=channel, [3]=mode (0=arb/release OE, 1=bit monitor/keep driving)" }
 CSR_IO_SPI_MODE       = { addr = 0x3F, access = "RW",  desc = "RW: [0]=CPHA, [1]=CPOL of the SPI clock output source" }
 CSR_GLITCH_WIDTH      = { addr = 0x40, access = "RW",  desc = "RW: glitch pulse width in cycles" }
-CSR_GLITCH_TRIGGER    = { addr = 0x41, access = "RW",  desc = "RW: glitch trigger condition" }
+CSR_GLITCH_TRIGGER    = { addr = 0x41, access = "RW",  desc = "RW: [2:0]=glitch trigger condition, [7]=W1C clear trigger flag / re-arm event latch" }
 CSR_TIMESTAMP_B0      = { addr = 0x42, access = "RO",  desc = "RO: timestamp [7:0]" }
 CSR_TIMESTAMP_B1      = { addr = 0x43, access = "RO",  desc = "RO: timestamp [15:8]" }
 CSR_TIMESTAMP_B2      = { addr = 0x44, access = "RO",  desc = "RO: timestamp [23:16]" }
 CSR_TIMESTAMP_B3      = { addr = 0x45, access = "RO",  desc = "RO: timestamp [31:24]" }
 CSR_TIMESTAMP_CFG     = { addr = 0x46, access = "RW",  desc = "RW: timestamp capture config" }
+CSR_TIMER_RESYNC      = { addr = 0x47, access = "RW",  desc = "RW: [0]=enable, [2:1]=edge (00=fall, 01=rise, 10=both), [3]=sample point arm, [4]=ignore own TX" }
 CSR_HFT_HASH_LO       = { addr = 0x48, access = "RW",  desc = "RW: HFT hash match [7:0]" }
 CSR_HFT_HASH_HI       = { addr = 0x49, access = "RW",  desc = "RW: HFT hash match [15:8]" }
 CSR_HFT_CFG           = { addr = 0x4A, access = "RW",  desc = "RW: [0]=slice (0=bits[15:0], 1=bits[31:16])" }
@@ -277,3 +279,30 @@ FIXED_IN     = { val = 1, desc = "Fixed input (OE = 0)" }
 TX_ACTIVE    = { val = 2, desc = "Active during TX frame transmission" }
 OD_ACTIVE_LOW= { val = 3, desc = "Open-drain active-low" }
 FIXED_OUT    = { val = 4, desc = "Fixed output (OE = 1)" }
+
+[bitfields.CondPinInternal]
+csr = "CSR_COND_PIN_SEL"
+RX_SAMPLED_BIT  = { val = 8,  desc = "Internal: Last destuffed/decoded RX bit" }
+BIT_MONITOR_ERR = { val = 9,  desc = "Internal: Latency-matched bit comparator error / arbitration lost" }
+EVENT_LATCH     = { val = 10, desc = "Internal: Generic event latch sticky flag" }
+ERROR_PASSIVE   = { val = 11, desc = "Internal: Host/hardware CAN error passive state" }
+BUS_OFF         = { val = 12, desc = "Internal: Host/hardware CAN bus-off state" }
+TIMER0_RUNNING  = { val = 13, desc = "Internal: Timer 0 active countdown status" }
+TIMER1_RUNNING  = { val = 14, desc = "Internal: Timer 1 active countdown status" }
+SYNC_LOCKED     = { val = 15, desc = "Internal: RX sync detector locked flag" }
+
+[bitfields.IoArbCtrl]
+csr = "CSR_IO_ARB_CTRL"
+ENABLE     = { bit = 0, desc = "Comparator enable" }
+CH_MASK    = { mask = 0x06, desc = "Channel selection mask [2:1]" }
+MODE_BIT_ERR = { bit = 3, desc = "Mode: 0 = CAN arbitration (release OE), 1 = Bit error monitor (keep driving)" }
+
+[bitfields.TimerResync]
+csr = "CSR_TIMER_RESYNC"
+ENABLE          = { bit = 0, desc = "Enable edge-resync bit timer on Timer 1" }
+EDGE_MASK       = { mask = 0x06, desc = "Edge selection mask [2:1]" }
+EDGE_FALLING    = { val = 0x00, desc = "Resync on falling edge (dominant / start bit)" }
+EDGE_RISING     = { val = 0x02, desc = "Resync on rising edge" }
+EDGE_BOTH       = { val = 0x04, desc = "Resync on both edges (toggle)" }
+ARM_SAMPLE_PT   = { bit = 3, desc = "Arm with CSR_TIMER_SAMPLE_PT (1) or half-bit reload (0)" }
+IGNORE_OWN_TX   = { bit = 4, desc = "Ignore edges when tx_frame_busy is active" }

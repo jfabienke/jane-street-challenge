@@ -41,7 +41,10 @@ pub fn disassemble_word(val: u64) -> String {
                 parts.push(format!("trap if {}", cond_to_string(w.cond_code)));
             }
         }
-        NextAddrSel::Reserved5 | NextAddrSel::Reserved6 | NextAddrSel::Reserved7 => {}
+        NextAddrSel::WaitCond => {
+            parts.push(format!("wait until {}", cond_to_string(w.cond_code)));
+        }
+        NextAddrSel::Reserved6 | NextAddrSel::Reserved7 => {}
     }
 
     match w.loop_ctrl {
@@ -51,7 +54,13 @@ pub fn disassemble_word(val: u64) -> String {
             parts.push(format!("loop_load {}", count));
         }
         LoopCtrl::DecrBranch => parts.push(format!("loop_decr {:+}", w.branch_target)),
-        LoopCtrl::Pop => parts.push("loop_pop".to_string()),
+        LoopCtrl::LoadRx => {
+            if w.imm != 0 && w.imm_dest == ImmDest::LoopCount {
+                parts.push(format!("loop_load_rx 0x{:02X}", w.imm));
+            } else {
+                parts.push("loop_load_rx".to_string());
+            }
+        }
     }
 
     // SBB-01 Shifter / CRC
@@ -139,6 +148,7 @@ pub fn disassemble_word(val: u64) -> String {
         if (w.imm != 0 || w.imm_dest != ImmDest::LoopCount)
             && !(w.next_addr_sel == NextAddrSel::BranchAbs && w.imm_dest == ImmDest::BranchAbs)
             && !(w.loop_ctrl == LoopCtrl::Load && w.imm_dest == ImmDest::LoopCount)
+            && !(w.loop_ctrl == LoopCtrl::LoadRx && w.imm_dest == ImmDest::LoopCount)
         {
             let dest_str = match w.imm_dest {
                 ImmDest::LoopCount => "loop_count",

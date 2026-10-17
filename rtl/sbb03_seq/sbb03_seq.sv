@@ -29,7 +29,7 @@ module sbb03_seq (
 
     // Condition Signal Inputs (from SBB-01, SBB-02, SBB-04, SBB-05, SBB-06)
     input  wire [7:0]  sync_uio_in,      // Physical pins post-synchronization (from SBB-04)
-    input  wire [2:0]  csr_cond_pin_sel, // CSR_COND_PIN_SEL[2:0]
+    input  wire [3:0]  csr_cond_pin_sel, // CSR_COND_PIN_SEL[3:0]
     input  wire        timer0_zero,      // SBB-05
     input  wire        timer1_zero,      // SBB-05
     input  wire        crc_valid,        // SBB-01
@@ -43,6 +43,19 @@ module sbb03_seq (
     input  wire        tx_frame_done,    // SBB-01
     input  wire        tx_frame_busy,    // SBB-01
     input  wire        rx_frame_done,    // SBB-01
+
+    // Internal condition signals (CSR_COND_PIN_SEL 8-15)
+    input  wire        rx_sampled_bit,   // 8: SBB-01/SBB-02 last destuffed/decoded RX bit
+    input  wire        bit_monitor_err,  // 9: SBB-04 bit comparator error / arbitration lost
+    input  wire        event_latch,      // 10: SBB-05 generic event latch
+    input  wire        error_passive,    // 11: Host/CAN error passive flag
+    input  wire        bus_off,          // 12: Host/CAN bus-off flag
+    input  wire        timer0_running,   // 13: Timer 0 active status
+    input  wire        timer1_running,   // 14: Timer 1 active status
+    input  wire        sync_locked,      // 15: RX sync detector locked flag
+
+    // Received field byte for LOOP_LOAD_RX (from SBB-01 rx_holding_data[7:0])
+    input  wire [7:0]  rx_field_val,
 
     // CSR Trap Vector (from SBB-07)
     input  wire [7:0]  csr_trap_vector,
@@ -96,7 +109,12 @@ module sbb03_seq (
   wire pace_wait         = current_instr[PACE_WAIT_BIT];
   wire timer_sel         = current_instr[TIMER_SEL_BIT];
   wire active_timer_zero = timer_sel ? timer1_zero : timer0_zero;
-  wire stall_req         = (core_run || single_step) && !bubble && pace_wait && !active_timer_zero;
+
+  // NEXT_WAIT_COND sequence gating: hold word (and mask to NOP) until predicate is satisfied;
+  // on release cycle it executes once and continues sequentially with zero delay slot overhead.
+  wire is_wait_cond      = (current_instr[NEXT_ADDR_MSB:NEXT_ADDR_LSB] == NEXT_WAIT_COND);
+  wire wait_cond_stall   = is_wait_cond && !cond_met;
+  wire stall_req         = (core_run || single_step) && !bubble && ((pace_wait && !active_timer_zero) || wait_cond_stall);
 
   // Issue-valid qualification: an instruction issues if running/stepping, not in a bubble, and not stalled
   wire issue_valid       = (core_run || single_step) && !bubble && !stall_req;
@@ -117,8 +135,9 @@ module sbb03_seq (
   // --------------------------------------------------------------------------
   // SBB-03.4: 16-Predicate Condition Evaluator Matrix
   // --------------------------------------------------------------------------
+  // Evaluates current_instr condition every cycle (even during stall)
   sbb03_cond_eval u_cond_eval (
-      .cond_code        (cond_code),
+      .cond_code        (current_instr[COND_CODE_MSB:COND_CODE_LSB]),
       .sync_uio_in      (sync_uio_in),
       .csr_cond_pin_sel (csr_cond_pin_sel),
       .timer0_zero      (timer0_zero),
@@ -134,6 +153,14 @@ module sbb03_seq (
       .tx_frame_done    (tx_frame_done),
       .tx_frame_busy    (tx_frame_busy),
       .rx_frame_done    (rx_frame_done),
+      .rx_sampled_bit   (rx_sampled_bit),
+      .bit_monitor_err  (bit_monitor_err),
+      .event_latch      (event_latch),
+      .error_passive    (error_passive),
+      .bus_off          (bus_off),
+      .timer0_running   (timer0_running),
+      .timer1_running   (timer1_running),
+      .sync_locked      (sync_locked),
       .cond_met         (cond_met)
   );
 
@@ -150,6 +177,7 @@ module sbb03_seq (
       .single_step      (1'b0),
       .loop_ctrl        (loop_ctrl),
       .imm_val          (is_loop_imm ? imm_val : 8'd0),
+      .rx_field_val     (rx_field_val),
       .loop_cnt         (loop_cnt),
       .loop_branch_req  (loop_branch_req)
   );

@@ -34,7 +34,7 @@ module tb_sbb07_bus;
   reg        core_trapped;
   reg  [4:0] core_active_ucode;
   wire [7:0] csr_trap_vector;
-  wire [2:0] csr_cond_pin_sel;
+  wire [3:0] csr_cond_pin_sel;
   wire       trap_ack;
 
   reg        ucode_csr_strobe;
@@ -89,6 +89,8 @@ module tb_sbb07_bus;
   wire [7:0] csr_glitch_width;
   wire [7:0] csr_glitch_trigger;
   wire [7:0] csr_timestamp_cfg;
+  wire [7:0] csr_timer_resync;
+  wire       clear_glitch_trig;
   reg  [7:0] csr_timestamp_b0;
   reg  [7:0] csr_timestamp_b1;
   reg  [7:0] csr_timestamp_b2;
@@ -120,6 +122,8 @@ module tb_sbb07_bus;
   wire [7:0] csr_line_mod_config;
   wire [7:0] csr_stuffer_config;
   wire [7:0] csr_can_ctrl;
+  wire       host_error_passive;
+  wire       host_bus_off;
   wire [7:0] can_status = 8'h00;
   wire [7:0] can_tec = 8'h00, can_rec = 8'h00;
   wire        sync_locked = 1'b0;
@@ -139,7 +143,7 @@ module tb_sbb07_bus;
   wire [2:0] csr_io_crossbar_ch3;
   wire       csr_io_sync_stages;
   wire [1:0] csr_io_glitch_cfg;
-  wire [2:0] csr_io_arb_ctrl;
+  wire [3:0] csr_io_arb_ctrl;
   wire [1:0] csr_io_spi_mode;
 
   // Mock SRAM macro model (256x64)

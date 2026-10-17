@@ -290,8 +290,10 @@ fn test_disassembler_assembler_round_trip() {
         // Loops and traps
         Word64 { loop_ctrl: LoopCtrl::Load, imm: 100, imm_dest: ImmDest::LoopCount, ..Word64::NOP }.to_u64(),
         Word64 { loop_ctrl: LoopCtrl::DecrBranch, branch_target: -3, ..Word64::NOP }.to_u64(),
-        Word64 { loop_ctrl: LoopCtrl::Pop, ..Word64::NOP }.to_u64(),
+        Word64 { loop_ctrl: LoopCtrl::LoadRx, ..Word64::NOP }.to_u64(),
+        Word64 { loop_ctrl: LoopCtrl::LoadRx, imm: 0x0F, imm_dest: ImmDest::LoopCount, ..Word64::NOP }.to_u64(),
         Word64 { next_addr_sel: NextAddrSel::LoopRet, ..Word64::NOP }.to_u64(),
+        Word64 { next_addr_sel: NextAddrSel::WaitCond, cond_code: CondCode::PinHigh, ..Word64::NOP }.to_u64(),
         Word64 { next_addr_sel: NextAddrSel::TrapVec, ..Word64::NOP }.to_u64(),
         // Shifter & CRC
         Word64 { shift_load: true, ..Word64::NOP }.to_u64(),
@@ -481,3 +483,61 @@ wait_wire:
         assert_eq!(re_compiled[i].1.to_u64(), compiled[i].1.to_u64());
     }
 }
+
+#[test]
+fn test_isa25_wait_and_loop_load_rx() {
+    let source = r#"
+start:
+    wait until pin_high
+    wait pin_low
+    wait until timer0_zero
+    loop_load_rx
+    loop_load rx
+    loop_load rx 0x0F
+    loop_load_rx 0x07
+    loop_decr -1
+"#;
+    let compiled = assemble(source).expect("assemble ISA 2.5 instructions");
+    // 8 source instructions + 1 auto-appended NOP for trailing loop branch delay slot
+    assert_eq!(compiled.len(), 9);
+
+    // Instruction 0: wait until pin_high
+    assert_eq!(compiled[0].1.next_addr_sel, NextAddrSel::WaitCond);
+    assert_eq!(compiled[0].1.cond_code, CondCode::PinHigh);
+    assert!(!compiled[0].1.is_control_transfer()); // No delay slot required!
+
+    // Instruction 1: wait pin_low
+    assert_eq!(compiled[1].1.next_addr_sel, NextAddrSel::WaitCond);
+    assert_eq!(compiled[1].1.cond_code, CondCode::PinLow);
+
+    // Instruction 2: wait until timer0_zero
+    assert_eq!(compiled[2].1.next_addr_sel, NextAddrSel::WaitCond);
+    assert_eq!(compiled[2].1.cond_code, CondCode::Timer0Zero);
+
+    // Instruction 3: loop_load_rx
+    assert_eq!(compiled[3].1.loop_ctrl, LoopCtrl::LoadRx);
+    assert_eq!(compiled[3].1.imm, 0);
+
+    // Instruction 4: loop_load rx
+    assert_eq!(compiled[4].1.loop_ctrl, LoopCtrl::LoadRx);
+    assert_eq!(compiled[4].1.imm, 0);
+
+    // Instruction 5: loop_load rx 0x0F
+    assert_eq!(compiled[5].1.loop_ctrl, LoopCtrl::LoadRx);
+    assert_eq!(compiled[5].1.imm, 0x0F);
+    assert_eq!(compiled[5].1.imm_dest, ImmDest::LoopCount);
+
+    // Instruction 6: loop_load_rx 0x07
+    assert_eq!(compiled[6].1.loop_ctrl, LoopCtrl::LoadRx);
+    assert_eq!(compiled[6].1.imm, 0x07);
+    assert_eq!(compiled[6].1.imm_dest, ImmDest::LoopCount);
+
+    // Round-trip disassembly
+    let words: Vec<u64> = compiled.iter().map(|(_, w)| w.to_u64()).collect();
+    let dis = disassemble_program(&words);
+    let re_compiled = assemble(&dis).expect("disassembly must reassemble");
+    for i in 0..compiled.len() {
+        assert_eq!(compiled[i].1.to_u64(), re_compiled[i].1.to_u64());
+    }
+}
+

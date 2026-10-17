@@ -53,7 +53,8 @@ package proto_pkg;
     NEXT_BRANCH_REL = 3'b001,
     NEXT_BRANCH_ABS = 3'b010,
     NEXT_LOOP_RET   = 3'b011,
-    NEXT_TRAP_VEC   = 3'b100
+    NEXT_TRAP_VEC   = 3'b100,
+    NEXT_WAIT_COND  = 3'b101
   } next_addr_sel_t;
 
   // 4-way clock selector for TX & RX shifters
@@ -91,7 +92,7 @@ package proto_pkg;
     LOOP_NOP            = 2'b00,
     LOOP_LOAD           = 2'b01,
     LOOP_DECR_BRANCH    = 2'b10,
-    LOOP_POP            = 2'b11
+    LOOP_LOAD_RX        = 2'b11
   } loop_ctrl_t;
 
   localparam int BRANCH_TARGET_MSB = 31;
@@ -146,7 +147,7 @@ package proto_pkg;
   localparam logic [6:0] CSR_IRQ_MASK           = 7'h04; // RW: [0]=tx_empty, [1]=rx_ready, [2]=frame_done, [3]=error_trap
   localparam logic [6:0] CSR_IRQ_STATUS         = 7'h05; // W1C: latched IRQ flags
   localparam logic [6:0] CSR_TRAP_VECTOR        = 7'h06; // RW: 8-bit PC address for hardware exceptions
-  localparam logic [6:0] CSR_COND_PIN_SEL       = 7'h07; // RW: [2:0] physical pin for COND_PIN_HIGH/LOW
+  localparam logic [6:0] CSR_COND_PIN_SEL       = 7'h07; // RW: [3:0] physical pin (0-7) or internal signal (8-15) for COND_PIN_HIGH/LOW
   localparam logic [6:0] CSR_TIMER0_RELOAD_LO   = 7'h08; // RW: Timer 0 reload [7:0]
   localparam logic [6:0] CSR_TIMER0_RELOAD_HI   = 7'h09; // RW: Timer 0 reload [15:8]
   localparam logic [6:0] CSR_TIMER0_FRAC        = 7'h0A; // RW: Timer 0 fractional-N step
@@ -165,7 +166,7 @@ package proto_pkg;
   localparam logic [6:0] CSR_SYNC_PAT_HI        = 7'h17; // RW: RX sync-word pattern [15:8]
   localparam logic [6:0] CSR_LINE_MOD_CONFIG    = 7'h18; // RW: [1:0]=mod (11=IrDA SIR), [2]=Manchester pol / IrDA TX pulse pol, [3]=Manchester RX lock edge / IrDA RX echo gate
   localparam logic [6:0] CSR_STUFFER_CONFIG     = 7'h19; // RW: [3:0]=threshold, [4]=en, [5]=rule (0=CAN any-identical, 1=USB ones-only), [6]=run polarity for rule 1 (1=count zeros), [7]=stream mode (multi-word RX, CAN SOF/EOF framing)
-  localparam logic [6:0] CSR_CAN_CTRL           = 7'h1A; // RW: [0]=CAN frame engine (0 clears the error counters), [1]=ACK drive, [2]=active error flags, [3]=ACK check on own frames, [4]=bus-off recovery allowed, [5]=sample point from CSR_TIMER_SAMPLE_PT
+  localparam logic [6:0] CSR_CAN_CTRL           = 7'h1A; // RW: [0]=CAN frame engine (0 clears error counters), [1]=ACK drive, [2]=active error flags, [3]=ACK check on own frames, [4]=bus-off recovery allowed, [5]=sample point, [6]=error passive, [7]=bus off
   localparam logic [6:0] CSR_CAN_STATUS         = 7'h1B; // RO: [0]=stuff err, [1]=CRC err, [2]=form err, [3]=ACK err, [4]=frame OK, [5]=bit err (sticky; cleared like STUFF_ERR), [6]=error passive, [7]=bus-off (live)
   localparam logic [6:0] CSR_CAN_TEC            = 7'h1C; // RO: CAN transmit error counter (255 = 255 or more)
   localparam logic [6:0] CSR_CAN_REC            = 7'h1D; // RO: CAN receive error counter
@@ -198,15 +199,16 @@ package proto_pkg;
   localparam logic [6:0] CSR_IO_CROSSBAR_CH3    = 7'h3B; // RW: [2:0] pin for logical ch3
   localparam logic [6:0] CSR_IO_SYNC_STAGES     = 7'h3C; // RW: [0]=stages (0=2-stage, 1=3-stage)
   localparam logic [6:0] CSR_IO_GLITCH_CFG      = 7'h3D; // RW: [1:0]=glitch filter depth
-  localparam logic [6:0] CSR_IO_ARB_CTRL        = 7'h3E; // RW: [0]=CAN arbitration enable, [2:1]=arbitration channel
+  localparam logic [6:0] CSR_IO_ARB_CTRL        = 7'h3E; // RW: [0]=enable, [2:1]=channel, [3]=mode (0=arb/release OE, 1=bit monitor/keep driving)
   localparam logic [6:0] CSR_IO_SPI_MODE        = 7'h3F; // RW: [0]=CPHA, [1]=CPOL of the SPI clock output source
   localparam logic [6:0] CSR_GLITCH_WIDTH       = 7'h40; // RW: glitch pulse width in cycles
-  localparam logic [6:0] CSR_GLITCH_TRIGGER     = 7'h41; // RW: glitch trigger condition
+  localparam logic [6:0] CSR_GLITCH_TRIGGER     = 7'h41; // RW: [2:0]=glitch trigger condition, [7]=W1C clear trigger flag / re-arm event latch
   localparam logic [6:0] CSR_TIMESTAMP_B0       = 7'h42; // RO: timestamp [7:0]
   localparam logic [6:0] CSR_TIMESTAMP_B1       = 7'h43; // RO: timestamp [15:8]
   localparam logic [6:0] CSR_TIMESTAMP_B2       = 7'h44; // RO: timestamp [23:16]
   localparam logic [6:0] CSR_TIMESTAMP_B3       = 7'h45; // RO: timestamp [31:24]
   localparam logic [6:0] CSR_TIMESTAMP_CFG      = 7'h46; // RW: timestamp capture config
+  localparam logic [6:0] CSR_TIMER_RESYNC       = 7'h47; // RW: [0]=enable, [2:1]=edge (00=fall, 01=rise, 10=both), [3]=sample point arm, [4]=ignore own TX
   localparam logic [6:0] CSR_HFT_HASH_LO        = 7'h48; // RW: HFT hash match [7:0]
   localparam logic [6:0] CSR_HFT_HASH_HI        = 7'h49; // RW: HFT hash match [15:8]
   localparam logic [6:0] CSR_HFT_CFG            = 7'h4A; // RW: [0]=slice (0=bits[15:0], 1=bits[31:16])

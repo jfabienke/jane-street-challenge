@@ -36,7 +36,8 @@ module tb_sbb04_io;
   reg        sync3 = 1'b0;
   reg  [1:0] gcfg = 2'b00;
   reg  [11:0] out_src, oe_src, xbar;
-  reg  [2:0] arb_ctrl = 3'b000;
+  reg  [3:0] arb_ctrl = 4'b0000;
+  wire       bit_monitor_err;
   reg  [1:0] spi_mode = 2'b00;
   reg        last = 1'b0;
   reg  [2:0] deser_pin = 3'd1;
@@ -62,7 +63,7 @@ module tb_sbb04_io;
       .ucode_shift_load(u_shift_load), .ucode_timer0_start(u_t0_start),
       .tx_serial_out(tx_bit), .line_coder_out(lc_bit), .tx_frame_busy(busy), .tx_last_bit(last),
       .timer0_strobe(t0_strobe), .glitch_pulse(glitch), .timer0_sample_strobe(sample), .can_drive(1'b0),
-      .arb_lost(arb_lost), .tx_mon());
+      .arb_lost(arb_lost), .bit_monitor_err(bit_monitor_err), .tx_mon());
 
   integer fails = 0, checks = 0;
   task check(input cond, input [8*96-1:0] msg);
@@ -320,6 +321,31 @@ module tb_sbb04_io;
     check(n == 0, "pads follow the crossbar output one cycle later");
     u_oe = 4'h0; u_out = 4'h0; busy = 1'b0; t0_strobe = 1'b0; sample = 1'b0; last = 1'b0;
     $display("  7 pads: registered, one cycle after the crossbar, reset to uio[0] high / others inputs");
+
+    // ---------------------------------------------------------------- 8
+    // ISA 2.5 Bit-Monitor Modes: Mode 0 (Arbitration) vs Mode 1 (Bit Error)
+    out_src = per_ch(3'd0, 3'd0, 3'd0, 3'd1); // ch0 = tx_bit
+    oe_src  = per_ch(3'd1, 3'd1, 3'd1, 3'd4); // ch0 = fixed output
+    xbar    = per_ch(3'd3, 3'd2, 3'd1, 3'd0); // ch0 -> pin 0
+    deser_pin = 3'd1; can_mode = 1'b1; busy = 1'b1;
+
+    // Mode 1: Bit Error (CSR_IO_ARB_CTRL[3] = 1, bit 0 enable, channel 0)
+    arb_ctrl = 4'b1001;
+    u_shift_load = 1'b1; tick; u_shift_load = 1'b0;
+    tx_bit = 1'b1; ticks(15);
+    // Mismatch: we drive 1, line is pulled dominant 0 by another node
+    other_dominant = 1'b1; ticks(10);
+    sample = 1'b1; tick; sample = 1'b0; other_dominant = 1'b0;
+    // In mode 1: bit_monitor_err must be asserted, but arb_lost must NOT be asserted, and driver must NOT be released!
+    check(bit_monitor_err === 1'b1, "mode 1 asserts bit_monitor_err on mismatch");
+    check(arb_lost === 1'b0, "mode 1 does NOT assert arb_lost");
+    check(poe[0] === 1'b1, "mode 1 keeps driving (poe[0] remains high)");
+
+    // Clear via shift_load
+    u_shift_load = 1'b1; tick; u_shift_load = 1'b0;
+    check(bit_monitor_err === 1'b0, "shift_load clears bit_monitor_err");
+    busy = 1'b0; can_mode = 1'b0; arb_ctrl = 4'b0000;
+    $display("  8 bit-monitor modes: mode 1 bit-error flags mismatch, keeps driving, clears on SHIFT_LOAD");
 
     if (fails == 0) begin
       $display("tb_sbb04_io: %0d checks passed", checks);

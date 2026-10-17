@@ -11,7 +11,7 @@ pub const CSR_DMA_STATUS            : u8 = 0x03; // RO: [2:0]=tx_occ (0-4), [5:3
 pub const CSR_IRQ_MASK              : u8 = 0x04; // RW: [0]=tx_empty, [1]=rx_ready, [2]=frame_done, [3]=error_trap
 pub const CSR_IRQ_STATUS            : u8 = 0x05; // W1C: latched IRQ flags
 pub const CSR_TRAP_VECTOR           : u8 = 0x06; // RW: 8-bit PC address for hardware exceptions
-pub const CSR_COND_PIN_SEL          : u8 = 0x07; // RW: [2:0] physical pin for COND_PIN_HIGH/LOW
+pub const CSR_COND_PIN_SEL          : u8 = 0x07; // RW: [3:0] physical pin (0-7) or internal signal (8-15) for COND_PIN_HIGH/LOW
 pub const CSR_TIMER0_RELOAD_LO      : u8 = 0x08; // RW: Timer 0 reload [7:0]
 pub const CSR_TIMER0_RELOAD_HI      : u8 = 0x09; // RW: Timer 0 reload [15:8]
 pub const CSR_TIMER0_FRAC           : u8 = 0x0A; // RW: Timer 0 fractional-N step
@@ -30,7 +30,7 @@ pub const CSR_SYNC_PAT_LO           : u8 = 0x16; // RW: RX sync-word pattern [7:
 pub const CSR_SYNC_PAT_HI           : u8 = 0x17; // RW: RX sync-word pattern [15:8]
 pub const CSR_LINE_MOD_CONFIG       : u8 = 0x18; // RW: [1:0]=mod (11=IrDA SIR), [2]=Manchester pol / IrDA TX pulse pol, [3]=Manchester RX lock edge / IrDA RX echo gate
 pub const CSR_STUFFER_CONFIG        : u8 = 0x19; // RW: [3:0]=threshold, [4]=en, [5]=rule (0=CAN any-identical, 1=USB ones-only), [6]=run polarity for rule 1 (1=count zeros), [7]=stream mode (multi-word RX, CAN SOF/EOF framing)
-pub const CSR_CAN_CTRL              : u8 = 0x1A; // RW: [0]=CAN frame engine (0 clears the error counters), [1]=ACK drive, [2]=active error flags, [3]=ACK check on own frames, [4]=bus-off recovery allowed, [5]=sample point from CSR_TIMER_SAMPLE_PT
+pub const CSR_CAN_CTRL              : u8 = 0x1A; // RW: [0]=CAN frame engine (0 clears error counters), [1]=ACK drive, [2]=active error flags, [3]=ACK check on own frames, [4]=bus-off recovery allowed, [5]=sample point, [6]=error passive, [7]=bus off
 pub const CSR_CAN_STATUS            : u8 = 0x1B; // RO: [0]=stuff err, [1]=CRC err, [2]=form err, [3]=ACK err, [4]=frame OK, [5]=bit err (sticky; cleared like STUFF_ERR), [6]=error passive, [7]=bus-off (live)
 pub const CSR_CAN_TEC               : u8 = 0x1C; // RO: CAN transmit error counter (255 = 255 or more)
 pub const CSR_CAN_REC               : u8 = 0x1D; // RO: CAN receive error counter
@@ -63,15 +63,16 @@ pub const CSR_IO_CROSSBAR_CH2       : u8 = 0x3A; // RW: [2:0] pin for logical ch
 pub const CSR_IO_CROSSBAR_CH3       : u8 = 0x3B; // RW: [2:0] pin for logical ch3
 pub const CSR_IO_SYNC_STAGES        : u8 = 0x3C; // RW: [0]=stages (0=2-stage, 1=3-stage)
 pub const CSR_IO_GLITCH_CFG         : u8 = 0x3D; // RW: [1:0]=glitch filter depth
-pub const CSR_IO_ARB_CTRL           : u8 = 0x3E; // RW: [0]=CAN arbitration enable, [2:1]=arbitration channel
+pub const CSR_IO_ARB_CTRL           : u8 = 0x3E; // RW: [0]=enable, [2:1]=channel, [3]=mode (0=arb/release OE, 1=bit monitor/keep driving)
 pub const CSR_IO_SPI_MODE           : u8 = 0x3F; // RW: [0]=CPHA, [1]=CPOL of the SPI clock output source
 pub const CSR_GLITCH_WIDTH          : u8 = 0x40; // RW: glitch pulse width in cycles
-pub const CSR_GLITCH_TRIGGER        : u8 = 0x41; // RW: glitch trigger condition
+pub const CSR_GLITCH_TRIGGER        : u8 = 0x41; // RW: [2:0]=glitch trigger condition, [7]=W1C clear trigger flag / re-arm event latch
 pub const CSR_TIMESTAMP_B0          : u8 = 0x42; // RO: timestamp [7:0]
 pub const CSR_TIMESTAMP_B1          : u8 = 0x43; // RO: timestamp [15:8]
 pub const CSR_TIMESTAMP_B2          : u8 = 0x44; // RO: timestamp [23:16]
 pub const CSR_TIMESTAMP_B3          : u8 = 0x45; // RO: timestamp [31:24]
 pub const CSR_TIMESTAMP_CFG         : u8 = 0x46; // RW: timestamp capture config
+pub const CSR_TIMER_RESYNC          : u8 = 0x47; // RW: [0]=enable, [2:1]=edge (00=fall, 01=rise, 10=both), [3]=sample point arm, [4]=ignore own TX
 pub const CSR_HFT_HASH_LO           : u8 = 0x48; // RW: HFT hash match [7:0]
 pub const CSR_HFT_HASH_HI           : u8 = 0x49; // RW: HFT hash match [15:8]
 pub const CSR_HFT_CFG               : u8 = 0x4A; // RW: [0]=slice (0=bits[15:0], 1=bits[31:16])
@@ -157,4 +158,37 @@ impl ChOeSrc {
     pub const TX_ACTIVE           : u8 = 0x02; // Active during TX frame transmission
     pub const OD_ACTIVE_LOW       : u8 = 0x03; // Open-drain active-low
     pub const FIXED_OUT           : u8 = 0x04; // Fixed output (OE = 1)
+}
+
+/// CondPinInternal (CSR_COND_PIN_SEL) Bit definitions
+pub struct CondPinInternal;
+impl CondPinInternal {
+    pub const RX_SAMPLED_BIT      : u8 = 0x08; // Internal: Last destuffed/decoded RX bit
+    pub const BIT_MONITOR_ERR     : u8 = 0x09; // Internal: Latency-matched bit comparator error / arbitration lost
+    pub const EVENT_LATCH         : u8 = 0x0A; // Internal: Generic event latch sticky flag
+    pub const ERROR_PASSIVE       : u8 = 0x0B; // Internal: Host/hardware CAN error passive state
+    pub const BUS_OFF             : u8 = 0x0C; // Internal: Host/hardware CAN bus-off state
+    pub const TIMER0_RUNNING      : u8 = 0x0D; // Internal: Timer 0 active countdown status
+    pub const TIMER1_RUNNING      : u8 = 0x0E; // Internal: Timer 1 active countdown status
+    pub const SYNC_LOCKED         : u8 = 0x0F; // Internal: RX sync detector locked flag
+}
+
+/// IoArbCtrl (CSR_IO_ARB_CTRL) Bit definitions
+pub struct IoArbCtrl;
+impl IoArbCtrl {
+    pub const ENABLE              : u8 = 1 << 0; // Comparator enable
+    pub const CH_MASK             : u8 = 0x06; // Channel selection mask [2:1]
+    pub const MODE_BIT_ERR        : u8 = 1 << 3; // Mode: 0 = CAN arbitration (release OE), 1 = Bit error monitor (keep driving)
+}
+
+/// TimerResync (CSR_TIMER_RESYNC) Bit definitions
+pub struct TimerResync;
+impl TimerResync {
+    pub const ENABLE              : u8 = 1 << 0; // Enable edge-resync bit timer on Timer 1
+    pub const EDGE_MASK           : u8 = 0x06; // Edge selection mask [2:1]
+    pub const EDGE_FALLING        : u8 = 0x00; // Resync on falling edge (dominant / start bit)
+    pub const EDGE_RISING         : u8 = 0x02; // Resync on rising edge
+    pub const EDGE_BOTH           : u8 = 0x04; // Resync on both edges (toggle)
+    pub const ARM_SAMPLE_PT       : u8 = 1 << 3; // Arm with CSR_TIMER_SAMPLE_PT (1) or half-bit reload (0)
+    pub const IGNORE_OWN_TX       : u8 = 1 << 4; // Ignore edges when tx_frame_busy is active
 }

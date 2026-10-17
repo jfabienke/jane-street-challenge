@@ -33,10 +33,12 @@ module sbb05_glitch_gen (
       end
 
       if (!core_paused) begin
-        if (trigger_strobe && (glitch_width > 8'd0)) begin
-          glitch_pulse_out <= 1'b1;
-          glitch_trig      <= 1'b1;
-          width_cnt        <= glitch_width - 8'd1;
+        if (trigger_strobe) begin
+          glitch_trig <= 1'b1;
+          if (glitch_width > 8'd0) begin
+            glitch_pulse_out <= 1'b1;
+            width_cnt        <= glitch_width - 8'd1;
+          end
         end else if (glitch_pulse_out) begin
           if (width_cnt > 8'd0) begin
             width_cnt <= width_cnt - 8'd1;

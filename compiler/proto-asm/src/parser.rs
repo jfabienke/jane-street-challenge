@@ -38,7 +38,9 @@ pub enum Op {
     // SBB-03
     BranchAbs { target: TargetExpr, cond: CondCode },
     BranchRel { target: TargetExpr, cond: CondCode },
+    Wait(CondCode),
     LoopLoad(TargetExpr),
+    LoopLoadRx(Option<TargetExpr>),
     LoopDecrBranch(TargetExpr),
     Trap(CondCode),
 
@@ -304,11 +306,50 @@ impl Parser {
                         Ok(Op::BranchAbs { target, cond })
                     }
                     "loop_load" => {
-                        let target = self.parse_target_expr()?;
-                        if let TargetExpr::Offset(_) = &target {
-                            return Err(format!("Loop count cannot be a relative offset at line {}:{}", tok.span.line, tok.span.col));
+                        let is_rx = if let TokenKind::Ident(ref id) = self.peek().kind {
+                            id.to_lowercase() == "rx"
+                        } else {
+                            false
+                        };
+                        if is_rx {
+                            self.advance();
+                            let has_expr = match &self.peek().kind {
+                                TokenKind::Number(_) | TokenKind::NumberWithPlus(_) | TokenKind::Ident(_) => true,
+                                _ => false,
+                            };
+                            let target = if has_expr {
+                                let t = self.parse_target_expr()?;
+                                if let TargetExpr::Offset(_) = &t {
+                                    return Err(format!("Loop mask cannot be a relative offset at line {}:{}", tok.span.line, tok.span.col));
+                                }
+                                Some(t)
+                            } else {
+                                None
+                            };
+                            Ok(Op::LoopLoadRx(target))
+                        } else {
+                            let target = self.parse_target_expr()?;
+                            if let TargetExpr::Offset(_) = &target {
+                                return Err(format!("Loop count cannot be a relative offset at line {}:{}", tok.span.line, tok.span.col));
+                            }
+                            Ok(Op::LoopLoad(target))
                         }
-                        Ok(Op::LoopLoad(target))
+                    }
+                    "loop_load_rx" => {
+                        let has_expr = match &self.peek().kind {
+                            TokenKind::Number(_) | TokenKind::NumberWithPlus(_) | TokenKind::Ident(_) => true,
+                            _ => false,
+                        };
+                        let target = if has_expr {
+                            let t = self.parse_target_expr()?;
+                            if let TargetExpr::Offset(_) = &t {
+                                return Err(format!("Loop mask cannot be a relative offset at line {}:{}", tok.span.line, tok.span.col));
+                            }
+                            Some(t)
+                        } else {
+                            None
+                        };
+                        Ok(Op::LoopLoadRx(target))
                     }
                     "loop_decr" | "loop_decr_branch" => {
                         let target = self.parse_target_expr()?;
@@ -325,6 +366,18 @@ impl Parser {
                             "'loop_ret' is not supported: hardware has no return address stack (evaluates as infinite loop) at line {}:{}",
                             tok.span.line, tok.span.col
                         ))
+                    }
+                    "wait" | "wait_until" => {
+                        let is_until = if let TokenKind::Ident(ref id) = self.peek().kind {
+                            id.to_lowercase() == "until"
+                        } else {
+                            false
+                        };
+                        if is_until {
+                            self.advance();
+                        }
+                        let cond = self.parse_cond_code()?;
+                        Ok(Op::Wait(cond))
                     }
                     "trap" => {
                         let cond = self.parse_optional_cond()?;
@@ -693,6 +746,15 @@ fn validate_bundle(inst: &InstructionLine) -> Result<(), String> {
                 }
                 branch_target_driver = Some(("branch_rel", &sop.span));
             }
+            Op::Wait(_) => {
+                if let Some((prev_op, prev_span)) = next_addr_driver {
+                    return Err(format!(
+                        "Conflict in instruction bundle at line {}:{}: Operation 'wait' conflicts with '{}' at line {}:{} (multiple next-address operations)",
+                        sop.span.line, sop.span.col, prev_op, prev_span.line, prev_span.col
+                    ));
+                }
+                next_addr_driver = Some(("wait", &sop.span));
+            }
             Op::Trap(_) => {
                 if let Some((prev_op, prev_span)) = next_addr_driver {
                     return Err(format!(
@@ -718,6 +780,25 @@ fn validate_bundle(inst: &InstructionLine) -> Result<(), String> {
                     ));
                 }
                 imm_driver = Some(("loop_load", &sop.span));
+            }
+            Op::LoopLoadRx(target) => {
+                if let Some((prev_op, prev_span)) = loop_ctrl_driver {
+                    return Err(format!(
+                        "Conflict in instruction bundle at line {}:{}: Operation 'loop_load_rx' conflicts with '{}' at line {}:{} (multiple loop control operations)",
+                        sop.span.line, sop.span.col, prev_op, prev_span.line, prev_span.col
+                    ));
+                }
+                loop_ctrl_driver = Some(("loop_load_rx", &sop.span));
+
+                if target.is_some() {
+                    if let Some((prev_op, prev_span)) = imm_driver {
+                        return Err(format!(
+                            "Conflict in instruction bundle at line {}:{}: Operation 'loop_load_rx' conflicts with '{}' at line {}:{} (both assign IMM / IMM_DEST)",
+                            sop.span.line, sop.span.col, prev_op, prev_span.line, prev_span.col
+                        ));
+                    }
+                    imm_driver = Some(("loop_load_rx", &sop.span));
+                }
             }
             Op::LoopDecrBranch(_) => {
                 if let Some((prev_op, prev_span)) = loop_ctrl_driver {
@@ -1150,11 +1231,26 @@ impl Assembler {
                         word.cond_code = *cond;
                         word.branch_target = offset as i8;
                     }
+                    Op::Wait(cond) => {
+                        word.next_addr_sel = NextAddrSel::WaitCond;
+                        word.cond_code = *cond;
+                    }
                     Op::LoopLoad(target) => {
                         let count = resolve_target(target, &labels, sop.span.line, sop.span.col)?;
                         word.loop_ctrl = LoopCtrl::Load;
                         word.imm = (count & 0xFF) as u8;
                         word.imm_dest = ImmDest::LoopCount;
+                    }
+                    Op::LoopLoadRx(target) => {
+                        word.loop_ctrl = LoopCtrl::LoadRx;
+                        if let Some(target) = target {
+                            let mask = resolve_target(target, &labels, sop.span.line, sop.span.col)?;
+                            word.imm = (mask & 0xFF) as u8;
+                            word.imm_dest = ImmDest::LoopCount;
+                        } else {
+                            word.imm = 0;
+                            word.imm_dest = ImmDest::LoopCount;
+                        }
                     }
                     Op::LoopDecrBranch(target) => {
                         let offset = match target {

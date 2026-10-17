@@ -36,7 +36,7 @@ pub enum NextAddrSel {
     BranchAbs = 0b010,
     LoopRet = 0b011,
     TrapVec = 0b100,
-    Reserved5 = 0b101,
+    WaitCond = 0b101,
     Reserved6 = 0b110,
     Reserved7 = 0b111,
 }
@@ -49,7 +49,7 @@ impl NextAddrSel {
             0b010 => NextAddrSel::BranchAbs,
             0b011 => NextAddrSel::LoopRet,
             0b100 => NextAddrSel::TrapVec,
-            0b101 => NextAddrSel::Reserved5,
+            0b101 => NextAddrSel::WaitCond,
             0b110 => NextAddrSel::Reserved6,
             0b111 => NextAddrSel::Reserved7,
             _ => unreachable!(),
@@ -110,7 +110,7 @@ pub enum LoopCtrl {
     Nop = 0b00,
     Load = 0b01,
     DecrBranch = 0b10,
-    Pop = 0b11,
+    LoadRx = 0b11,
 }
 
 impl LoopCtrl {
@@ -119,7 +119,7 @@ impl LoopCtrl {
             0b00 => LoopCtrl::Nop,
             0b01 => LoopCtrl::Load,
             0b10 => LoopCtrl::DecrBranch,
-            0b11 => LoopCtrl::Pop,
+            0b11 => LoopCtrl::LoadRx,
             _ => unreachable!(),
         }
     }
@@ -327,7 +327,7 @@ impl Word64 {
     pub fn is_control_transfer(&self) -> bool {
         match self.next_addr_sel {
             NextAddrSel::BranchRel | NextAddrSel::BranchAbs | NextAddrSel::LoopRet | NextAddrSel::TrapVec => true,
-            NextAddrSel::PcPlus1 | NextAddrSel::Reserved5 | NextAddrSel::Reserved6 | NextAddrSel::Reserved7 => self.loop_ctrl == LoopCtrl::DecrBranch,
+            NextAddrSel::PcPlus1 | NextAddrSel::WaitCond | NextAddrSel::Reserved6 | NextAddrSel::Reserved7 => self.loop_ctrl == LoopCtrl::DecrBranch,
         }
     }
 }

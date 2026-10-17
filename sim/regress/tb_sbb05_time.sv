@@ -33,7 +33,9 @@ module tb_sbb05_time;
   reg [7:0]  csr_glitch_width;
   reg [7:0]  csr_glitch_trigger;
   reg [7:0]  csr_timestamp_cfg;
-  reg [2:0]  csr_cond_pin_sel;
+  reg [7:0]  csr_timer_resync;
+  reg [3:0]  csr_cond_pin_sel;
+  reg [2:0]  csr_deser_in_pin;
 
   // I/O & inter-engine signals
   reg [7:0]  sync_uio_in;
@@ -50,6 +52,9 @@ module tb_sbb05_time;
   wire        timer0_sample_strobe;
   wire        glitch_pulse_out;
   wire        glitch_trig;
+  wire        event_latch;
+  wire        timer0_running;
+  wire        timer1_running;
   wire [7:0]  csr_timestamp_b0;
   wire [7:0]  csr_timestamp_b1;
   wire [7:0]  csr_timestamp_b2;
@@ -78,8 +83,11 @@ module tb_sbb05_time;
       .csr_glitch_width     (csr_glitch_width),
       .csr_glitch_trigger   (csr_glitch_trigger),
       .csr_timestamp_cfg    (csr_timestamp_cfg),
+      .csr_timer_resync     (csr_timer_resync),
       .csr_cond_pin_sel     (csr_cond_pin_sel),
+      .csr_deser_in_pin     (csr_deser_in_pin),
       .sync_uio_in          (sync_uio_in),
+      .tx_frame_busy        (1'b0),
       .timer1_arm_half_bit  (timer1_arm_half_bit),
       .timer1_arm_full_bit  (timer1_arm_full_bit),
       .timer1_abort_halt    (timer1_abort_halt),
@@ -92,6 +100,9 @@ module tb_sbb05_time;
       .timer0_sample_strobe (timer0_sample_strobe),
       .glitch_pulse_out     (glitch_pulse_out),
       .glitch_trig          (glitch_trig),
+      .event_latch          (event_latch),
+      .timer0_running       (timer0_running),
+      .timer1_running       (timer1_running),
       .csr_timestamp_b0     (csr_timestamp_b0),
       .csr_timestamp_b1     (csr_timestamp_b1),
       .csr_timestamp_b2     (csr_timestamp_b2),
@@ -151,7 +162,9 @@ module tb_sbb05_time;
     csr_glitch_width     = 8'd1; // 1 cycle
     csr_glitch_trigger   = 8'd0;
     csr_timestamp_cfg    = 8'd0; // Pin edge
-    csr_cond_pin_sel     = 3'd0;
+    csr_timer_resync     = 8'd0;
+    csr_cond_pin_sel     = 4'd0;
+    csr_deser_in_pin     = 3'd0;
     sync_uio_in          = 8'd0;
     timer1_arm_half_bit  = 0;
     timer1_arm_full_bit  = 0;
@@ -334,6 +347,35 @@ module tb_sbb05_time;
     core_paused = 1'b0;
     cyc;
     check(timer0_cnt == frozen_val - 1, "Timer 0 resumes countdown smoothly on pause release");
+
+    // ========================================================================
+    // Test 8: Generic Edge Resync on Timer 1 & Event Latch (Re-Armable Flag)
+    // ========================================================================
+    $display("[Test 8] Generic Edge Resync on Timer 1 & Re-Armable Event Latch");
+    // Test event latch clear / re-arm
+    glitch_arm_strobe = 1'b1;
+    cyc;
+    glitch_arm_strobe = 1'b0;
+    cyc;
+    check(event_latch === 1'b1, "Event latch sets on trigger strobe");
+    clear_glitch_trig = 1'b1;
+    cyc;
+    clear_glitch_trig = 1'b0;
+    cyc;
+    check(event_latch === 1'b0, "Event latch clears and re-arms on clear_glitch_trig pulse");
+
+    // Test generic edge resync on Timer 1
+    csr_timer1_reload_lo = 8'd20; // period = 20, half-bit = 10
+    csr_timer1_reload_hi = 8'd0;
+    csr_timer_resync     = 8'h01; // [0]=1 enable, [2:1]=00 fall, [3]=0 half-bit
+    csr_deser_in_pin     = 3'd2;
+    sync_uio_in          = 8'h04; // pin 2 high
+    repeat (2) cyc;
+    // Apply falling edge on pin 2
+    sync_uio_in          = 8'h00;
+    cyc;
+    check(dut.timer1_active === 1'b1, "Timer 1 armed periodic on generic edge resync");
+    csr_timer_resync     = 8'h00;
 
     if (errors == 0) begin
       $display("REGRESS PASS: tb_sbb05_time");

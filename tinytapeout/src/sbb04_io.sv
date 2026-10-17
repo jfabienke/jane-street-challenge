@@ -56,7 +56,7 @@ module sbb04_io (
     input  wire [11:0] csr_out_src,
     input  wire [11:0] csr_oe_src,
     input  wire [11:0] csr_xbar,
-    input  wire [2:0]  csr_io_arb_ctrl,      // [0] enable, [2:1] channel
+    input  wire [3:0]  csr_io_arb_ctrl,      // [0] enable, [2:1] channel, [3] mode (0=arb, 1=bit error)
     input  wire [1:0]  csr_io_spi_mode,      // [0] CPHA, [1] CPOL
     input  wire [2:0]  csr_deser_in_pin,
 
@@ -78,6 +78,7 @@ module sbb04_io (
 
     // Condition to SBB-03
     output reg         arb_lost,
+    output wire        bit_monitor_err,  // Arbitration loss or bit error mismatch
     output wire        tx_mon            // arbitration channel's sent bit, delayed like the RX pin (SBB-02 CAN bit monitor)
 );
 
@@ -203,8 +204,9 @@ module sbb04_io (
   // --------------------------------------------------------------------------
   // Channel data, OE and arbitration override
   // --------------------------------------------------------------------------
-  wire       arb_en = csr_io_arb_ctrl[0];
-  wire [1:0] arb_ch = csr_io_arb_ctrl[2:1];
+  wire       arb_en   = csr_io_arb_ctrl[0];
+  wire [1:0] arb_ch   = csr_io_arb_ctrl[2:1];
+  wire       arb_mode = csr_io_arb_ctrl[3]; // 0 = arbitration (release OE), 1 = bit error monitor (keep driving)
 
   reg  [3:0] ch_data, ch_oe_raw, ch_out;
   wire [3:0] ch_oe;
@@ -231,8 +233,8 @@ module sbb04_io (
     end
   end
 
-  // A node that lost arbitration still acknowledges and sends error flags.
-  wire [3:0] arb_force = (arb_lost && arb_en && !can_drive) ? (4'b0001 << arb_ch) : 4'b0000;
+  // A node that lost arbitration releases the driver (unless can_drive is active); in bit-error mode OE is not forced low.
+  wire [3:0] arb_force = (arb_lost && arb_en && !arb_mode && !can_drive) ? (4'b0001 << arb_ch) : 4'b0000;
   assign ch_oe = ch_oe_raw & ~arb_force;
 
   // --------------------------------------------------------------------------
@@ -287,13 +289,25 @@ module sbb04_io (
     else        tx_delay <= {tx_delay[10:0], tx_ref};
   end
 
-  wire arb_trip = arb_en && tx_frame_busy && timer0_sample_strobe && tx_delayed && !rx_bus;
+  wire arb_trip     = arb_en && !arb_mode && tx_frame_busy && timer0_sample_strobe && tx_delayed && !rx_bus;
+  wire bit_err_trip = arb_en &&  arb_mode && tx_frame_busy && timer0_sample_strobe && (tx_delayed != rx_bus);
+
+  reg bit_err_latched;
 
   always @(posedge clk or negedge core_rst_n) begin
-    if (!core_rst_n)                     arb_lost <= 1'b0;
-    else if (!arb_en || ucode_shift_load) arb_lost <= 1'b0;
-    else if (arb_trip)                   arb_lost <= 1'b1;
+    if (!core_rst_n) begin
+      arb_lost        <= 1'b0;
+      bit_err_latched <= 1'b0;
+    end else if (!arb_en || ucode_shift_load) begin
+      arb_lost        <= 1'b0;
+      bit_err_latched <= 1'b0;
+    end else begin
+      if (arb_trip)     arb_lost        <= 1'b1;
+      if (bit_err_trip) bit_err_latched <= 1'b1;
+    end
   end
+
+  assign bit_monitor_err = arb_lost | bit_err_latched;
 
 `ifdef FORMAL_SBB04
   // Open drain never drives high.

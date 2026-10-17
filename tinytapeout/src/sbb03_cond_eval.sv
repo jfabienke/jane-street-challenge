@@ -14,7 +14,7 @@ module sbb03_cond_eval (
 
     // Condition Signal Inputs from various SBBs
     input  wire [7:0]  sync_uio_in,      // Physical pins post-synchronization (from SBB-04)
-    input  wire [2:0]  csr_cond_pin_sel, // Pin select for COND_PIN_HIGH/LOW
+    input  wire [3:0]  csr_cond_pin_sel, // Pin (0-7) or internal signal (8-15) select for COND_PIN_HIGH/LOW
     input  wire        timer0_zero,      // From SBB-05: Timer 0 terminal zero
     input  wire        timer1_zero,      // From SBB-05: Timer 1 terminal zero
     input  wire        crc_valid,        // From SBB-01: LFSR matches EXPECT
@@ -29,10 +29,34 @@ module sbb03_cond_eval (
     input  wire        tx_frame_busy,    // From SBB-01: TX serializer active
     input  wire        rx_frame_done,    // From SBB-01: RX frame complete sticky flag
 
+    // Internal condition signals for CSR_COND_PIN_SEL[3:0] values 8-15 (ISA 2.5)
+    input  wire        rx_sampled_bit,   // 8: Last destuffed/decoded RX bit
+    input  wire        bit_monitor_err,  // 9: SBB-04 bit comparator error / arbitration lost
+    input  wire        event_latch,      // 10: SBB-05 generic event latch
+    input  wire        error_passive,    // 11: Host/CAN error passive flag
+    input  wire        bus_off,          // 12: Host/CAN bus-off flag
+    input  wire        timer0_running,   // 13: Timer 0 active status
+    input  wire        timer1_running,   // 14: Timer 1 active status
+    input  wire        sync_locked,      // 15: RX sync detector locked flag
+
     output reg         cond_met          // 1 = Condition predicate is satisfied
 );
 
-  wire sel_pin_val = sync_uio_in[csr_cond_pin_sel];
+  reg sel_pin_val;
+  always_comb begin
+    case (csr_cond_pin_sel)
+      4'd0, 4'd1, 4'd2, 4'd3, 4'd4, 4'd5, 4'd6, 4'd7:
+        sel_pin_val = sync_uio_in[csr_cond_pin_sel[2:0]];
+      4'd8:  sel_pin_val = rx_sampled_bit;
+      4'd9:  sel_pin_val = bit_monitor_err;
+      4'd10: sel_pin_val = event_latch;
+      4'd11: sel_pin_val = error_passive;
+      4'd12: sel_pin_val = bus_off;
+      4'd13: sel_pin_val = timer0_running;
+      4'd14: sel_pin_val = timer1_running;
+      4'd15: sel_pin_val = sync_locked;
+    endcase
+  end
 
   always_comb begin
     case (cond_code)

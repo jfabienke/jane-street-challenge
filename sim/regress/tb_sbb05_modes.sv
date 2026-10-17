@@ -36,7 +36,9 @@ module tb_sbb05_modes;
   reg [7:0]  csr_glitch_width;
   reg [7:0]  csr_glitch_trigger;
   reg [7:0]  csr_timestamp_cfg;
-  reg [2:0]  csr_cond_pin_sel;
+  reg [7:0]  csr_timer_resync;
+  reg [3:0]  csr_cond_pin_sel;
+  reg [2:0]  csr_deser_in_pin;
   reg [7:0]  sync_uio_in;
   reg        timer1_arm_half_bit;
   reg        timer1_arm_full_bit;
@@ -78,8 +80,11 @@ module tb_sbb05_modes;
       .csr_glitch_width     (csr_glitch_width),
       .csr_glitch_trigger   (csr_glitch_trigger),
       .csr_timestamp_cfg    (csr_timestamp_cfg),
+      .csr_timer_resync     (csr_timer_resync),
       .csr_cond_pin_sel     (csr_cond_pin_sel),
+      .csr_deser_in_pin     (csr_deser_in_pin),
       .sync_uio_in          (sync_uio_in),
+      .tx_frame_busy        (1'b0),
       .timer1_arm_half_bit  (timer1_arm_half_bit),
       .timer1_arm_full_bit  (timer1_arm_full_bit),
       .timer1_abort_halt    (timer1_abort_halt),
@@ -149,7 +154,9 @@ module tb_sbb05_modes;
     csr_glitch_width     = 8'd1;
     csr_glitch_trigger   = 8'd0;
     csr_timestamp_cfg    = 8'd0;
-    csr_cond_pin_sel     = 3'd0;
+    csr_timer_resync     = 8'd0;
+    csr_cond_pin_sel     = 4'd0;
+    csr_deser_in_pin     = 3'd0;
     sync_uio_in          = 8'd0;
     timer1_arm_half_bit  = 0;
     timer1_arm_full_bit  = 0;
