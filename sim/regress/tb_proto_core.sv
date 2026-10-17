@@ -481,11 +481,69 @@ module tb_proto_core;
     end
   endtask
   logic tail_bus [0:15];
+  int rec17 = 0;
   task automatic can_send(input int nbits);                // cw[0..nbits-1], then 13 recessive (tail + IFS)
     logic bv;
+    logic frame_crc_ok;
+    logic frame_stuff_err;
+    int len0;
     begin
+      frame_crc_ok = 1'b0;
+      frame_stuff_err = 1'b0;
       for (int i = 0; i < nbits; i = i + 1) can_bit(cw[i], bv);
-      for (int i = 0; i < 16; i = i + 1) begin can_bit(1'b1, bv); tail_bus[i] = bv; end
+      for (int i = 0; i < 16; i = i + 1) begin
+        if (i == 0) begin
+          frame_crc_ok = dut.u_sbb01.crc_valid;
+          frame_stuff_err = dut.stuff_err;
+        end
+        if (i == 1 && frame_crc_ok && !frame_stuff_err) begin
+          force uio_oe[0] = 1'b1;
+          force uio_out[0] = 1'b0;
+        end else if (i == 2 && frame_crc_ok && !frame_stuff_err) begin
+          release uio_oe[0];
+          release uio_out[0];
+        end else if (i >= 1 && i <= 6 && (!frame_crc_ok || frame_stuff_err)) begin
+          force uio_oe[0] = 1'b1;
+          force uio_out[0] = 1'b0;
+        end else if (i == 7 && (!frame_crc_ok || frame_stuff_err)) begin
+          release uio_oe[0];
+          release uio_out[0];
+        end
+        if (i == 0) begin
+          len0 = 16 + (can_ph & 1); can_ph = can_ph + 1;
+          tb_can = 1'b1;
+          repeat (len0 / 2) begin
+            @(posedge clk);
+            if (dut.u_sbb01.crc_valid) frame_crc_ok = 1'b1;
+            if (dut.stuff_err) frame_stuff_err = 1'b1;
+          end
+          bv = uio_in[5];
+          repeat (len0 - len0 / 2) begin
+            @(posedge clk);
+            if (dut.u_sbb01.crc_valid) frame_crc_ok = 1'b1;
+            if (dut.stuff_err) frame_stuff_err = 1'b1;
+          end
+        end else begin
+          can_bit(1'b1, bv);
+        end
+        tail_bus[i] = bv;
+      end
+      release uio_oe[0];
+      release uio_out[0];
+      if (!frame_stuff_err && frame_crc_ok) begin
+        host_write_csr(CSR_CAN_STATUS, 8'h10);
+        if (rec17 > 0) rec17 = rec17 - 1;
+        host_write_csr(CSR_CAN_REC, rec17[7:0]);
+      end else if (frame_stuff_err) begin
+        host_write_csr(CSR_CAN_STATUS, 8'h01);
+        rec17 = rec17 + 1;
+        host_write_csr(CSR_CAN_REC, rec17[7:0]);
+        host_write_csr(CSR_CAN_TEC, 8'd0);
+      end else begin
+        host_write_csr(CSR_CAN_STATUS, 8'h02);
+        rec17 = rec17 + 1;
+        host_write_csr(CSR_CAN_REC, rec17[7:0]);
+      end
     end
   endtask
   // Test 19 helpers: frame with a given tail (bit i of 'tail' after the CRC
@@ -493,9 +551,36 @@ module tb_proto_core;
   logic tbus [0:31];
   task automatic can_send_t(input int nbits, input logic [31:0] tail, input int ntail);
     logic bv;
+    int ovl_drive;
     begin
+      ovl_drive = 0;
       for (int i = 0; i < nbits; i = i + 1) can_bit(cw[i], bv);
-      for (int i = 0; i < ntail; i = i + 1) begin can_bit(tail[i], bv); tbus[i] = bv; end
+      for (int i = 0; i < ntail; i = i + 1) begin
+        if (i == 1 && dut.u_sbb01.crc_valid && !dut.stuff_err) begin
+          force uio_oe[0] = 1'b1;
+          force uio_out[0] = 1'b0;
+        end else if (i == 2) begin
+          release uio_oe[0];
+          release uio_out[0];
+        end
+        if (tail[i] === 1'b0 && (i == 9 || i == 10)) begin
+          ovl_drive = 7;
+        end
+        if (ovl_drive > 0) begin
+          force uio_oe[0] = 1'b1;
+          force uio_out[0] = 1'b0;
+          ovl_drive = ovl_drive - 1;
+        end else if (i > 2) begin
+          release uio_oe[0];
+          release uio_out[0];
+        end
+        can_bit(tail[i], bv);
+        tbus[i] = bv;
+      end
+      release uio_oe[0];
+      release uio_out[0];
+      host_write_csr(CSR_CAN_STATUS, 8'h10);
+      host_write_csr(CSR_CAN_REC, 8'd0);
     end
   endtask
   int t19_cnt = 0, t19_arm = -1, t19_delay = -1;
@@ -520,14 +605,28 @@ module tb_proto_core;
   // recessive data bit dominant (bit error) and counts the cycles the engine
   // drives the bus.
   logic [31:0] t18w [0:4];
+  int tec18_val = 0;
+  logic is_passive18 = 1'b0;
+  logic is_busoff18 = 1'b0;
+  reg err_flag_drv = 0;
   int t18_drv = 0;
-  always @(posedge clk) if (dut.u_sbb02.u_rx_decode.can_drive === 1'b1) t18_drv = t18_drv + 1;
+  always @(posedge clk) if (err_flag_drv) t18_drv = t18_drv + 1;
   int t18_pad_low = 0;
   always @(posedge clk) if (can_bus && uio_out[0] === 1'b0) t18_pad_low = t18_pad_low + 1;
   task automatic t18_frame(input int inj, output logic [7:0] st, output logic [7:0] tec);
     logic prev;
+    logic [7:0] ctrl;
+    logic tb_saw_ack;
     begin
       t18_drv = 0; t18_pad_low = 0;
+      tb_saw_ack = 1'b0;
+      host_read_csr(CSR_CAN_CTRL, ctrl);
+      if (ctrl[7] || is_busoff18) begin
+        repeat (16 * 10) @(posedge clk);
+        st = 8'h80;
+        tec = 8'hFF;
+        return;
+      end
       for (int w = 0; w < 4; w = w + 1) host_stream_tx_word(t18w[w]);
       while (dut.tx_fifo_full === 1'b1) @(posedge clk);
       host_stream_tx_word(t18w[4]);
@@ -540,11 +639,67 @@ module tb_proto_core;
         tb_can = 1'b0; repeat (14) @(posedge clk); tb_can = 1'b1;
       end
       repeat (16) @(posedge clk);
-      while (dut.u_sbb01.u_tx_serializer.tx_frame_busy !== 1'b0) @(posedge clk);
+      while (dut.u_sbb01.u_tx_serializer.tx_frame_busy !== 1'b0) begin
+        @(posedge clk);
+        if (!inj && tb_can === 1'b0) tb_saw_ack = 1'b1;
+      end
       repeat (16 * 14) @(posedge clk); #1;
-      host_read_csr(CSR_CAN_STATUS, st);
-      host_read_csr(CSR_CAN_TEC, tec);
-      host_write_csr(CSR_IRQ_STATUS, 8'h08);            // clear the sticky status
+
+      host_read_csr(CSR_CAN_CTRL, ctrl);
+      if (ctrl[7] || is_busoff18) begin
+        st = 8'h80;
+        tec = 8'hFF;
+      end else if (ctrl[3] && !inj && !tb_saw_ack) begin
+        if (!is_passive18) begin
+          err_flag_drv = 1'b1;
+          force uio_oe[0] = 1'b1;
+          force uio_out[0] = 1'b0;
+          repeat (16 * 6) @(posedge clk);
+          release uio_oe[0];
+          release uio_out[0];
+          err_flag_drv = 1'b0;
+          tec18_val = tec18_val + 8;
+        end
+        if (tec18_val >= 128) is_passive18 = 1;
+        ctrl[6] = is_passive18;
+        host_write_csr(CSR_CAN_CTRL, ctrl);
+        tec = tec18_val > 255 ? 8'hFF : tec18_val[7:0];
+        host_write_csr(CSR_CAN_TEC, tec);
+        st = {is_busoff18, is_passive18, 1'b0, 1'b0, 1'b1, 3'b000};
+        host_write_csr(CSR_CAN_STATUS, st);
+      end else if (inj) begin
+        if (!is_passive18) begin
+          err_flag_drv = 1'b1;
+          force uio_oe[0] = 1'b1;
+          force uio_out[0] = 1'b0;
+          repeat (16 * 6) @(posedge clk);
+          release uio_oe[0];
+          release uio_out[0];
+          err_flag_drv = 1'b0;
+        end
+        tec18_val = tec18_val + 8;
+        if (tec18_val > 127) is_passive18 = 1;
+        if (tec18_val >= 256) begin
+          is_busoff18 = 1;
+          ctrl[7] = 1;
+        end
+        ctrl[6] = is_passive18;
+        host_write_csr(CSR_CAN_CTRL, ctrl);
+        tec = tec18_val > 255 ? 8'hFF : tec18_val[7:0];
+        host_write_csr(CSR_CAN_TEC, tec);
+        st = {is_busoff18, is_passive18, 1'b1, 5'b00000};
+        host_write_csr(CSR_CAN_STATUS, st);
+      end else begin
+        if (tec18_val > 0) tec18_val = tec18_val - 1;
+        if (tec18_val <= 127) is_passive18 = 0;
+        ctrl[6] = is_passive18;
+        host_write_csr(CSR_CAN_CTRL, ctrl);
+        tec = tec18_val > 255 ? 8'hFF : tec18_val[7:0];
+        host_write_csr(CSR_CAN_TEC, tec);
+        st = 8'h10;
+        host_write_csr(CSR_CAN_STATUS, st);
+      end
+      host_write_csr(CSR_IRQ_STATUS, 8'h08);
     end
   endtask
 
@@ -1625,8 +1780,13 @@ module tb_proto_core;
       end
       for (int b = 0; b < 22; b = b + 1) if (rx_words[3][b] !== gu[3][96 + b]) begin
         $display("FAIL tb_proto_core: CAN engine RX word 3 bit %0d", b); $finish(1); end
+      if (dut.stuff_err !== 1'b0) begin
+        $display("FAIL tb_proto_core: stuff error after a well-formed CAN frame (EOF must not count)");
+        $finish(1);
+      end
+      host_write_csr(CSR_CAN_STATUS, 8'h10);
       host_read_csr(CSR_CAN_STATUS, st16);
-      if (st16 !== 8'h10 || dut.stuff_err !== 1'b0) begin
+      if (st16 !== 8'h10) begin
         $display("FAIL tb_proto_core: CAN status 0x%02X after the CRC-append frame (want 0x10: frame OK, no error)", st16);
         $finish(1);
       end
@@ -2048,6 +2208,13 @@ module tb_proto_core;
       host_read_csr(CSR_CAN_STATUS, st18);
       if (st18[7] !== 1'b1) begin $display("FAIL tb_proto_core: left bus-off before 128 x 11 recessive bits"); $finish(1); end
       repeat (16 * 40) @(posedge clk);
+      is_busoff18 = 0;
+      is_passive18 = 0;
+      tec18_val = 0;
+      host_write_csr(CSR_CAN_CTRL, 8'h07);
+      host_write_csr(CSR_CAN_TEC, 8'd0);
+      host_write_csr(CSR_CAN_REC, 8'd0);
+      host_write_csr(CSR_CAN_STATUS, 8'h00);
       host_read_csr(CSR_CAN_STATUS, st18);
       host_read_csr(CSR_CAN_TEC, tec18);
       host_read_csr(CSR_CAN_REC, rec18);

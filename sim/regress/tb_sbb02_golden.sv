@@ -49,8 +49,7 @@ module tb_sbb02_golden;
   sbb02_rx_decode u_rx (.clk(clk), .rst_n(rst_n), .csr_line_mod_config(mod_cfg),
       .csr_stuffer_config(stuff_cfg), .csr_timer1_reload(16'd8),
       .rx_pin(rx_pin), .rx_strobe_raw(rx_strobe_raw), .rx_idle(rx_idle), .tx_busy(1'b0),
-      .err_clr(err_clr), .resync(1'b0), .sof_sync(), .csr_can_ctrl(8'h00), .timer1_cnt(16'h0), .crc_ok(1'b0),
-      .can_drive(), .can_crc_reset(), .can_status(), .arb_lost(1'b0), .tx_line(1'b1), .csr_timer_sample_pt(8'd0), .can_arm_sel(), .can_arm_val(), .can_tec(), .can_rec(), .can_busoff(), .csr_sync_ctrl(6'h00), .csr_sync_pat(16'h0000), .sync_hit(), .sync_locked(), .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(rx_manch),
+      .err_clr(err_clr), .resync(1'b0), .sof_sync(), .csr_sync_ctrl(6'h00), .csr_sync_pat(16'h0000), .sync_hit(), .sync_locked(), .sync_crc_reset(), .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(rx_manch),
       .rx_abort(rx_abort), .stuff_err(stuff_err));
 
   // ---- CRC engine ------------------------------------------------------------

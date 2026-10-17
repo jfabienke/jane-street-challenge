@@ -54,32 +54,18 @@ module sbb02_line (
 
     // Status
     output wire       stuff_err,             // Sticky run-length violation flag
-    output wire       sof_sync,              // CAN stream: SOF / edge re-sync, arm Timer 1 for a half bit
-    // CAN frame engine
-    input  wire [7:0] csr_can_ctrl,          // 0x1A
-    input  wire [15:0] timer1_cnt,           // SBB-05 Timer 1 count (bit boundary)
-    input  wire [7:0] csr_timer_sample_pt,   // CAN sample point (CSR_CAN_CTRL[5])
-    output wire       can_arm_sel,           // SBB-05 Timer 1 arm value select (CAN sample point)
-    output wire [15:0] can_arm_val,          // SBB-05 Timer 1 arm value
-    input  wire       crc_ok,                // SBB-01 crc_valid
-    input  wire       arb_lost,              // SBB-04 ARB_LOST (transmitter became a receiver)
-    input  wire       tx_mon,                // SBB-04 sent bit delayed by the pad loop latency (bit monitor)
-    output wire [7:0] can_status,            // 0x1B
-    output wire [7:0] can_tec,               // 0x1C
-    output wire [7:0] can_rec,               // 0x1D
-    output wire       can_crc_reset,         // reset the CRC (CAN SOF, sync-word match)
+    output wire       sof_sync,              // Stream mode: SOF / edge re-sync, arm Timer 1 for a half bit
+
     // RX sync-word detector
     input  wire [5:0] csr_sync_ctrl,         // 0x1E [5:0]
     input  wire [15:0] csr_sync_pat,         // 0x17:0x16
-    output wire       sync_hit,              // sync word matched (pulse; SBB-05 SFD timestamp)
+    output wire       sync_hit,              // Sync word matched (pulse; SBB-05 SFD timestamp)
     output wire       sync_locked,           // 0x1E[7]
-    output wire       can_drive              // engine drives the bus (ACK, error flag): SBB-04 keeps the pad on after ARB_LOST
+    output wire       sync_crc_reset         // Reset the CRC on sync-word match
 );
 
-  // The CAN frame engine drives the bus dominant (ACK slot, error flag) over
-  // whatever the TX path presents, and holds it recessive while bus-off.
-  wire lc_out, can_busoff;
-  assign line_coder_out = (lc_out | can_busoff) & ~can_drive;
+  wire lc_out;
+  assign line_coder_out = lc_out;
 
   sbb02_tx_stuffer u_tx_stuffer (
       .clk                (clk),
@@ -131,24 +117,11 @@ module sbb02_line (
       .rx_abort            (rx_abort),
       .stuff_err           (stuff_err),
       .sof_sync            (sof_sync),
-      .csr_can_ctrl        (csr_can_ctrl),
-      .timer1_cnt          (timer1_cnt),
-      .crc_ok              (crc_ok),
-      .can_drive           (can_drive),
-      .can_crc_reset       (can_crc_reset),
-      .can_status          (can_status),
-      .arb_lost            (arb_lost),
-      .tx_line             (tx_mon),
-      .csr_timer_sample_pt (csr_timer_sample_pt),
-      .can_arm_sel         (can_arm_sel),
-      .can_arm_val         (can_arm_val),
-      .can_tec             (can_tec),
-      .can_rec             (can_rec),
-      .can_busoff          (can_busoff),
       .csr_sync_ctrl       (csr_sync_ctrl),
       .csr_sync_pat        (csr_sync_pat),
       .sync_hit            (sync_hit),
-      .sync_locked         (sync_locked)
+      .sync_locked         (sync_locked),
+      .sync_crc_reset      (sync_crc_reset)
   );
 
 endmodule

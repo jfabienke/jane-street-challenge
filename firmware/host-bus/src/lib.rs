@@ -8,12 +8,14 @@
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
+pub mod can;
 pub mod csr;
 pub mod layer1;
 pub mod mock;
 pub mod parallel;
 pub mod spi_shim;
 
+pub use can::*;
 pub use csr::*;
 pub use layer1::*;
 pub use mock::MockHostBus;

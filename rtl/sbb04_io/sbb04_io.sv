@@ -74,7 +74,6 @@ module sbb04_io (
     input  wire        timer0_strobe,
     input  wire        glitch_pulse,
     input  wire        timer0_sample_strobe,
-    input  wire        can_drive,           // SBB-02 CAN engine drives ACK / error flag: not blocked by ARB_LOST
 
     // Condition to SBB-03
     output reg         arb_lost,
@@ -233,8 +232,8 @@ module sbb04_io (
     end
   end
 
-  // A node that lost arbitration releases the driver (unless can_drive is active); in bit-error mode OE is not forced low.
-  wire [3:0] arb_force = (arb_lost && arb_en && !arb_mode && !can_drive) ? (4'b0001 << arb_ch) : 4'b0000;
+  // A node that lost arbitration releases the driver; in bit-error mode OE is not forced low.
+  wire [3:0] arb_force = (arb_lost && arb_en && !arb_mode) ? (4'b0001 << arb_ch) : 4'b0000;
   assign ch_oe = ch_oe_raw & ~arb_force;
 
   // --------------------------------------------------------------------------
@@ -314,7 +313,7 @@ module sbb04_io (
   always @(*) for (k = 0; k < 4; k = k + 1)
     if (csr_oe_src[3*k +: 3] == 3'd3) assert (ch_out[k] == 1'b0);
   // After ARB_LOST the arbitration channel does not drive.
-  always @(*) if (arb_lost && arb_en && !can_drive) assert (!ch_oe[arb_ch]);
+  always @(*) if (arb_lost && arb_en) assert (!ch_oe[arb_ch]);
   // Every driven pin is driven by exactly one channel's value, the highest-priority one.
   always @(*) for (q = 0; q < 8; q = q + 1)
     if (!pin_oe[q]) assert (pin_out[q] == 1'b0);

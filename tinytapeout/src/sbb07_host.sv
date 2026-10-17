@@ -75,9 +75,6 @@ module sbb07_host #(
     input  wire        rx_frame_done,        // SBB-01
     input  wire        crc_valid,            // SBB-01 CRC expected residue match flag
     input  wire        stuff_err,            // SBB-02
-    input  wire [7:0]  can_status,           // SBB-02 CAN frame engine status (0x1B)
-    input  wire [7:0]  can_tec,              // SBB-02 CAN transmit error counter (0x1C)
-    input  wire [7:0]  can_rec,              // SBB-02 CAN receive error counter (0x1D)
     input  wire        sync_locked,          // SBB-02 RX sync-word detector locked (0x1E[7])
     input  wire        rx_overrun,           // SBB-01
     input  wire        tx_underrun,          // SBB-06
@@ -264,9 +261,6 @@ module sbb07_host #(
       .rx_overrun           (rx_overrun),
       .rx_framing_err       (rx_framing_err),
       .stuff_err            (stuff_err),
-      .can_status           (can_status),
-      .can_tec              (can_tec),
-      .can_rec              (can_rec),
       .sync_locked          (sync_locked),
       .crc_valid            (crc_valid),
       .tx_frame_done        (tx_frame_done),

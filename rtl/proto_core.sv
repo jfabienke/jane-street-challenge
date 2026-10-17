@@ -175,22 +175,21 @@ module proto_core (
   wire        stuff_insert, stuff_bit, tx_prev_stuff;
   wire        tx_ev_any, tx_ev_auto, tx_ev_term, tx_next_out, tx_next_auto;
   wire        tx_frame_start, tx_chain_load, tx_chain_xfer, tx_hold_full, sbb02_sof_sync;
-  wire [7:0]  csr_can_ctrl, can_status, can_tec, can_rec;
+  wire [7:0]  csr_can_ctrl;
   wire        host_error_passive, host_bus_off;
-  wire        error_passive = can_status[6] | host_error_passive;
-  wire        bus_off       = can_status[7] | host_bus_off;
+  wire        error_passive = host_error_passive;
+  wire        bus_off       = host_bus_off;
   wire        bit_monitor_err;
   wire        event_latch;
   wire        timer0_running;
   wire        timer1_running;
-  wire        can_crc_reset;
+  wire        sync_crc_reset;
   wire [15:0] csr_sync_pat;
   wire [5:0]  csr_sync_ctrl;
   wire        sync_hit, sync_locked;
   wire        rx_pin_raw, rx_strobe_raw, rx_idle_w;
   wire        rx_dec_data, rx_dec_strobe, rx_manch_mode, rx_dec_abort;
-  wire        arb_lost, tx_mon, can_drive, can_arm_sel;
-  wire [15:0] can_arm_val;
+  wire        arb_lost;
   wire        tx_last_bit;
 
   reg         rx_sampled_bit;
@@ -232,9 +231,6 @@ module proto_core (
       .rx_frame_done        (rx_frame_done),
       .crc_valid            (crc_valid),
       .stuff_err            (stuff_err),
-      .can_status           (can_status),
-      .can_tec              (can_tec),
-      .can_rec              (can_rec),
       .sync_locked          (sync_locked),
       .rx_overrun           (rx_overrun | rx_fifo_overflow),
       .tx_underrun          (tx_underrun),
@@ -363,10 +359,9 @@ module proto_core (
       .timer0_strobe        (timer0_zero),
       .glitch_pulse         (glitch_pulse_out),
       .timer0_sample_strobe (timer0_sample_strobe),
-      .can_drive            (can_drive),
       .arb_lost             (arb_lost),
       .bit_monitor_err      (bit_monitor_err),
-      .tx_mon               (tx_mon)
+      .tx_mon               ()
   );
 
   // --------------------------------------------------------------------------
@@ -444,14 +439,12 @@ module proto_core (
       .csr_glitch_width     (csr_glitch_width),
       .csr_glitch_trigger   (csr_glitch_trigger),
       .csr_timestamp_cfg    (csr_timestamp_cfg),
-      .csr_timer_resync     (csr_timer_resync),
+      .csr_timer_resync     (csr_timer_resync | {4'b0000, csr_can_ctrl[5], 3'b000}),
       .csr_cond_pin_sel     (csr_cond_pin_sel),
       .csr_deser_in_pin     (csr_deser_in_pin),
       .sync_uio_in          (sync_uio_in),
       .tx_frame_busy        (tx_frame_busy),
       .timer1_arm_half_bit  (timer1_arm_half_bit | sbb02_sof_sync),  // SBB-01 start edge or SBB-02 CAN SOF
-      .timer1_arm_sel       (can_arm_sel),
-      .timer1_arm_val       (can_arm_val),
       .timer1_arm_full_bit  (timer1_arm_full_bit),
       .timer1_abort_halt    (timer1_abort_halt),
       // Timestamp "SFD" source: the RX sync-word match while the detector is
@@ -489,7 +482,7 @@ module proto_core (
       .shift_load          (active_ucode[SHIFT_LOAD_BIT]),
       .crc_en              (active_ucode[CRC_EN_BIT]),
       .crc_reset           (active_ucode[CRC_RESET_BIT]),
-      .can_crc_reset       (can_crc_reset),
+      .can_crc_reset       (sync_crc_reset),
       .rx_fifo_push_ucode  (active_ucode[RX_FIFO_PUSH_BIT]),
       .timer0_strobe       (timer0_zero),
       .timer1_strobe       (timer1_zero),
@@ -594,23 +587,11 @@ module proto_core (
       .rx_abort             (rx_dec_abort),
       .stuff_err            (stuff_err),
       .sof_sync             (sbb02_sof_sync),
-      .csr_can_ctrl         (csr_can_ctrl),
-      .timer1_cnt           (timer1_cnt),
-      .csr_timer_sample_pt  (csr_timer_sample_pt),
-      .can_arm_sel          (can_arm_sel),
-      .can_arm_val          (can_arm_val),
-      .crc_ok               (crc_valid),
-      .arb_lost             (arb_lost),
-      .tx_mon               (tx_mon),
-      .can_status           (can_status),
-      .can_tec              (can_tec),
-      .can_rec              (can_rec),
-      .can_crc_reset        (can_crc_reset),
-      .can_drive            (can_drive),
       .csr_sync_ctrl        (csr_sync_ctrl),
       .csr_sync_pat         (csr_sync_pat),
       .sync_hit             (sync_hit),
-      .sync_locked          (sync_locked)
+      .sync_locked          (sync_locked),
+      .sync_crc_reset       (sync_crc_reset)
   );
 
   // --------------------------------------------------------------------------

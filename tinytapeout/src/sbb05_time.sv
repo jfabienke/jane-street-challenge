@@ -40,8 +40,6 @@ module sbb05_time (
     input  wire [7:0]  sync_uio_in,           // Synchronized physical I/O pins
     input  wire        tx_frame_busy,         // SBB-01: Serializer active (for ignore_own_tx)
     input  wire        timer1_arm_half_bit,   // SBB-01: RX falling start edge
-    input  wire        timer1_arm_sel,        // SBB-02 CAN: arm with timer1_arm_val instead of half a period
-    input  wire [15:0] timer1_arm_val,        // SBB-02 CAN: edge-to-sample delay (programmable sample point)
     input  wire        timer1_arm_full_bit,   // SBB-01: RX start bit confirmed
     input  wire        timer1_abort_halt,     // SBB-01: RX abort / frame done
     input  wire        sfd_event,             // Timestamp source 11: RX start edge / CAN SOF, or SBB-02 sync-word match
@@ -80,7 +78,7 @@ module sbb05_time (
   // Timer 1: Reload, Half-Bit & Generic Edge-Resync (ISA 2.5, REQ-FR-TIME-04)
   // --------------------------------------------------------------------------
   wire [15:0] timer1_reload = {csr_timer1_reload_hi, csr_timer1_reload_lo};
-  wire [15:0] timer1_half_bit = timer1_arm_sel ? timer1_arm_val : {1'b0, timer1_reload[15:1]}; // Floor(N/2) or CAN sample point
+  wire [15:0] timer1_half_bit = {1'b0, timer1_reload[15:1]}; // Floor(N/2)
 
   wire rx_resync_pin = sync_uio_in[csr_deser_in_pin];
   reg  rx_resync_pin_d;
@@ -102,10 +100,11 @@ module sbb05_time (
                   (edge_sel == 2'b01) ? rx_rise_edge : rx_both_edge;
 
   wire resync_arm_strobe = resync_en && sel_edge && (!ignore_own_tx || !tx_frame_busy);
-  wire [15:0] resync_arm_val = arm_sample_pt ? {8'h00, csr_timer_sample_pt} : {1'b0, timer1_reload[15:1]};
+  wire [15:0] sample_pt_arm = (timer1_reload - 16'd1 - {8'h00, csr_timer_sample_pt});
+  wire [15:0] resync_arm_val = arm_sample_pt ? sample_pt_arm : timer1_half_bit;
 
   wire eff_t1_arm = timer1_arm_half_bit || resync_arm_strobe;
-  wire [15:0] eff_t1_arm_val = resync_arm_strobe ? resync_arm_val : timer1_half_bit;
+  wire [15:0] eff_t1_arm_val = arm_sample_pt ? sample_pt_arm : timer1_half_bit;
 
   // --------------------------------------------------------------------------
   // Reference Clock Prescaler Dividers (Decoupled per Timer)

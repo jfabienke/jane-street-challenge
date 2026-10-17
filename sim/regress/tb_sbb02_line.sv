@@ -85,8 +85,7 @@ module tb_sbb02_line;
     .rx_pin(rx_pin_raw),.rx_strobe_raw(rx_strobe_raw),.rx_idle(rx_idle),
     .rx_data(rx_data),.rx_strobe(rx_strobe),.rx_manch_mode(rx_manch_mode),.rx_abort(rx_abort),
     .stuff_err(stuff_err),.sof_sync(sof_sync),
-    .csr_can_ctrl(8'h00),.timer1_cnt(16'h0),.crc_ok(1'b0),.can_status(),.arb_lost(1'b0),.tx_mon(1'b1),.csr_timer_sample_pt(8'd0),.can_arm_sel(),.can_arm_val(),.can_tec(),.can_rec(),.can_crc_reset(),.can_drive(),
-    .csr_sync_ctrl(6'h00),.csr_sync_pat(16'h0000),.sync_hit(),.sync_locked());
+    .csr_sync_ctrl(6'h00),.csr_sync_pat(16'h0000),.sync_hit(),.sync_locked(),.sync_crc_reset());
 
   // ---- helpers ---------------------------------------------------------------
   integer errors = 0;
