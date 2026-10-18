@@ -25,15 +25,18 @@
 
 ; Stream 32-bit words from MCU memory/DMA into ASIC TX FIFO.
 ; Paced by HOST_DREQ before beat 0 of each word.
-; Each 32-bit word is transmitted as 8 tagged nibbles (LSB first).
+; Each 32-bit word is transmitted as 8 tagged nibbles (LSB first),
+; packed into 8 bytes (two 32-bit DMA words, 4 bytes per word).
+; Each byte contains {tag[1:0], nibble[3:0], cmd_data_n} in bits [6:0]
+; and 1 pad bit in bit [7].
 
 .wrap_target
-    pull block              side 0       ; Wait for 32-bit word from TX FIFO / DMA
     wait 1 gpio 16          side 0       ; Paced on HOST_DREQ before beat 0 (SBB-07 §2.5)
     set x, 7                side 0       ; Loop counter for 8 nibbles (x = 7 downto 0)
 tx_loop:
+    pull ifempty block      side 0       ; Pull next 32-bit word when OSR empty (beats 0 and 4)
     out pins, 7             side 1 [3]   ; Output beat to GPIO 3..9, STROBE high for 4 cycles
-    nop                     side 0 [2]   ; De-assert STROBE low (3 cycles)
+    out null, 1             side 0 [2]   ; Discard pad bit, STROBE low for 3 cycles
     jmp x-- tx_loop         side 0       ; 4th low cycle: loop back for next nibble
 .wrap
 

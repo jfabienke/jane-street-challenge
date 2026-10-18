@@ -78,8 +78,15 @@ module sbb06_fifos #(
   wire        pin_cap       = ucode_rx_push & ucode_rx_src_sel & ~rx_auto_push;
   wire [31:0] rx_wdata_data = pin_cap ? {24'h000000, sync_pins} : rx_holding_data;
 
-  wire        rx_push  = rx_data_push | status_rx_push;
-  wire [32:0] rx_wdata = status_rx_push ? {1'b1, status_rx_wdata} : {1'b0, rx_wdata_data};
+  reg         status_pending;
+  reg  [31:0] status_pending_data;
+
+  wire        collision        = rx_data_push & status_rx_push;
+  wire        eff_status_push  = (status_rx_push & ~rx_data_push) | status_pending;
+  wire [31:0] eff_status_wdata = status_pending ? status_pending_data : status_rx_wdata;
+
+  wire        rx_push  = rx_data_push | eff_status_push;
+  wire [32:0] rx_wdata = rx_data_push ? {1'b0, rx_wdata_data} : {1'b1, eff_status_wdata};
   wire [32:0] rx_head_33;
 
   sbb06_fifo #(.DEPTH(DEPTH), .WIDTH(33)) u_rx_fifo (
@@ -101,8 +108,10 @@ module sbb06_fifos #(
 
   always_ff @(posedge clk) begin
     if (!rst_n) begin
-      tx_underrun <= 1'b0;
-      rx_overflow <= 1'b0;
+      tx_underrun         <= 1'b0;
+      rx_overflow         <= 1'b0;
+      status_pending      <= 1'b0;
+      status_pending_data <= 32'h0;
     end else begin
       if (csr_error_clear) begin
         tx_underrun <= 1'b0;
@@ -110,6 +119,13 @@ module sbb06_fifos #(
       end
       if (tx_udf) tx_underrun <= 1'b1;
       if (rx_ovf) rx_overflow <= 1'b1;
+
+      if (collision) begin
+        status_pending      <= 1'b1;
+        status_pending_data <= status_rx_wdata;
+      end else if (status_pending && !rx_data_push) begin
+        status_pending      <= 1'b0;
+      end
     end
   end
 

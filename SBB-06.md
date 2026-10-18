@@ -22,7 +22,10 @@ Both channels are instances of one synchronous register FIFO (`sbb06_fifo`, `DEP
 
 ### 1.2 4-Entry 32-Bit Register-Based RX FIFO
 - **Receive Ingress Decoupling:** Buffers completed incoming frames from SBB-01 until the host reads them (`CMD_RX_FIFO`, popped by the SBB-07 framer after the 8th nibble).
-- **Push Sources:** a deserializer auto-push (`CSR_RX_SHIFTER_CTRL[4]`, frame complete) or a microcode `RX_FIFO_PUSH`. For a microcode push, `RX_SRC_SEL` selects the data: `0` = SBB-01 RX holding register, `1` = synchronized `uio_in[7:0]` in bits `[7:0]` (upper bits zero) for logic analysis and glitch capture. An auto-push in the same cycle takes precedence (one write port).
+- **Push Sources:** 
+  1. Deserializer hardware auto-push (`CSR_RX_SHIFTER_CTRL[4]`, frame complete).
+  2. Microcode `RX_FIFO_PUSH`: `RX_SRC_SEL` selects `0` = SBB-01 RX holding register, `1` = synchronized `uio_in[7:0]` in bits `[7:0]` (upper bits zero) for logic analysis.
+  3. Layer 1 status frame push (`CSR_PUSH_RX_STATUS`, 0x1F): pushes a 32-bit status word (`[15]`=1 status flag, `[14]`=overflow, `[13:8]`=bit count, `[7:0]`=status byte). When a status push coincides with an auto-push, the status push takes priority over auto-push to prevent data/status drops.
 - **Status Flags:** `RX_FIFO_EMPTY`, `RX_FIFO_FULL` (sequencer conditions and `IRQ_STATUS[1]` source), 3-bit occupancy in `CSR_DMA_STATUS[5:3]`.
 
 ### 1.3 FIFO Semantics (both channels)

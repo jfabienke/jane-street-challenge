@@ -12,9 +12,9 @@ init:
     // CSR_DESER_IN_PIN = 5 (uio[5] RX)
     csr_write 0x15, 0x05
     // CSR_RX_SHIFTER_CTRL = 0x52 (Timer 1 clocked, auto-push, LSB first, RX CRC step)
-    csr_write 0x13, 0x52
+    csr_write 0x12, 0x52
     // CSR_RX_FRAME_LEN = 0 (32-bit words)
-    csr_write 0x14, 0x00
+    csr_write 0x13, 0x00
     // CSR_CRC_POLY_B0:B1 = 0x4599 (CAN CRC-15 polynomial)
     csr_write 0x21, 0x99
     csr_write 0x22, 0x45
@@ -26,6 +26,8 @@ init:
     csr_write 0x30, 0x00
     // CSR_CH0_OE_SRC = 0 (pin latch)
     csr_write 0x31, 0x00
+    // CSR_TRAP_VECTOR = stuff_err_handler (PC 51)
+    csr_write 0x06, 51
     // Float pad (recessive): OE=0, OUT=1
     pin_oe 0x0, pin_out 0x1
     // CSR_COND_PIN_SEL = 5 (uio[5] RX line)
@@ -33,6 +35,8 @@ init:
     nop
 
 wait_sof:
+    // Float pad (recessive): OE=0, OUT=1
+    pin_oe 0x0, pin_out 0x1
     // Check bus-off state (signal 12)
     csr_write 0x07, 0x0C
     branch_abs bus_off_loop if pin_high
@@ -41,61 +45,84 @@ wait_sof:
 
     // Wait for dominant edge (SOF: pin_low on uio[5])
     wait until pin_low
-    // Reset CRC LFSR at Start-of-Frame, start Timer 1
-    crc_reset, timer1 start periodic
+    // Reset CRC LFSR at Start-of-Frame (Timer 1 is auto-armed by hardware SOF sync)
+    crc_reset
     nop
 
 frame_rx:
-    // Destuffing and deserializing active autonomously in hardware.
-    // Wait for end of frame (rx_frame_done from SBB-01 or EOF detection)
+    // Wait for first 32 bits (Word 0) to be deserialized into FIFO
     wait until rx_frame_done
     nop
 
-    // Check stuff violation
-    branch_abs stuff_err_handler if stuff_err
+    // Wait for remaining 18 bits of payload and CRC (bits 32..49)
+    loop_load 17
+wait_data:
+    pace_wait timer1, loop_decr wait_data
     nop
 
-    // Check CRC residue match: if valid, branch to good_frame
+    // Check CRC valid immediately at the end of CRC field (after bit 49)
     branch_abs good_frame if crc_valid
     nop
-
-crc_err_handler:
-    // Flag CRC error in status (0x02)
-    csr_write 0x1B, 0x02
-    branch_abs emit_error_flag always
+    branch_abs emit_crc_error always
     nop
 
 good_frame:
-    // Drive dominant ACK slot for 1 bit time
-    pace_wait timer1, pin_oe 0x1, pin_out 0x0
-    // Release pad to recessive for ACK delimiter
-    pace_wait timer1, pin_oe 0x0, pin_out 0x1
+    // Bit 50: Wait for CRC delimiter
+    pace_wait timer1
+    // Bit 51: Drive dominant ACK slot for 1 bit time
+    pin_oe 0x1, pin_out 0x0
+    pace_wait timer1
+    // Bit 52: Release pad to recessive for ACK delimiter
+    pin_oe 0x0, pin_out 0x1
+    pace_wait timer1
 
-    // Update status: FRAME_OK (0x10)
-    csr_write 0x1B, 0x10
-    // Push tagged status word to Layer 1 RX FIFO
-    csr_write 0x1F, 0x00
+    // Wait 6 bit times for EOF bits 1..6
+    loop_load 5
+wait_eof:
+    pace_wait timer1, loop_decr wait_eof
+    nop
+
+    // Check EOF bit 7 for overload condition
+    pace_wait timer1
+    branch_abs emit_overload_flag if pin_low
+    nop
+
+    // Check Intermission bit 1 for overload condition
+    pace_wait timer1
+    branch_abs emit_overload_flag if pin_low
+    nop
+
+    // Check Intermission bit 2 for overload condition
+    pace_wait timer1
+    branch_abs emit_overload_flag if pin_low
+    nop
+
     // Assert interrupt to notify host firmware
     irq_assert
     branch_abs wait_sof always
     nop
 
 stuff_err_handler:
-    // Flag stuff error in status (0x01)
-    csr_write 0x1B, 0x01
     branch_abs emit_error_flag always
     nop
+
+emit_crc_error:
+    // CRC error: wait for CRC delimiter (recessive), then emit error flag
+    pace_wait timer1
 
 emit_error_flag:
     // Check error-passive condition (signal 11)
     csr_write 0x07, 0x0B
     branch_abs passive_flag if pin_high
     nop
+    csr_write 0x07, 0x05
 
 active_flag:
+    // Point trap vector to trap_in_err so 6th bit trap releases pad
+    csr_write 0x06, 66
     // Error active: drive 6 dominant bits
     pin_oe 0x1, pin_out 0x0
-    loop_load 6
+    loop_load 5
 err_loop:
     pace_wait timer1, loop_decr err_loop
     nop
@@ -104,22 +131,40 @@ err_loop:
     branch_abs wait_recovery always
     nop
 
+trap_in_err:
+    pin_oe 0x0, pin_out 0x1
+    branch_abs wait_recovery always
+    nop
+
 passive_flag:
     // Error passive: wait 6 recessive bit times without driving
-    loop_load 6
+    csr_write 0x07, 0x05
+    pin_oe 0x0, pin_out 0x1
+    loop_load 5
 pass_loop:
     pace_wait timer1, loop_decr pass_loop
     nop
 
 wait_recovery:
+    // Re-arm trap vector for normal reception
+    csr_write 0x06, 51
+    pin_oe 0x0, pin_out 0x1
     // Wait for 11 recessive bits (error delimiter + intermission)
-    loop_load 11
+    loop_load 10
 recov_loop:
     pace_wait timer1, loop_decr recov_loop
     nop
-    // Push error status word
-    csr_write 0x1F, 0x80
     irq_assert
+    branch_abs wait_sof always
+    nop
+
+emit_overload_flag:
+    pin_oe 0x1, pin_out 0x0
+    loop_load 5
+ovl_loop:
+    pace_wait timer1, loop_decr ovl_loop
+    nop
+    pin_oe 0x0, pin_out 0x1
     branch_abs wait_sof always
     nop
 

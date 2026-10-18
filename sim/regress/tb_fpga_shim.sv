@@ -139,6 +139,7 @@ module tb_fpga_shim;
       .rx_overrun           (1'b0),
       .tx_underrun          (1'b0),
       .rx_framing_err       (1'b0),
+      .rx_last_bit_cnt      (6'd32),
 
       .core_trapped         (core_trapped),
       .core_active_ucode    (core_active_ucode),

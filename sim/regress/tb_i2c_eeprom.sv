@@ -107,6 +107,24 @@ module tb_i2c_eeprom;
     end
   endtask
 
+  task automatic host_stream_tx_word(input logic [31:0] data);
+    logic [5:0] dummy;
+    int b;
+    begin
+      host_beat(1'b1, 6'b000010, dummy);                  // CMD_TX_FIFO
+      for (b = 0; b < 8; b = b + 1) begin
+        host_beat(1'b0, {b[0] ? 2'b01 : 2'b00, data[b*4 +: 4]}, dummy);
+      end
+    end
+  endtask
+
+  task automatic host_push_tx_word(input logic [31:0] data);
+    begin
+      while (dut.tx_fifo_full === 1'b1) @(posedge clk);
+      host_stream_tx_word(data);
+    end
+  endtask
+
   // --------------------------------------------------------------------------
   // Open-Drain Bus Model with External Pull-Up Resistors
   // Pinout: SCL = uio[2], SDA = uio[3]
@@ -250,24 +268,35 @@ module tb_i2c_eeprom;
     host_write_csr(CSR_CH2_OE_SRC, 8'd3);
     host_write_csr(CSR_IO_CROSSBAR_CH2, 8'd3);
 
-    // 2. Load compiled i2c_eeprom.pasm into SRAM (198 instructions)
-    $display("[Step 2] Loading i2c_eeprom.pasm microcode into SRAM...");
+    // 2. Load compiled i2c_eeprom_looped.pasm into SRAM (81 instructions)
+    $display("[Step 2] Loading i2c_eeprom_looped.pasm microcode into SRAM...");
     begin : load_ucode
       reg [63:0] ucode_rom [0:255];
       int u;
       for (u = 0; u < 256; u = u + 1) ucode_rom[u] = 64'd0;
-      $readmemh("../compiler/proto-asm/examples/i2c_eeprom.hex", ucode_rom);
-      for (u = 0; u < 198; u = u + 1) begin
+      $readmemh("../compiler/proto-asm/examples/i2c_eeprom_looped.hex", ucode_rom);
+      for (u = 0; u < 81; u = u + 1) begin
         host_write_sram(8'(u), ucode_rom[u]);
       end
     end
 
-    // 3. Start Core Execution
+    // 3. Queue Initial Words in TX FIFO and Start Core Execution
     $display("[Step 3] Executing 24LC64 EEPROM Page Write Transaction...");
+    host_push_tx_word({8'hA0, 24'hFFFFFF});
+    host_push_tx_word({8'h00, 24'hFFFFFF});
+    host_push_tx_word({8'h10, 24'hFFFFFF});
+    host_push_tx_word({8'hDE, 24'hFFFFFF});
+
+    // Start Core Execution
     host_write_csr(CSR_CORE_CTRL, 8'h01);         // RUN
 
+    // Stream remaining words as FIFO space becomes available
+    host_push_tx_word({8'hAD, 24'hFFFFFF});
+    host_push_tx_word({8'hBE, 24'hFFFFFF});
+    host_push_tx_word({8'hEF, 24'hFFFFFF});
+
     // Wait until transaction completes (all 7 bytes + START + STOP)
-    repeat (5000) @(posedge clk); #1;
+    repeat (10000) @(posedge clk); #1;
 
     // 4. Verify Bus Protocol and Memory Contents
     $display("[Step 4] Verifying I2C Protocol Invariants and Written EEPROM Payload...");

@@ -93,6 +93,7 @@ int main(int argc, char** argv) {
     top->rx_overrun = 0;
     top->tx_underrun = 0;
     top->rx_framing_err = 0;
+    top->rx_last_bit_cnt = 32;
     top->csr_timestamp_b0 = 0xAA;
     top->csr_timestamp_b1 = 0xBB;
     top->csr_timestamp_b2 = 0xCC;

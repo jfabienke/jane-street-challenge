@@ -145,8 +145,8 @@ module fv_sbb02_roundtrip (input wire clk, input wire rst_n,
   wire rx_strobe, rx_data, rx_abort, rx_manch, stuff_err;
   sbb02_rx_decode u_rx (.clk(clk), .rst_n(rst_n), .csr_line_mod_config(8'h00),
       .csr_stuffer_config(cfg), .csr_timer1_reload(16'd8),
-      .rx_pin(wire_bit), .rx_strobe_raw(wire_ev), .rx_idle(rx_idle), .tx_busy(1'b0), .err_clr(1'b0), .resync(1'b0), .sof_sync(), .csr_can_ctrl(8'h00), .timer1_cnt(16'h0), .crc_ok(1'b0),
-      .can_drive(), .can_crc_reset(), .can_status(), .arb_lost(1'b0), .tx_line(1'b1), .csr_timer_sample_pt(8'd0), .can_arm_sel(), .can_arm_val(), .can_tec(), .can_rec(), .can_busoff(),
+      .rx_pin(wire_bit), .rx_strobe_raw(wire_ev), .rx_idle(rx_idle), .tx_busy(1'b0), .err_clr(1'b0), .resync(1'b0),
+      .sof_sync(), .sync_crc_reset(),
       .csr_sync_ctrl(6'h00), .csr_sync_pat(16'h0000), .sync_hit(), .sync_locked(),
       .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(rx_manch),
       .rx_abort(rx_abort), .stuff_err(stuff_err));
@@ -206,8 +206,7 @@ module fv_sbb02_sync (input wire clk, input wire rst_n,
   sbb02_rx_decode u_rx (.clk(clk), .rst_n(rst_n), .csr_line_mod_config(8'h00),
       .csr_stuffer_config(8'h00), .csr_timer1_reload(16'd8),
       .rx_pin(rx_pin), .rx_strobe_raw(rx_strobe_raw), .rx_idle(1'b0), .tx_busy(1'b0), .err_clr(1'b0), .resync(resync),
-      .sof_sync(), .csr_can_ctrl(8'h00), .timer1_cnt(16'h0), .crc_ok(1'b0),
-      .can_drive(), .can_crc_reset(), .can_status(), .arb_lost(1'b0), .tx_line(1'b1), .csr_timer_sample_pt(8'd0), .can_arm_sel(), .can_arm_val(), .can_tec(), .can_rec(), .can_busoff(),
+      .sof_sync(), .sync_crc_reset(),
       .csr_sync_ctrl({1'b1, fv_lm1, en}), .csr_sync_pat(fv_pat), .sync_hit(sync_hit), .sync_locked(sync_locked),
       .rx_data(rx_data), .rx_strobe(rx_strobe), .rx_manch_mode(), .rx_abort(), .stuff_err());
 

@@ -105,8 +105,6 @@ wait_ack:
     nop
 
 tx_success:
-    // Update status: FRAME_OK (0x10)
-    csr_write 0x1B, 0x10
     irq_assert
     branch_abs wait_tx_fifo always
     nop
@@ -119,15 +117,43 @@ arb_lost_handler:
     nop
 
 bit_err_handler:
-    // Bit error detected: flag in CSR_CAN_STATUS (0x20)
-    csr_write 0x1B, 0x20
+    csr_write 0x3E, 0x00
+    branch_abs emit_tx_error always
+    nop
+
+ack_err_handler:
+    branch_abs emit_tx_error always
+    nop
+
+emit_tx_error:
+    // Check error-passive condition (signal 11)
+    csr_write 0x07, 0x0B
+    branch_abs tx_passive_flag if pin_high
+    nop
+    csr_write 0x07, 0x05
+
+    // Error active: switch CH0 to pin latch and drive 6 dominant bits
+    csr_write 0x30, 0x00
+    csr_write 0x31, 0x00
+    pin_oe 0x1, pin_out 0x0
+    loop_load 5
+tx_err_loop:
+    pace_wait timer0, loop_decr tx_err_loop
+    nop
+    pin_oe 0x0, pin_out 0x1
+    // Restore CH0 to TX serializer / open-drain
+    csr_write 0x30, 0x01
+    csr_write 0x31, 0x03
     irq_assert
     branch_abs wait_tx_fifo always
     nop
 
-ack_err_handler:
-    // ACK error: flag in CSR_CAN_STATUS (0x08)
-    csr_write 0x1B, 0x08
+tx_passive_flag:
+    csr_write 0x07, 0x05
+    loop_load 5
+tx_pass_loop:
+    pace_wait timer0, loop_decr tx_pass_loop
+    nop
     irq_assert
     branch_abs wait_tx_fifo always
     nop

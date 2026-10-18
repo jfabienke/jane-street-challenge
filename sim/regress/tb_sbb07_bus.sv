@@ -145,6 +145,7 @@ module tb_sbb07_bus;
   wire [1:0] csr_io_glitch_cfg;
   wire [3:0] csr_io_arb_ctrl;
   wire [1:0] csr_io_spi_mode;
+  wire [5:0] rx_last_bit_cnt = 6'd32;
 
   // Mock SRAM macro model (256x64)
   reg [63:0] mock_sram [0:255];

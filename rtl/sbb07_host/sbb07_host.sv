@@ -79,6 +79,7 @@ module sbb07_host #(
     input  wire        rx_overrun,           // SBB-01
     input  wire        tx_underrun,          // SBB-06
     input  wire        rx_framing_err,       // SBB-01
+    input  wire [5:0]  rx_last_bit_cnt,      // SBB-01
     output wire        csr_error_clear,      // Clear strobe on W1C of CSR_IRQ_STATUS[3] to SBB-01/02
 
     // SBB-05 Timers CSRs
@@ -265,6 +266,7 @@ module sbb07_host #(
       .crc_valid            (crc_valid),
       .tx_frame_done        (tx_frame_done),
       .rx_frame_done        (rx_frame_done),
+      .rx_last_bit_cnt      (rx_last_bit_cnt),
       .csr_error_clear      (csr_error_clear),
       .status_rx_push       (status_rx_push),
       .status_rx_wdata      (status_rx_wdata),

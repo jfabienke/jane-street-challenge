@@ -53,6 +53,7 @@ module sbb07_csr_bank (
     input  wire        crc_valid,        // SBB-01 CRC expected residue match flag
     input  wire        tx_frame_done,
     input  wire        rx_frame_done,
+    input  wire [5:0]  rx_last_bit_cnt,
     output reg         csr_error_clear,
 
     // Layer 1 Status Word Push (SBB-06 / Host)
@@ -142,11 +143,6 @@ module sbb07_csr_bank (
   reg [7:0] csr_sync_pat_lo, csr_sync_pat_hi;
   assign csr_sync_pat = {csr_sync_pat_hi, csr_sync_pat_lo};
 
-  // CAN status and error counter registers (Layer 1 shadow registers)
-  reg [7:0] csr_can_status;
-  reg [7:0] csr_can_tec;
-  reg [7:0] csr_can_rec;
-
   // Status computation
   wire core_error = stuff_err | rx_overrun | rx_framing_err | core_trapped | tx_underrun;
   wire [7:0] core_status_wire = {4'b0000, rx_framing_err, core_error, core_trapped, ~core_run};
@@ -183,7 +179,8 @@ module sbb07_csr_bank (
   assign status_rx_push  = ucode_push_status || host_push_status;
 
   wire [7:0] status_flags     = host_push_status ? host_csr_wdata : ucode_imm;
-  wire [7:0] status_last_bits = (csr_rx_frame_len == 5'd0) ? 8'd32 : {3'b000, csr_rx_frame_len};
+  wire [7:0] status_last_bits = (rx_last_bit_cnt != 6'd0) ? {2'b00, rx_last_bit_cnt} :
+                                ((csr_rx_frame_len == 5'd0) ? 8'd32 : {3'b000, csr_rx_frame_len});
   wire [7:0] status_hw_flags  = {rx_frame_done, crc_valid, rx_framing_err, rx_overrun, stuff_err, sync_locked, tx_underrun, 1'b0};
   assign status_rx_wdata      = {status_flags, csr_timestamp_b0, status_hw_flags, status_last_bits};
 
@@ -267,9 +264,6 @@ module sbb07_csr_bank (
       csr_line_mod_config  <= 8'h00;
       csr_stuffer_config   <= 8'h00;
       csr_can_ctrl         <= 8'h00;
-      csr_can_status       <= 8'h00;
-      csr_can_tec          <= 8'h00;
-      csr_can_rec          <= 8'h00;
       csr_sync_pat_lo      <= 8'h00;
       csr_sync_pat_hi      <= 8'h00;
       csr_sync_ctrl        <= 6'h00;
@@ -343,9 +337,6 @@ module sbb07_csr_bank (
           CSR_LINE_MOD_CONFIG:  csr_line_mod_config  <= ucode_imm;
           CSR_STUFFER_CONFIG:   csr_stuffer_config   <= ucode_imm;
           CSR_CAN_CTRL:         csr_can_ctrl         <= ucode_imm;
-          CSR_CAN_STATUS:       csr_can_status       <= ucode_imm;
-          CSR_CAN_TEC:          csr_can_tec          <= ucode_imm;
-          CSR_CAN_REC:          csr_can_rec          <= ucode_imm;
           CSR_SYNC_PAT_LO:      csr_sync_pat_lo      <= ucode_imm;
           CSR_SYNC_PAT_HI:      csr_sync_pat_hi      <= ucode_imm;
           CSR_SYNC_CTRL:        csr_sync_ctrl        <= ucode_imm[5:0];
@@ -431,9 +422,6 @@ module sbb07_csr_bank (
           CSR_LINE_MOD_CONFIG:  csr_line_mod_config  <= host_csr_wdata;
           CSR_STUFFER_CONFIG:   csr_stuffer_config   <= host_csr_wdata;
           CSR_CAN_CTRL:         csr_can_ctrl         <= host_csr_wdata;
-          CSR_CAN_STATUS:       csr_can_status       <= host_csr_wdata;
-          CSR_CAN_TEC:          csr_can_tec          <= host_csr_wdata;
-          CSR_CAN_REC:          csr_can_rec          <= host_csr_wdata;
           CSR_SYNC_PAT_LO:      csr_sync_pat_lo      <= host_csr_wdata;
           CSR_SYNC_PAT_HI:      csr_sync_pat_hi      <= host_csr_wdata;
           CSR_SYNC_CTRL:        csr_sync_ctrl        <= host_csr_wdata[5:0];
@@ -510,9 +498,9 @@ module sbb07_csr_bank (
       CSR_LINE_MOD_CONFIG:   host_csr_rdata = csr_line_mod_config;
       CSR_STUFFER_CONFIG:    host_csr_rdata = csr_stuffer_config;
       CSR_CAN_CTRL:          host_csr_rdata = csr_can_ctrl;
-      CSR_CAN_STATUS:        host_csr_rdata = {csr_can_ctrl[7] | csr_can_status[7], csr_can_ctrl[6] | csr_can_status[6], csr_can_status[5:0]};
-      CSR_CAN_TEC:           host_csr_rdata = csr_can_tec;
-      CSR_CAN_REC:           host_csr_rdata = csr_can_rec;
+      CSR_CAN_STATUS:        host_csr_rdata = 8'h00;
+      CSR_CAN_TEC:           host_csr_rdata = 8'h00;
+      CSR_CAN_REC:           host_csr_rdata = 8'h00;
       CSR_SYNC_PAT_LO:       host_csr_rdata = csr_sync_pat_lo;
       CSR_SYNC_PAT_HI:       host_csr_rdata = csr_sync_pat_hi;
       CSR_SYNC_CTRL:         host_csr_rdata = {sync_locked, 1'b0, csr_sync_ctrl};

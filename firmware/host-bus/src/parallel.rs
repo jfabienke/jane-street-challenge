@@ -157,22 +157,22 @@ impl PioTimingConfig {
 /// Assembly:
 /// ```text
 /// .wrap_target
-///     pull block              side 0       ; [0] 0x80A0
-///     wait 1 gpio 16          side 0       ; [1] 0x2090
-///     set x, 7                side 0       ; [2] 0xE027
+///     wait 1 gpio 16          side 0       ; [0] 0x2090
+///     set x, 7                side 0       ; [1] 0xE027
 /// tx_loop:
+///     pull ifempty block      side 0       ; [2] 0x80E0
 ///     out pins, 7             side 1 [d_hi]; [3] 0x7007 | (d_hi << 8)
-///     nop                     side 0 [d_lo]; [4] 0xA042 | (d_lo << 8)
-///     jmp x-- tx_loop         side 0       ; [5] 0x0043
+///     out null, 1             side 0 [d_lo]; [4] 0x6061 | (d_lo << 8)
+///     jmp x-- tx_loop         side 0       ; [5] 0x0042
 /// .wrap
 /// ```
 pub const PARALLEL_TX_PROG_DEFAULT: [u16; 6] = [
-    0x80A0, // pull block side 0
     0x2090, // wait 1 gpio 16 side 0
     0xE027, // set x, 7 side 0
+    0x80E0, // pull ifempty block side 0
     0x7307, // out pins, 7 side 1 [3] (4 cycles high)
-    0xA242, // nop side 0 [2]         (3 cycles low)
-    0x0043, // jmp x-- 3 side 0       (4th cycle low)
+    0x6261, // out null, 1 side 0 [2] (3 cycles low)
+    0x0042, // jmp x-- 2 side 0       (4th cycle low)
 ];
 
 /// Dynamically assemble `parallel_tx` for arbitrary $(T_{high}, T_{low})$.
@@ -180,13 +180,41 @@ pub const fn assemble_tx_program(cfg: &PioTimingConfig) -> [u16; 6] {
     let d_hi = ((cfg.t_high - 1) as u16) & 0x0F;
     let d_lo = ((cfg.t_low - 2) as u16) & 0x0F;
     [
-        0x80A0,
         0x2090,
         0xE027,
+        0x80E0,
         0x7007 | (d_hi << 8),
-        0xA042 | (d_lo << 8),
-        0x0043,
+        0x6061 | (d_lo << 8),
+        0x0042,
     ]
+}
+
+/// Encodes a 32-bit data word into two 32-bit words formatted for PIO DMA transmission via `parallel_tx`.
+///
+/// Each 32-bit word consists of 8 tagged nibble beats. Each beat is packed into 1 byte:
+/// - bit 0: `HOST_CMD_DATA_N` (0 for data)
+/// - bits [4:1]: `HOST_PAYLOAD[3:0]` (nibble)
+/// - bits [6:5]: `HOST_TAG[1:0]` (alternating phase tag: 0 or 1)
+/// - bit 7: padding (0, discarded by `out null, 1`)
+pub const fn encode_tx_word_dma(word: u32) -> [u32; 2] {
+    let mut w0 = 0u32;
+    let mut w1 = 0u32;
+    let mut b = 0;
+    while b < 4 {
+        let tag = (b & 1) as u32;
+        let nib = (word >> (b * 4)) & 0x0F;
+        let beat_byte = (tag << 5) | (nib << 1);
+        w0 |= beat_byte << (b * 8);
+        b += 1;
+    }
+    while b < 8 {
+        let tag = (b & 1) as u32;
+        let nib = (word >> (b * 4)) & 0x0F;
+        let beat_byte = (tag << 5) | (nib << 1);
+        w1 |= beat_byte << ((b - 4) * 8);
+        b += 1;
+    }
+    [w0, w1]
 }
 
 /// Assembled RP2040 PIO program for streaming RX words (`parallel_rx`).
@@ -528,8 +556,30 @@ mod tests {
         // Verify side-set STROBE bit (bit 12) is 1 for high instructions and 0 for low
         // tx[3] is out pins side 1: (tx[3] & 0x1000) != 0
         assert_ne!(tx[3] & 0x1000, 0);
-        // tx[4] is nop side 0: (tx[4] & 0x1000) == 0
+        // tx[4] is out null side 0: (tx[4] & 0x1000) == 0
         assert_eq!(tx[4] & 0x1000, 0);
+    }
+
+    #[test]
+    fn test_encode_tx_word_dma() {
+        let word = 0xDEADBEEFu32;
+        let [w0, w1] = encode_tx_word_dma(word);
+
+        // Verify beat by beat
+        let words = [w0, w1];
+        for b in 0..8 {
+            let w = words[b / 4];
+            let byte = ((w >> ((b % 4) * 8)) & 0xFF) as u8;
+            let cmd_data_n = byte & 0x01;
+            let nib = (byte >> 1) & 0x0F;
+            let tag = (byte >> 5) & 0x03;
+            let pad = (byte >> 7) & 0x01;
+
+            assert_eq!(cmd_data_n, 0, "beat {} cmd_data_n must be 0", b);
+            assert_eq!(pad, 0, "beat {} pad must be 0", b);
+            assert_eq!(nib, ((word >> (b * 4)) & 0x0F) as u8, "beat {} nibble mismatch", b);
+            assert_eq!(tag, (b & 1) as u8, "beat {} tag mismatch", b);
+        }
     }
 
     /// Emulated SBB-07 framer for bus transport tests

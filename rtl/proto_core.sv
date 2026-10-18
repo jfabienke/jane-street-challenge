@@ -191,6 +191,7 @@ module proto_core (
   wire        rx_dec_data, rx_dec_strobe, rx_manch_mode, rx_dec_abort;
   wire        arb_lost;
   wire        tx_last_bit;
+  wire [5:0]  rx_last_bit_cnt;
 
   reg         rx_sampled_bit;
   always @(posedge clk or negedge rst_n) begin
@@ -235,6 +236,7 @@ module proto_core (
       .rx_overrun           (rx_overrun | rx_fifo_overflow),
       .tx_underrun          (tx_underrun),
       .rx_framing_err       (rx_framing_err),
+      .rx_last_bit_cnt      (rx_last_bit_cnt),
 
       .core_trapped         (trapped),
       .core_active_ucode    (active_ucode[4:0]),
@@ -528,6 +530,7 @@ module proto_core (
       .hft_symbol_match    (hft_symbol_match),
       .rx_overrun          (rx_overrun),
       .rx_framing_err      (rx_framing_err),
+      .rx_last_bit_cnt     (rx_last_bit_cnt),
       .stuff_insert        (stuff_insert),
       .stuff_bit           (stuff_bit),
       .tx_prev_stuff       (tx_prev_stuff),

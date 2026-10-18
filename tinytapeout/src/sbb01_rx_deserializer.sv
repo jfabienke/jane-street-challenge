@@ -47,6 +47,7 @@ module sbb01_rx_deserializer (
     output reg         rx_auto_push_req, // Strobe to push holding reg into RX FIFO
     output reg         rx_overrun,       // Latch: new completion while holding reg unread
     output reg         rx_framing_err,   // Latch: stop bit was low
+    output reg  [5:0]  rx_last_bit_cnt,  // Count of bits in the last received/flushed word (1..32)
     output wire        rx_sample_pulse,  // 1-cycle pulse on each sampled data bit (for CRC auto-step)
     output wire        rx_sampled_bit,   // The bit captured with rx_sample_pulse (valid together with it)
 
@@ -131,6 +132,7 @@ module sbb01_rx_deserializer (
       rx_shift_reg        <= 32'h0;
       rx_holding_reg      <= 32'h0;
       rx_bit_cnt          <= 6'd0;
+      rx_last_bit_cnt     <= 6'd32;
       rx_in_d             <= 1'b1;
       rx_frame_done       <= 1'b0;
       rx_auto_push_req    <= 1'b0;
@@ -161,8 +163,16 @@ module sbb01_rx_deserializer (
         rx_framing_err <= 1'b0;
       end
 
-      // SBB-02 lost line-code sync (Manchester carrier loss): drop the partial frame
+      // SBB-02 lost line-code sync (Manchester carrier loss): drop or flush partial frame
       if (rx_abort) begin
+        if (rx_stream && (state == RX_RECEIVING)) begin
+          if (eff_frame_len > rx_bit_cnt) begin
+            rx_holding_reg   <= align_payload(rx_shift_reg, eff_frame_len - rx_bit_cnt, csr_rx_shifter_dir);
+            rx_frame_done    <= 1'b1;
+            if (csr_rx_auto_push) rx_auto_push_req <= 1'b1;
+            rx_last_bit_cnt  <= eff_frame_len - rx_bit_cnt;
+          end
+        end
         state <= RX_IDLE;
       end else
       case (state)
@@ -189,11 +199,12 @@ module sbb01_rx_deserializer (
 
               if (eff_frame_len <= 6'd1) begin
                 // Single-bit frame complete
-                rx_holding_reg <= align_payload(
+                rx_holding_reg  <= align_payload(
                     csr_rx_shifter_dir ? {31'b0, rx_data_in} :
                                          {rx_data_in, 31'b0},
                     6'd1, csr_rx_shifter_dir);
-                rx_frame_done  <= 1'b1;
+                rx_frame_done   <= 1'b1;
+                rx_last_bit_cnt <= 6'd1;
                 if (csr_rx_auto_push) rx_auto_push_req <= 1'b1;
                 state <= RX_IDLE;
               end else begin
@@ -257,8 +268,9 @@ module sbb01_rx_deserializer (
                   rx_overrun <= 1'b1;
                 end else begin
                   // Right-align data payload (eff_frame_len - 2 bits, e.g. 8 bits for 8N1)
-                  rx_holding_reg <= align_payload(rx_shift_reg, eff_frame_len - 6'd2, csr_rx_shifter_dir);
-                  rx_frame_done  <= 1'b1;
+                  rx_holding_reg  <= align_payload(rx_shift_reg, eff_frame_len - 6'd2, csr_rx_shifter_dir);
+                  rx_frame_done   <= 1'b1;
+                  rx_last_bit_cnt <= eff_frame_len - 6'd2;
                 end
 
                 // Hardware auto-push if configured
@@ -287,11 +299,12 @@ module sbb01_rx_deserializer (
                 if (rx_frame_done) begin
                   rx_overrun <= 1'b1;
                 end else begin
-                  rx_holding_reg <= align_payload(
+                  rx_holding_reg  <= align_payload(
                       csr_rx_shifter_dir ? {rx_shift_reg[30:0], rx_data_in} :
                                            {rx_data_in, rx_shift_reg[31:1]},
                       eff_frame_len, csr_rx_shifter_dir);
-                  rx_frame_done  <= 1'b1;
+                  rx_frame_done   <= 1'b1;
+                  rx_last_bit_cnt <= eff_frame_len;
                 end
 
                 if (csr_rx_auto_push) begin

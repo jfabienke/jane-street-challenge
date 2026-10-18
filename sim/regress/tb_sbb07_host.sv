@@ -138,6 +138,7 @@ module tb_sbb07_host;
   wire [1:0] csr_io_glitch_cfg;
   wire [3:0] csr_io_arb_ctrl;
   wire [1:0] csr_io_spi_mode;
+  wire [5:0] rx_last_bit_cnt = 6'd32;
 
   // Instantiate DUT
   sbb07_host dut (.*);

@@ -89,6 +89,7 @@ module sbb01_shift (
     output wire        hft_symbol_match, // To SBB-03 / drop filter
     output wire        rx_overrun,       // To CSR_DMA_STATUS[6]
     output wire        rx_framing_err,   // To CSR_CORE_STATUS[3]
+    output wire [5:0]  rx_last_bit_cnt,  // Count of bits in the last received/flushed word (1..32)
 
     // ------------------------------------------------------------------------
     // SBB-02 Line Coding & Bit-Stuffing Interface
@@ -218,6 +219,7 @@ module sbb01_shift (
       .rx_auto_push_req   (auto_push_req),
       .rx_overrun         (rx_overrun),
       .rx_framing_err     (rx_framing_err),
+      .rx_last_bit_cnt    (rx_last_bit_cnt),
       .rx_sample_pulse    (rx_sample_pulse),
       .rx_sampled_bit     (rx_sampled_bit),
       .rx_data_in         (rx_data_in),
