@@ -64,6 +64,11 @@ module sbb03_pc_gen (
   // Sign-extend 6-bit relative offset to 8 bits
   wire signed [7:0] rel_offset = {{2{branch_target[5]}}, branch_target};
 
+  // Precompute 8-bit branch/sequential targets ahead of cond_met mux
+  (* keep *) wire [7:0] rel_target  = exec_pc + rel_offset;
+  (* keep *) wire [7:0] pc_plus_1   = pc_reg + 8'd1;
+  (* keep *) wire [7:0] trap_plus_1 = csr_trap_vector + 8'd1;
+
   // Branch evaluation:
   // Loop branch has strict execution priority over NEXT_ADDR_SEL.
   // Suppressed during bubble cycles.
@@ -84,28 +89,34 @@ module sbb03_pc_gen (
   wire hw_trap = external_trap_req && !ext_trap_d && !trap_mask;
 
   wire trigger_trap = sw_trap;
-  reg [7:0] computed_target;
+  reg [7:0] branch_dest_no_trap;
   always_comb begin
-    if (trigger_trap) begin
-      // REQ-FR-SEQ-05: Force redirection to CSR_TRAP_VECTOR
-      computed_target = csr_trap_vector;
-    end else if (is_loop_branch) begin
+    if (is_loop_branch) begin
       // Loop branch uses relative offset from current executing word (Rule 0)
-      computed_target = exec_pc + rel_offset;
+      branch_dest_no_trap = rel_target;
     end else begin
       case (next_addr_sel)
-        NEXT_BRANCH_REL: computed_target = exec_pc + rel_offset; // Rule 0
-        NEXT_BRANCH_ABS: computed_target = imm_val;              // Absolute branch
-        NEXT_LOOP_RET:   computed_target = exec_pc + rel_offset; // Loop return
-        NEXT_TRAP_VEC:   computed_target = csr_trap_vector;      // Explicit trap
-        NEXT_WAIT_COND:  computed_target = pc_reg + 8'd1;        // Sequential (zero delay slot)
-        default:         computed_target = pc_reg + 8'd1;        // Sequential
+        NEXT_BRANCH_REL: branch_dest_no_trap = rel_target;           // Rule 0
+        NEXT_BRANCH_ABS: branch_dest_no_trap = imm_val;              // Absolute branch
+        NEXT_LOOP_RET:   branch_dest_no_trap = rel_target;           // Loop return
+        NEXT_TRAP_VEC:   branch_dest_no_trap = csr_trap_vector;      // Explicit trap
+        NEXT_WAIT_COND:  branch_dest_no_trap = pc_plus_1;            // Sequential (zero delay slot)
+        default:         branch_dest_no_trap = pc_plus_1;            // Sequential
       endcase
     end
   end
 
+  // Shannon-expand next_fetch_pc around cond_met so all target muxing evaluates
+  // in parallel with condition evaluation
+  wire ucode_br_op = (next_addr_sel != NEXT_PC_PLUS_1 && next_addr_sel != NEXT_WAIT_COND);
+  (* keep *) wire [7:0] next_pc_cond0 = (!bubble && is_loop_branch) ?
+                                        (branch_taken_prev ? csr_trap_vector : rel_target) : pc_plus_1;
+  (* keep *) wire [7:0] next_pc_cond1 = (!bubble && (is_loop_branch || ucode_br_op)) ?
+                                        ((branch_taken_prev || next_addr_sel == NEXT_TRAP_VEC) ? csr_trap_vector : branch_dest_no_trap) :
+                                        pc_plus_1;
+
   // Next fetch address
-  wire [7:0] next_fetch_pc = (branch_evaluated || trigger_trap) ? computed_target : (pc_reg + 8'd1);
+  wire [7:0] next_fetch_pc = cond_met ? next_pc_cond1 : next_pc_cond0;
 
   // --------------------------------------------------------------------------
   // Sequential PC Update & Delay-Slot Safety Tracking
@@ -142,7 +153,7 @@ module sbb03_pc_gen (
         // Hardware exception: redirect immediately (also breaks a PACE_WAIT stall).
         // Enter a 1-cycle bubble with SRAM addressed from exec_pc to fetch trap vector.
         exec_pc           <= csr_trap_vector;
-        pc_reg            <= csr_trap_vector + 8'd1;
+        pc_reg            <= trap_plus_1;
         branch_taken_prev <= 1'b0;
         illegal_insn_trap <= 1'b0;
         trap_triggered    <= 1'b1;

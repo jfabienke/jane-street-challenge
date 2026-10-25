@@ -143,9 +143,11 @@ module sbb02_rx_decode (
     else if (rx_strobe_raw) ir_catch <= 1'b0;
     else if (ir_onset)      ir_catch <= 1'b1;
   end
-  wire ir_bit = ~(ir_catch | ir_onset);
-
-  wire b_pre = manch ? m_bit_q : (nrzi ? ~(rx_pin ^ prev_lvl) : (irda ? ir_bit : rx_pin));
+  wire ir_bit_0 = ~(ir_catch || (irda && pin_d && !(ir_gate && tx_busy)));
+  wire ir_bit_1 = ~ir_catch;
+  (* keep *) wire b_pre_0 = manch ? m_bit_q : (nrzi ? ~prev_lvl : (irda ? ir_bit_0 : 1'b0));
+  (* keep *) wire b_pre_1 = manch ? m_bit_q : (nrzi ?  prev_lvl : (irda ? ir_bit_1 : 1'b1));
+  (* keep *) wire b_pre   = rx_pin ? b_pre_1 : b_pre_0;
   wire s_raw = manch ? m_strobe_q : rx_strobe_raw;
 
   // --------------------------------------------------------------------------
@@ -181,9 +183,17 @@ module sbb02_rx_decode (
   // the 11 after an error / overload frame, or of the 3 after a frame) is a SOF.
   wire sof      = suppress && fall && (idle_need <= 4'd1);
 
-  wire at_stuff = ds_on && !(stream_gate && gate) && (rcnt == n);
+  wire        sync_en   = csr_sync_ctrl[0];
+  wire [3:0]  sync_lm1  = csr_sync_ctrl[4:1];
+  wire        sync_hold = sync_en && !sync_locked;
+
+  (* keep *) wire at_stuff  = ds_on && !(stream_gate && gate) && (rcnt == n);
+  (* keep *) wire strobe_en = !suppress && !sync_hold && s_pre;
   wire b_run    = b_pre ^ rpol;                // 1 = bit that extends a USB-rule run
-  wire ok_stuff = usb ? !b_run : (b_pre != rval);
+  wire stuff_exp = usb ? rpol : ~rval;
+  wire ok_stuff_0 = (b_pre_0 == stuff_exp);
+  wire ok_stuff_1 = (b_pre_1 == stuff_exp);
+  (* keep *) wire ok_stuff  = rx_pin ? ok_stuff_1 : ok_stuff_0;
   wire drop     = at_stuff && ok_stuff;
   wire eof      = stream_gate && at_stuff && !ok_stuff && b_pre && rval;   // N+1 recessive
   wire viol     = at_stuff && !ok_stuff && !eof;
@@ -197,9 +207,6 @@ module sbb02_rx_decode (
   // registered window (keeps it off the RX pin path), which is in time for the
   // next bit at >= 2 clocks per bit.
   // --------------------------------------------------------------------------
-  wire        sync_en   = csr_sync_ctrl[0];
-  wire [3:0]  sync_lm1  = csr_sync_ctrl[4:1];
-  wire        sync_hold = sync_en && !sync_locked;
   wire        sync_dv   = s_pre && !drop && !(stream_gate && gate);
   wire [15:0] sync_mask = 16'hFFFF >> (4'd15 - sync_lm1);
   reg  [15:0] sync_win;
@@ -209,8 +216,12 @@ module sbb02_rx_decode (
   wire        sync_match = sync_chk && (sync_seen > {1'b0, sync_lm1}) &&
                            (((sync_win ^ csr_sync_pat) & sync_mask) == 16'h0000);
 
+  (* keep *) wire rx_strobe_0 = flush || (strobe_en && !(at_stuff && ok_stuff_0));
+  (* keep *) wire rx_strobe_1 = flush || (strobe_en && !(at_stuff && ok_stuff_1));
+  (* keep *) wire rx_strobe_w = rx_pin ? rx_strobe_1 : rx_strobe_0;
+
   assign rx_data   = flush ? 1'b1 : b_pre;
-  assign rx_strobe = flush ? 1'b1 : ((suppress || sync_hold) ? 1'b0 : (s_pre && !drop));
+  assign rx_strobe = rx_strobe_w;
 
   always @(posedge clk) begin
     if (!rst_n) begin

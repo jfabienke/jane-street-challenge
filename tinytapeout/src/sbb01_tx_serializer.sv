@@ -112,8 +112,8 @@ module sbb01_tx_serializer (
   wire auto_chain_load     = csr_tx_auto_fifo_chain && csr_tx_chain && tx_frame_busy && !arb_lost &&
                              tx_data_phase && !tx_hold_full && !tx_crc_word &&
                              (tx_bit_cnt == 6'd1) && !tx_fifo_empty && !is_auto_shift && !tx_crc_chain_req;
-  wire in_flight_crc_load  = tx_crc_chain_req && tx_frame_busy && !arb_lost && !(is_auto_shift && !stuff_insert);
-  wire in_flight_crc_xfer  = tx_crc_chain_req && tx_frame_busy && !arb_lost &&  (is_auto_shift && !stuff_insert);
+  wire in_flight_crc_load  = tx_crc_chain_req && tx_frame_busy && !arb_lost;
+  wire in_flight_crc_xfer  = 1'b0;
   wire in_flight_tail_load = tx_tail_chain_req && tx_frame_busy && !arb_lost;
 
   assign tx_frame_start = frame_load;
@@ -146,8 +146,7 @@ module sbb01_tx_serializer (
   wire hold_first = latched_dir ? (hold_crc ? crc_app_rev0 : hold_word[31])
                                 : (hold_crc ? crc_app0     : hold_word[0]);
   wire crc_first  = latched_dir ? crc_app_rev0 : crc_app0;
-  wire eff_dir = tx_frame_busy ? latched_dir :
-                 (csr_tx_clk_sel == SHIFT_CLK_UCODE) ? shift_dir : csr_tx_shifter_dir;
+  wire eff_dir    = latched_dir;
 
   // --------------------------------------------------------------------------
   // 5-Stage Logarithmic Barrel Shifter (Single-Cycle Combinational Tree)
@@ -190,6 +189,9 @@ module sbb01_tx_serializer (
   wire active_load_dir = (csr_tx_clk_sel == SHIFT_CLK_UCODE) ? shift_dir : csr_tx_shifter_dir;
   wire [31:0] load_val = shift_load_src ? crc_out : tx_fifo_head;
 
+  (* keep *) wire load_first   = active_load_dir ? load_val[31] : load_val[0];
+  (* keep *) wire manual_first = tx_frame_busy ? (shift_dir ? manual_shifted[31] : manual_shifted[0]) : 1'b1;
+
   // --------------------------------------------------------------------------
   // SBB-02 event / next-bit taps (same terms that drive the tx_serial_out flop)
   // --------------------------------------------------------------------------
@@ -203,14 +205,17 @@ module sbb01_tx_serializer (
   assign tx_next_auto = in_flight_crc_xfer ? crc_first :
                         chain_xfer         ? hold_first :
                         (latched_dir ? single_shifted[31] : single_shifted[0]);
-  assign tx_next_out = frame_load      ? (active_load_dir ? load_val[31] : load_val[0]) :
-                       is_manual_shift ? (tx_frame_busy ? (shift_dir ? manual_shifted[31] : manual_shifted[0]) : 1'b1) :
-                       is_auto_shift   ? (stuff_insert ? stuff_bit :
-                                          in_flight_crc_xfer ? crc_first :
-                                          chain_xfer ? hold_first :
-                                          auto_terminal ? 1'b1 :
-                                          (eff_dir ? single_shifted[31] : single_shifted[0])) :
-                                         tx_serial_out;
+
+  (* keep *) wire auto_bit_base        = stuff_insert                ? stuff_bit :
+                                         chain_xfer                  ? hold_first :
+                                         (word_end && !tx_hold_full) ? 1'b1 :
+                                         (latched_dir ? single_shifted[31] : single_shifted[0]);
+  (* keep *) wire idle_or_auto_bit     = is_auto_shift ? auto_bit_base : tx_serial_out;
+  (* keep *) wire auto_or_crc_bit      = in_flight_crc_xfer ? crc_first : idle_or_auto_bit;
+  (* keep *) wire ucode_load_or_man_bit= shift_load ? load_first : manual_first;
+  (* keep *) wire ucode_tx_ev          = frame_load || is_manual_shift;
+  (* keep *) wire tx_next_out_w        = ucode_tx_ev ? ucode_load_or_man_bit : auto_or_crc_bit;
+  assign tx_next_out = tx_next_out_w;
 
   // --------------------------------------------------------------------------
   // Sequential Datapath & State Machine
@@ -288,12 +293,12 @@ module sbb01_tx_serializer (
         tx_bit_cnt    <= eff_frame_len;
         tx_frame_busy <= 1'b1;
         latched_dir   <= active_load_dir;
-        tx_serial_out <= active_load_dir ? load_val[31] : load_val[0];
+        tx_serial_out <= load_first;
       end else if (is_manual_shift) begin
         // Manual shift via microcode: uses instruction's shift_dir directly; idle wire holds HIGH
         latched_dir   <= shift_dir;
         tx_shift_reg  <= manual_shifted;
-        tx_serial_out <= tx_frame_busy ? (shift_dir ? manual_shifted[31] : manual_shifted[0]) : 1'b1;
+        tx_serial_out <= manual_first;
       end else if (is_auto_shift) begin
         if (stuff_insert) begin
           // SBB-02 inserts a stuff bit: hold the shift register and the frame

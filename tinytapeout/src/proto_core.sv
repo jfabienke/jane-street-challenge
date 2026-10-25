@@ -64,6 +64,7 @@ module proto_core (
   // 2. SBB-06 Split TX/RX Staging FIFOs (4 x 32 bit each, instantiated below)
   // --------------------------------------------------------------------------
   wire [63:0] active_ucode;
+  wire [63:0] current_ucode;
 
   wire        tx_fifo_push;      // SBB-07 framer: CMD_TX_FIFO word complete
   wire [31:0] tx_fifo_wdata;
@@ -205,11 +206,13 @@ module proto_core (
   //   0x8F (imm[7:6]=2'b10, imm[4]=0): chain 15-bit CRC unconditionally
   //   0x9F (imm[7:6]=2'b10, imm[4]=1): chain 15-bit CRC when !rx_sampled_bit (DLC[0]==0)
   //   0xCA (imm[7:6]=2'b11):           chain 10-bit recessive tail (0x3FF, stuff_en=0)
-  wire ucode_tx_len_wr   = active_ucode[CSR_STROBE_BIT] && (active_ucode[CSR_ADDR_MSB:CSR_ADDR_LSB] == CSR_TX_FRAME_LEN);
-  wire tx_crc_chain_req  = ucode_tx_len_wr && (active_ucode[IMM_LSB+7:IMM_LSB+6] == 2'b10) &&
-                           (!active_ucode[IMM_LSB+4] || !rx_sampled_bit);
-  wire tx_tail_chain_req = ucode_tx_len_wr && (active_ucode[IMM_LSB+7:IMM_LSB+6] == 2'b11);
-  wire [4:0] tx_chain_len = {1'b0, active_ucode[IMM_LSB+3:IMM_LSB]};
+  (* keep *) wire raw_tx_len_wr   = (current_ucode[CSR_ADDR_MSB:CSR_ADDR_LSB] == CSR_TX_FRAME_LEN);
+  (* keep *) wire raw_crc_chain   = raw_tx_len_wr && (current_ucode[IMM_LSB+7:IMM_LSB+6] == 2'b10) &&
+                                    (!current_ucode[IMM_LSB+4] || !rx_sampled_bit);
+  (* keep *) wire raw_tail_chain  = raw_tx_len_wr && (current_ucode[IMM_LSB+7:IMM_LSB+6] == 2'b11);
+  wire tx_crc_chain_req  = active_ucode[CSR_STROBE_BIT] && raw_crc_chain;
+  wire tx_tail_chain_req = active_ucode[CSR_STROBE_BIT] && raw_tail_chain;
+  wire [4:0] tx_chain_len = {1'b0, current_ucode[IMM_LSB+3:IMM_LSB]};
 
   // --------------------------------------------------------------------------
   // SBB-07: Host Interface, DPU Bridge & CSR Bank
@@ -331,9 +334,9 @@ module proto_core (
       .csr_sync_ctrl        (csr_sync_ctrl),
 
       .ucode_imm_dest       (active_ucode[IMM_DEST_MSB:IMM_DEST_LSB]),
-      .ucode_imm            (active_ucode[IMM_MSB:IMM_LSB]),
+      .ucode_imm            (current_ucode[IMM_MSB:IMM_LSB]),
       .ucode_csr_strobe     (active_ucode[CSR_STROBE_BIT]),
-      .ucode_csr_addr       (active_ucode[CSR_ADDR_MSB:CSR_ADDR_LSB]),
+      .ucode_csr_addr       (current_ucode[CSR_ADDR_MSB:CSR_ADDR_LSB]),
       .ucode_dma_req_trig   (active_ucode[DMA_REQ_TRIG_BIT]),
       .ucode_irq_assert     (active_ucode[IRQ_ASSERT_BIT])
   );
@@ -364,7 +367,7 @@ module proto_core (
       .ucode_pin_out        (active_ucode[PIN_OUT_MSB:PIN_OUT_LSB]),
       .ucode_pin_oe         (active_ucode[PIN_OE_MSB:PIN_OE_LSB]),
       .ucode_shift_load     (tx_frame_start),                       // frame start only (chained words keep ARB_LOST / SPI phase)
-      .ucode_timer0_start   (active_ucode[TIMER_START_BIT] & ~active_ucode[TIMER_SEL_BIT]),
+      .ucode_timer0_start   (active_ucode[TIMER_START_BIT] & ~current_ucode[TIMER_SEL_BIT]),
       .tx_serial_out        (tx_serial_out),
       .line_coder_out       (line_coder_out),
       .tx_frame_busy        (tx_frame_busy),
@@ -385,8 +388,8 @@ module proto_core (
   // ACK/error/overload flag on pad 0 via pin_latch, it steps on raw Timer 1 strobes.
   wire rx_gate;
   wire pin_latch_drv0 = uio_oe[0] && !uio_out[0] && !tx_frame_busy;
-  wire seq_timer1_zero = (csr_stuffer_config[4] && (csr_stuffer_config[3:0] != 4'd0) && (!rx_gate || tx_frame_busy) && !pin_latch_drv0)
-                         ? rx_dec_strobe : timer1_zero;
+  (* keep *) wire seq_t1_use_dec = csr_stuffer_config[4] && (csr_stuffer_config[3:0] != 4'd0) && (!rx_gate || tx_frame_busy) && !pin_latch_drv0;
+  (* keep *) wire seq_timer1_zero = seq_t1_use_dec ? rx_dec_strobe : timer1_zero;
 
   sbb03_seq u_sbb03 (
       .clk               (clk),
@@ -423,6 +426,7 @@ module proto_core (
       .pc                (core_pc),
       .exec_pc           (exec_pc),
       .active_ucode      (active_ucode),
+      .current_ucode     (current_ucode),
       .imm_val           (imm_val),
       .imm_dest          (imm_dest),
       .next_addr_sel     (next_addr_sel),
@@ -446,8 +450,8 @@ module proto_core (
       .rst_n                (rst_n),
       .core_paused          (~core_run),
       .ucode_timer_start    (active_ucode[TIMER_START_BIT]),
-      .ucode_timer_sel      (active_ucode[TIMER_SEL_BIT]),
-      .ucode_timer_mode     (active_ucode[TIMER_MODE_MSB:TIMER_MODE_LSB]),
+      .ucode_timer_sel      (current_ucode[TIMER_SEL_BIT]),
+      .ucode_timer_mode     (current_ucode[TIMER_MODE_MSB:TIMER_MODE_LSB]),
       .csr_timer0_reload_lo (csr_timer0_reload_lo),
       .csr_timer0_reload_hi (csr_timer0_reload_hi),
       .csr_timer0_frac      (csr_timer0_frac),
@@ -498,9 +502,9 @@ module proto_core (
   sbb01_shift u_sbb01 (
       .clk                 (clk),
       .rst_n               (rst_n),
-      .shift_dir           (active_ucode[SHIFT_DIR_BIT]),
+      .shift_dir           (current_ucode[SHIFT_DIR_BIT]),
       .shift_en            (active_ucode[SHIFT_EN_BIT]),
-      .shift_amt           (active_ucode[SHIFT_AMT_MSB:SHIFT_AMT_LSB]),
+      .shift_amt           (current_ucode[SHIFT_AMT_MSB:SHIFT_AMT_LSB]),
       .shift_load          (active_ucode[SHIFT_LOAD_BIT]),
       .crc_en              (active_ucode[CRC_EN_BIT]),
       .crc_reset           (active_ucode[CRC_RESET_BIT]),
@@ -582,6 +586,8 @@ module proto_core (
   // --------------------------------------------------------------------------
   // SBB-02: Line Coding (NRZ / NRZI / Manchester) & Parameterized Bit Stuffing
   // --------------------------------------------------------------------------
+  (* keep *) wire sbb02_rx_pin = (tx_frame_busy && csr_io_arb_ctrl[3]) ? uio_out[0] : rx_pin_raw;
+
   sbb02_line u_sbb02 (
       .clk                  (clk),
       .rst_n                (rst_n),
@@ -589,8 +595,8 @@ module proto_core (
       .csr_stuffer_config   (csr_stuffer_config),
       .csr_timer1_reload    ({csr_timer1_reload_hi, csr_timer1_reload_lo}),
       .csr_error_clear      (csr_error_clear),
-      .ucode_line_mod_en    (active_ucode[LINE_MOD_EN_BIT]),
-      .ucode_stuff_en       (active_ucode[STUFF_EN_BIT] | auto_tx_pop),
+      .ucode_line_mod_en    (current_ucode[LINE_MOD_EN_BIT]),
+      .ucode_stuff_en       (current_ucode[STUFF_EN_BIT] | auto_tx_pop),
       .ucode_stuff_err_clr  (active_ucode[STUFF_ERR_CLR_BIT]),
       .ucode_shift_load     (tx_frame_start),
       .tx_chain_load        (tx_chain_load),
@@ -607,7 +613,7 @@ module proto_core (
       .stuff_bit            (stuff_bit),
       .tx_prev_stuff        (tx_prev_stuff),
       .line_coder_out       (line_coder_out),
-      .rx_pin               ((tx_frame_busy && csr_io_arb_ctrl[3]) ? uio_out[0] : rx_pin_raw),
+      .rx_pin               (sbb02_rx_pin),
       .rx_strobe_raw        (rx_strobe_raw),
       .rx_idle              (rx_idle_w),
       .rx_data              (rx_dec_data),
@@ -639,7 +645,7 @@ module proto_core (
       .tx_occ           (tx_fifo_occ),
       .rx_auto_push     (rx_auto_push),
       .ucode_rx_push    (active_ucode[RX_FIFO_PUSH_BIT]),
-      .ucode_rx_src_sel (active_ucode[RX_SRC_SEL_BIT]),
+      .ucode_rx_src_sel (current_ucode[RX_SRC_SEL_BIT]),
       .rx_holding_data  (rx_holding_data),
       .sync_pins        (sync_uio_in),
       .status_rx_push   (status_rx_push),

@@ -11,14 +11,15 @@ The FPGA implementation maintains a strict **zero-fork policy** with respect to 
 - Target-specific adapters are fully isolated in `fpga/rtl/`:
   - [`fpga_sram_macro.sv`](rtl/fpga_sram_macro.sv): Infers 2 Gowin BSRAM blocks (SPX9) with single-cycle synchronous read semantics matching the IHP SG13G2 hard macro.
   - [`fpga_spi_shim.sv`](rtl/fpga_spi_shim.sv): Translates BL616 SPI slave frames into cycle-exact 16-wire SBB-07 host bus beats (`ui_in[7:0]` / `uo_out[7:0]`) with $\ge 4$-cycle beat pacing.
-  - [`fpga_top.sv`](rtl/fpga_top.sv): Top-level wrapper mapping pins to Tang Nano 20K package pins, diagnostic LEDs, and external headers.
+  - [`fpga_top.sv`](rtl/fpga_top.sv): Top-level wrapper instantiating a Gowin `rPLL` (`27 MHz * 13 / 7 = 50.143 MHz` `sys_clk` matching the 50 MHz ASIC reference clock) and mapping pins to Tang Nano 20K package pins, diagnostic LEDs, and external headers.
 
 ---
 
 ## 2. Operational Constraints & Physical Considerations
 
-### 2.1 SPI Clock Synchronization & Frequency Ceiling (6.0 MHz Max SCLK)
-- `fpga_spi_shim` synchronizes `spi_sclk`, `spi_cs_n`, and `spi_mosi` using the 27 MHz onboard crystal oscillator ($T_{\text{clk}} \approx 37.04\text{ ns}$).
+### 2.1 System Clock (`rPLL` 50.143 MHz) & SPI Clock Synchronization (6.0 MHz Max SCLK)
+- `fpga_top` synthesizes `sys_clk = 50.142857 MHz` ($T_{\text{clk}} \approx 19.94\text{ ns}$, $+0.286\%$ of the 50 MHz ASIC nominal clock) from the 27 MHz onboard crystal using a Gowin `rPLL` (`IDIV_SEL = 6` [$\div 7$, $f_{\text{PFD}} = 3.857\text{ MHz} \in [3, 500]\text{ MHz}$], `FBDIV_SEL = 12` [$\times 13$], `ODIV_SEL = 16` [$f_{\text{VCO}} = 802.29\text{ MHz} \in [500, 1250]\text{ MHz}$], compliant with Gowin DS226 Table 3-20 for `GW2AR-LV18QN88C8/I7`).
+- `fpga_spi_shim` synchronizes `spi_sclk`, `spi_cs_n`, and `spi_mosi` into the 50.143 MHz `sys_clk` domain (>25 core clocks per 2.0 MHz SCLK cycle).
 - MISO transitions occur on the rising edge of SCLK immediately after MOSI sampling, giving the data signal a full SCLK period (remainder of high time plus the entire low phase) to settle before the master's subsequent rising edge.
 - This full-period settling margin eliminates falling-edge setup race conditions, raising the operational ceiling to **6.0 MHz** (standard Mode 0 master sampling on posedge).
 - **Embassy Firmware Guidance:** Recommended default SCLK is **2.0 MHz** or **4.0 MHz** for maximum noise immunity on breadboard and PCB traces, with a tested maximum of **6.0 MHz**.
@@ -112,14 +113,14 @@ Four live hardware demonstration scripts exercise the full FPGA prototype over t
    - Verifies start-edge auto-arm, 8N1 framing verification, and byte decode into RX FIFO without errors.
 
 ### Resource Utilization & Multi-Seed Timing (Tang Nano 20K)
-With the full architecture (SBB-01 through SBB-07, including SBB-02 line coding generalizations, width-aware CRC-1..32, and IrDA SIR), Yosys `synth_gowin` reports 5,648 LUT4 + 698 ALU, 1,588 DFF, 16 `RAM16SDP4` (distributed RAM FIFO cells), and 2 `SPX9` (BSRAM microcode blocks).
+With the full Frozen Gate G1 architecture (SBB-01 through SBB-07, including the 4-word dual-write-port SBB-06 FIFOs with explicit `DFFE` byte-enables, SBB-02 sync-word detector & stream framing, SBB-05 independent event latch, and `fpga_oracle_bist`), Yosys `synth_gowin -family gw2a -nowidelut` reports 6,963 `LUT4` (33%), 1,078 `ALU` (6%), 2,107 `DFF` (13%), 2 `BSRAM` (`SPX9` microcode blocks, 4%), 1 `rPLL` (50%), and 0 wide LUT macros (`MUX2_LUT5..8`).
 
-PnR timing evaluation across multiple place-and-route seeds (`nextpnr-himbaechel`):
-- **Seed 1 (default):** $F_{\max} = 94.53\text{ MHz}$ (+26.46 ns setup slack at 27 MHz, 3.50× margin)
-- **Seed 2:** $F_{\max} = 90.80\text{ MHz}$ (+26.02 ns setup slack at 27 MHz, 3.36× margin)
-- **Seed 3:** $F_{\max} = 88.19\text{ MHz}$ (+25.70 ns setup slack at 27 MHz, 3.27× margin)
-- **Average $F_{\max}$:** 91.17 MHz across all 3 seeds.
-- **Critical Path:** Cross-module datapath chain from Galois CRC (`u_core.u_sbb01.u_galois_crc.crc_reg`) through TX shift register load mux (`u_core.u_sbb01.u_tx_serializer.tx_shift_reg`) to the SBB-02 run-length stuffer / line coder (`u_core.u_sbb02.u_tx_stuffer.run_cnt` / `u_core.u_sbb02.u_line_coder.man_q`). Logic delay is ~6.5 ns, routing delay ~4.5–4.8 ns.
-- **Timing Closure:** All seeds comfortably close static timing against the 27 MHz oscillator with $>25.7\text{ ns}$ positive margin.
-- **Routing:** 16,339 arcs routed, 0 unrouted.
+PnR timing evaluation across multiple place-and-route seeds (`nextpnr-himbaechel --freq 90`):
+- **Seed 1 (default):** $F_{\max} = \mathbf{114.44\text{ MHz}}$ (+2.38 ns setup slack at 90 MHz, +11.20 ns slack at 50.143 MHz, 2.28× margin)
+- **Seed 2:** $F_{\max} = \mathbf{93.96\text{ MHz}}$ (+0.47 ns setup slack at 90 MHz, +9.30 ns slack at 50.143 MHz, 1.87× margin)
+- **Seed 3:** $F_{\max} = \mathbf{103.31\text{ MHz}}$ (+1.43 ns setup slack at 90 MHz, +10.26 ns slack at 50.143 MHz, 2.06× margin)
+- **Average $F_{\max}$:** **103.90 MHz** across all 3 seeds (exceeding the `REQ-PROT-FPGA-01` $\ge 90\text{ MHz}$ target on every seed).
+- **Critical Path:** `u_core.u_sbb01.ext_clk_d` through `u_core.u_sbb02.u_rx_decode.rx_strobe_0` and `u_core.u_sbb03.issue_valid` into `u_core.u_sbb01.u_galois_crc.crc_ref_DFFRE_Q_25.CE` (`5.34 ns` logic, `4.34 ns` routing = `9.68 ns` total on Seed 3; `8.74 ns` on Seed 1).
+- **Timing Closure:** All seeds comfortably close static timing against both the 90 MHz signoff constraint and the 50.143 MHz `rPLL` system clock.
+- **Routing:** 25,826 arcs routed, 0 unrouted.
 

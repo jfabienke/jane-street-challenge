@@ -66,6 +66,7 @@ module sbb03_seq (
 
     // Active Masked Microcode Word (to datapath engine-lets)
     output wire [63:0] active_ucode,     // Masked to 64'h0 (NOP) when halted or stalled
+    output wire [63:0] current_ucode,    // Unmasked instruction word (for strobe-qualified datapath operands)
 
     // Decoded Control Fields (for observability & datapath routing)
     output wire [7:0]  imm_val,
@@ -99,7 +100,8 @@ module sbb03_seq (
   reg        hold_valid;
 
   wire [63:0] raw_instr     = instr_word;
-  wire [63:0] current_instr = hold_valid ? hold_reg : raw_instr;
+  (* keep *) wire [63:0] current_instr = hold_valid ? hold_reg : raw_instr;
+  assign current_ucode = current_instr;
 
   // Unified bubble signal from pc_gen: active on resume edge or after hardware trap
   wire bubble;
@@ -113,11 +115,9 @@ module sbb03_seq (
   // NEXT_WAIT_COND sequence gating: hold word (and mask to NOP) until predicate is satisfied;
   // on release cycle it executes once and continues sequentially with zero delay slot overhead.
   wire is_wait_cond      = (current_instr[NEXT_ADDR_MSB:NEXT_ADDR_LSB] == NEXT_WAIT_COND);
-  wire wait_cond_stall   = is_wait_cond && !cond_met;
-  wire stall_req         = (core_run || single_step) && !bubble && ((pace_wait && !active_timer_zero) || wait_cond_stall);
-
-  // Issue-valid qualification: an instruction issues if running/stepping, not in a bubble, and not stalled
-  wire issue_valid       = (core_run || single_step) && !bubble && !stall_req;
+  (* keep *) wire run_no_pace = (core_run || single_step) && !bubble && (!pace_wait || active_timer_zero);
+  (* keep *) wire issue_valid = run_no_pace && (!is_wait_cond || cond_met);
+  wire stall_req         = (core_run || single_step) && !bubble && !issue_valid;
 
   // Active microcode output: masked to 64'h0 (NOP) when not issuing
   assign active_ucode = issue_valid ? current_instr : 64'h0;
@@ -164,19 +164,28 @@ module sbb03_seq (
       .cond_met         (cond_met)
   );
 
+  // Unmasked instruction fields for u_loop_engine and u_pc_gen (both already
+  // gate state updates with issue_valid / stall_req, keeping issue_valid off
+  // the branch target adder and next-PC mux data cone)
+  wire [7:0] raw_imm_val       = current_instr[IMM_MSB:IMM_LSB];
+  wire [1:0] raw_imm_dest      = current_instr[IMM_DEST_MSB:IMM_DEST_LSB];
+  wire [2:0] raw_next_addr_sel = current_instr[NEXT_ADDR_MSB:NEXT_ADDR_LSB];
+  wire [1:0] raw_loop_ctrl     = current_instr[LOOP_CTRL_MSB:LOOP_CTRL_LSB];
+  wire [5:0] raw_branch_target = current_instr[BRANCH_TARGET_MSB:BRANCH_TARGET_LSB];
+
   // --------------------------------------------------------------------------
   // SBB-03.5: Zero-Overhead Hardware Loop Subsystem
   // --------------------------------------------------------------------------
   wire loop_branch_req;
-  wire is_loop_imm = (imm_dest == IMM_DEST_LOOP_COUNT);
+  wire is_loop_imm = (raw_imm_dest == IMM_DEST_LOOP_COUNT);
 
   sbb03_loop_engine u_loop_engine (
       .clk              (clk),
       .rst_n            (rst_n),
       .core_run         (issue_valid),
       .single_step      (1'b0),
-      .loop_ctrl        (loop_ctrl),
-      .imm_val          (is_loop_imm ? imm_val : 8'd0),
+      .loop_ctrl        (raw_loop_ctrl),
+      .imm_val          (is_loop_imm ? raw_imm_val : 8'd0),
       .rx_field_val     (rx_field_val),
       .loop_cnt         (loop_cnt),
       .loop_branch_req  (loop_branch_req)
@@ -185,7 +194,7 @@ module sbb03_seq (
   // --------------------------------------------------------------------------
   // SBB-03.1: 8-Bit PC & Next-Address Generator with Delay-Slot Logic
   // --------------------------------------------------------------------------
-  wire is_branch_imm = (imm_dest == IMM_DEST_BRANCH_ABS);
+  wire is_branch_imm = (raw_imm_dest == IMM_DEST_BRANCH_ABS);
   wire trap_triggered;
 
   sbb03_pc_gen u_pc_gen (
@@ -194,10 +203,10 @@ module sbb03_seq (
       .core_run         (core_run),
       .single_step      (single_step),
       .stall            (stall_req),
-      .next_addr_sel    (next_addr_sel),
+      .next_addr_sel    (raw_next_addr_sel),
       .cond_met         (cond_met),
-      .branch_target    (branch_target),
-      .imm_val          (is_branch_imm ? imm_val : 8'd0),
+      .branch_target    (raw_branch_target),
+      .imm_val          (is_branch_imm ? raw_imm_val : 8'd0),
       .csr_trap_vector  (csr_trap_vector),
       .loop_branch_req  (loop_branch_req),
       .external_trap_req(stuff_err),

@@ -144,15 +144,19 @@ def main():
         sys.exit(1)
     print("      [PASS] Chip ID 0x53 ('S') successfully verified!")
 
+    f_sys = 27e6 * 13.0 / 7.0
     if args.baud_div is not None:
         t = args.baud_div
         frac = 0
-        rate_desc = f"baud_div={t} clocks ({27e6 / t:.0f} baud)"
+        presc = 0
+        rate_desc = f"baud_div={t} clocks ({f_sys / t:.0f} baud)"
     else:
-        # 115200 baud at 27 MHz: N = 234, F = 96
-        t = 234
-        frac = 96
-        rate_desc = f"{args.baud} baud (N=234, F=96 at 27 MHz)"
+        # 115200 baud at 50.143 MHz with /2 prescaler (25.071 MHz tick): N = 217, F = 162
+        # Keeps t <= 255 so 8-bit CSR_TIMER_SAMPLE_PT (t - 1 - p = 175) does not overflow
+        t = 217
+        frac = 162
+        presc = 1
+        rate_desc = f"{args.baud} baud (N=217, F=162, prescaler=/2 at 50.143 MHz)"
 
     p = round(3 * t / 16)
     sample_pt = t - 1 - p
@@ -166,7 +170,8 @@ def main():
     time.sleep(0.001)
     drv.write_csr(CSR_CORE_CTRL, 0x00)
 
-    # Configure Timer 0 (TX) and Timer 1 (RX)
+    # Configure Prescaler, Timer 0 (TX), and Timer 1 (RX)
+    drv.write_csr(CSR_PRESCALER_DIV, presc)
     drv.write_csr(CSR_TIMER0_RELOAD_LO, t & 0xFF)
     drv.write_csr(CSR_TIMER0_RELOAD_HI, (t >> 8) & 0xFF)
     drv.write_csr(CSR_TIMER0_FRAC, frac)

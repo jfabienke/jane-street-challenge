@@ -182,20 +182,21 @@ def main():
     parser = argparse.ArgumentParser(
         description="Live Hardware CAN 2.0B Multi-Word Frame Verification Demo"
     )
-    parser.add_argument("--baud-div", type=int, default=54,
-                        help="Clocks per CAN bit (default: 54 = 500 kbit/s at 27 MHz; 27 = 1 Mbit/s)")
+    parser.add_argument("--baud-div", type=int, default=100,
+                        help="Clocks per CAN bit (default: 100 = ~501.4 kbit/s at 50.143 MHz; 50 = ~1 Mbit/s)")
     parser.add_argument("--pin-rx", type=int, default=26, choices=[26, 30],
                         help="Tang Nano 20K Header Pin for CAN RX (default: 26 = ext_uio[1])")
     args = parser.parse_args()
 
     t = args.baud_div
     rx_pin_idx = 1 if args.pin_rx == 26 else 5
-    baud_rate = 27e6 / t
+    f_sys = 27e6 * 13.0 / 7.0
+    baud_rate = f_sys / t
 
     print("=" * 72)
     print("  Jane Street Protocol Emulator - CAN 2.0B Multi-Word Hardware Demo")
     print("=" * 72)
-    print(f"  Configuration: {baud_rate/1000:.1f} kbit/s (T={t} clocks at 27 MHz)")
+    print(f"  Configuration: {baud_rate/1000:.1f} kbit/s (T={t} clocks at 50.143 MHz)")
     print(f"  Wiring Requirement: Jumper Pin 25 (ext_uio[0]) -> Pin {args.pin_rx} (ext_uio[{rx_pin_idx}])")
 
     print("\n[1/5] Connecting to BL616 Companion MCU via USB...")

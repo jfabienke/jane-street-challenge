@@ -42,7 +42,7 @@ module sbb03_cond_eval (
     output reg         cond_met          // 1 = Condition predicate is satisfied
 );
 
-  reg sel_pin_val;
+  (* keep *) reg sel_pin_val;
   always_comb begin
     case (csr_cond_pin_sel)
       4'd0, 4'd1, 4'd2, 4'd3, 4'd4, 4'd5, 4'd6, 4'd7:
@@ -58,25 +58,42 @@ module sbb03_cond_eval (
     endcase
   end
 
+`ifdef FPGA_SYNTH
+  (* keep *) wire [15:0] cond_vec = {
+`else
+  wire [15:0] cond_vec = {
+`endif
+    rx_frame_done,   // 15: COND_RX_FRAME_DONE
+    tx_frame_busy,   // 14: COND_TX_FRAME_BUSY
+    tx_frame_done,   // 13: COND_TX_FRAME_DONE
+    glitch_trig,     // 12: COND_GLITCH_TRIG
+    arb_lost,        // 11: COND_ARB_LOST
+    stuff_err,       // 10: COND_STUFF_ERR
+    rx_fifo_full,    // 9:  COND_RX_FIFO_FULL
+    rx_fifo_empty,   // 8:  COND_RX_FIFO_EMPTY
+    tx_fifo_full,    // 7:  COND_TX_FIFO_FULL
+    tx_fifo_empty,   // 6:  COND_TX_FIFO_EMPTY
+    crc_valid,       // 5:  COND_CRC_VALID
+    timer1_zero,     // 4:  COND_TIMER1_ZERO
+    timer0_zero,     // 3:  COND_TIMER0_ZERO
+    ~sel_pin_val,    // 2:  COND_PIN_LOW
+    sel_pin_val,     // 1:  COND_PIN_HIGH
+    1'b1             // 0:  COND_ALWAYS
+  };
+
+  (* keep *) wire [3:0] cond_quarter = {
+    cond_vec[{2'b11, cond_code[1:0]}],
+    cond_vec[{2'b10, cond_code[1:0]}],
+    cond_vec[{2'b01, cond_code[1:0]}],
+    cond_vec[{2'b00, cond_code[1:0]}]
+  };
+
   always_comb begin
-    case (cond_code)
-      COND_ALWAYS:        cond_met = 1'b1;
-      COND_PIN_HIGH:      cond_met = sel_pin_val;
-      COND_PIN_LOW:       cond_met = ~sel_pin_val;
-      COND_TIMER0_ZERO:   cond_met = timer0_zero;
-      COND_TIMER1_ZERO:   cond_met = timer1_zero;
-      COND_CRC_VALID:     cond_met = crc_valid;
-      COND_TX_FIFO_EMPTY: cond_met = tx_fifo_empty;
-      COND_TX_FIFO_FULL:  cond_met = tx_fifo_full;
-      COND_RX_FIFO_EMPTY: cond_met = rx_fifo_empty;
-      COND_RX_FIFO_FULL:  cond_met = rx_fifo_full;
-      COND_STUFF_ERR:     cond_met = stuff_err;
-      COND_ARB_LOST:      cond_met = arb_lost;
-      COND_GLITCH_TRIG:   cond_met = glitch_trig;
-      COND_TX_FRAME_DONE: cond_met = tx_frame_done;
-      COND_TX_FRAME_BUSY: cond_met = tx_frame_busy;
-      COND_RX_FRAME_DONE: cond_met = rx_frame_done;
-      default:            cond_met = 1'b0;
+    case (cond_code[3:2])
+      2'b00: cond_met = cond_quarter[0];
+      2'b01: cond_met = cond_quarter[1];
+      2'b10: cond_met = cond_quarter[2];
+      2'b11: cond_met = cond_quarter[3];
     endcase
   end
 

@@ -9,7 +9,7 @@ Wiring (3.3 V logic, common GND):
 Pin 26 has no pull-up (PULL_MODE=NONE in tangnano20k.cst): keep it driven,
 or the deserializer turns line noise into frames.
 
-Both timers run 115200 baud (N = 234, F = 96 at 27 MHz). The TX side is the
+Both timers run 115200 baud (N = 435, F = 69 at 50.143 MHz). The TX side is the
 microcode loop of demo_uart_hardware.py; on the RX side the SBB-01
 deserializer auto-arms on each start bit and auto-pushes every 8N1 frame
 into the RX FIFO. The host reads the RX FIFO with shim command 0x05 and
@@ -36,10 +36,10 @@ def setup(drv):
     drv.write_csr(CSR_CORE_CTRL, 0x04)       # RESET
     time.sleep(0.001)
     drv.write_csr(CSR_CORE_CTRL, 0x00)       # HALT
-    for base in (0x08, 0x0B):                # Timer 0 (TX) and Timer 1 (RX): N=234, F=96
-        drv.write_csr(base + 0, 234)
-        drv.write_csr(base + 1, 0)
-        drv.write_csr(base + 2, 96)
+    for base in (0x08, 0x0B):                # Timer 0 (TX) and Timer 1 (RX): N=435, F=69 (50.143 MHz)
+        drv.write_csr(base + 0, 435 & 0xFF)
+        drv.write_csr(base + 1, (435 >> 8) & 0xFF)
+        drv.write_csr(base + 2, 69)
     drv.write_csr(0x10, 0x01)                # CSR_TX_SHIFTER_CTRL: Timer 0 clock, LSB first
     drv.write_csr(0x11, 10)                  # CSR_TX_FRAME_LEN: start + 8 data + stop
     drv.write_csr(0x12, 0x3A)                # CSR_RX_SHIFTER_CTRL: Timer 1, LSB first, auto-arm, auto-push, framing check

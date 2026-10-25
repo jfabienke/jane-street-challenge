@@ -127,7 +127,7 @@ module sbb01_shift (
   // --------------------------------------------------------------------------
   // Pin Multiplexing & External Clock Edge Detection
   // --------------------------------------------------------------------------
-  wire raw_deser_pin = sync_uio_in[csr_deser_in_pin];
+  (* keep *) wire raw_deser_pin = sync_uio_in[csr_deser_in_pin];
   wire raw_ext_clk   = sync_uio_in[csr_shift_clk_pin];
 
   reg ext_clk_d;

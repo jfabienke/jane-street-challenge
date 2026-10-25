@@ -191,7 +191,7 @@ def main():
     bring_spi_up(h)
 
     # Configure SPI clock to 2.0 MHz (div=39 on 80 MHz clock)
-    # Allows safe sampling margin by FPGA 27 MHz core clock (>13 core clocks/SPI cycle)
+    # Allows safe sampling margin by FPGA 50.143 MHz core clock (>25 core clocks/SPI cycle)
     poke(h, PRD0, (0x27 << 24) | (0x27 << 16) | 0x0303)
     poke(h, PRD1, 0x27)
     drv = EmulatorDriver(h)
@@ -212,12 +212,12 @@ def main():
     # Step 2: Microcode & UART Configuration
     # -------------------------------------------------------------------------
     print("\n[3/4] Step 2: Configuring 115200 Baud Timer & Loading Microcode...")
-    # Set Timer 0 for 115200 baud at 27 MHz: N = 234, F = 96
-    # 27,000,000 / 115,200 = 234.375 = 234 + 96/256
-    drv.write_csr(0x08, 234)  # CSR_TIMER0_RELOAD_LO
-    drv.write_csr(0x09, 0)    # CSR_TIMER0_RELOAD_HI
-    drv.write_csr(0x0A, 96)   # CSR_TIMER0_FRAC
-    print("      Timer 0 Reload: N=234, F=96 (115200 baud at 27 MHz)")
+    # Set Timer 0 for 115200 baud at 50.143 MHz (27 MHz * 13 / 7): N = 435 (LO=179, HI=1), F = 69
+    # 50,142,857.14 / 115,200 = 435.2679 ~= 435 + 69/256 (-3.8 ppm error)
+    drv.write_csr(0x08, 435 & 0xFF)         # CSR_TIMER0_RELOAD_LO = 179
+    drv.write_csr(0x09, (435 >> 8) & 0xFF)  # CSR_TIMER0_RELOAD_HI = 1
+    drv.write_csr(0x0A, 69)                 # CSR_TIMER0_FRAC = 69
+    print("      Timer 0 Reload: N=435, F=69 (115200 baud at 50.143 MHz)")
 
     # Configure SBB-01 TX Shifter: Timer 0 clock (clk_sel=01), 10 bits frame (8N1)
     drv.write_csr(0x10, 0x01) # CSR_TX_SHIFTER_CTRL
@@ -276,7 +276,7 @@ def main():
         "\r\n"
         "+--------------------------------------------------------+\r\n"
         "| Jane Street Protocol Emulator - Live Tang Nano 20K    |\r\n"
-        "| Core: 27 MHz | Baud: 115200 8N1 (N=234, F=96)          |\r\n"
+        "| Core: 50.143 MHz | Baud: 115200 8N1 (N=435, F=69)      |\r\n"
         "| Path: Host SPI -> SBB-07 -> SRAM -> SBB-03 -> SBB-01   |\r\n"
         "+--------------------------------------------------------+\r\n"
         "Hello from FPGA Hardware!\r\n"

@@ -31,6 +31,50 @@ module fpga_top (
 );
 
   // --------------------------------------------------------------------------
+  // 0. 50 MHz System Clock Generation via Gowin rPLL
+  //    CLKIN  = 27.0 MHz crystal oscillator (Pin 4)
+  //    IDIV   = 7  (IDIV_SEL  = 6)  -> f_PFD = 3.857 MHz (within 3..500 MHz DS226 C8/I7 spec)
+  //    FBDIV  = 13 (FBDIV_SEL = 12) -> sys_clk = 27 * 13 / 7 = 50.143 MHz (+0.29% of 50 MHz)
+  //    ODIV   = 16 (ODIV_SEL  = 16) -> f_VCO = 802.29 MHz (within 500..1250 MHz DS226 C8/I7 spec)
+  // --------------------------------------------------------------------------
+  wire sys_clk;
+  wire pll_lock;
+
+`ifdef SYNTHESIS
+  rPLL #(
+      .FCLKIN         ("27.0"),
+      .IDIV_SEL       (6),          // /7  -> PFD = 3.857 MHz
+      .FBDIV_SEL      (12),         // *13 -> CLKOUT = 50.143 MHz
+      .ODIV_SEL       (16),         // *16 -> VCO = 802.29 MHz
+      .DYN_SDIV_SEL   (2),
+      .PSDA_SEL       ("0000"),
+      .CLKOUT_BYPASS  ("false"),
+      .CLKOUTP_BYPASS ("false"),
+      .CLKOUTD_BYPASS ("false"),
+      .DEVICE         ("GW2AR-18C")
+  ) u_rpll (
+      .CLKIN          (clk),
+      .CLKFB          (1'b0),
+      .RESET          (1'b0),
+      .RESET_P        (1'b0),
+      .FBDSEL         (6'b0),
+      .IDSEL          (6'b0),
+      .ODSEL          (6'b0),
+      .DUTYDA         (4'b0),
+      .PSDA           (4'b0),
+      .FDLY           (4'b0),
+      .CLKOUT         (sys_clk),
+      .CLKOUTP        (),
+      .CLKOUTD        (),
+      .CLKOUTD3       (),
+      .LOCK           (pll_lock)
+  );
+`else
+  assign sys_clk  = clk;
+  assign pll_lock = 1'b1;
+`endif
+
+  // --------------------------------------------------------------------------
   // Internal Power-On Reset (POR) + Active-High Button Reset
   // On the Tang Nano 20K (PCB rev 3923), button S2 (pin 88) has an external 1k
   // pull-down to GND (doc/sch.txt). When unpressed, pin 88 is 0; when pressed,
@@ -38,12 +82,13 @@ module fpga_top (
   // --------------------------------------------------------------------------
   reg [7:0] por_shift = 8'h00;
   reg [1:0] s2_sync   = 2'b00;
-  always_ff @(posedge clk) begin
-    por_shift <= {por_shift[6:0], 1'b1};
-    s2_sync   <= {s2_sync[0], rst_n_btn};
+  always_ff @(posedge sys_clk) begin
+    if (!pll_lock) por_shift <= 8'h00;
+    else           por_shift <= {por_shift[6:0], 1'b1};
+    s2_sync <= {s2_sync[0], rst_n_btn};
   end
 
-  // System active-low reset: released 8 clocks after power-on, asserted if S2 is pressed
+  // System active-low reset: released 8 clocks after PLL lock, asserted if S2 is pressed
   wire rst_n = por_shift[7] & ~s2_sync[1];
 
   // --------------------------------------------------------------------------
@@ -53,7 +98,7 @@ module fpga_top (
   wire [7:0] uo_out;
 
   fpga_spi_shim u_spi_shim (
-      .clk         (clk),
+      .clk         (sys_clk),
       .rst_n       (rst_n),
       .spi_sclk    (spi_sclk),
       .spi_cs_n    (spi_cs_n),
@@ -74,7 +119,7 @@ module fpga_top (
   wire [63:0] mem_rdata;
 
   fpga_sram_macro u_bsram (
-      .clk   (clk),
+      .clk   (sys_clk),
       .en    (mem_en),
       .we    (mem_we),
       .addr  (mem_addr),
@@ -106,7 +151,7 @@ module fpga_top (
   endgenerate
 
   proto_core u_core (
-      .clk           (clk),
+      .clk           (sys_clk),
       .rst_n         (rst_n),
       .ui_in         (ui_in),
       .uo_out        (uo_out),
@@ -139,7 +184,7 @@ module fpga_top (
   wire bist_running;
 
   fpga_oracle_bist u_oracle_bist (
-      .clk            (clk),
+      .clk            (sys_clk),
       .rst_n          (rst_n),
       .retest_btn     (retest_btn),
       .pass_can15     (pass_can15),
@@ -158,14 +203,14 @@ module fpga_top (
   //   1 Hz Heartbeat, and BIST All-Pass confirmation)
   // --------------------------------------------------------------------------
   reg [24:0] hb_cnt;
-  always_ff @(posedge clk or negedge rst_n) begin
+  always_ff @(posedge sys_clk or negedge rst_n) begin
     if (!rst_n) hb_cnt <= 25'd0;
     else        hb_cnt <= hb_cnt + 25'd1;
   end
 
   // Synchronized S1 button to detect if user is holding S1 for BIST inspection
   reg [1:0] s1_btn_sync = 2'b00;
-  always_ff @(posedge clk) begin
+  always_ff @(posedge sys_clk) begin
     s1_btn_sync <= {s1_btn_sync[0], retest_btn};
   end
   wire show_bist_details = s1_btn_sync[1] | bist_running;

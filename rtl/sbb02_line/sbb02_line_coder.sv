@@ -63,31 +63,48 @@ module sbb02_line_coder (
 
   wire nrzi_prev = ucode_shift_load ? 1'b1 : nrzi_q;   // idle level before the first bit
 
+  (* keep *) wire tx_xor_pol = tx_next_out ^ pol;
+  (* keep *) wire nrzi_d     = tx_ev_term ? 1'b1 : (nrzi_prev ^ ~tx_next_out);
+  (* keep *) wire man_d      = tx_ev_any ? (tx_ev_term ? 1'b1 : ~tx_xor_pol) : man_bit_q;
+  (* keep *) wire ir_d       = tx_ev_any && !tx_ev_term && ~tx_next_out;
+
   always @(posedge clk) begin
     if (!rst_n) begin
-      lat_en    <= 1'b0;
-      nrzi_q    <= 1'b1;
-      man_q     <= 1'b1;
-      man_bit_q <= 1'b1;
-      ir_q      <= 1'b0;
-    end else begin
-      if (ucode_shift_load) lat_en <= ucode_line_mod_en;
+      lat_en <= 1'b0;
+    end else if (ucode_shift_load) begin
+      lat_en <= ucode_line_mod_en;
+    end
+  end
 
-      if (tx_ev_any) begin
-        if (tx_ev_term) begin
-          nrzi_q <= 1'b1;
-          man_q  <= 1'b1;
-          ir_q   <= 1'b0;
-        end else begin
-          nrzi_q    <= nrzi_prev ^ ~tx_next_out;          // toggle on 0
-          man_bit_q <= tx_next_out ^ pol;
-          man_q     <= ~(tx_next_out ^ pol);              // first half of the bit
-          ir_q      <= ~tx_next_out;                      // IrDA: pulse on a 0
-        end
-      end else if (tx_frame_busy && mid_strobe) begin
-        if (man_on) man_q <= man_bit_q;                    // second half of the bit
-        if (ir_on)  ir_q  <= 1'b0;                         // end of the IrDA pulse
-      end
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      nrzi_q <= 1'b1;
+    end else if (tx_ev_any) begin
+      nrzi_q <= nrzi_d;
+    end
+  end
+
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      man_bit_q <= 1'b1;
+    end else if (tx_ev_any && !tx_ev_term) begin
+      man_bit_q <= tx_xor_pol;
+    end
+  end
+
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      man_q <= 1'b1;
+    end else if (tx_ev_any || (tx_frame_busy && mid_strobe && man_on)) begin
+      man_q <= man_d;
+    end
+  end
+
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      ir_q <= 1'b0;
+    end else if (tx_ev_any || (tx_frame_busy && mid_strobe && ir_on)) begin
+      ir_q <= ir_d;
     end
   end
 

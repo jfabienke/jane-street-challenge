@@ -44,9 +44,12 @@ $(BUILD_DIR):
 synth: $(BUILD_DIR)/$(PROJECT).json
 
 $(BUILD_DIR)/$(PROJECT).json: $(ALL_SRCS) | $(BUILD_DIR)
-	$(YOSYS) -p "read_verilog -sv -I$(RTL_DIR)/include $(ALL_SRCS); synth_gowin -top $(TOP_MODULE) -json $@"
+	$(YOSYS) -p "read_verilog -sv -DFPGA_SYNTH -I$(RTL_DIR)/include $(ALL_SRCS); synth_gowin -family gw2a -nowidelut -top $(TOP_MODULE) -json $@"
 
-# 2. Place and Route with nextpnr-himbaechel
+# 2. Place and Route with nextpnr-himbaechel (50.143 MHz rPLL system clock, >= 90 MHz timing signoff)
+FREQ ?= 90
+SEED ?= 1
+
 pnr: $(BUILD_DIR)/$(PROJECT)_pnr.json
 
 $(BUILD_DIR)/$(PROJECT)_pnr.json: $(BUILD_DIR)/$(PROJECT).json $(CONSTRAINTS)
@@ -54,7 +57,8 @@ $(BUILD_DIR)/$(PROJECT)_pnr.json: $(BUILD_DIR)/$(PROJECT).json $(CONSTRAINTS)
 		--device GW2AR-LV18QN88C8/I7 \
 		--vopt family=GW2A-18C \
 		--vopt cst=$(CONSTRAINTS) \
-		--freq 27 \
+		--freq $(FREQ) \
+		--seed $(SEED) \
 		--json $(BUILD_DIR)/$(PROJECT).json \
 		--write $@
 

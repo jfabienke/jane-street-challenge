@@ -54,9 +54,10 @@ module sbb06_fifo #(
   assign rdata = mem[rd_ptr];
 
   wire          do_pop   = pop && !empty;
-  wire [AW:0]   free     = (AW+1)'(DEPTH) - count + (AW+1)'(do_pop);
-  wire          do_push  = push && (free != '0);
-  wire          do_push2 = push2 && do_push && (free >= (AW+1)'(2));
+  wire          room1    = !full || do_pop;
+  wire          room2    = (count < (AW+1)'(DEPTH - 1)) || (do_pop && (count == (AW+1)'(DEPTH - 1)));
+  wire          do_push  = push && room1;
+  wire          do_push2 = push2 && do_push && room2;
   wire [AW:0]   n_push   = (AW+1)'(do_push) + (AW+1)'(do_push2);
 
   always_ff @(posedge clk) begin
@@ -71,15 +72,26 @@ module sbb06_fifo #(
       underflow <= pop  && empty;
       wr_ptr    <= wr_ptr + AW'(n_push);
       if (do_pop)  rd_ptr <= rd_ptr + 1'b1;
-      count     <= count + n_push - (AW+1)'(do_pop);
+      case ({do_push2, do_push, do_pop})
+        3'b110:          count <= count + (AW+1)'(2);
+        3'b111, 3'b010:  count <= count + (AW+1)'(1);
+        3'b001:          count <= count - (AW+1)'(1);
+        default:         ;
+      endcase
     end
   end
 
   // Storage has no reset (saves area); an entry is only read after it is written.
-  always_ff @(posedge clk) begin
-    if (do_push)  mem[wr_ptr]             <= wdata;
-    if (do_push2) mem[AW'(wr_ptr + 1'b1)] <= wdata2;
-  end
+  genvar gi;
+  generate
+    for (gi = 0; gi < DEPTH; gi = gi + 1) begin : gen_mem
+      wire we_k = (do_push && (wr_ptr == AW'(gi))) || (do_push2 && (AW'(wr_ptr + 1'b1) == AW'(gi)));
+      wire [WIDTH-1:0] wd_k = (wr_ptr == AW'(gi)) ? wdata : wdata2;
+      always_ff @(posedge clk) begin
+        if (we_k) mem[gi] <= wd_k;
+      end
+    end
+  endgenerate
 
 `ifdef FORMAL_SBB06
   // Occupancy bounds and pointer consistency (SBB-06 section 4, depth 4 per ARS REQ-INT-DMA-03)

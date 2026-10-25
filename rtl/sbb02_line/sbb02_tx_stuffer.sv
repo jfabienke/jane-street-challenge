@@ -57,7 +57,7 @@ module sbb02_tx_stuffer (
   reg        next_en;            // STUFF_EN of the chained next word
   reg        init_pend;          // frame started last cycle: take the first bit from tx_bit
 
-  wire active = lat_en && csr_stuffer_config[4] && (n != 4'd0);
+  wire active = lat_en && !init_pend && csr_stuffer_config[4] && (n != 4'd0);
 
   assign stuff_insert  = active && (run_cnt == n);
   assign stuff_bit     = ~run_val;
@@ -68,8 +68,6 @@ module sbb02_tx_stuffer (
   always @(posedge clk) begin
     if (!rst_n) begin
       lat_en     <= 1'b0;
-      run_cnt    <= 4'd0;
-      run_val    <= 1'b1;
       prev_stuff <= 1'b0;
       next_en    <= 1'b0;
       init_pend  <= 1'b0;
@@ -78,37 +76,44 @@ module sbb02_tx_stuffer (
       // starts from it then (tx_bit), which keeps the SHIFT_LOAD decode and the
       // load mux off the run counter (FPGA timing). Needs >= 2 clocks per bit.
       lat_en     <= ucode_stuff_en;
-      run_cnt    <= 4'd0;
       prev_stuff <= 1'b0;
       init_pend  <= 1'b1;
     end else if (init_pend) begin
       init_pend  <= 1'b0;
-      run_val    <= tx_bit;
-      run_cnt    <= usb ? {3'b000, tx_bit ^ rpol} : 4'd1;
       if (tx_chain_load) next_en <= ucode_stuff_en;
     end else begin
       if (tx_chain_load) next_en <= ucode_stuff_en;
       if (tx_ev_auto) begin
         if (stuff_insert) begin
-          run_val    <= stuff_bit;
-          run_cnt    <= (usb || n == 4'd1) ? 4'd0 : 4'd1;
           prev_stuff <= 1'b1;
         end else if (tx_ev_term) begin
-          run_cnt    <= 4'd0;
           prev_stuff <= 1'b0;
         end else begin
           prev_stuff <= 1'b0;
-          // A chained word takes its own STUFF_EN (sampled at its SHIFT_LOAD); the
-          // run carries on across the word boundary.
-          // Stuffing that switches on at a chained word starts a fresh run there,
-          // as at a frame start.
           if (tx_chain_xfer) lat_en <= tx_chain_load ? ucode_stuff_en : next_en;
-          run_val    <= tx_next_out;
-          if (tx_chain_xfer && (tx_chain_load ? ucode_stuff_en : next_en) && !lat_en)
-                   run_cnt <= usb ? {3'b000, nx_run} : 4'd1;
-          else if (usb) run_cnt <= nx_run ? cnt_inc : 4'd0;
-          else     run_cnt <= (tx_next_out == run_val) ? cnt_inc : 4'd1;
         end
+      end
+    end
+  end
+
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      run_cnt <= 4'd0;
+      run_val <= 1'b1;
+    end else if (init_pend) begin
+      run_val <= tx_bit;
+      run_cnt <= usb ? {3'b000, tx_bit ^ rpol} : 4'd1;
+    end else if (tx_ev_auto) begin
+      if (stuff_insert) begin
+        run_val <= stuff_bit;
+        run_cnt <= (usb || n == 4'd1) ? 4'd0 : 4'd1;
+      end else if (tx_ev_term) begin
+        run_cnt <= 4'd0;
+      end else begin
+        run_val <= tx_next_out;
+        if (!lat_en)  run_cnt <= usb ? {3'b000, nx_run} : 4'd1;
+        else if (usb) run_cnt <= nx_run ? cnt_inc : 4'd0;
+        else          run_cnt <= (tx_next_out == run_val) ? cnt_inc : 4'd1;
       end
     end
   end

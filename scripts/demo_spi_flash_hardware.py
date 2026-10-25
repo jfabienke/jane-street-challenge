@@ -194,10 +194,10 @@ def setup_spi_hardware(drv, spi_khz=500):
     drv.write_csr(CSR_CORE_CTRL, 0x00)  # HALT
     time.sleep(0.001)
 
-    # 1. Timer 0 Reload calculation for SPI clock (27 MHz core clock)
+    # 1. Timer 0 Reload calculation for SPI clock (50.143 MHz core clock)
     # Timer 0 period = 2 * reload clocks (high phase + low phase)
-    # reload = 27,000 / (2 * spi_khz)
-    reload_cycles = int(27000 / (2 * spi_khz))
+    # reload = 50,143 / (2 * spi_khz)
+    reload_cycles = int(round((27000.0 * 13.0 / 7.0) / (2 * spi_khz)))
     if reload_cycles < 2:
         reload_cycles = 2
     sample_pt = reload_cycles // 2

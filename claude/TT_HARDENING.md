@@ -258,6 +258,30 @@ Built from the corrected CAN fault-confinement replacement (read-only `CSR_CAN_T
   5. `test_irda`: IrDA SIR 3/16-pulse wire encoding and RX decode.
   6. `test_can_frame_engine`: **Full CAN 2.0B multi-word frame with autonomous hardware CRC-15 append**, bit-destuffing, CRC residue verification, EOF detection, verifying `CSR_CAN_STATUS = 0x10` (`frame_ok = 1`), `TEC = 0`, `REC = 0`, and exact destuffed golden words in RX FIFO.
 
+## 13. Eleventh Harden Run (2026-10-25, Gate G1 Frozen RTL Signoff — Layer 1 Status Stream, ISA 2.5 Primitives & Microcoded CAN 2.0B)
+
+Built from the frozen Gate G1 RTL (Milestone F7): Layer 1 33-bit tagged RX status stream (`CSR_PUSH_RX_STATUS = 0x1F`, dual-write FIFO port in `sbb06_fifo.sv` with Wolper scoreboard formal signoff), ISA 2.5 generic primitives (`wait until <cond>`, `loop_load_rx`, `CSR_COND_PIN_SEL` internal signals 8–15, `CSR_TIMER_RESYNC = 0x47`, `CSR_IO_ARB_CTRL[3:0]` bit-monitor modes, dedicated event latch `CSR_EVENT_LATCH_CTRL = 0x4B`), decoupled TX auto-FIFO chaining (`CSR_TX_SHIFTER_CTRL[7]`) and tail/CRC chaining (`CSR_TX_FRAME_LEN[7:6]`), removal of fixed-function CAN frame hardware in favor of the unified 245-word `can.pasm` transceiver microcode, and timing-path optimizations in `sbb01_galois_crc.sv` (per-bit thermometer `width_mask`, registered `width_mask_q`, and split 16-bit equality comparators `crc_eq_lo && crc_eq_hi`) and `sbb03_seq.sv` / `sbb03_pc_gen.sv` (unmasked instruction fields into PC/loop units with Shannon-factored `next_fetch_pc`). Flow and PDK versions: `IHP-Open-PDK` @ `2bbec75`, LibreLane 3.1.0.dev3 in Docker.
+
+| Check | Result |
+|---|---|
+| Setup, typ / slow / fast | **+5.45 / +1.20 / +5.88 ns** (0 setup violations across all 3 corners) |
+| Reg-to-reg setup, typ / slow / fast | +8.28 / +1.20 / +12.25 ns |
+| Hold, typ / slow / fast | **+0.29 / +0.41 / +0.11 ns** (+0.106 ns worst hold slack, 0 violations) |
+| Standard cells | 18,029 (was 16,931), 1,580 sequential cells (+58 flops), 37.29% utilisation with macro (30.07% stdcell) |
+| Routing DRC / KLayout DRC / LVS / antenna | **0 / 0 / clean (0 net/device diffs) / 0** (406 antenna cells, 43 inserted diodes) |
+| Wirelength | 908.38 mm (was 858.65 mm) |
+| Max cap / max slew | 1–2 pins per corner (warning only) / 57 pins slow corner (warning only) |
+| TT precheck | all 9 checks pass (0 KLayout DRC errors on `tt_submission/tt_um_proto_emu.gds`) |
+| GL test | **6/6 pass** on `tt_submission/tt_um_proto_emu.v` (including microcoded CAN 2.0B frame reception with hardware CRC-15 append and tagged Layer 1 RX status word `0x04078010`) |
+
+**Analysis:**
+- **Area & Headroom:** Standard cell count is 18,029 (including 3,701 timing repair buffers, 2,164 hold buffers, and 406 antenna cells), and sequential cells reached 1,580 (+58 flops for the 33-bit RX FIFO tag bits, `CSR_EVENT_LATCH_CTRL`, `CSR_TIMER_RESYNC`, `CSR_HOST_FLAGS`, and registered `width_mask_q`). Total tile utilization with the macro is **37.29%** (7.71% headroom remaining under the 45.0% `REQ-NFR-AREA-03` ceiling).
+- **Timing Closure (ASIC & FPGA):**
+  - **ASIC (IHP 130nm SG13CMOS5L):** Closes 50 MHz static timing across all three PVT corners with **+1.204 ns** setup slack at the worst-case slow corner (`nom_slow_1p08V_125C`, $F_{\max} = 53.20\text{ MHz}$), **+5.446 ns** at typical (`nom_typ_1p20V_25C`, $F_{\max} = 68.71\text{ MHz}$), and **+5.880 ns** at fast (`nom_fast_1p32V_m40C`, $F_{\max} = 70.82\text{ MHz}$), with 0 setup violations and 0 hold violations (**+0.106 ns** worst hold slack).
+  - **FPGA (Tang Nano 20K Gowin GW2AR-LV18QN88C8/I7):** Upgraded system clock from 27 MHz to **50.143 MHz** ($27\text{ MHz} \times 13 / 7$) via on-chip `rPLL`, closing static timing above the 90.0 MHz signoff floor across all 3 placement seeds: **114.44 MHz** (Seed 1), **93.96 MHz** (Seed 2), and **103.31 MHz** (Seed 3), averaging **103.90 MHz** ($2.07\times$ margin over the 50.143 MHz operating clock).
+- **Physical & Gate-Level Verification:** Zero routing DRC errors, zero KLayout DRC errors, zero antenna violations, clean LVS. All 9 Tiny Tapeout prechecks passed cleanly on `tt_submission/tt_um_proto_emu.gds`, and all 6 cocotb gate-level simulation tests pass on `tt_submission/tt_um_proto_emu.v`.
+
+
 
 
 

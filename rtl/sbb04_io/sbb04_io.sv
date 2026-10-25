@@ -133,7 +133,8 @@ module sbb04_io (
     end
   endgenerate
 
-  assign pins_in = bypass ? synced : fout;
+  (* keep *) wire [7:0] pins_in_w = bypass ? synced : fout;
+  assign pins_in = pins_in_w;
 
   // --------------------------------------------------------------------------
   // Microcode pin latch

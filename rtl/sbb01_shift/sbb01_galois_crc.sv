@@ -36,7 +36,7 @@ module sbb01_galois_crc (
 );
 
   // Exact CRC width minus 1: 0 encodes 1 bit, 31 encodes 32 bits (SBB-07 §4)
-  wire [5:0] crc_width = {1'b0, csr_crc_config[4:0]} + 6'd1;
+  wire [4:0] crc_wm1 = csr_crc_config[4:0];
 
   // Configuration flags
   // Note on ref_in (csr_crc_config[5]): In bit-serial streaming engines, serial data
@@ -48,12 +48,23 @@ module sbb01_galois_crc (
   // Galois LFSR Next-State Logic
   // --------------------------------------------------------------------------
   // Feedback bit: top bit of active width XOR input bit
-  wire fb_bit = crc_reg[crc_width - 1] ^ data_in;
+  wire fb_bit = crc_reg[crc_wm1] ^ data_in;
 
-  wire [31:0] width_mask = (crc_width >= 6'd32) ? 32'hFFFF_FFFF : ((32'h1 << crc_width) - 32'h1);
+  // Per-bit thermometer mask without adder/subtractor carry chain
+  wire [31:0] width_mask;
+  genvar gi;
+  generate
+    for (gi = 0; gi < 32; gi = gi + 1) begin : g_wmask
+      assign width_mask[gi] = (crc_wm1 >= 5'(gi));
+    end
+  endgenerate
 
   wire [31:0] shifted_crc = (crc_reg << 1) & width_mask;
+`ifdef FPGA_SYNTH
+  (* keep *) wire [31:0] next_crc = fb_bit ? (shifted_crc ^ (csr_crc_poly & width_mask)) : shifted_crc;
+`else
   wire [31:0] next_crc    = fb_bit ? (shifted_crc ^ (csr_crc_poly & width_mask)) : shifted_crc;
+`endif
 
   // --------------------------------------------------------------------------
   // Output Reflection & Final Inversion
@@ -64,18 +75,25 @@ module sbb01_galois_crc (
   // and crc_out (which also feeds the TX shifter load path) has no reflection
   // logic in front of it. The mirror is loaded by CRC_RESET along with the seed,
   // so the width/poly/seed CSRs must not change between CRC_RESET and use.
-  function automatic [31:0] reflect32(input [31:0] val, input [5:0] w);
+  function automatic [31:0] reflect32(input [31:0] val, input [4:0] wm1);
     reg [31:0] full;
     int j;
     begin
       for (j = 0; j < 32; j = j + 1) full[j] = val[31 - j];
-      reflect32 = full >> (6'd32 - w);
+      reflect32 = full >> (~wm1);
     end
   endfunction
 
-  wire [31:0] ref_poly = reflect32(csr_crc_poly & width_mask, crc_width);
-  wire [31:0] ref_seed = reflect32(csr_crc_seed & width_mask, crc_width);
+  wire [31:0] ref_poly = reflect32(csr_crc_poly & width_mask, crc_wm1);
+`ifdef FPGA_SYNTH
+  (* keep *) wire [31:0] seed_masked = csr_crc_seed & width_mask;
+  (* keep *) wire [31:0] ref_seed    = reflect32(seed_masked, crc_wm1);
   reg  [31:0] crc_ref;
+  (* keep *) wire [31:0] next_ref    = (crc_ref >> 1) ^ (fb_bit ? ref_poly : 32'h0);
+`else
+  wire [31:0] ref_seed = reflect32(csr_crc_seed & width_mask, crc_wm1);
+  reg  [31:0] crc_ref;
+`endif
 
   wire [31:0] post_reflect = ref_out ? crc_ref : crc_reg;
 
@@ -103,12 +121,21 @@ module sbb01_galois_crc (
   assign crc_app_rev0 = (ref_out ? fin_reg0 : fin_ref0) ^ xor_out;
 
   // Continuous residue comparison
-  assign crc_valid = ((crc_reg & width_mask) == (csr_crc_expect & width_mask));
+  // Register width_mask_q on posedge clk so the 5-bit csr_crc_config[4:0]
+  // thermometer decode does not sit in series with the 32-bit comparator and
+  // SBB-03 condition evaluation cone.
+  reg [31:0] width_mask_q;
+  (* keep *) wire crc_eq_lo = (((crc_reg[15:0]  ^ csr_crc_expect[15:0])  & width_mask_q[15:0])  == 16'h0);
+  (* keep *) wire crc_eq_hi = (((crc_reg[31:16] ^ csr_crc_expect[31:16]) & width_mask_q[31:16]) == 16'h0);
+  assign crc_valid = crc_eq_lo && crc_eq_hi;
 
   // --------------------------------------------------------------------------
   // Sequential Register Update
   // --------------------------------------------------------------------------
-  always @(posedge clk) ref_poly0_q <= rst_n ? csr_crc_poly[csr_crc_config[4:0]] : 1'b0;
+  always @(posedge clk) begin
+    ref_poly0_q  <= rst_n ? csr_crc_poly[crc_wm1] : 1'b0;
+    width_mask_q <= rst_n ? width_mask : 32'hFFFF_FFFF;
+  end
 
   always @(posedge clk) begin
     if (!rst_n) begin
@@ -116,11 +143,19 @@ module sbb01_galois_crc (
       crc_ref <= 32'h0;
     end else begin
       if (crc_reset) begin
+`ifdef FPGA_SYNTH
+        crc_reg <= seed_masked;
+`else
         crc_reg <= csr_crc_seed & width_mask;
+`endif
         crc_ref <= ref_seed;
       end else if (crc_en) begin
         crc_reg <= next_crc;
+`ifdef FPGA_SYNTH
+        crc_ref <= next_ref;
+`else
         crc_ref <= (crc_ref >> 1) ^ (fb_bit ? ref_poly : 32'h0);
+`endif
       end
     end
   end

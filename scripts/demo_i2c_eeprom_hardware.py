@@ -253,9 +253,9 @@ def setup_i2c_hardware(drv, khz=100):
     drv.write_csr(CSR_CORE_CTRL, 0x00)  # HALT
     time.sleep(0.001)
 
-    # Timer 0 reload for 100 kHz I2C clock at 27 MHz
-    # Half-period reload = 27,000 / (2 * 100) = 135 cycles
-    reload_cycles = int(27000 / (2 * khz))
+    # Timer 0 reload for 100 kHz I2C clock at 50.143 MHz
+    # Half-period reload = 50,143 / (2 * 100) = 251 cycles
+    reload_cycles = int(round((27000.0 * 13.0 / 7.0) / (2 * khz)))
     if reload_cycles < 4:
         reload_cycles = 4
 

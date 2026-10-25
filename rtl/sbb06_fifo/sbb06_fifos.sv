@@ -77,8 +77,8 @@ module sbb06_fifos #(
   );
 
   wire        rx_data_push  = rx_auto_push | ucode_rx_push;
-  wire        pin_cap       = ucode_rx_push & ucode_rx_src_sel & ~rx_auto_push;
-  wire [31:0] rx_wdata_data = pin_cap ? {24'h000000, sync_pins} : rx_holding_data;
+  wire        pin_cap       = ucode_rx_src_sel & ~rx_auto_push;
+  (* keep *) wire [31:0] rx_wdata_data = pin_cap ? {24'h000000, sync_pins} : rx_holding_data;
 
   // --------------------------------------------------------------------------
   // RX staging (SBB-06 section 1.2). Per cycle there are up to three
@@ -100,9 +100,8 @@ module sbb06_fifos #(
   wire [2:0]  rx_occ_w;
 
   wire        rx_do_pop = host_rx_pop && !rx_empty;
-  wire [2:0]  rx_free   = 3'(DEPTH) - rx_occ_w + {2'b00, rx_do_pop};
-  wire        rx_room1  = (rx_free != 3'd0);
-  wire        rx_room2  = (rx_free >= 3'd2);
+  wire        rx_room1  = !rx_full || rx_do_pop;
+  wire        rx_room2  = (rx_occ_w < 3'(DEPTH - 1)) || (rx_do_pop && (rx_occ_w == 3'(DEPTH - 1)));
 
   wire        cand_p = status_pending;
   wire        cand_d = rx_data_push;
@@ -113,9 +112,10 @@ module sbb06_fifos #(
   wire [32:0] ent_s = {1'b1, status_rx_wdata};
 
   wire        first_v  = cand_p | cand_d | cand_s;
-  wire [32:0] first_e  = cand_p ? ent_p : (cand_d ? ent_d : ent_s);
+  (* keep *) wire [32:0] ent_d_or_s = cand_d ? ent_d : ent_s;
+  (* keep *) wire [32:0] first_e    = cand_p ? ent_p : ent_d_or_s;
   wire        second_v = cand_p ? (cand_d | cand_s) : (cand_d & cand_s);
-  wire [32:0] second_e = (cand_p && cand_d) ? ent_d : ent_s;
+  (* keep *) wire [32:0] second_e   = (cand_p && cand_d) ? ent_d : ent_s;
 
   wire        rx_w1 = first_v  && rx_room1;
   wire        rx_w2 = second_v && rx_room2;

@@ -403,6 +403,23 @@ Built from the corrected CAN fault-confinement replacement (read-only `CSR_CAN_T
 
 All 9 TT prechecks passed cleanly on `tt_submission/tt_um_proto_emu.gds`, and all 6 cocotb gate-level tests passed on the submission netlist (including autonomous hardware CRC-15 append and CAN RX frame engine validation).
 
+## Eleventh harden (2026-10-25, Gate G1 frozen RTL signoff — Layer 1 status stream, ISA 2.5 primitives & microcoded CAN 2.0B)
+
+Built from the frozen Gate G1 RTL (Milestone F7): Layer 1 33-bit tagged RX status stream (`CSR_PUSH_RX_STATUS = 0x1F`, dual-write FIFO port with Wolper scoreboard formal signoff), ISA 2.5 generic primitives (`wait until <cond>`, `loop_load_rx`, `CSR_COND_PIN_SEL` internal signals 8–15, `CSR_TIMER_RESYNC = 0x47`, `CSR_IO_ARB_CTRL[3:0]` bit-monitor modes, dedicated event latch `CSR_EVENT_LATCH_CTRL = 0x4B`), decoupled TX auto-FIFO chaining (`CSR_TX_SHIFTER_CTRL[7]`) and tail/CRC chaining (`CSR_TX_FRAME_LEN[7:6]`), removal of fixed-function CAN frame hardware in favor of the unified 245-word `can.pasm` transceiver microcode, and timing-path optimizations in `sbb01_galois_crc.sv` (registered `width_mask_q` and split 16-bit equality comparators) and `sbb03_seq.sv` / `sbb03_pc_gen.sv` (unmasked instruction fields into PC/loop units with Shannon-factored `next_fetch_pc`). Flow and PDK versions: `IHP-Open-PDK` @ `2bbec75`, LibreLane 3.1.0.dev3 in Docker.
+
+| Check | Result |
+|-------|--------|
+| Setup, typ | +5.45 ns (reg-to-reg +8.28 ns, 0 violations) |
+| Setup, slow | **+1.20 ns**, 0 violations ($F_{\max} = 53.20\text{ MHz}$ at 1.08 V, 125 °C; reg-to-reg +1.20 ns) |
+| Setup, fast | +5.88 ns (reg-to-reg +12.25 ns, 0 violations) |
+| Hold | +0.29 ns typ, +0.11 ns fast (+0.106 ns), +0.41 ns slow, 0 violations |
+| Standard cells | 18,029 (was 16,931), 1,580 sequential cells (+58 flops), 37.29 % utilisation with the macro (30.07 % stdcell) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean (0 net/device diffs) / 0 (406 antenna cells, 43 inserted diodes) |
+| Wirelength | 908.38 mm (was 858.65 mm) |
+| Max cap / max slew | 1–2 pins per corner (warning only) / 57 pins slow corner (warning only) |
+| TT precheck | all 9 checks pass (0 KLayout DRC errors on `tt_submission/tt_um_proto_emu.gds`) |
+| GL test | **6/6 pass** on `tt_submission/tt_um_proto_emu.v` (including microcoded CAN 2.0B frame reception with hardware CRC-15 append and tagged Layer 1 RX status word `0x04078010`) |
+
 ## Before submission
 
 - Rename the top module to include your GitHub handle
