@@ -34,6 +34,7 @@ module tb_sbb05_time;
   reg [7:0]  csr_glitch_trigger;
   reg [7:0]  csr_timestamp_cfg;
   reg [7:0]  csr_timer_resync;
+  reg [6:0]  csr_event_latch_ctrl;
   reg [3:0]  csr_cond_pin_sel;
   reg [2:0]  csr_deser_in_pin;
 
@@ -45,6 +46,7 @@ module tb_sbb05_time;
   reg        hft_match;
   reg        glitch_arm_strobe;
   reg        clear_glitch_trig;
+  reg        clear_event_latch;
 
   // Outputs
   wire        timer0_zero;
@@ -82,6 +84,7 @@ module tb_sbb05_time;
       .csr_glitch_trigger   (csr_glitch_trigger),
       .csr_timestamp_cfg    (csr_timestamp_cfg),
       .csr_timer_resync     (csr_timer_resync),
+      .csr_event_latch_ctrl (csr_event_latch_ctrl),
       .csr_cond_pin_sel     (csr_cond_pin_sel),
       .csr_deser_in_pin     (csr_deser_in_pin),
       .sync_uio_in          (sync_uio_in),
@@ -93,6 +96,7 @@ module tb_sbb05_time;
       .hft_match            (hft_match),
       .glitch_arm_strobe    (glitch_arm_strobe),
       .clear_glitch_trig    (clear_glitch_trig),
+      .clear_event_latch    (clear_event_latch),
       .timer0_zero          (timer0_zero),
       .timer1_zero          (timer1_zero),
       .timer0_sample_strobe (timer0_sample_strobe),
@@ -161,6 +165,7 @@ module tb_sbb05_time;
     csr_glitch_trigger   = 8'd0;
     csr_timestamp_cfg    = 8'd0; // Pin edge
     csr_timer_resync     = 8'd0;
+    csr_event_latch_ctrl = 7'd0;
     csr_cond_pin_sel     = 4'd0;
     csr_deser_in_pin     = 3'd0;
     sync_uio_in          = 8'd0;
@@ -170,6 +175,7 @@ module tb_sbb05_time;
     hft_match            = 0;
     glitch_arm_strobe    = 0;
     clear_glitch_trig    = 0;
+    clear_event_latch    = 0;
     cycle_count          = 0;
 
     repeat (3) cyc;
@@ -347,20 +353,27 @@ module tb_sbb05_time;
     check(timer0_cnt == frozen_val - 1, "Timer 0 resumes countdown smoothly on pause release");
 
     // ========================================================================
-    // Test 8: Generic Edge Resync on Timer 1 & Event Latch (Re-Armable Flag)
+    // Test 8: Generic Edge Resync on Timer 1 & Dedicated Event Latch (0x4B)
     // ========================================================================
-    $display("[Test 8] Generic Edge Resync on Timer 1 & Re-Armable Event Latch");
-    // Test event latch clear / re-arm
-    glitch_arm_strobe = 1'b1;
+    $display("[Test 8] Generic Edge Resync on Timer 1 & Dedicated Event Latch (CSR_EVENT_LATCH_CTRL)");
+    // Configure event latch on pin 1 any-edge (pin_sel=1, mode=11, src_sel=01 -> 7'h39)
+    // while csr_cond_pin_sel is set to 10 (event_latch) and glitch trigger is configured for Timer 1!
+    csr_cond_pin_sel     = 4'd10;
+    csr_glitch_trigger   = 8'h11; // glitch trigger watching timer1_zero
+    csr_event_latch_ctrl = 7'b01_11_001; // src_sel=01 (pin), mode=11 (any edge), pin_sel=1 (uio[1])
+    sync_uio_in          = 8'h02; // pin 1 high
+    repeat (2) cyc;
+    check(event_latch === 1'b0, "Dedicated event latch starts cleared before pin edge");
+    // Falling edge on pin 1
+    sync_uio_in          = 8'h00;
     cyc;
-    glitch_arm_strobe = 1'b0;
+    check(event_latch === 1'b1, "Dedicated event latch sets on uio[1] edge while csr_cond_pin_sel=10");
+    check(glitch_trig === 1'b0, "Glitch trigger remains independent of dedicated event latch");
+    clear_event_latch    = 1'b1;
     cyc;
-    check(event_latch === 1'b1, "Event latch sets on trigger strobe");
-    clear_glitch_trig = 1'b1;
+    clear_event_latch    = 1'b0;
     cyc;
-    clear_glitch_trig = 1'b0;
-    cyc;
-    check(event_latch === 1'b0, "Event latch clears and re-arms on clear_glitch_trig pulse");
+    check(event_latch === 1'b0, "Dedicated event latch clears and re-arms on clear_event_latch pulse");
 
     // Test generic edge resync on Timer 1
     csr_timer1_reload_lo = 8'd20; // period = 20, half-bit = 10

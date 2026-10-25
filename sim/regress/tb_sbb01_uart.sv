@@ -24,19 +24,21 @@ module tb_sbb01_uart;
   // SBB-02 is not part of this bench: pass-through RX path, no TX stuffing
   wire rxp, rxs;
   sbb01_shift dut(.clk(clk),.rst_n(rst_n),.shift_dir(shift_dir),.shift_en(shift_en),.shift_amt(shift_amt),
-    .shift_load(shift_load),.crc_en(crc_en),.crc_reset(crc_reset),.can_crc_reset(1'b0),.rx_fifo_push_ucode(rx_fifo_push),
+    .shift_load(shift_load),.crc_en(crc_en),.crc_reset(crc_reset),.sync_crc_reset(1'b0),.rx_fifo_push_ucode(rx_fifo_push),
     .timer0_strobe(timer0_strobe),.timer1_strobe(timer1_strobe),.sync_uio_in(uio_in),
     .timer1_arm_half_bit(arm_h),.timer1_arm_full_bit(arm_f),.timer1_abort_halt(abort),
-    .tx_fifo_head(tx_fifo_head),.rx_holding_data(rx_hold),.rx_fifo_push_req(push_req),
+    .tx_fifo_head(tx_fifo_head),.rx_holding_data(rx_hold),.rx_fifo_push_req(push_req),.rx_auto_push(),
     .csr_crc_poly_b0(poly0),.csr_crc_poly_b1(poly1),.csr_crc_poly_b2(poly2),.csr_crc_poly_b3(poly3),
     .csr_crc_config(cfg),.csr_crc_seed_b0(seed0),.csr_crc_seed_b1(seed1),.csr_crc_seed_b2(seed2),.csr_crc_seed_b3(seed3),
     .csr_crc_expect_b0(exp0),.csr_crc_expect_b1(exp1),.csr_crc_expect_b2(exp2),.csr_crc_expect_b3(exp3),
     .csr_tx_frame_len(tx_len),.csr_rx_frame_len(rx_len),.csr_tx_shifter_ctrl(txc),.csr_rx_shifter_ctrl(rxc),
     .csr_shift_clk_pin(clkpin),.csr_shift_clk_edge(clkedge),.csr_deser_in_pin(dpin),.csr_error_clear(errclr),
     .csr_hft_hash_lo(hlo),.csr_hft_hash_hi(hhi),.csr_hft_cfg(hcfg),
-    .tx_serial_out(tx_out),.tx_frame_busy(tx_busy),.tx_frame_done(tx_done),.rx_frame_done(rx_done),
-    .crc_valid(crc_valid),.hft_symbol_match(hft),.rx_overrun(ovr),.rx_framing_err(ferr),.crc_out(crc_out),
+    .arb_lost(1'b0),.tx_fifo_empty(1'b1),.tx_crc_chain_req(1'b0),.tx_tail_chain_req(1'b0),.tx_chain_len(5'd0),.auto_tx_pop(),
+    .tx_serial_out(tx_out),.tx_frame_busy(tx_busy),.tx_frame_done(tx_done),.tx_last_bit(),.rx_frame_done(rx_done),
+    .crc_valid(crc_valid),.hft_symbol_match(hft),.rx_overrun(ovr),.rx_framing_err(ferr),.rx_last_bit_cnt(),.crc_out(crc_out),
     .stuff_insert(1'b0),.stuff_bit(1'b0),.tx_prev_stuff(1'b0),.tx_ev_any(),.tx_ev_auto(),.tx_ev_term(),.tx_next_out(),.tx_next_auto(),
+    .tx_frame_start(),.tx_chain_load(),.tx_chain_xfer(),.tx_hold_full(),
     .rx_data_in(rxp),.rx_strobe_in(rxs),.rx_manch_mode(1'b0),.rx_stream(1'b0),.rx_abort(1'b0),.rx_pin_raw(rxp),.rx_strobe_raw(rxs),.rx_idle());
 
   integer errors = 0;

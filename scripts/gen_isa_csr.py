@@ -1,34 +1,22 @@
 #!/usr/bin/env python3
 """
 scripts/gen_isa_csr.py
-Generates SystemVerilog packages, Rust CSR modules, and Python constants
+Generates SystemVerilog packages, Rust ISA & CSR modules, and Python constants
 from the single-source machine-readable specification in spec/isa_csr.toml.
 Single-source promise of REQ-FR-COMP-07 (Phase F3).
+
+Usage:
+  python3 scripts/gen_isa_csr.py          # Regenerates all 5 target files
+  python3 scripts/gen_isa_csr.py --check  # Verifies all 5 target files match spec/isa_csr.toml
 """
 
+import argparse
 import sys
 import tomllib
 from pathlib import Path
 
-def generate():
-    root = Path(__file__).resolve().parent.parent
-    toml_path = root / "spec" / "isa_csr.toml"
-    
-    if not toml_path.exists():
-        print(f"Error: {toml_path} not found", file=sys.stderr)
-        sys.exit(1)
-        
-    with open(toml_path, "rb") as f:
-        spec = tomllib.load(f)
-        
-    meta = spec["meta"]
-    ucode = spec["microcode"]
-    csrs = spec["csr"]
-    bitfields = spec.get("bitfields", {})
 
-    # -------------------------------------------------------------------------
-    # 1. Generate SystemVerilog proto_pkg.sv
-    # -------------------------------------------------------------------------
+def build_sv_pkg(meta: dict, ucode: dict, csrs: dict) -> str:
     sv = []
     sv.append("// ============================================================================")
     sv.append("// File: proto_pkg.sv")
@@ -58,7 +46,7 @@ def generate():
     sv.append(f"  localparam int IMM_DEST_LSB = {ucode['imm_dest_lsb']};")
     sv.append("  typedef enum logic [1:0] {")
     imm_items = list(ucode["imm_dest"].items())
-    for idx, (k, v) in enumerate(imm_items):
+    for idx, (_k, v) in enumerate(imm_items):
         comma = "," if idx < len(imm_items) - 1 else ""
         sv.append(f"    {v['sv']:<22}= {v['code']}{comma}")
     sv.append("  } imm_dest_t;")
@@ -80,11 +68,12 @@ def generate():
     sv.append(f"  localparam int STUFF_ERR_CLR_BIT = {sbb02['stuff_err_clr_bit']['bit']}; // {sbb02['stuff_err_clr_bit']['desc']}")
     sv.append("")
     sv.append("  // SBB-03 Sequencer Control Bits [40:26] (15 bits)")
-    sv.append(f"  localparam int NEXT_ADDR_MSB  = {ucode['sbb03']['next_addr_msb']};")
-    sv.append(f"  localparam int NEXT_ADDR_LSB  = {ucode['sbb03']['next_addr_lsb']};")
+    sbb03 = ucode["sbb03"]
+    sv.append(f"  localparam int NEXT_ADDR_MSB  = {sbb03['next_addr_msb']};")
+    sv.append(f"  localparam int NEXT_ADDR_LSB  = {sbb03['next_addr_lsb']};")
     sv.append("  typedef enum logic [2:0] {")
     na_items = list(ucode["next_addr_sel"].items())
-    for idx, (k, v) in enumerate(na_items):
+    for idx, (_k, v) in enumerate(na_items):
         comma = "," if idx < len(na_items) - 1 else ""
         sv.append(f"    {v['sv']:<16}= {v['code']}{comma}")
     sv.append("  } next_addr_sel_t;")
@@ -92,25 +81,25 @@ def generate():
     sv.append("  // 4-way clock selector for TX & RX shifters")
     sv.append("  typedef enum logic [1:0] {")
     sc_items = list(ucode["shift_clk_sel"].items())
-    for idx, (k, v) in enumerate(sc_items):
+    for idx, (_k, v) in enumerate(sc_items):
         comma = "," if idx < len(sc_items) - 1 else ""
         sv.append(f"    {v['sv']:<18}= {v['code']}{comma}")
     sv.append("  } shift_clk_sel_t;")
     sv.append("")
-    sv.append("  localparam int COND_CODE_MSB  = 37;")
-    sv.append("  localparam int COND_CODE_LSB  = 34;")
+    sv.append(f"  localparam int COND_CODE_MSB  = {sbb03['cond_code_msb']};")
+    sv.append(f"  localparam int COND_CODE_LSB  = {sbb03['cond_code_lsb']};")
     sv.append("  typedef enum logic [3:0] {")
     cc_items = list(ucode["cond_code"].items())
-    for idx, (k, v) in enumerate(cc_items):
+    for idx, (_k, v) in enumerate(cc_items):
         comma = "," if idx < len(cc_items) - 1 else ""
         sv.append(f"    {v['sv']:<20}= {v['code']}{comma}")
     sv.append("  } cond_code_t;")
     sv.append("")
-    sv.append("  localparam int LOOP_CTRL_MSB  = 33;")
-    sv.append("  localparam int LOOP_CTRL_LSB  = 32;")
+    sv.append(f"  localparam int LOOP_CTRL_MSB  = {sbb03['loop_ctrl_msb']};")
+    sv.append(f"  localparam int LOOP_CTRL_LSB  = {sbb03['loop_ctrl_lsb']};")
     sv.append("  typedef enum logic [1:0] {")
     lc_items = list(ucode["loop_ctrl"].items())
-    for idx, (k, v) in enumerate(lc_items):
+    for idx, (_k, v) in enumerate(lc_items):
         comma = "," if idx < len(lc_items) - 1 else ""
         sv.append(f"    {v['sv']:<20}= {v['code']}{comma}")
     sv.append("  } loop_ctrl_t;")
@@ -133,14 +122,14 @@ def generate():
     sv.append("")
     sv.append("  typedef enum logic [1:0] {")
     tm_items = list(ucode["timer_mode"].items())
-    for idx, (k, v) in enumerate(tm_items):
+    for idx, (_k, v) in enumerate(tm_items):
         comma = "," if idx < len(tm_items) - 1 else ""
         sv.append(f"    {v['sv']:<20}= {v['code']}{comma}")
     sv.append("  } timer_mode_t;")
     sv.append("")
     sv.append("  typedef enum logic [1:0] {")
     tt_items = list(ucode["timestamp_trig"].items())
-    for idx, (k, v) in enumerate(tt_items):
+    for idx, (_k, v) in enumerate(tt_items):
         comma = "," if idx < len(tt_items) - 1 else ""
         sv.append(f"    {v['sv']:<20}= {v['code']}{comma}")
     sv.append("  } timestamp_trig_t;")
@@ -170,19 +159,367 @@ def generate():
     sv.append("")
     sv.append("`endif // PROTO_PKG_SV")
     sv.append("")
-    
-    sv_text = "\n".join(sv)
+    return "\n".join(sv)
 
-    # Write to rtl/include/proto_pkg.sv and tinytapeout/src/proto_pkg.sv
-    rtl_pkg = root / "rtl" / "include" / "proto_pkg.sv"
-    tt_pkg  = root / "tinytapeout" / "src" / "proto_pkg.sv"
-    rtl_pkg.write_text(sv_text, encoding="utf-8")
-    tt_pkg.write_text(sv_text, encoding="utf-8")
-    print(f"Generated {rtl_pkg} and {tt_pkg}")
 
-    # -------------------------------------------------------------------------
-    # 2. Generate Rust firmware/host-bus/src/csr.rs
-    # -------------------------------------------------------------------------
+def build_isa_rs(meta: dict, ucode: dict, csrs: dict) -> str:
+    sbb01 = ucode["sbb01"]
+    sbb02 = ucode["sbb02"]
+    sbb03 = ucode["sbb03"]
+    sbb04 = ucode["sbb04"]
+    sbb05 = ucode["sbb05"]
+    sbb06 = ucode["sbb06"]
+    sbb07 = ucode["sbb07"]
+
+    rs = []
+    rs.append("// ============================================================================")
+    rs.append("// File: compiler/proto-asm/src/isa.rs")
+    rs.append(f"// Project: {meta['project']}")
+    rs.append(f"// Release: {meta['release']} — Single-Source Generated Baseline")
+    rs.append("// Description: SBB-08 64-Bit Horizontal VLIW Microcode ISA Data Types & Enums")
+    rs.append(f"// NOTE: {meta['generated_notice']}")
+    rs.append("// ============================================================================")
+    rs.append("")
+    rs.append("use serde::{Deserialize, Serialize};")
+    rs.append("")
+
+    # 1. ImmDest enum
+    rs.append("#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]")
+    rs.append("#[repr(u8)]")
+    rs.append("pub enum ImmDest {")
+    for idx, (_k, v) in enumerate(ucode["imm_dest"].items()):
+        if idx == 0:
+            rs.append("    #[default]")
+        rs.append(f"    {v['name']} = 0b{v['value']:02b},")
+    rs.append("}")
+    rs.append("")
+    rs.append("impl ImmDest {")
+    rs.append("    pub fn from_u8(val: u8) -> Self {")
+    rs.append("        match val & 0x03 {")
+    for _k, v in ucode["imm_dest"].items():
+        rs.append(f"            0b{v['value']:02b} => ImmDest::{v['name']},")
+    rs.append("            _ => unreachable!(),")
+    rs.append("        }")
+    rs.append("    }")
+    rs.append("}")
+    rs.append("")
+
+    # 2. NextAddrSel enum (3-bit: populate defined + Reserved6/Reserved7)
+    na_by_val = {v["value"]: v["name"] for v in ucode["next_addr_sel"].values()}
+    for val in range(8):
+        if val not in na_by_val:
+            na_by_val[val] = f"Reserved{val}"
+    rs.append("#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]")
+    rs.append("#[repr(u8)]")
+    rs.append("pub enum NextAddrSel {")
+    for val in range(8):
+        if val == 0:
+            rs.append("    #[default]")
+        rs.append(f"    {na_by_val[val]} = 0b{val:03b},")
+    rs.append("}")
+    rs.append("")
+    rs.append("impl NextAddrSel {")
+    rs.append("    pub fn from_u8(val: u8) -> Self {")
+    rs.append("        match val & 0x07 {")
+    for val in range(8):
+        rs.append(f"            0b{val:03b} => NextAddrSel::{na_by_val[val]},")
+    rs.append("            _ => unreachable!(),")
+    rs.append("        }")
+    rs.append("    }")
+    rs.append("}")
+    rs.append("")
+
+    # 3. CondCode enum
+    rs.append("#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]")
+    rs.append("#[repr(u8)]")
+    rs.append("pub enum CondCode {")
+    for idx, (_k, v) in enumerate(ucode["cond_code"].items()):
+        if idx == 0:
+            rs.append("    #[default]")
+        rs.append(f"    {v['name']} = 0x{v['value']:X},")
+    rs.append("}")
+    rs.append("")
+    rs.append("impl CondCode {")
+    rs.append("    pub fn from_u8(val: u8) -> Self {")
+    rs.append("        match val & 0x0F {")
+    for _k, v in ucode["cond_code"].items():
+        rs.append(f"            0x{v['value']:X} => CondCode::{v['name']},")
+    rs.append("            _ => unreachable!(),")
+    rs.append("        }")
+    rs.append("    }")
+    rs.append("}")
+    rs.append("")
+
+    # 4. LoopCtrl enum
+    rs.append("#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]")
+    rs.append("#[repr(u8)]")
+    rs.append("pub enum LoopCtrl {")
+    for idx, (_k, v) in enumerate(ucode["loop_ctrl"].items()):
+        if idx == 0:
+            rs.append("    #[default]")
+        rs.append(f"    {v['name']} = 0b{v['value']:02b},")
+    rs.append("}")
+    rs.append("")
+    rs.append("impl LoopCtrl {")
+    rs.append("    pub fn from_u8(val: u8) -> Self {")
+    rs.append("        match val & 0x03 {")
+    for _k, v in ucode["loop_ctrl"].items():
+        rs.append(f"            0b{v['value']:02b} => LoopCtrl::{v['name']},")
+    rs.append("            _ => unreachable!(),")
+    rs.append("        }")
+    rs.append("    }")
+    rs.append("}")
+    rs.append("")
+
+    # 5. TimerMode enum
+    rs.append("#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]")
+    rs.append("#[repr(u8)]")
+    rs.append("pub enum TimerMode {")
+    for idx, (_k, v) in enumerate(ucode["timer_mode"].items()):
+        if idx == 0:
+            rs.append("    #[default]")
+        rs.append(f"    {v['name']} = 0b{v['value']:02b},")
+    rs.append("}")
+    rs.append("")
+    rs.append("impl TimerMode {")
+    rs.append("    pub fn from_u8(val: u8) -> Self {")
+    rs.append("        match val & 0x03 {")
+    for _k, v in ucode["timer_mode"].items():
+        rs.append(f"            0b{v['value']:02b} => TimerMode::{v['name']},")
+    rs.append("            _ => unreachable!(),")
+    rs.append("        }")
+    rs.append("    }")
+    rs.append("}")
+    rs.append("")
+
+    # 6. Word64 struct & bit packing / unpacking from spec bit positions
+    imm_lsb = ucode["imm_lsb"]
+    imm_dest_lsb = ucode["imm_dest_lsb"]
+    shift_dir_bit = sbb01["shift_dir_bit"]["bit"]
+    shift_en_bit = sbb01["shift_en_bit"]["bit"]
+    shift_amt_lsb = sbb01["shift_amt_lsb"]["bit"]
+    shift_load_bit = sbb01["shift_load_bit"]["bit"]
+    crc_en_bit = sbb01["crc_en_bit"]["bit"]
+    crc_reset_bit = sbb01["crc_reset_bit"]["bit"]
+    line_mod_en_bit = sbb02["line_mod_en_bit"]["bit"]
+    stuff_en_bit = sbb02["stuff_en_bit"]["bit"]
+    stuff_err_clr_bit = sbb02["stuff_err_clr_bit"]["bit"]
+    next_addr_lsb = sbb03["next_addr_lsb"]
+    cond_code_lsb = sbb03["cond_code_lsb"]
+    loop_ctrl_lsb = sbb03["loop_ctrl_lsb"]
+    branch_target_lsb = ucode["branch_target"]["lsb"]
+    pin_out_lsb = sbb04["pin_out_lsb"]
+    pin_oe_lsb = sbb04["pin_oe_lsb"]
+    timer_start_bit = sbb05["timer_start_bit"]
+    timer_sel_bit = sbb05["timer_sel_bit"]
+    timer_mode_lsb = sbb05["timer_mode_lsb"]
+    pace_wait_bit = sbb05["pace_wait_bit"]
+    tx_fifo_pop_bit = sbb06["tx_fifo_pop_bit"]["bit"]
+    rx_fifo_push_bit = sbb06["rx_fifo_push_bit"]["bit"]
+    rx_src_sel_bit = sbb06["rx_src_sel_bit"]["bit"]
+    dma_req_trig_bit = sbb07["dma_req_trig_bit"]["bit"]
+    irq_assert_bit = sbb07["irq_assert_bit"]["bit"]
+    csr_strobe_bit = sbb07["csr_strobe_bit"]["bit"]
+
+    rs.append("#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]")
+    rs.append("pub struct Word64 {")
+    rs.append(f"    // [{ucode['imm_msb']}:{imm_lsb}] Immediate Operand ({ucode['imm_width']} bits)")
+    rs.append("    pub imm: u8,")
+    rs.append(f"    // [{ucode['imm_dest_msb']}:{imm_dest_lsb}] Immediate Destination Selector (2 bits)")
+    rs.append("    pub imm_dest: ImmDest,")
+    rs.append("")
+    rs.append(f"    // SBB-01 Control Bits [{shift_dir_bit}:{crc_reset_bit}]")
+    rs.append(f"    pub shift_dir: bool, // bit {shift_dir_bit}: 0 = Right, 1 = Left")
+    rs.append(f"    pub shift_en: bool,  // bit {shift_en_bit}")
+    rs.append(f"    pub shift_amt: u8,   // bits {sbb01['shift_amt_msb']['bit']}:{shift_amt_lsb} (5 bits)")
+    rs.append(f"    pub shift_load: bool,// bit {shift_load_bit}")
+    rs.append(f"    pub crc_en: bool,    // bit {crc_en_bit}")
+    rs.append(f"    pub crc_reset: bool, // bit {crc_reset_bit}")
+    rs.append("")
+    rs.append(f"    // SBB-02 Line Coding Bits [{line_mod_en_bit}:{stuff_err_clr_bit}]")
+    rs.append(f"    pub line_mod_en: bool,   // bit {line_mod_en_bit}")
+    rs.append(f"    pub stuff_en: bool,      // bit {stuff_en_bit}")
+    rs.append(f"    pub stuff_err_clr: bool, // bit {stuff_err_clr_bit}")
+    rs.append("")
+    rs.append(f"    // SBB-03 Sequencer Control Bits [{sbb03['next_addr_msb']}:{branch_target_lsb}]")
+    rs.append(f"    pub next_addr_sel: NextAddrSel, // bits {sbb03['next_addr_msb']}:{next_addr_lsb} (3 bits)")
+    rs.append(f"    pub cond_code: CondCode,        // bits {sbb03['cond_code_msb']}:{cond_code_lsb} (4 bits)")
+    rs.append(f"    pub loop_ctrl: LoopCtrl,        // bits {sbb03['loop_ctrl_msb']}:{loop_ctrl_lsb} (2 bits)")
+    rs.append(f"    pub branch_target: i8,          // bits {ucode['branch_target']['msb']}:{branch_target_lsb} (6-bit signed: -32..+31)")
+    rs.append("")
+    rs.append(f"    // SBB-04 I/O Matrix Bits [{sbb04['pin_out_msb']}:{pin_oe_lsb}]")
+    rs.append(f"    pub pin_out: u8, // bits {sbb04['pin_out_msb']}:{pin_out_lsb} (4 bits)")
+    rs.append(f"    pub pin_oe: u8,  // bits {sbb04['pin_oe_msb']}:{pin_oe_lsb} (4 bits)")
+    rs.append("")
+    rs.append(f"    // SBB-05 Timing Bits [{timer_start_bit}:{pace_wait_bit}]")
+    rs.append(f"    pub timer_start: bool,     // bit {timer_start_bit}")
+    rs.append(f"    pub timer_sel: u8,         // bit {timer_sel_bit}: 0 = Timer0, 1 = Timer1")
+    rs.append(f"    pub timer_mode: TimerMode, // bits {sbb05['timer_mode_msb']}:{timer_mode_lsb} (2 bits)")
+    rs.append(f"    pub pace_wait: bool,       // bit {pace_wait_bit}")
+    rs.append("")
+    rs.append(f"    // SBB-06 FIFO Bits [{tx_fifo_pop_bit}:{rx_src_sel_bit}]")
+    rs.append(f"    pub tx_fifo_pop: bool,  // bit {tx_fifo_pop_bit}")
+    rs.append(f"    pub rx_fifo_push: bool, // bit {rx_fifo_push_bit}")
+    rs.append(f"    pub rx_src_sel: bool,   // bit {rx_src_sel_bit}: 0 = Deserializer, 1 = Direct Pin")
+    rs.append("")
+    rs.append(f"    // SBB-07 Host Bridge / CSR Bits [{dma_req_trig_bit}:{sbb07['csr_addr_lsb']}]")
+    rs.append(f"    pub dma_req_trig: bool, // bit {dma_req_trig_bit}")
+    rs.append(f"    pub irq_assert: bool,   // bit {irq_assert_bit}")
+    rs.append(f"    pub csr_strobe: bool,   // bit {csr_strobe_bit}")
+    rs.append(f"    pub csr_addr: u8,       // bits {sbb07['csr_addr_msb']}:{sbb07['csr_addr_lsb']} (7 bits, 0x00..0x7F)")
+    rs.append("}")
+    rs.append("")
+    rs.append("impl Word64 {")
+    rs.append("    pub const NOP: Word64 = Word64 {")
+    rs.append("        imm: 0,")
+    rs.append("        imm_dest: ImmDest::LoopCount,")
+    rs.append("        shift_dir: false,")
+    rs.append("        shift_en: false,")
+    rs.append("        shift_amt: 0,")
+    rs.append("        shift_load: false,")
+    rs.append("        crc_en: false,")
+    rs.append("        crc_reset: false,")
+    rs.append("        line_mod_en: false,")
+    rs.append("        stuff_en: false,")
+    rs.append("        stuff_err_clr: false,")
+    rs.append("        next_addr_sel: NextAddrSel::PcPlus1,")
+    rs.append("        cond_code: CondCode::Always,")
+    rs.append("        loop_ctrl: LoopCtrl::Nop,")
+    rs.append("        branch_target: 0,")
+    rs.append("        pin_out: 0,")
+    rs.append("        pin_oe: 0,")
+    rs.append("        timer_start: false,")
+    rs.append("        timer_sel: 0,")
+    rs.append("        timer_mode: TimerMode::OneShot,")
+    rs.append("        pace_wait: false,")
+    rs.append("        tx_fifo_pop: false,")
+    rs.append("        rx_fifo_push: false,")
+    rs.append("        rx_src_sel: false,")
+    rs.append("        dma_req_trig: false,")
+    rs.append("        irq_assert: false,")
+    rs.append("        csr_strobe: false,")
+    rs.append("        csr_addr: 0,")
+    rs.append("    };")
+    rs.append("")
+    rs.append("    /// Converts this high-level struct into the exact 64-bit microcode word.")
+    rs.append("    pub fn to_u64(&self) -> u64 {")
+    rs.append("        let mut w: u64 = 0;")
+    rs.append("")
+    rs.append(f"        // [{ucode['imm_msb']}:{imm_lsb}] IMM")
+    rs.append(f"        w |= ((self.imm as u64) & 0xFF) << {imm_lsb};")
+    rs.append(f"        // [{ucode['imm_dest_msb']}:{imm_dest_lsb}] IMM_DEST")
+    rs.append(f"        w |= ((self.imm_dest as u64) & 0x03) << {imm_dest_lsb};")
+    rs.append("")
+    rs.append(f"        // SBB-01 [{shift_dir_bit}:{crc_reset_bit}]")
+    rs.append(f"        if self.shift_dir {{ w |= 1 << {shift_dir_bit}; }}")
+    rs.append(f"        if self.shift_en {{ w |= 1 << {shift_en_bit}; }}")
+    rs.append(f"        w |= ((self.shift_amt as u64) & 0x1F) << {shift_amt_lsb};")
+    rs.append(f"        if self.shift_load {{ w |= 1 << {shift_load_bit}; }}")
+    rs.append(f"        if self.crc_en {{ w |= 1 << {crc_en_bit}; }}")
+    rs.append(f"        if self.crc_reset {{ w |= 1 << {crc_reset_bit}; }}")
+    rs.append("")
+    rs.append(f"        // SBB-02 [{line_mod_en_bit}:{stuff_err_clr_bit}]")
+    rs.append(f"        if self.line_mod_en {{ w |= 1 << {line_mod_en_bit}; }}")
+    rs.append(f"        if self.stuff_en {{ w |= 1 << {stuff_en_bit}; }}")
+    rs.append(f"        if self.stuff_err_clr {{ w |= 1 << {stuff_err_clr_bit}; }}")
+    rs.append("")
+    rs.append(f"        // SBB-03 [{sbb03['next_addr_msb']}:{branch_target_lsb}]")
+    rs.append(f"        w |= ((self.next_addr_sel as u64) & 0x07) << {next_addr_lsb};")
+    rs.append(f"        w |= ((self.cond_code as u64) & 0x0F) << {cond_code_lsb};")
+    rs.append(f"        w |= ((self.loop_ctrl as u64) & 0x03) << {loop_ctrl_lsb};")
+    rs.append("        let branch_offset_6bit = (self.branch_target as u64) & 0x3F;")
+    rs.append(f"        w |= branch_offset_6bit << {branch_target_lsb};")
+    rs.append("")
+    rs.append(f"        // SBB-04 [{sbb04['pin_out_msb']}:{pin_oe_lsb}]")
+    rs.append(f"        w |= ((self.pin_out as u64) & 0x0F) << {pin_out_lsb};")
+    rs.append(f"        w |= ((self.pin_oe as u64) & 0x0F) << {pin_oe_lsb};")
+    rs.append("")
+    rs.append(f"        // SBB-05 [{timer_start_bit}:{pace_wait_bit}]")
+    rs.append(f"        if self.timer_start {{ w |= 1 << {timer_start_bit}; }}")
+    rs.append(f"        w |= ((self.timer_sel as u64) & 0x01) << {timer_sel_bit};")
+    rs.append(f"        w |= ((self.timer_mode as u64) & 0x03) << {timer_mode_lsb};")
+    rs.append(f"        if self.pace_wait {{ w |= 1 << {pace_wait_bit}; }}")
+    rs.append("")
+    rs.append(f"        // SBB-06 [{tx_fifo_pop_bit}:{rx_src_sel_bit}]")
+    rs.append(f"        if self.tx_fifo_pop {{ w |= 1 << {tx_fifo_pop_bit}; }}")
+    rs.append(f"        if self.rx_fifo_push {{ w |= 1 << {rx_fifo_push_bit}; }}")
+    rs.append(f"        if self.rx_src_sel {{ w |= 1 << {rx_src_sel_bit}; }}")
+    rs.append("")
+    rs.append(f"        // SBB-07 [{dma_req_trig_bit}:{sbb07['csr_addr_lsb']}]")
+    rs.append(f"        if self.dma_req_trig {{ w |= 1 << {dma_req_trig_bit}; }}")
+    rs.append(f"        if self.irq_assert {{ w |= 1 << {irq_assert_bit}; }}")
+    rs.append(f"        if self.csr_strobe {{ w |= 1 << {csr_strobe_bit}; }}")
+    rs.append("        w |= (self.csr_addr as u64) & 0x7F;")
+    rs.append("")
+    rs.append("        w")
+    rs.append("    }")
+    rs.append("")
+    rs.append("    /// Disassembles an encoded 64-bit integer into this structured format.")
+    rs.append("    pub fn from_u64(w: u64) -> Self {")
+    rs.append("        // Sign-extend 6-bit branch target")
+    rs.append(f"        let raw_branch = ((w >> {branch_target_lsb}) & 0x3F) as u8;")
+    rs.append("        let branch_target = if raw_branch & 0x20 != 0 {")
+    rs.append("            (raw_branch | 0xC0) as i8")
+    rs.append("        } else {")
+    rs.append("            raw_branch as i8")
+    rs.append("        };")
+    rs.append("")
+    rs.append("        Word64 {")
+    rs.append(f"            imm: ((w >> {imm_lsb}) & 0xFF) as u8,")
+    rs.append(f"            imm_dest: ImmDest::from_u8(((w >> {imm_dest_lsb}) & 0x03) as u8),")
+    rs.append(f"            shift_dir: (w & (1 << {shift_dir_bit})) != 0,")
+    rs.append(f"            shift_en: (w & (1 << {shift_en_bit})) != 0,")
+    rs.append(f"            shift_amt: ((w >> {shift_amt_lsb}) & 0x1F) as u8,")
+    rs.append(f"            shift_load: (w & (1 << {shift_load_bit})) != 0,")
+    rs.append(f"            crc_en: (w & (1 << {crc_en_bit})) != 0,")
+    rs.append(f"            crc_reset: (w & (1 << {crc_reset_bit})) != 0,")
+    rs.append(f"            line_mod_en: (w & (1 << {line_mod_en_bit})) != 0,")
+    rs.append(f"            stuff_en: (w & (1 << {stuff_en_bit})) != 0,")
+    rs.append(f"            stuff_err_clr: (w & (1 << {stuff_err_clr_bit})) != 0,")
+    rs.append(f"            next_addr_sel: NextAddrSel::from_u8(((w >> {next_addr_lsb}) & 0x07) as u8),")
+    rs.append(f"            cond_code: CondCode::from_u8(((w >> {cond_code_lsb}) & 0x0F) as u8),")
+    rs.append(f"            loop_ctrl: LoopCtrl::from_u8(((w >> {loop_ctrl_lsb}) & 0x03) as u8),")
+    rs.append("            branch_target,")
+    rs.append(f"            pin_out: ((w >> {pin_out_lsb}) & 0x0F) as u8,")
+    rs.append(f"            pin_oe: ((w >> {pin_oe_lsb}) & 0x0F) as u8,")
+    rs.append(f"            timer_start: (w & (1 << {timer_start_bit})) != 0,")
+    rs.append(f"            timer_sel: ((w >> {timer_sel_bit}) & 0x01) as u8,")
+    rs.append(f"            timer_mode: TimerMode::from_u8(((w >> {timer_mode_lsb}) & 0x03) as u8),")
+    rs.append(f"            pace_wait: (w & (1 << {pace_wait_bit})) != 0,")
+    rs.append(f"            tx_fifo_pop: (w & (1 << {tx_fifo_pop_bit})) != 0,")
+    rs.append(f"            rx_fifo_push: (w & (1 << {rx_fifo_push_bit})) != 0,")
+    rs.append(f"            rx_src_sel: (w & (1 << {rx_src_sel_bit})) != 0,")
+    rs.append(f"            dma_req_trig: (w & (1 << {dma_req_trig_bit})) != 0,")
+    rs.append(f"            irq_assert: (w & (1 << {irq_assert_bit})) != 0,")
+    rs.append(f"            csr_strobe: (w & (1 << {csr_strobe_bit})) != 0,")
+    rs.append("            csr_addr: (w & 0x7F) as u8,")
+    rs.append("        }")
+    rs.append("    }")
+    rs.append("")
+    rs.append("    /// Returns true if this instruction alters sequential control flow (a branch, jump, trap, or loop branch).")
+    rs.append("    /// Used for strict compile-time branch delay-slot enforcement.")
+    rs.append("    pub fn is_control_transfer(&self) -> bool {")
+    rs.append("        match self.next_addr_sel {")
+    rs.append("            NextAddrSel::BranchRel | NextAddrSel::BranchAbs | NextAddrSel::LoopRet | NextAddrSel::TrapVec => true,")
+    rs.append("            NextAddrSel::PcPlus1 | NextAddrSel::WaitCond | NextAddrSel::Reserved6 | NextAddrSel::Reserved7 => self.loop_ctrl == LoopCtrl::DecrBranch,")
+    rs.append("        }")
+    rs.append("    }")
+    rs.append("}")
+    rs.append("")
+    rs.append("/// Architectural CSR address constants generated from `spec/isa_csr.toml`.")
+    rs.append("#[allow(dead_code)]")
+    rs.append("pub mod csr_addrs {")
+    for name, cinfo in csrs.items():
+        addr = cinfo["addr"]
+        desc = cinfo.get("desc", "")
+        comm_str = f" // {desc}" if desc else ""
+        rs.append(f"    pub const {name:<26}: u8 = 0x{addr:02X};{comm_str}")
+    rs.append("}")
+    rs.append("")
+    return "\n".join(rs)
+
+
+def build_csr_rs(csrs: dict, bitfields: dict) -> str:
     rs = []
     rs.append("//! CSR register addresses and bitfield definitions for SBB-07.")
     rs.append("//! Automatically generated from spec/isa_csr.toml by scripts/gen_isa_csr.py.")
@@ -196,7 +533,7 @@ def generate():
         comm_str = f" // {desc}" if desc else ""
         rs.append(f"pub const {name:<26}: u8 = 0x{addr:02X};{comm_str}")
     rs.append("")
-    
+
     for bf_name, fields in bitfields.items():
         csr_name = fields.get("csr", "")
         rs.append(f"/// {bf_name} ({csr_name}) Bit definitions")
@@ -215,15 +552,10 @@ def generate():
                 rs.append(f"    pub const {f_key:<20}: u8 = 0x{f_val['val']:02X};{desc_str}")
         rs.append("}")
         rs.append("")
+    return "\n".join(rs)
 
-    rs_text = "\n".join(rs)
-    csr_rs_path = root / "firmware" / "host-bus" / "src" / "csr.rs"
-    csr_rs_path.write_text(rs_text, encoding="utf-8")
-    print(f"Generated {csr_rs_path}")
 
-    # -------------------------------------------------------------------------
-    # 3. Generate Python scripts/proto_constants.py
-    # -------------------------------------------------------------------------
+def build_py_constants(ucode: dict, csrs: dict) -> str:
     py = []
     py.append("#!/usr/bin/env python3")
     py.append('"""')
@@ -255,23 +587,79 @@ def generate():
     for k, v in ucode["loop_ctrl"].items():
         py.append(f"{k:<26} = 0x{v['value']:X} # {v['desc']}")
     py.append("")
+    return "\n".join(py)
 
-    py_text = "\n".join(py)
-    py_path = root / "scripts" / "proto_constants.py"
-    py_path.write_text(py_text, encoding="utf-8")
-    print(f"Generated {py_path}")
 
-    # Update scripts/gen_csr.py wrapper to point to gen_isa_csr
+def generate(check_only: bool = False) -> int:
+    root = Path(__file__).resolve().parent.parent
+    toml_path = root / "spec" / "isa_csr.toml"
+
+    if not toml_path.exists():
+        print(f"Error: {toml_path} not found", file=sys.stderr)
+        return 1
+
+    with open(toml_path, "rb") as f:
+        spec = tomllib.load(f)
+
+    meta = spec["meta"]
+    ucode = spec["microcode"]
+    csrs = spec["csr"]
+    bitfields = spec.get("bitfields", {})
+
+    sv_text = build_sv_pkg(meta, ucode, csrs)
+    isa_rs_text = build_isa_rs(meta, ucode, csrs)
+    csr_rs_text = build_csr_rs(csrs, bitfields)
+    py_text = build_py_constants(ucode, csrs)
+
+    targets = [
+        (root / "rtl" / "include" / "proto_pkg.sv", sv_text),
+        (root / "tinytapeout" / "src" / "proto_pkg.sv", sv_text),
+        (root / "compiler" / "proto-asm" / "src" / "isa.rs", isa_rs_text),
+        (root / "firmware" / "host-bus" / "src" / "csr.rs", csr_rs_text),
+        (root / "scripts" / "proto_constants.py", py_text),
+    ]
+
+    if check_only:
+        mismatches = []
+        for path, expected in targets:
+            if not path.exists():
+                mismatches.append(f"MISSING: {path}")
+                continue
+            actual = path.read_text(encoding="utf-8")
+            if actual != expected:
+                mismatches.append(f"OUT OF SYNC: {path}")
+        if mismatches:
+            for m in mismatches:
+                print(m, file=sys.stderr)
+            print("FAIL: Generated files do not match spec/isa_csr.toml. Run `python3 scripts/gen_isa_csr.py`.", file=sys.stderr)
+            return 1
+        print(f"OK: All {len(targets)} generated files match spec/isa_csr.toml.")
+        return 0
+
+    for path, content in targets:
+        path.write_text(content, encoding="utf-8")
+        print(f"Generated {path}")
+
     wrapper_py = root / "scripts" / "gen_csr.py"
     wrapper_content = (
         "#!/usr/bin/env python3\n"
         "# Wrapper delegating to gen_isa_csr.py (REQ-FR-COMP-07)\n"
-        "from gen_isa_csr import generate\n"
+        "import sys\n"
+        "from gen_isa_csr import main\n"
         "if __name__ == '__main__':\n"
-        "    generate()\n"
+        "    sys.exit(main())\n"
     )
     wrapper_py.write_text(wrapper_content, encoding="utf-8")
     print(f"Updated wrapper {wrapper_py}")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Generate or check ISA & CSR files from spec/isa_csr.toml.")
+    parser.add_argument("--check", action="store_true", help="Verify generated files match disk without overwriting")
+    args = parser.parse_args()
+    return generate(check_only=args.check)
+
 
 if __name__ == "__main__":
-    generate()
+    sys.exit(main())

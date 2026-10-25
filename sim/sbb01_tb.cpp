@@ -33,7 +33,7 @@ static void reset(Vsbb01_shift* top) {
     top->shift_load = 0;
     top->crc_en = 0;
     top->crc_reset = 0;
-    top->can_crc_reset = 0;
+    top->sync_crc_reset = 0;
     top->rx_fifo_push_ucode = 0;
     top->timer0_strobe = 0;
     top->timer1_strobe = 0;
@@ -53,6 +53,11 @@ static void reset(Vsbb01_shift* top) {
     top->csr_hft_hash_lo = 0;
     top->csr_hft_hash_hi = 0;
     top->csr_hft_cfg = 0;
+    top->arb_lost = 0;
+    top->tx_fifo_empty = 1;
+    top->tx_crc_chain_req = 0;
+    top->tx_tail_chain_req = 0;
+    top->tx_chain_len = 0;
     top->tx_fifo_head = 0;
     top->stuff_insert = 0; top->stuff_bit = 0; top->tx_prev_stuff = 0;
     top->rx_manch_mode = 0; top->rx_stream = 0; top->rx_abort = 0;

@@ -18,9 +18,9 @@
   - Emits `TIMER0_SAMPLE_STROBE` when the down-counter matches `CSR_TIMER_SAMPLE_PT` (`0x0E`), providing a programmable intermediate strobe (e.g. at remaining count $t = N - 1 - e$ for an $e$-cycle sample point) to qualify CAN arbitration checks or pin sampling. SBB-04 also places the sampling edge of its SPI clock output at this strobe ([SBB-04.md](SBB-04.md) §1.7).
 - **Timer 1 (Dual-Mode: RX Bit Clock / Watchdog Counter):**
   - Reloaded from `CSR_TIMER1_RELOAD_LO/HI` (`0x0B`/`0x0C`).
-  - **Mode A (Asynchronous RX Bit Clock):** When armed by the SBB-01 start-edge detector on a falling RX edge, Timer 1 initializes with a half-bit delay:
+  - **Mode A (Asynchronous RX Bit Clock & Edge Resynchronization):** When armed by the SBB-01 start-edge detector on a falling RX edge or by SBB-02 `sof_sync` / `CSR_TIMER_RESYNC` (`0x47`), Timer 1 initializes with a half-bit delay:
     $$T_{1/2} = \left\lfloor \frac{N}{2} \right\rfloor$$
-    Upon reaching zero at mid-bit, it clocks the RX deserializer, verifies the start bit, and reloads with the full-bit period $N$. It continues clocking data bits at mid-cell until the frame completes. When armed by hardware (`timer1_arm_half_bit` or `timer1_arm_full_bit`), the effective mode is immediately forced to Periodic, preventing swallowed starts if previously in microcode HALT.
+    or, when `CSR_TIMER_RESYNC[3]` (`SAMPLE_PT_ARM`) is set, with $N - 1 - \text{CSR\_TIMER\_SAMPLE\_PT}$ (programmable sample point, e.g. 75% of the bit period). `CSR_TIMER_RESYNC` (`0x47`) also provides autonomous edge resynchronization on `CSR_DESER_IN_PIN`: `[0]` enables it, `[2:1]` selects the edge (`00` falling, `01` rising, `1x` both), and `[4]` suppresses resynchronization while `tx_frame_busy` is active. Upon reaching zero at the sample point, Timer 1 clocks the RX deserializer and reloads with the full-bit period $N$. When armed by hardware (`timer1_arm_half_bit`, `timer1_arm_full_bit`, or resync), the effective mode is immediately forced to Periodic, preventing swallowed starts if previously in microcode HALT.
   - **Mode B (Frame Watchdog & Timeout):** When RX clocking is external or disabled, Timer 1 runs as a general-purpose countdown timer to detect bus timeouts, missing ACKs, or deadlocks.
 - **Decoupled Prescalers:** Independent 7-bit prescaler counters (`prescaler0_cnt` and `prescaler1_cnt`) are clocked by the reference clock and shared `CSR_PRESCALER_DIV` divisor, each reset exclusively by its own timer start to ensure zero cross-timer stretch or phase disturbance when $P > 1$.
 
@@ -56,9 +56,22 @@ $$\text{Average Bit Period } T = N + \frac{F}{256}\text{ clock cycles}$$
   - `5`: CAN sample point strobe (`timer0_sample_strobe`)
   - `6`: HFT symbol hash match (`hft_match`)
   - `7`: Reserved
+- Sticky trigger flag `glitch_trig` (`COND_GLITCH_TRIG`) is cleared via `CSR_GLITCH_TRIGGER[7]` (W1C).
 - Routes to a pad through any crossbar channel with `CSR_CHx_OUT_SRC = 100` ([SBB-04.md](SBB-04.md) §1.4).
 
-### 1.5 Host RP2040 Reference Clock Settings
+### 1.5 Dedicated Event Latch (`CSR_EVENT_LATCH_CTRL`, `0x4B`)
+- A dedicated sticky event latch (`event_latch`, exposed to the sequencer as `CSR_COND_PIN_SEL = 10`) implemented in `sbb05_time.sv` with its own configuration CSR (`CSR_EVENT_LATCH_CTRL` at `0x4B`), completely independent of `CSR_GLITCH_TRIGGER`, `CSR_COND_PIN_SEL[2:0]`, and `CSR_TIMESTAMP_CFG[3:2]`:
+  - **`[2:0]` (`PIN_SEL`):** Selects the physical pin in `uio_in[7:0]` watched by the event latch's own edge/level detector.
+  - **`[4:3]` (`MODE`):** Mode qualifier whose meaning depends on `SRC_SEL[6:5]` (`00` = Disabled at reset).
+  - **`[6:5]` (`SRC_SEL`):** Selects the event source that sets `event_latch`:
+    - `00` (Pin Edge): watches `uio_in[PIN_SEL]` with `MODE` = `01` rising edge, `10` falling edge, `11` both edges (`00` disabled).
+    - `01` (Pin Level / Pulse Catch): watches `uio_in[PIN_SEL]` with `MODE` = `01` high level, `10` low level, `11` both edges (`00` disabled).
+    - `10` (Timer Terminal Zero): latches `timer0_zero` when `MODE[0] = 1` and/or `timer1_zero` when `MODE[1] = 1`.
+    - `11` (Match): latches `sfd_event` (RX sync-word / SOF) when `MODE[0] = 1` and/or `hft_match` when `MODE[1] = 1`.
+  - **`[7]` (`CLEAR`, W1C):** Writing `1` to bit 7 clears `event_latch` (`clear_event_latch` takes priority over `eff_event_trig` in the clear cycle; reads back as `0`).
+- **Architectural Decoupling:** Because `event_latch` has its own source, pin, and edge/level mode fields, protocols such as 10BASE-T (`eth_10baset.pasm`) can latch RD wire Manchester activity (`CSR_EVENT_LATCH_CTRL = 0x9A`: pin `uio[2]`, both edges + W1C clear; `0xAA`: pin `uio[2]` high-level catch + W1C clear) and branch on `CSR_COND_PIN_SEL = 10` (`event_latch`) for 2-bit-time carrier-sense deferral, in-flight collision detection, and single-NLP link pulse filtering while `CSR_GLITCH_TRIGGER` (`0x41 = 0x03`) simultaneously drives 100 ns NLP link pulses from `timer1_zero`.
+
+### 1.6 Host RP2040 Reference Clock Settings
 To ensure exact integer division, the companion RP2040 PLL is configured to integer multiples:
 - **48.0 MHz (USB):** Standard rated: 96 MHz PLL / 2. (Overclocked option: 144 MHz PLL / 3).
 - **50.0 MHz (CAN-FD):** Standard rated: 100 MHz PLL / 2. (Overclocked option: 150 MHz PLL / 3).

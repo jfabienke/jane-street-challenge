@@ -33,8 +33,8 @@ module sbb03_cond_eval (
     input  wire        rx_sampled_bit,   // 8: Last destuffed/decoded RX bit
     input  wire        bit_monitor_err,  // 9: SBB-04 bit comparator error / arbitration lost
     input  wire        event_latch,      // 10: SBB-05 generic event latch
-    input  wire        error_passive,    // 11: Host/CAN error passive flag
-    input  wire        bus_off,          // 12: Host/CAN bus-off flag
+    input  wire        host_flag0,       // 11: Host status flag 0 (e.g. CAN error passive)
+    input  wire        host_flag1,       // 12: Host status flag 1 (e.g. CAN bus-off)
     input  wire        timer0_running,   // 13: Timer 0 active status
     input  wire        timer1_running,   // 14: Timer 1 active status
     input  wire        sync_locked,      // 15: RX sync detector locked flag
@@ -50,8 +50,8 @@ module sbb03_cond_eval (
       4'd8:  sel_pin_val = rx_sampled_bit;
       4'd9:  sel_pin_val = bit_monitor_err;
       4'd10: sel_pin_val = event_latch;
-      4'd11: sel_pin_val = error_passive;
-      4'd12: sel_pin_val = bus_off;
+      4'd11: sel_pin_val = host_flag0;
+      4'd12: sel_pin_val = host_flag1;
       4'd13: sel_pin_val = timer0_running;
       4'd14: sel_pin_val = timer1_running;
       4'd15: sel_pin_val = sync_locked;

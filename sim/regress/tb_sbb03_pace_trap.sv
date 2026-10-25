@@ -20,9 +20,11 @@ module tb_sbb03_pace_trap;
   reg t0z = 0, stuff_err = 0, core_run = 1, trap_ack = 0;
 
   sbb03_seq dut(.clk(clk),.rst_n(rst_n),.core_run(core_run),.single_step(1'b0),.instr_word(sram_q),.trap_ack(trap_ack),
-    .sync_uio_in(8'h0),.csr_cond_pin_sel(3'd0),.timer0_zero(t0z),.timer1_zero(1'b0),.crc_valid(1'b0),
+    .sync_uio_in(8'h0),.csr_cond_pin_sel(4'd0),.timer0_zero(t0z),.timer1_zero(1'b0),.crc_valid(1'b0),
     .tx_fifo_empty(1'b0),.tx_fifo_full(1'b0),.rx_fifo_empty(1'b0),.rx_fifo_full(1'b0),.stuff_err(stuff_err),
     .arb_lost(1'b0),.glitch_trig(1'b0),.tx_frame_done(1'b0),.tx_frame_busy(1'b0),.rx_frame_done(1'b0),
+    .rx_sampled_bit(1'b0),.bit_monitor_err(1'b0),.event_latch(1'b0),.host_flag0(1'b0),.host_flag1(1'b0),
+    .timer0_running(1'b0),.timer1_running(1'b0),.sync_locked(1'b0),.rx_field_val(8'h00),
     .csr_trap_vector(8'h80),.pc(pc),.exec_pc(exec_pc),.active_ucode(active),.imm_val(imm_val),.imm_dest(imm_dest),
     .next_addr_sel(nas),.cond_code(cc),.loop_ctrl(loop_ctrl),.branch_target(bt),.halted(halted),.trapped(trapped),
     .step_done(step_done),.cond_met(cond_met),.loop_cnt(loop_cnt),.illegal_insn_trap(trap),.in_delay_slot(ds));

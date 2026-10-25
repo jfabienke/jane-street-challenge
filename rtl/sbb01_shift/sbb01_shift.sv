@@ -25,7 +25,7 @@ module sbb01_shift (
     input  wire        shift_load,       // Microcode bit [46]: Load TX serializer
     input  wire        crc_en,           // Microcode bit [45]: Step CRC
     input  wire        crc_reset,        // Microcode bit [44]: Reset CRC
-    input  wire        can_crc_reset,    // SBB-02 CAN frame engine: reset the CRC at SOF
+    input  wire        sync_crc_reset,   // SBB-02 sync-word / SOF detector: reset the CRC
     input  wire        rx_fifo_push_ucode,// Microcode bit [11]: Manual push to RX FIFO
 
     // ------------------------------------------------------------------------
@@ -66,7 +66,7 @@ module sbb01_shift (
     input  wire [7:0]  csr_crc_expect_b3,
     input  wire [4:0]  csr_tx_frame_len,   // [4:0] (SBB-07 §4)
     input  wire [4:0]  csr_rx_frame_len,   // [4:0] (SBB-07 §4)
-    input  wire [7:0]  csr_tx_shifter_ctrl,// [1:0]=clk, [2]=dir, [3]=bit_rev, [4]=load_src, [5]=tx_crc_step, [6]=tx_chain
+    input  wire [7:0]  csr_tx_shifter_ctrl,// [1:0]=clk, [2]=dir, [3]=bit_rev, [4]=load_src, [5]=tx_crc_step, [6]=tx_chain, [7]=tx_auto_fifo_chain
     input  wire [7:0]  csr_rx_shifter_ctrl,// [1:0]=clk, [2]=dir, [3]=auto_arm, [4]=auto_push, [5]=framing_check, [6]=rx_crc_step
     input  wire [2:0]  csr_shift_clk_pin,
     input  wire        csr_shift_clk_edge,
@@ -113,7 +113,15 @@ module sbb01_shift (
     input  wire        rx_abort,         // From SBB-02: line-code sync lost, drop partial frame
     output wire        rx_pin_raw,       // To SBB-02: synchronized RX pin
     output wire        rx_strobe_raw,    // To SBB-02: selected raw RX strobe
-    output wire        rx_idle           // To SBB-02: deserializer idle
+    output wire        rx_idle,          // To SBB-02: deserializer idle
+
+    // In-flight variable-frame chaining & arbitration abort interface
+    input  wire        arb_lost,
+    input  wire        tx_fifo_empty,
+    input  wire        tx_crc_chain_req,
+    input  wire        tx_tail_chain_req,
+    input  wire [4:0]  tx_chain_len,
+    output wire        auto_tx_pop
 );
 
   // --------------------------------------------------------------------------
@@ -184,7 +192,14 @@ module sbb01_shift (
       .tx_chain_load      (tx_chain_load),
       .tx_chain_xfer      (tx_chain_xfer),
       .tx_hold_full       (tx_hold_full),
-      .tx_crc_word        (tx_crc_word)
+      .tx_crc_word        (tx_crc_word),
+      .arb_lost                (arb_lost),
+      .csr_tx_auto_fifo_chain  (csr_tx_shifter_ctrl[7]),
+      .tx_fifo_empty           (tx_fifo_empty),
+      .tx_crc_chain_req        (tx_crc_chain_req),
+      .tx_tail_chain_req       (tx_tail_chain_req),
+      .tx_chain_len            (tx_chain_len),
+      .auto_tx_pop             (auto_tx_pop)
   );
 
   // --------------------------------------------------------------------------
@@ -267,7 +282,7 @@ module sbb01_shift (
       .clk            (clk),
       .rst_n          (rst_n),
       .crc_en         (eff_crc_en),
-      .crc_reset      (crc_reset | can_crc_reset),
+      .crc_reset      (crc_reset | sync_crc_reset),
       .app_en         (tx_crc_step || rx_crc_step),
       .data_in        (eff_crc_data),
       .csr_crc_poly   (full_poly),

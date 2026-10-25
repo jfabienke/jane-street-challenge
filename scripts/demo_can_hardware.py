@@ -14,11 +14,11 @@ Features Demonstrated:
   2. Hardware CRC-15 append (CSR_TX_SHIFTER_CTRL[4]): host supplies data bits only;
      hardware autonomously computes CRC-15 and appends it to the continuous frame.
   3. SBB-02 CAN bit-stuffing (N=5) and unstuffing across multi-word boundaries.
-  4. SBB-02 CAN RX frame engine (CSR_CAN_CTRL 0x1A):
+  4. SBB-02 CAN RX stream destuffer & Layer 1 status word (CSR_PUSH_RX_STATUS 0x1F):
      - Re-synchronization on recessive-to-dominant edges.
-     - Autonomous CRC verification at the CRC delimiter.
+     - Autonomous CRC verification via SBB-01 CRC engine.
      - End-of-frame recognition without false stuff errors.
-     - Status reporting in CSR_CAN_STATUS (0x1B).
+     - Tagged Layer 1 status word pushed via CSR_PUSH_RX_STATUS (0x1F).
 """
 
 import os
@@ -68,10 +68,7 @@ CSR_RX_FRAME_LEN     = 0x13
 CSR_DESER_IN_PIN     = 0x15
 CSR_LINE_MOD_CONFIG  = 0x18
 CSR_STUFFER_CONFIG   = 0x19
-CSR_CAN_CTRL         = 0x1A
-CSR_CAN_STATUS       = 0x1B
-CSR_CAN_TEC          = 0x1C
-CSR_CAN_REC          = 0x1D
+CSR_PUSH_RX_STATUS   = 0x1F
 CSR_CRC_CONFIG       = 0x20
 CSR_CRC_POLY_B0      = 0x21
 CSR_CRC_POLY_B1      = 0x22
@@ -102,14 +99,14 @@ def build_can_microcode():
     """Builds SBB-08 VLIW program for 5-word CAN transmission with hardware CRC append.
     
     Word structure:
-      Word 0 (32 bits, data): SHIFT_LOAD, pop, Timer 0 start, STUFF_EN
+      Word 0 (32 bits, data): SHIFT_LOAD, pop, Timer 0 start, STUFF_EN, CRC_RESET
       Word 1 (32 bits, data): chained SHIFT_LOAD, pop, STUFF_EN
       Word 2 (32 bits, data): chained SHIFT_LOAD, pop, STUFF_EN
       Word 3 ( 7 bits, data): chained SHIFT_LOAD, pop, STUFF_EN, TX_FRAME_LEN=7
       Word 4 (15 bits, CRC):  chained SHIFT_LOAD from CRC engine, STUFF_EN, no pop, TX_FRAME_LEN=15
       Word 5 (10 bits, tail): chained SHIFT_LOAD, pop, no STUFF_EN (delimiter/ACK/EOF), TX_FRAME_LEN=10
     """
-    ld_first = (1 << 46) | (1 << 12) | (1 << 17) | (1 << 14) | (1 << 42)
+    ld_first = (1 << 46) | (1 << 44) | (1 << 12) | (1 << 17) | (1 << 14) | (1 << 42)
     ld_chain = (1 << 46) | (1 << 12) | (1 << 42)
     ld_crc   = (1 << 46) | (1 << 42)  # chained CRC word: no FIFO pop
     ld_tail  = (1 << 46) | (1 << 12)
@@ -117,7 +114,7 @@ def build_can_microcode():
     return [
         (0 << 56) | (2 << 54) | (2 << 38) | (6 << 34),       # PC0: branch_abs 0 if TX FIFO empty
         0,                                                    # PC1: NOP
-        ld_first,                                             # PC2: Word 0: load, pop, timer start, stuff_en
+        ld_first,                                             # PC2: Word 0: load, pop, timer start, stuff_en, crc_reset
         (3 << 56) | (2 << 54) | (2 << 38) | (6 << 34),       # PC3: branch_abs 3 if TX FIFO empty
         0,                                                    # PC4: NOP
         ld_chain,                                             # PC5: Word 1: chained load, pop, stuff_en
@@ -146,10 +143,17 @@ def build_can_microcode():
         ld_tail,                                              # PC28: Word 5 (tail): chained load, pop, no stuff_en
         (29 << 56) | (2 << 54) | (2 << 38) | (13 << 34),     # PC29: branch_abs 29 while next-word full
         0,                                                    # PC30: NOP
-        (31 << 56) | (2 << 54) | (2 << 38) | (14 << 34),     # PC31: branch_abs 31 while TX frame busy
-        0,                                                    # PC32: NOP
-        (33 << 56) | (2 << 54) | (2 << 38) | (0 << 34),       # PC33: branch_abs 33 always (halt loop)
-        0,                                                    # PC34: NOP
+        (0x12 << 56) | (3 << 54) | (1 << 7) | CSR_RX_SHIFTER_CTRL,  # PC31: freeze RX CRC after bit 118
+        (32 << 56) | (2 << 54) | (2 << 38) | (14 << 34),     # PC32: branch_abs 32 while TX frame busy
+        0,                                                    # PC33: NOP
+        (39 << 56) | (2 << 54) | (2 << 38) | (5 << 34),      # PC34: branch_abs 39 if crc_valid
+        0,                                                    # PC35: NOP
+        (0x02 << 56) | (3 << 54) | (1 << 7) | CSR_PUSH_RX_STATUS,  # PC36: push CRC_ERR (0x02)
+        (40 << 56) | (2 << 54) | (2 << 38) | (0 << 34),       # PC37: branch_abs 40 always
+        0,                                                    # PC38: NOP
+        (0x10 << 56) | (3 << 54) | (1 << 7) | CSR_PUSH_RX_STATUS,  # PC39: push FRAME_OK (0x10)
+        (40 << 56) | (2 << 54) | (2 << 38) | (0 << 34),       # PC40: branch_abs 40 always (halt loop)
+        0,                                                    # PC41: NOP
     ]
 
 
@@ -211,7 +215,7 @@ def main():
         sys.exit(1)
     print("      [PASS] Chip ID 0x53 ('S') successfully verified!")
 
-    print("\n[3/5] Configuring SBB-01/02 CAN Frame Engine & CRC-15...")
+    print("\n[3/5] Configuring SBB-01/02 CAN Stream Engine & CRC-15...")
     # Reset & halt core
     drv.write_csr(CSR_CORE_CTRL, 0x04)
     time.sleep(0.001)
@@ -234,7 +238,6 @@ def main():
     drv.write_csr(CSR_TX_FRAME_LEN, 0)          # 32-bit words initially
     drv.write_csr(CSR_TX_SHIFTER_CTRL, 0x41)     # Timer 0, LSB first, chain mode
     drv.write_csr(CSR_STUFFER_CONFIG, 0x95)      # Stream mode, enable, N=5, CAN rule
-    drv.write_csr(CSR_CAN_CTRL, 0x05)            # Enable frame engine + active error flags
     drv.write_csr(CSR_LINE_MOD_CONFIG, 0x00)     # NRZ
 
     # CRC-15 CAN Polynomial (0x4599), width 15, reflected output for MSB-first wire
@@ -299,18 +302,18 @@ def main():
     # Immediately push tail word into TX FIFO as Word 0 is popped
     drv.write_tx_word(tail_word)
 
-    # Switch to RX flow control to read back destuffed words
+    # Switch to RX flow control to read back 4 destuffed words + 1 tagged Layer 1 status word
     drv.write_csr(CSR_DMA_CTRL, DMA_RX)
-    rx_words = read_n(drv, 4, timeout_s=1.0)
+    all_rx = read_n(drv, 5, timeout_s=1.0)
+    rx_words = all_rx[:4]
+    status_word = all_rx[4] if len(all_rx) > 4 else 0
 
-    print("\n[5/5] Analyzing CAN Frame Engine Results & Status...")
+    print("\n[5/5] Analyzing CAN Stream Engine & Layer 1 Status...")
     print(f"      Received {len(rx_words)} Destuffed Words in RX FIFO:")
     for idx, w in enumerate(rx_words):
         print(f"        RX Word {idx}: 0x{w:08X} (Expected: 0x{expected_rx_words[idx]:08X})")
 
-    can_status = drv.read_csr(CSR_CAN_STATUS)
-    can_tec = drv.read_csr(CSR_CAN_TEC)
-    can_rec = drv.read_csr(CSR_CAN_REC)
+    can_status = (status_word >> 24) & 0xFF
     core_status = drv.read_csr(CSR_CORE_STATUS)
     dma_status = drv.read_csr(CSR_DMA_STATUS)
 
@@ -323,7 +326,7 @@ def main():
     crc_err       = (can_status >> 1) & 1
     stuff_err     = (can_status >> 0) & 1
 
-    print(f"\n      CSR_CAN_STATUS  (0x1B) = 0x{can_status:02X}")
+    print(f"\n      Layer 1 Status Word   = 0x{status_word:08X} (status_byte=0x{can_status:02X})")
     print(f"        Bus-Off State     : {bus_off}")
     print(f"        Error-Passive     : {error_passive}")
     print(f"        Bit Error         : {bit_err}")
@@ -332,14 +335,12 @@ def main():
     print(f"        Form Error        : {form_err}")
     print(f"        CRC Error         : {crc_err}")
     print(f"        Stuff Error       : {stuff_err}")
-    print(f"      CSR_CAN_TEC     (0x1C) = {can_tec} (0x{can_tec:02X})")
-    print(f"      CSR_CAN_REC     (0x1D) = {can_rec} (0x{can_rec:02X})")
     print(f"      CSR_CORE_STATUS (0x01) = 0x{core_status:02X}")
     print(f"      CSR_DMA_STATUS  (0x03) = 0x{dma_status:02X}")
 
     # Validation
     if not frame_ok:
-        print("\n[FAIL] CAN frame engine did not report Frame OK!")
+        print("\n[FAIL] CAN Layer 1 status word did not report Frame OK!")
         sys.exit(1)
     if ack_err or form_err or crc_err or stuff_err or bit_err or error_passive or bus_off:
         print("\n[FAIL] CAN frame engine flagged error!")

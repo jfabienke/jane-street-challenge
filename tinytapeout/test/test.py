@@ -40,13 +40,21 @@ async def beat(dut, cmd, payload):
     return sample
 
 
-async def read_beat(dut, n):
-    """Read beat n (tag = n & 1); returns the 6-bit egress {tag, nibble}."""
+async def read_beat_tagged(dut, n):
+    """Read beat n; returns (nibble, is_status). Tag bit 4 must equal the
+    nibble phase (n & 1); tag bit 5 marks a Layer 1 status word (SBB-07 §8.2)."""
     s = await beat(dut, 0, (n & 1) << 4)
     assert s.is_resolvable, f"egress nibble {n} unresolved: {s}"
     s = s.to_unsigned() & 0x3F
-    assert s >> 4 == (n & 1), f"egress nibble {n}: tag {s >> 4:02b}"
-    return s & 0xF
+    assert (s >> 4) & 1 == (n & 1), f"egress nibble {n}: tag {s >> 4:02b}"
+    return s & 0xF, (s >> 5) & 1
+
+
+async def read_beat(dut, n):
+    """Read beat n of a data word (tag = n & 1); returns the 4-bit nibble."""
+    nib, is_status = await read_beat_tagged(dut, n)
+    assert is_status == 0, f"egress nibble {n}: unexpected status tag"
+    return nib
 
 
 async def header(dut, rnw, cmd_type, addr):
@@ -283,6 +291,23 @@ async def rx_pop(dut):
     return word
 
 
+async def rx_pop_status(dut):
+    """Read one tagged Layer 1 status word; every beat must carry tag bit 5."""
+    await beat(dut, 1, CMD_RX_FIFO)
+    for _ in range(200):
+        if dut.uo_out.value.is_resolvable and (dut.uo_out.value.to_unsigned() >> 6) & 1:
+            break
+        await ClockCycles(dut.clk, 1)
+    else:
+        return None
+    word = 0
+    for n in range(8):
+        nib, is_status = await read_beat_tagged(dut, n)
+        assert is_status == 1, f"status word nibble {n}: status tag missing"
+        word |= nib << (4 * n)
+    return word
+
+
 async def record_pad0(dut, hist, loop_to_pin5):
     """Record uio_out[0] every clock; optionally wire it back to uio_in[5]."""
     while True:
@@ -508,10 +533,7 @@ async def test_irda(dut):
     assert (status & 0x0E) == 0, f"error/framing bits set in CSR_CORE_STATUS (0x{status:02X})"
 
 
-CSR_CAN_CTRL = 0x1A
-CSR_CAN_STATUS = 0x1B
-CSR_CAN_TEC = 0x1C
-CSR_CAN_REC = 0x1D
+CSR_PUSH_RX_STATUS = 0x1F
 CSR_CRC_CONFIG = 0x20
 CSR_CRC_POLY_B0 = 0x21
 CSR_CRC_POLY_B1 = 0x22
@@ -521,13 +543,13 @@ CSR_CRC_POLY_B3 = 0x24
 
 @cocotb.test()
 async def test_can_frame_engine(dut):
-    """Full CAN 2.0B multi-word frame with hardware CRC-15 append and CAN RX frame engine.
+    """Full CAN 2.0B multi-word frame with hardware CRC-15 append and Layer 1 status word.
     Transmits 103 data bits across 4 words with autonomous hardware CRC-15 append
     and a 10-bit tail word. Loopback from TX pad uio[0] to RX pad uio[5].
     Verifies:
-      - Clean reception with CSR_CAN_STATUS = 0x10 (frame_ok = 1, zero error flags)
-      - Read-only hardware error counters TEC = 0, REC = 0
       - Unstuffed RX FIFO data matching the expected golden frame words.
+      - Tagged Layer 1 status word (CSR_PUSH_RX_STATUS = 0x10, frame_ok = 1) queued via status_pending.
+      - Zero error flags in CSR_IRQ_STATUS.
     """
     t = 16
     sample_pt = (t // 2) - 1
@@ -546,7 +568,6 @@ async def test_can_frame_engine(dut):
     await csr_write(dut, CSR_TX_FRAME_LEN, 0)
     await csr_write(dut, CSR_TX_SHIFTER_CTRL, 0x41)     # Timer 0, LSB first, chain mode
     await csr_write(dut, CSR_STUFFER_CONFIG, 0x95)      # Stream mode, enable, N=5, CAN rule
-    await csr_write(dut, CSR_CAN_CTRL, 0x05)            # Enable frame engine + active error flags
     await csr_write(dut, CSR_LINE_MOD_CONFIG, 0x00)     # NRZ
 
     # CRC-15 CAN polynomial (0x4599), width 15, reflected output for MSB-first wire
@@ -565,7 +586,7 @@ async def test_can_frame_engine(dut):
     await csr_write(dut, CSR_IO_CROSSBAR_CH0, 0)        # uio[0]
 
     # Microcode
-    ld_first = (1 << 46) | (1 << 12) | (1 << 17) | (1 << 14) | (1 << 42)
+    ld_first = (1 << 46) | (1 << 44) | (1 << 12) | (1 << 17) | (1 << 14) | (1 << 42)
     ld_chain = (1 << 46) | (1 << 12) | (1 << 42)
     ld_crc = (1 << 46) | (1 << 42)
     ld_tail = (1 << 46) | (1 << 12)
@@ -573,7 +594,7 @@ async def test_can_frame_engine(dut):
     prog = [
         (0 << 56) | (2 << 54) | (2 << 38) | (6 << 34),       # PC0: branch_abs 0 if TX FIFO empty
         0,                                                    # PC1: NOP
-        ld_first,                                             # PC2: Word 0: load, pop, timer start, stuff_en
+        ld_first,                                             # PC2: Word 0: load, pop, timer start, stuff_en, crc_reset
         (3 << 56) | (2 << 54) | (2 << 38) | (6 << 34),       # PC3: branch_abs 3 if TX FIFO empty
         0,                                                    # PC4: NOP
         ld_chain,                                             # PC5: Word 1: chained load, pop, stuff_en
@@ -602,10 +623,17 @@ async def test_can_frame_engine(dut):
         ld_tail,                                              # PC28: Word 5 (tail): chained load, pop, no stuff_en
         (29 << 56) | (2 << 54) | (2 << 38) | (13 << 34),     # PC29: branch_abs 29 while next-word full
         0,                                                    # PC30: NOP
-        (31 << 56) | (2 << 54) | (2 << 38) | (14 << 34),     # PC31: branch_abs 31 while TX frame busy
-        0,                                                    # PC32: NOP
-        (33 << 56) | (2 << 54) | (2 << 38) | (0 << 34),       # PC33: branch_abs 33 always (halt loop)
-        0,                                                    # PC34: NOP
+        (0x12 << 56) | (3 << 54) | (1 << 7) | CSR_RX_SHIFTER_CTRL,  # PC31: freeze RX CRC after bit 118
+        (32 << 56) | (2 << 54) | (2 << 38) | (14 << 34),     # PC32: branch_abs 32 while TX frame busy
+        0,                                                    # PC33: NOP
+        (39 << 56) | (2 << 54) | (2 << 38) | (5 << 34),      # PC34: branch_abs 39 if crc_valid
+        0,                                                    # PC35: NOP
+        (0x02 << 56) | (3 << 54) | (1 << 7) | CSR_PUSH_RX_STATUS,  # PC36: push CRC_ERR (0x02)
+        (40 << 56) | (2 << 54) | (2 << 38) | (0 << 34),       # PC37: branch_abs 40 always
+        0,                                                    # PC38: NOP
+        (0x10 << 56) | (3 << 54) | (1 << 7) | CSR_PUSH_RX_STATUS,  # PC39: push FRAME_OK (0x10)
+        (40 << 56) | (2 << 54) | (2 << 38) | (0 << 34),       # PC40: branch_abs 40 always (halt loop)
+        0,                                                    # PC41: NOP
     ]
     for pc, w in enumerate(prog):
         await sram_write(dut, pc, w)
@@ -653,24 +681,25 @@ async def test_can_frame_engine(dut):
     rec.cancel()
     await csr_write(dut, CSR_CORE_CTRL, 0x00)
 
-    # Read RX words from RX FIFO
+    # Read 4 RX data words + 1 tagged Layer 1 status word from RX FIFO
     await csr_write(dut, CSR_DMA_CTRL, 0x03)
     rx_words = []
     for _ in range(4):
         w = await rx_pop(dut)
         rx_words.append(w)
+    status_word = await rx_pop_status(dut)
+    assert status_word is not None, "no Layer 1 status word in the RX FIFO"
 
-    dut._log.info(f"CAN RX words: {[f'0x{w:08X}' for w in rx_words]}")
+    dut._log.info(f"CAN RX words: {[f'0x{w:08X}' for w in rx_words]}, status_word=0x{status_word:08X}")
     assert rx_words == expected_rx_words, f"RX words mismatch: {rx_words} != {expected_rx_words}"
 
-    can_status = await csr_read(dut, CSR_CAN_STATUS)
-    can_tec = await csr_read(dut, CSR_CAN_TEC)
-    can_rec = await csr_read(dut, CSR_CAN_REC)
-    dut._log.info(f"CSR_CAN_STATUS = 0x{can_status:02X}, TEC = {can_tec}, REC = {can_rec}")
+    can_status = (status_word >> 24) & 0xFF
+    irq_status = await csr_read(dut, CSR_IRQ_STATUS)
+    dut._log.info(f"Layer 1 CAN status = 0x{can_status:02X}, CSR_IRQ_STATUS = 0x{irq_status:02X}")
 
     assert can_status == 0x10, f"CAN status 0x{can_status:02X} != 0x10 (want frame OK, zero error flags)"
-    assert can_tec == 0, f"TEC = {can_tec} (want 0)"
-    assert can_rec == 0, f"REC = {can_rec} (want 0)"
-    dut._log.info("CAN frame engine verified: autonomous CRC-15 append, frame OK (0x10), TEC=0, REC=0")
+    assert (status_word >> 14) & 1 == 1, f"hardware CV (crc_valid) bit clear in status word 0x{status_word:08X}"
+    assert (irq_status & 0x08) == 0, f"stuff_err set in CSR_IRQ_STATUS (0x{irq_status:02X})"
+    dut._log.info("CAN frame engine verified: autonomous CRC-15 append, Layer 1 status OK (0x10), zero stuff errors")
 
 

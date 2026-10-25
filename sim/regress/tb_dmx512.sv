@@ -279,10 +279,9 @@ module tb_dmx512;
     host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h01);
     host_write_csr(CSR_DMA_CTRL, 8'h01); // TX flow control
 
-    // Disable CAN and stuffer
+    // Disable line modulator and stuffer
     host_write_csr(CSR_LINE_MOD_CONFIG, 8'h00);
     host_write_csr(CSR_STUFFER_CONFIG, 8'h00);
-    host_write_csr(CSR_CAN_CTRL, 8'h00);
 
     // Load microcode
     $display("[Step 2] Loading Master Microcode into SRAM...");

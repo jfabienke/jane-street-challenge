@@ -20,6 +20,7 @@
   - **Branch Absolute (`010`):** Direct 8-bit destination ($0\dots 255$) loaded from the `IMM` field when `IMM_DEST = 10` ([SBB-08.md](SBB-08.md)).
   - **Reserved (`011`):** Reserved for future call/return stack extension (currently evaluates in hardware as relative branch by offset; rejected by assembler).
   - **Trap Vector (`100`):** Redirects execution to `CSR_TRAP_VECTOR` ([SBB-07.md](SBB-07.md)) with ordinary branch (delay-slot) semantics.
+  - **Wait Until Condition (`101`):** Holds `pc_reg` and `exec_pc` in place (`wait until <cond>`), re-evaluating `COND_CODE` every clock cycle until true, then advances sequentially to `PC + 1` with zero branch delay slot overhead.
 - **`PACE_WAIT` Stall Semantics:** A word with `PACE_WAIT` set is captured into a 64-bit hold register on the first stalled cycle (the synchronous SRAM keeps presenting the *next* word while `pc` is held) and is masked to NOP while the selected timer is non-zero. In the cycle the timer reaches zero the held word executes **exactly once** with all of its other fields active, and `pc` advances; the following word executes once, with `exec_pc` correct for relative branches.
 - **Hardware Exception Traps (REQ-FR-SEQ-05):** External exception requests (`stuff_err`, latched in SBB-02) are **edge-triggered**: a rising edge immediately redirects execution by setting `exec_pc <= CSR_TRAP_VECTOR`, `pc_reg <= CSR_TRAP_VECTOR + 1`, sets `trapped` (`CSR_CORE_STATUS[1]`), and runs a **1-cycle bubble** (`trap_bubble`) addressing the synchronous SRAM directly from `exec_pc`. All instruction decode fields and side effects (branch evaluation, loop counters, immediate routing) are gated by `issue_valid` (driven directly from `active_ucode`), guaranteeing that the word fetched from the interrupted stream is completely discarded and cannot hijack `pc_reg`. Further hardware traps are **masked while `trapped` is set** and re-enabled by acknowledge (`trap_ack`, i.e. writing `1` to `CSR_IRQ_STATUS[3]`). A hardware trap is taken even while the sequencer is stalled in `PACE_WAIT`; the abandoned waiting word does not execute. The illegal-delay-slot trap and the explicit `NEXT_ADDR_SEL = 100` trap keep branch semantics (the delay slot executes).
 
@@ -35,8 +36,8 @@ If `LOOP_CTRL = 10` (Decrement & Branch) is asserted concurrently with `NEXT_ADD
 ### 1.4 Conditional Flag Evaluator Matrix (~150 standard cells)
 Evaluates 16 single-cycle branch predicates (`COND_CODE[3:0]`):
 - `0000` = Always (Unconditional)
-- `0001` / `0010` = Pin State High / Low (evaluates physical pin selected in `CSR_COND_PIN_SEL`, post-synchronization)
-- `0011` / `0100` = Timer 0 / Timer 1 Reached Terminal Zero
+- `0001` / `0010` = Pin State High / Low (evaluates `CSR_COND_PIN_SEL[3:0]`: `0..7` = synchronized physical pad `uio[7:0]`, `8` = `rx_sampled_bit` (registered SBB-02 decoded/destuffed RX bit), `9` = `bit_monitor_err` (SBB-04 bit comparator / arbitration lost), `10` = `event_latch` (SBB-05 dedicated event latch), `11` = `host_flag0` from `CSR_COND_PIN_SEL[6]` (e.g. CAN `error_passive`), `12` = `host_flag1` from `CSR_COND_PIN_SEL[7]` (e.g. CAN `bus_off`), `13` = `timer0_running`, `14` = `timer1_running`, `15` = `sync_locked` (SBB-02))
+- `0011` / `0100` = Timer 0 / Timer 1 Reached Terminal Zero (in CAN stream RX mode when not transmitting, `COND_TIMER1_ZERO` evaluates the destuffed RX sample strobe `rx_dec_strobe`)
 - `0101` = CRC Valid (LFSR accumulator matches `CSR_CRC_EXPECT_B0..B3`)
 - `0110` / `0111` = TX FIFO Empty / TX FIFO Full
 - `1000` / `1001` = RX FIFO Empty / RX FIFO Full
@@ -48,9 +49,9 @@ Evaluates 16 single-cycle branch predicates (`COND_CODE[3:0]`):
 - `1111` = RX Frame Done (`RX_FRAME_DONE`, from SBB-01 RX deserializer)
 
 ### 1.5 Zero-Overhead Hardware Loop Subsystem (~150 standard cells)
-- Eliminates compare-and-branch instructions by maintaining an 8-bit down-counter register.
-- Loaded directly from the microcode immediate field (`IMM_DEST = 00`).
-- Decrements and auto-branches until zero is reached, incurring zero branch penalty bubbles.
+- Eliminates compare-and-branch instructions by maintaining an 8-bit down-counter register (`loop_cnt`, internal to SBB-03; not host-readable: a host read of `0x06` returns `CSR_TRAP_VECTOR`).
+- Loaded either from the microcode immediate field (`LOOP_CTRL = 01`, `IMM_DEST = 00`) or dynamically from the RX holding register (`LOOP_CTRL = 11`, `loop_load_rx`: loads `rx_holding_data[7:0] & IMM` when `IMM != 0`, or `rx_holding_data[7:0]` unmasked when `IMM = 0`; no clamping or scaling is applied in hardware, so microcode must place a ready-to-use count in the holding register).
+- Decrements and auto-branches (`LOOP_CTRL = 10`) until zero is reached, incurring zero branch penalty bubbles.
 
 ### 1.6 Run, Pause, Single-Step, and Reset Execution Semantics
 - **Active Execution (`core_run = 1`):** Sequencer runs continuously. The execution pipeline utilizes a **unified bubble architecture** (`bubble = run_rising || trap_bubble`): on the rising edge of `core_run` (0 $\to$ 1) or immediately following a hardware trap redirect, a 1-cycle bubble holds `exec_pc` and `pc_reg` while driving SRAM address from `exec_pc` and masking `active_ucode` to NOP (64'h0). This ensures word 0, resumed instructions, and trap handler vectors execute **exactly once**.
@@ -66,9 +67,9 @@ Control flow is driven by bits [40:26] of the 64-bit microcode word ([SBB-08.md]
 
 | Bit Range | Field Name | Width | Function & Architectural Description |
 |---|---|---|---|
-| `[40:38]` | `NEXT_ADDR_SEL` | 3 bits | `000` = PC + 1, `001` = Relative Branch, `010` = Absolute Branch (`IMM`), `011` = Reserved (hardware relative branch; rejected by assembler), `100` = Trap Vector (`CSR_TRAP_VECTOR`). |
+| `[40:38]` | `NEXT_ADDR_SEL` | 3 bits | `000` = PC + 1, `001` = Relative Branch, `010` = Absolute Branch (`IMM`), `011` = Reserved (hardware relative branch; rejected by assembler), `100` = Trap Vector (`CSR_TRAP_VECTOR`), `101` = Wait Until Condition (`wait until <cond>`). |
 | `[37:34]` | `COND_CODE` | 4 bits | 16-condition branch predicate selector. |
-| `[33:32]` | `LOOP_CTRL` | 2 bits | `00` = NOP, `01` = Load Counter (`IMM`), `10` = Decrement & Branch if $\ne 0$, `11` = Reserved (hardware NOP; rejected by assembler). |
+| `[33:32]` | `LOOP_CTRL` | 2 bits | `00` = NOP, `01` = Load Counter from `IMM`, `10` = Decrement & Branch if $\ne 0$, `11` = Load Counter from RX holding register (`loop_load_rx`: `rx_holding_data[7:0] & IMM` when `IMM != 0`, else `rx_holding_data[7:0]`). |
 | `[31:26]` | `BRANCH_TARGET` | 6 bits | Signed relative branch offset ($-32\dots+31$), measured from the branch word's own address. |
 
 ---

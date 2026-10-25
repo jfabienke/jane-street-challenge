@@ -139,30 +139,29 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 | `0x03` | `CSR_DMA_STATUS` | RO | 8 bits | `[2:0]`: TX FIFO occupancy (0-4), `[5:3]`: RX FIFO occupancy (0-4), `[6]`: RX Overrun (deserializer overrun, or a frame dropped because the RX FIFO was full), `[7]`: TX Underrun (`TX_FIFO_POP` on an empty TX FIFO). Both flags are sticky and cleared by the error acknowledge (`CSR_IRQ_STATUS[3]` W1C). |
 | `0x04` | `CSR_IRQ_MASK` | R/W | 8 bits | Interrupt enables: `[0]`: TX Empty, `[1]`: RX Ready, `[2]`: Frame Done, `[3]`: Error/Stuff Trap. |
 | `0x05` | `CSR_IRQ_STATUS` | R/Clr | 8 bits | Latched interrupt status flags (write 1 to clear; clears only events the host has read since they fired, §2.6). Writing `1` to bit `[3]` (Error/Stuff Trap) is the single error acknowledge: it clears `CSR_DMA_STATUS[6]` (RX overrun), `CSR_DMA_STATUS[7]` (TX underrun), the RX framing error (`CSR_CORE_STATUS[3]`) and the sequencer `trapped` flag (`CSR_CORE_STATUS[1]`), which re-enables hardware exception traps (`csr_error_clear` / `trap_ack` strobes to SBB-01 and SBB-03). |
-| `0x06` | `CSR_TRAP_VECTOR` | R/W | 8 bits | Program Counter address loaded upon exception trap. |
-| `0x07` | `CSR_COND_PIN_SEL` | R/W | 8 bits | `[2:0]`: Physical pin index evaluated by `COND_CODE = Pin High / Pin Low`. |
+| `0x06` | `CSR_TRAP_VECTOR` | R/W | 8 bits | Program Counter address loaded upon exception trap (reads back the written value). |
+| `0x07` | `CSR_COND_PIN_SEL` | R/W | 8 bits | `[3:0]`: Condition source evaluated by `COND_CODE = Pin High / Pin Low`: `0..7` = synchronized `uio_in[7:0]`, `8` = `rx_sampled_bit` (registered SBB-02 decoded RX bit), `9` = `bit_monitor_err` (SBB-04), `10` = `event_latch` (SBB-05 dedicated event latch), `11` = `host_flag0` (`[6]`, e.g. CAN `error_passive`), `12` = `host_flag1` (`[7]`, e.g. CAN `bus_off`), `13` = `timer0_running`, `14` = `timer1_running`, `15` = `sync_locked`. `[5]`: `HOST_FLAGS_ONLY` (host writes only; when `1` the write updates `[7:6]` and leaves `[3:0]` unchanged; reads as `0`). `[6]`: `HOST_FLAG0`. `[7]`: `HOST_FLAG1`. Microcode writes set `[3:0]` only. |
 | `0x08` | `CSR_TIMER0_RELOAD_LO` | R/W | 8 bits | Timer 0 (TX baud pacer) integer reload low byte [7:0] ($N$). |
 | `0x09` | `CSR_TIMER0_RELOAD_HI` | R/W | 8 bits | Timer 0 integer reload high byte [15:8]. |
 | `0x0A` | `CSR_TIMER0_FRAC` | R/W | 8 bits | Timer 0 additive Fractional-N accumulator step ($F$). Period = $N + F/256$. |
 | `0x0B` | `CSR_TIMER1_RELOAD_LO` | R/W | 8 bits | Timer 1 (RX bit clock / watchdog) reload low byte [7:0]. |
 | `0x0C` | `CSR_TIMER1_RELOAD_HI` | R/W | 8 bits | Timer 1 reload high byte [15:8]. |
 | `0x0D` | `CSR_TIMER1_FRAC` | R/W | 8 bits | Timer 1 Fractional-N step ($F$). |
-| `0x0E` | `CSR_TIMER_SAMPLE_PT` | R/W | 8 bits | Timer 0 count threshold asserting `TIMER0_SAMPLE_STROBE` (CAN arb sample point); with `CSR_CAN_CTRL[5]` also the SBB-02 CAN RX sample point (Timer 1 armed with N − 1 − value on each edge). |
+| `0x0E` | `CSR_TIMER_SAMPLE_PT` | R/W | 8 bits | Timer 0 count threshold asserting `TIMER0_SAMPLE_STROBE` (CAN arb sample point); with `CSR_TIMER_RESYNC[3]` (`SAMPLE_PT_ARM_EN`) also sets the SBB-02/SBB-05 RX sample point (`timer1_arm_val = N - 1 - CSR_TIMER_SAMPLE_PT` on each resync edge). |
 | `0x0F` | `CSR_PRESCALER_DIV` | R/W | 8 bits | Reference clock prescaler divider: `/1, /2, /4, /8, /16, /32, /64, /128`. |
-| `0x10` | `CSR_TX_SHIFTER_CTRL` | R/W | 8 bits | `[1:0]`: Clock Sel (`00`=Microcode, `01`=Timer0, `10`=Timer1, `11`=Ext Pin), `[2]`: Dir (autonomous shifting; the microcode `SHIFT_DIR` bit governs manual shifts only), `[3]`: Bit-Rev, `[4]`: `SHIFT_LOAD` source (`0`=TX FIFO head, `1`=CRC engine output `crc_out`, for hardware CRC transmission), `[5]`: TX CRC auto-step (LFSR advances on every autonomous TX shift strobe with the bit just transmitted), `[6]`: TX word chaining (a `SHIFT_LOAD` during an autonomous frame fills the next-word register, or with `[4]` = 1 queues the CRC itself as the next word (CRC append); the next word follows the current one on the same strobe, no return to idle; `COND_TX_FRAME_DONE` then reports "next-word register full"). |
-| `0x11` | `CSR_TX_FRAME_LEN` | R/W | 8 bits | `[4:0]`: Programmed TX bit count; `1..31` encode 1–31 bits, `0` encodes 32 bits (e.g. 10 for UART 8N1 = start + 8 data + stop). |
+| `0x10` | `CSR_TX_SHIFTER_CTRL` | R/W | 8 bits | `[1:0]`: Clock Sel (`00`=Microcode, `01`=Timer0, `10`=Timer1, `11`=Ext Pin), `[2]`: Dir (autonomous shifting; the microcode `SHIFT_DIR` bit governs manual shifts only), `[3]`: Bit-Rev, `[4]`: `SHIFT_LOAD` source (`0`=TX FIFO head, `1`=CRC engine output `crc_out`, for hardware CRC transmission), `[5]`: TX CRC auto-step (LFSR advances on every autonomous TX shift strobe with the bit just transmitted), `[6]`: TX word chaining (a `SHIFT_LOAD` during an autonomous frame fills the next-word register, or with `[4]` = 1 queues the CRC itself as the next word (CRC append); the next word follows the current one on the same strobe, no return to idle; `COND_TX_FRAME_DONE` then reports "next-word register full"), `[7]`: `tx_auto_fifo_chain` (when `1` and `[6] = 1` during the data phase of an active frame, automatically chains and pops the next 32-bit word from `tx_fifo_head` at `tx_bit_cnt == 1` when the holding register is empty and the TX FIFO is non-empty, keeping SBB-02 `stuff_en` active). |
+| `0x11` | `CSR_TX_FRAME_LEN` | R/W | 8 bits | When written with `[7] = 0`: `[4:0]` stores the programmed TX bit count (`1..31` encode 1–31 bits, `0` encodes 32 bits; `[7:5]` read `0`). When written by microcode (`CSR_STROBE`) with `[7] = 1`, triggers an in-flight chain command without modifying the stored 5-bit length: `[7:6] = 2'b10` (`tx_crc_chain_req`, e.g. `0x8F`/`0x9F`) chains the hardware CRC (`crc_out`) of length `[3:0]` (`1..15` bits; `0` = 32), clears `tx_data_phase`, and truncates the current shifting word (`tx_bit_cnt <= 1`), with `[4] = 1` (`CRC_GATE_RX_BIT0`) gating the request on `!rx_sampled_bit`; `[7:6] = 2'b11` (`tx_tail_chain_req`, e.g. `0xCA`) stages an unstuffed all-ones tail word (`32'hFFFF_FFFF`, `stuff_en = 0`) of length `[3:0]` (`1..15` bits; `0` = 32) into the holding register. |
 | `0x12` | `CSR_RX_SHIFTER_CTRL` | R/W | 8 bits | `[1:0]`: Clock Sel (`00`=Microcode, `01`=Timer0, `10`=Timer1, `11`=Ext Pin), `[2]`: Dir, `[3]`: Auto-Arm on falling edge (asynchronous start-bit mode; `CSR_RX_FRAME_LEN` then counts the start bit), `[4]`: Auto-Push holding word to RX FIFO on frame done, `[5]`: Framing check (last bit must be `1`; the stop bit is verified but not stored), `[6]`: RX CRC auto-step (LFSR advances on every sampled data bit with the *sampled* value, valid down to 1 clock per bit). |
-| `0x13` | `CSR_RX_FRAME_LEN` | R/W | 8 bits | `[4:0]`: Programmed RX bit count; `1..31` encode 1–31 bits, `0` encodes 32 bits. With Auto-Arm the count includes the start bit (and the stop bit when the framing check is on); the delivered word is always right-aligned in `rx_holding_reg[N-1:0]` where N = payload bits (see SBB-01 §1.2). |
+| `0x13` | `CSR_RX_FRAME_LEN` | R/W | 8 bits | `[4:0]`: Programmed RX bit count; `1..31` encode 1–31 bits, `0` encodes 32 bits. With Auto-Arm the count includes the start bit (and the stop bit when the framing check is on); the delivered word is always right-aligned in `rx_holding_reg[N-1:0]` where N = payload bits (see SBB-01 §1.2). `[7:5]` are not stored (read `0`). |
 | `0x14` | `CSR_SHIFT_CLK_PIN` | R/W | 8 bits | `[2:0]`: External shift clock pin from `uio[7:0]`, `[3]`: Active Edge (`0`=Rising, `1`=Falling). |
 | `0x15` | `CSR_DESER_IN_PIN` | R/W | 8 bits | `[2:0]`: Physical pin from `uio[7:0]` routing serial data into RX deserializer. |
 | `0x16` | `CSR_SYNC_PAT_LO` | R/W | 8 bits | SBB-02 RX sync-word pattern `[7:0]` (bit 0 = last wire bit of the pattern). |
 | `0x17` | `CSR_SYNC_PAT_HI` | R/W | 8 bits | SBB-02 RX sync-word pattern `[15:8]`. Ethernet preamble tail + SFD: `0xAAAB` (16 bits); HDLC flag: `0x007E` (8 bits). |
 | `0x18` | `CSR_LINE_MOD_CONFIG` | R/W | 8 bits | `[1:0]`: Modulation (`00`=NRZ, `01`=NRZI, `10`=Manchester, `11`=IrDA SIR pulse), `[2]`: Manchester polarity (`0`=IEEE, `1`=Inv) / IrDA TX pulse polarity (`0`=active high, `1`=active low), `[3]`: Manchester RX lock edge (`0`=falling, `1`=rising) / IrDA RX echo gate (`1`=ignore RX pulses while TX is busy). Implemented in [SBB-02.md](SBB-02.md). |
 | `0x19` | `CSR_STUFFER_CONFIG` | R/W | 8 bits | `[3:0]`: Run-length threshold (1–15 bits), `[4]`: Stuff enable (ANDed with microcode `STUFF_EN`), `[5]`: Rule select (`0`=CAN: any-identical run, `1`=USB/HDLC-style: ones-only run), `[6]`: Run polarity for rule 1 (`1`=count zeros, stuff a one). `N=0` disables. `[7]`: Stream mode (multi-word frames: the SBB-01 deserializer keeps Timer 1 running between words, and the RX destuff run and NRZI level carry across words; with the CAN rule the decoder is also gated between frames: SOF hard-syncs Timer 1, a run of N+1 recessive bits ends the frame without a stuff error, see [SBB-02.md](SBB-02.md) §1.6). A `CSR_IRQ_STATUS` write of bit 3 (ack) also clears the SBB-02 stuff-violation flag. |
-| `0x1A` | `CSR_CAN_CTRL` | R/W | 8 bits | CAN control and fault confinement status sync (primitive-based architecture): `[4]`: bus-off recovery allow, `[5]`: enable programmable sample point arming in SBB-05 (`timer1_arm_val` = N − 1 − `CSR_TIMER_SAMPLE_PT`), `[6]`: host-driven error-passive flag (`host_error_passive`, mapped to condition pin sel 11), `[7]`: host-driven bus-off flag (`host_bus_off`, mapped to condition pin sel 12). |
-| `0x1B`..`0x1D` | *Reserved* | - | - | Dedicated hardware CAN frame engine registers decommissioned in Step F6; ISO 11898-1 fault confinement tracked in host firmware (`firmware/host-bus/src/can.rs`) and synced via `CSR_CAN_CTRL`. |
-| `0x1E` | `CSR_SYNC_CTRL` | R/W | 8 bits | SBB-02 RX sync-word detector: `[0]`: hunt (decoded RX bits are held back until the pattern matches; the next bit is the first one the deserializer sees), `[4:1]`: pattern length − 1 (1–16 bits), `[5]`: reset the CRC on a match, `[6]`: reads 0, `[7]` (read-only): locked. Re-arms on a line abort (Manchester sync loss, CAN error), microcode `STUFF_ERR_CLR` or `[0]` = 0. A match is the timestamp "SFD" source (`0x46[1:0]` = `11`). See [SBB-02.md](SBB-02.md) §1.8. |
-| `0x1F` | `CSR_PUSH_RX_STATUS` | WO | 8 bits | Layer 1 status frame push: writing an 8-bit status byte pushes a 32-bit status frame `{16'h0000, 1'b1, rx_overflow, rx_bit_cnt[5:0], host_csr_wdata[7:0]}` directly to the RX FIFO. Has priority over deserializer auto-push to prevent status drops. |
+| `0x1A`..`0x1D` | *Reserved* | - | - | Decommissioned in Step F6; formerly dedicated hardware CAN frame engine CSRs. CAN 2.0B frame assembly/disassembly runs in a single unified 245-word transceiver microcode program (`compiler/proto-asm/examples/can.pasm` $\to$ `can.hex`, 245 words $\le 256$ words) while ISO 11898-1 fault confinement (`tec`, `rec`, `CanFaultState`) runs in host firmware (`firmware/host-bus/src/can.rs`) and syncs `host_flag0` (`error_passive`) / `host_flag1` (`bus_off`) via `CSR_COND_PIN_SEL[7:6]`. |
+| `0x1E` | `CSR_SYNC_CTRL` | R/W | 8 bits | SBB-02 RX sync-word detector: `[0]`: hunt (decoded RX bits are held back until the pattern matches; the next bit is the first one the deserializer sees), `[4:1]`: pattern length − 1 (1–16 bits), `[5]`: reset the CRC on a match (`sync_crc_reset`), `[6]`: reads 0, `[7]` (read-only): locked. Re-arms on a line abort (Manchester sync loss, CAN error), microcode `STUFF_ERR_CLR` or `[0]` = 0. A match is the timestamp "SFD" source (`0x46[1:0]` = `11`). See [SBB-02.md](SBB-02.md) §1.8. |
+| `0x1F` | `CSR_PUSH_RX_STATUS` | WO | 8 bits | Layer 1 status frame push: writing an 8-bit user flags byte pushes a 33-bit tagged status word (`is_status = 1'b1`, payload `{wdata[7:0], csr_timestamp_b0[7:0], hw_status[7:0], rx_last_bit_cnt[7:0]}`, see §8.3) into the RX FIFO (buffered in SBB-06 `status_pending` if a data push coincides or the RX FIFO is full). Also clears sticky `rx_frame_done`. |
 | `0x20` | `CSR_CRC_CONFIG` | R/W | 8 bits | `[4:0]`: Exact CRC width minus 1 (`0`=1 bit … `31`=32 bits; 15 vs 16 and 17 vs 21 need distinct LFSR masks), `[5]`: Reflect-In, `[6]`: Reflect-Out, `[7]`: Final XOR (invert output, required when *generating* Ethernet/CAN-FD CRCs; residue checking is unaffected). |
 | `0x21` | `CSR_CRC_POLY_B0` | R/W | 8 bits | CRC generator polynomial bits [7:0]. |
 | `0x22` | `CSR_CRC_POLY_B1` | R/W | 8 bits | CRC generator polynomial bits [15:8]. |
@@ -190,18 +189,20 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 | `0x3B` | `CSR_IO_CROSSBAR_CH3` | R/W | 8 bits | `[2:0]`: Physical pin in `uio[7:0]` assigned to Logical Channel 3. |
 | `0x3C` | `CSR_IO_SYNC_STAGES` | R/W | 8 bits | `[0]`: Synchronizer stages (`0`=2-stage, `1`=3-stage). |
 | `0x3D` | `CSR_IO_GLITCH_CFG` | R/W | 8 bits | `[1:0]`: Glitch filter depth (`00`=Bypass, `01`=2-cycle, `10`=4-cycle, `11`=8-cycle). |
-| `0x3E` | `CSR_IO_ARB_CTRL` | R/W | 8 bits | `[0]`: CAN arbitration comparator enable (reset 0), `[2:1]`: arbitration channel ([SBB-04](SBB-04.md) §1.6). |
+| `0x3E` | `CSR_IO_ARB_CTRL` | R/W | 8 bits | `[0]`: CAN arbitration comparator enable (reset 0), `[2:1]`: arbitration channel, `[3]`: active TX post-arbitration mode (suppresses arbitration loss while keeping SBB-04 bit-error monitoring active) ([SBB-04](SBB-04.md) §1.6). |
 | `0x3F` | `CSR_IO_SPI_MODE` | R/W | 8 bits | `[0]`: CPHA, `[1]`: CPOL of the SPI clock output source `CSR_CHx_OUT_SRC = 5`; reset 0 (mode 0) ([SBB-04](SBB-04.md) §1.7). |
 | `0x40` | `CSR_GLITCH_WIDTH` | R/W | 8 bits | Glitch pulse width down-counter in clock cycles (1 to 255). |
-| `0x41` | `CSR_GLITCH_TRIGGER` | R/W | 8 bits | `[2:0]`: Trigger condition index arming the glitch strobe (0=Off, 1=Manual/SW Strobe, 2=`timer0_zero`, 3=`timer1_zero`, 4=Pin Edge on `CSR_COND_PIN_SEL`, 5=`timer0_sample_strobe`, 6=`hft_match`). |
+| `0x41` | `CSR_GLITCH_TRIGGER` | R/W | 8 bits | `[2:0]`: Trigger condition index arming the glitch strobe (0=Off, 1=Manual/SW Strobe, 2=`timer0_zero`, 3=`timer1_zero`, 4=Pin Edge on `CSR_COND_PIN_SEL`, 5=`timer0_sample_strobe`, 6=`hft_match`). `[7]`: W1C clear `glitch_trig` flag. |
 | `0x42` | `CSR_TIMESTAMP_B0` | RO | 8 bits | Captured 32-bit hardware timestamp bits [7:0]. |
 | `0x43` | `CSR_TIMESTAMP_B1` | RO | 8 bits | Captured timestamp bits [15:8]. |
 | `0x44` | `CSR_TIMESTAMP_B2` | RO | 8 bits | Captured timestamp bits [23:16]. |
 | `0x45` | `CSR_TIMESTAMP_B3` | RO | 8 bits | Captured timestamp bits [31:24]. |
 | `0x46` | `CSR_TIMESTAMP_CFG` | R/W | 8 bits | `[1:0]`: Trigger source (0=Pin Edge, 1=Symbol Match, 2=Microcode Strobe, 3=SFD Match), `[3:2]`: Edge polarity for pin trigger (00=Disabled/Reset Default, 01=Rising, 10=Falling, 11=Both), `[4]`: Manual capture strobe (edge-detected in SBB-05 on $0 \to 1$ transition; toggle to re-arm). |
+| `0x47` | `CSR_TIMER_RESYNC` | R/W | 8 bits | `[0]`: Edge resync enable (re-arms Timer 1 on the selected `CSR_DESER_IN_PIN` edge), `[2:1]`: Edge select (`00`=falling, `01`=rising, `1x`=both), `[3]`: `SAMPLE_PT_ARM` (`0`=arm Timer 1 to the half period, `1`=arm to `N - 1 - CSR_TIMER_SAMPLE_PT`), `[4]`: ignore own TX (no resync while `tx_frame_busy`). See [SBB-05.md](SBB-05.md). |
 | `0x48` | `CSR_HFT_HASH_LO` | R/W | 8 bits | 16-bit HFT symbol hash match target bits [7:0]. |
 | `0x49` | `CSR_HFT_HASH_HI` | R/W | 8 bits | 16-bit HFT symbol hash match target bits [15:8]. |
 | `0x4A` | `CSR_HFT_CFG` | R/W | 8 bits | `[0]`: Register slice compared (`0`=RX deserializer [15:0], `1`=[31:16]). |
+| `0x4B` | `CSR_EVENT_LATCH_CTRL` | R/W | 8 bits | Dedicated SBB-05 event latch control (independent of `CSR_GLITCH_TRIGGER`, `CSR_COND_PIN_SEL`, and `CSR_TIMESTAMP_CFG`): `[2:0]`: watched pin select (`uio_in[7:0]`), `[4:3]`: mode qualifier (`00`=Disabled; for `src_sel=00`: `01`=Rising, `10`=Falling, `11`=Both; for `src_sel=01`: `01`=High level, `10`=Low level, `11`=Both edges; for `src_sel=10`: `[3]`=`timer0_zero`, `[4]`=`timer1_zero`; for `src_sel=11`: `[3]`=`sfd_event`, `[4]`=`hft_match`), `[6:5]`: trigger source (`00`=Pin Edge on `[2:0]`, `01`=Pin Level/Pulse Catch on `[2:0]`, `10`=Timer Zero, `11`=Match), `[7]`: W1C clear `event_latch` (reads `0`). |
 | `0x7F` | `CSR_CHIP_ID_REV` | RO | 8 bits | Silicon ID signature: reads `0x53` (Protocol Emulator v2.4). |
 
 ---
@@ -260,34 +261,36 @@ The ~12–18 ms latency measured above is dominated by the multi-tier host USB t
 
 ---
 
-### 7.2 Companion MCU (RP2040) Parallel Host Bus Contract
+### 7.2 Companion MCU (RP2040) Parallel Host Bus Contract (Analytical Wire-Timing Bound)
 
-For the primary Tiny Tapeout submission target (RP2040 / RP2350 companion MCU running bare-metal Embassy async Rust over the parallel nibble bus via PIO):
+For the primary Tiny Tapeout submission target (RP2040 / RP2350 companion MCU running bare-metal Embassy async Rust over the parallel nibble bus via PIO), the table below states the **calculated wire-timing and firmware latency bounds** derived from the §2.3 8-cycle beat contract (only the BL616 USB-SPI path in §7.1 has been empirically measured on hardware so far; physical Raspberry Pi Pico hardware measurement is pending):
 
-| Operation | Wire Clocks (Core @ 50 MHz) | Wire Time | Host Firmware Overhead | Total Latency Contract |
+| Operation | Wire Clocks (Core @ 50 MHz) | Calculated Wire Time | Estimated Host Firmware Overhead | Calculated Total Latency |
 |---|---|---|---|---|
-| **Single CSR Write** (6 beats) | 48 cycles (8-cycle beats) | **0.96 µs** | 120 ns (16 CPU cycles @ 133 MHz) | **~1.5 – 3.0 µs** (including Embassy async dispatch) |
-| **Single CSR Read** (6 beats) | 48 cycles (8-cycle beats) | **0.96 µs** | 120 ns | **~1.5 – 3.0 µs** |
-| **32-Bit FIFO Word Transfer** (8 beats) | 64 cycles (8-cycle beats) | **1.28 µs** | 0 ns (Hardware DMA streaming) | **1.28 µs / word (781,250 words/s = 3.125 MB/s)** |
+| **Single CSR Write** (6 beats) | 48 cycles (8-cycle beats) | **0.96 µs** | ~0.5–2.0 µs (CPU/ISR dispatch @ 133 MHz) | **~1.5 – 3.0 µs** *(analytical)* |
+| **Single CSR Read** (6 beats) | 48 cycles (8-cycle beats) | **0.96 µs** | ~0.5–2.0 µs | **~1.5 – 3.0 µs** *(analytical)* |
+| **32-Bit FIFO Word Transfer** (8 beats) | 64 cycles (8-cycle beats) | **1.28 µs** | 0 ns (Hardware DMA streaming) | **1.28 µs / word (781,250 words/s = 3.125 MB/s)** *(analytical)* |
 
-This microsecond-scale contract strictly satisfies Rule C (data by DMA) and Rule A (actions placed by deadline) for protocol frame streaming.
+- **Protocol Deadline Implications (Rule A & Rule C):**
+  - Under the calculated RP2040 PIO + DMA timing (`1.28 µs/word`, `~1.5–3.0 µs` CSR turn-around), FIFO streaming satisfies Rule C and host-side CAN 2.0B fault-confinement updates (`CSR_COND_PIN_SEL[7:6]` for `host_flag0`/`host_flag1`) fit within the **~11 µs inter-frame window** at 1 Mbit/s (8-bit error delimiter + 3-bit intermission = 11 bit-times = 11 µs before the next frame's arbitration or error flag).
+  - Until empirically measured on a physical Raspberry Pi Pico connected via §7.3, this ~11 µs host-side CAN fault-confinement deadline remains an analytical bound rather than a hardware-measured result. On the measured BL616 USB-SPI debug path (`13.06 ms`), host-side fault-state updates require $\ge 15\text{ ms}$ inter-frame spacing between fault-transition test frames.
 
 ---
 
 ### 7.3 Raspberry Pi Pico $\to$ Tang Nano 20K Bring-Up Wiring Specification
 
-To validate the true microsecond host contract on physical hardware before ASIC tapeout, an external Raspberry Pi Pico (RP2040) connects to the Tang Nano 20K headers:
+To measure the RP2040 parallel host contract on physical hardware without colliding with active onboard peripherals on the Sipeed Tang Nano 20K schematic (`MAIN.kicad_sch` rev 3921/3923) or with existing signals in [`fpga/constraints/tangnano20k.cst`](fpga/constraints/tangnano20k.cst) — specifically avoiding the onboard **WS2812 RGB LED (`79`)**, **MicroSD/TF-card slot (`80..85`, `SDIO_CLK/CMD/D0..D3`)**, BL616 SPI bridge (`13, 75, 76, 86`), BL616 UART (`69, 70`), user buttons (`87, 88`), 27 MHz oscillator (`4`), HDMI TX (`32..40`), and protocol channels `ext_uio[7:0]` (`25..31, 71`) — the external Raspberry Pi Pico connects to the following 16 verified 2x20 header pins (`J3`/`J4` on the board silkscreen):
 
-| Signal Name | SBB-07 Pad | Direction (Pico $\leftrightarrow$ ASIC/FPGA) | Pico GPIO Pin | Tang Nano 20K Header Pin | Role |
+| Signal Name | SBB-07 Pad | Direction (Pico $\leftrightarrow$ ASIC/FPGA) | Pico GPIO Pin | Tang Nano 20K QFN88 Pin | Board Schematic Net & Audit Note |
 |---|---|---|---|---|---|
-| `HOST_STROBE` | `ui_in[7]` | Pico $\to$ ASIC | GPIO 2 | Pin 70 (or free header IO) | Transaction strobe clock |
-| `HOST_CMD_DATA_N` | `ui_in[6]` | Pico $\to$ ASIC | GPIO 3 | Pin 71 | 1=Command/Addr phase, 0=Data phase |
-| `HOST_PAYLOAD[3:0]` | `ui_in[3:0]` | Pico $\to$ ASIC | GPIO 4..7 | Pins 72..75 | Data/Address nibble ingress |
-| `HOST_TAG[1:0]` | `ui_in[5:4]` | Pico $\to$ ASIC | GPIO 8..9 | Pins 76..77 | Nibble index tags (`00`=low, `01`=high) |
-| `ASIC_DATA[3:0]` | `uo_out[3:0]`| ASIC $\to$ Pico | GPIO 10..13 | Pins 78..81 | Egress read nibble |
-| `ASIC_TAG[1:0]` | `uo_out[5:4]`| ASIC $\to$ Pico | GPIO 14..15 | Pins 82..83 | Egress nibble index tags |
-| `HOST_DREQ` | `uo_out[6]` | ASIC $\to$ Pico | GPIO 16 | Pin 84 | Hardware DMA request flow control |
-| `IRQ_LINE` | `uo_out[7]` | ASIC $\to$ Pico | GPIO 17 | Pin 85 | Active-high edge-triggered interrupt |
+| `HOST_STROBE` | `ui_in[7]` | Pico $\to$ ASIC | GPIO 2 | Pin 41 (`J3`) | `LCD_B7` (unpopulated 40-pin FPC LCD `J1` only) |
+| `HOST_CMD_DATA_N` | `ui_in[6]` | Pico $\to$ ASIC | GPIO 3 | Pin 42 (`J3`) | `LCD_B6` (unpopulated 40-pin FPC LCD `J1` only) |
+| `HOST_PAYLOAD[3:0]` | `ui_in[3:0]` | Pico $\to$ ASIC | GPIO 4..7 | Pins 48, 49, 51, 52 (`J4`) | `LCD_B3`, `LCD_B2`, `PA_EN`/`LCD_B0`, `LCD_G7` (unpopulated FPC LCD `J1`) |
+| `HOST_TAG[1:0]` | `ui_in[5:4]` | Pico $\to$ ASIC | GPIO 8..9 | Pins 53, 54 (`J4`/`J3`) | `LCD_G6` (FPC LCD `J1`), `HP_BCK` (high-Z input on MAX98357A I2S DAC) |
+| `ASIC_DATA[3:0]` | `uo_out[3:0]`| ASIC $\to$ Pico | GPIO 10..13 | Pins 72, 73, 74, 77 (`J3`/`J4`) | `HSPI_DIN1..3` (high-Z inputs on BL616 in UART/SPI bridge mode), `LCD_CLK` (FPC `J1`) |
+| `ASIC_TAG[1:0]` | `uo_out[5:4]`| ASIC $\to$ Pico | GPIO 14..15 | Pins 55, 56 (`J3`) | `HP_WS`, `HP_DIN` (high-Z inputs on MAX98357A I2S DAC; avoids `79..85` WS2812/TF-card) |
+| `HOST_DREQ` | `uo_out[6]` | ASIC $\to$ Pico | GPIO 16 | Pin 19 (`J4`) | `LED4` / `HSPI_DIR` (detached from passive `led[4]` in Pico-host CST; 4.7 k$\Omega$ LED pull-up) |
+| `IRQ_LINE` | `uo_out[7]` | ASIC $\to$ Pico | GPIO 17 | Pin 20 (`J4`) | `LED5` / `HSPI_DAT0` (detached from passive `led[5]` in Pico-host CST; 4.7 k$\Omega$ LED pull-up) |
 | `GND` | Ground | Common | GND | GND | Common reference ground |
 
 ---
@@ -348,15 +351,15 @@ To avoid modifying the microcode instruction word format or changing the 1-bit `
 | `[10]` | `SL` (`sync_locked`) | SBB-02 | RX sync-word detector lock state |
 | `[9]` | `TU` (`tx_underrun`) | SBB-06 | TX FIFO underrun flag |
 | `[8]` | `RES` | Hardwired `1'b0` | Reserved |
-| `[7:0]` | `LAST_WORD_BITS` | `csr_rx_frame_len` | Number of valid bits in the last received word (1..32; `0` encodes 32) |
+| `[7:0]` | `LAST_WORD_BITS` | `rx_last_bit_cnt` (SBB-01, 6 bits) | Number of bits in the most recently completed or flushed RX word (`1..32`), latched in `sbb01_rx_deserializer` when a word completes or when a partial stream-mode word is flushed by an SBB-02 sync-loss `rx_abort`, so a later `CSR_RX_FRAME_LEN` write does not change it. If the latch reads `0`, the field falls back to `CSR_RX_FRAME_LEN` (`0` → 32). |
 
 ### 8.4 Layer 1 Guarantees & Host Contracts
-Based on the empirical benchmarks in §7 and the formal verification invariants in §6, Layer 1 provides the following hard contracts to host drivers:
+Based on the timing analysis in §7 and the formal verification invariants in §6, Layer 1 provides the following contracts to host drivers:
 1. **FIFO Capacity & Deadlines:**
    - 4-word FIFO depth provides 16 bytes of staging in each direction.
    - At 10BASE-T (10 Mbit/s = 3.2 µs per 32-bit word), the host has a maximum service window of $4 \times 3.2\text{ µs} = 12.8\text{ µs}$.
-2. **Sustained Word Transfer Rate:**
-   - Companion MCU PIO + DMA achieves 1.28 µs per 32-bit word (8 beats @ 8-cycle divider, 50 MHz core), providing $> 2.5\times$ margin over 10BASE-T line rate.
+2. **Sustained Word Transfer Rate (Calculated RP2040 PIO Bound):**
+   - At the §2.3 8-cycle beat divider (50 MHz core), the companion MCU PIO + DMA wire transfer time is 1.28 µs per 32-bit word (781,250 words/s calculated), providing $> 2.5\times$ analytical margin over 10BASE-T line rate.
 3. **Flow Control Rule:**
    - Host PIO/DMA samples `HOST_DREQ` before beat 0 of each 32-bit word. If `HOST_DREQ` is asserted, the transfer is guaranteed safe without mid-word checks.
 4. **Configuration Contract:**

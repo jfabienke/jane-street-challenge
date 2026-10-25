@@ -58,8 +58,8 @@ module tb_sbb03_pause;
   reg        rx_sampled_bit = 0;
   reg        bit_monitor_err = 0;
   reg        event_latch = 0;
-  reg        error_passive = 0;
-  reg        bus_off = 0;
+  reg        host_flag0 = 0;
+  reg        host_flag1 = 0;
   reg        timer0_running = 0;
   reg        timer1_running = 0;
   reg        sync_locked = 0;
@@ -91,8 +91,8 @@ module tb_sbb03_pause;
       .rx_sampled_bit    (rx_sampled_bit),
       .bit_monitor_err   (bit_monitor_err),
       .event_latch       (event_latch),
-      .error_passive     (error_passive),
-      .bus_off           (bus_off),
+      .host_flag0        (host_flag0),
+      .host_flag1        (host_flag1),
       .timer0_running    (timer0_running),
       .timer1_running    (timer1_running),
       .sync_locked       (sync_locked),
@@ -263,7 +263,7 @@ module tb_sbb03_pause;
           $display("FAIL: Mismatch at pause_offset=%0d, index=%0d: expected exec_pc=%0d, got %0d",
                    pause_offset, i, ref_trace[i], test_trace[i]);
           check(0, $sformatf("Pause at offset %0d preserved execution trace", pause_offset));
-          break;
+          i = TRACE_LEN;
         end
       end
     end
@@ -296,7 +296,7 @@ module tb_sbb03_pause;
         $display("FAIL: Single-step mismatch at index=%0d: expected exec_pc=%0d, got %0d",
                  i, ref_trace[i], test_trace[i]);
         check(0, "Single-step matches running trace");
-        break;
+        i = TRACE_LEN;
       end
     end
     check(errors == 0, "Single-step execution matches running trace exactly (delay slots 3 and 8 executed, never skipped)");
@@ -423,7 +423,7 @@ module tb_sbb03_pause;
           $display("FAIL: Pre-trap prefix mismatch at trap_offset=%0d, index=%0d: expected exec_pc=%0d, got %0d",
                    trap_offset, i, ref_trace[i], test_trace[i]);
           check(0, $sformatf("Trap at offset %0d pre-trap prefix", trap_offset));
-          break;
+          i = trap_offset;
         end
       end
 
@@ -433,7 +433,7 @@ module tb_sbb03_pause;
           $display("FAIL: Trap handler hijacked at trap_offset=%0d, handler word %0d: expected exec_pc=%0d, got %0d",
                    trap_offset, i, csr_trap_vector + i, test_trace[trap_offset + i]);
           check(0, $sformatf("Trap at offset %0d handler sequence", trap_offset));
-          break;
+          i = 4;
         end
       end
     end
@@ -502,7 +502,7 @@ module tb_sbb03_pause;
           $display("FAIL: Pre-trap prefix mismatch at trap_offset=%0d, index=%0d: expected exec_pc=%0d, got %0d",
                    trap_offset, i, ref_trace[i], test_trace[i]);
           check(0, $sformatf("Trap-with-pause at offset %0d pre-trap prefix", trap_offset));
-          break;
+          i = trap_offset;
         end
       end
 
@@ -512,7 +512,7 @@ module tb_sbb03_pause;
           $display("FAIL: Trap handler hijacked after pause at trap_offset=%0d, handler word %0d: expected exec_pc=%0d, got %0d",
                    trap_offset, i, csr_trap_vector + i, test_trace[trap_offset + i]);
           check(0, $sformatf("Trap-with-pause at offset %0d handler sequence", trap_offset));
-          break;
+          i = 4;
         end
       end
     end
@@ -611,7 +611,7 @@ module tb_sbb03_pause;
           $display("FAIL: Loop mismatch at pause_offset=%0d, index=%0d: expected exec_pc=%0d, got %0d",
                    pause_offset, i, loop_ref_trace[i], loop_test_trace[i]);
           check(0, $sformatf("Loop pause at offset %0d preserved execution trace", pause_offset));
-          break;
+          i = LOOP_TRACE_LEN;
         end
       end
     end
@@ -641,7 +641,7 @@ module tb_sbb03_pause;
         $display("FAIL: Loop single-step mismatch at index=%0d: expected exec_pc=%0d, got %0d",
                  i, loop_ref_trace[i], loop_test_trace[i]);
         check(0, "Loop single-step matches running trace");
-        break;
+        i = LOOP_TRACE_LEN;
       end
     end
     check(errors == 0, "Hardware loop 30 single-steps match running trace exactly (loop counter survived all steps)");
@@ -668,7 +668,7 @@ module tb_sbb03_pause;
       if (sampled_pc != 8'd0 || did_exec) begin
         $display("FAIL: wait until condition did not stall: exec_pc=%0d did_exec=%b (expected pc=0, did_exec=0)", sampled_pc, did_exec);
         check(0, "wait until condition stalls while condition false");
-        break;
+        i = 5;
       end
     end
     check(sampled_pc == 8'd0 && !did_exec, "wait until condition stalled at PC 0 with issue_valid=0 while condition false");
@@ -719,8 +719,8 @@ module tb_sbb03_pause;
         8:  rx_sampled_bit  = 1'b0;
         9:  bit_monitor_err = 1'b0;
         10: event_latch     = 1'b0;
-        11: error_passive   = 1'b0;
-        12: bus_off         = 1'b0;
+        11: host_flag0      = 1'b0;
+        12: host_flag1      = 1'b0;
         13: timer0_running  = 1'b0;
         14: timer1_running  = 1'b0;
         15: sync_locked     = 1'b0;
@@ -733,8 +733,8 @@ module tb_sbb03_pause;
         8:  rx_sampled_bit  = 1'b1;
         9:  bit_monitor_err = 1'b1;
         10: event_latch     = 1'b1;
-        11: error_passive   = 1'b1;
-        12: bus_off         = 1'b1;
+        11: host_flag0      = 1'b1;
+        12: host_flag1      = 1'b1;
         13: timer0_running  = 1'b1;
         14: timer1_running  = 1'b1;
         15: sync_locked     = 1'b1;

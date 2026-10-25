@@ -132,16 +132,19 @@ module tb_spi_flash;
       for (w = 0; w < max_words; w = w + 1) begin
         waitc = 0;
         while (!dreq_sync[2] && waitc < 500) begin @(posedge clk); #1; waitc = waitc + 1; end
-        if (!dreq_sync[2]) break;
-        for (b = 0; b < 8; b = b + 1) begin
-          ui_in = {1'b1, 1'b0, 6'b000000};
-          repeat (4) @(posedge clk); #1;
-          nib = uo_out[5:0];
-          rx_words[w][b*4 +: 4] = nib[3:0];
-          ui_in[7] = 1'b0;
-          repeat (4) @(posedge clk); #1;
+        if (!dreq_sync[2]) begin
+          w = max_words;
+        end else begin
+          for (b = 0; b < 8; b = b + 1) begin
+            ui_in = {1'b1, 1'b0, 6'b000000};
+            repeat (4) @(posedge clk); #1;
+            nib = uo_out[5:0];
+            rx_words[w][b*4 +: 4] = nib[3:0];
+            ui_in[7] = 1'b0;
+            repeat (4) @(posedge clk); #1;
+          end
+          got = got + 1;
         end
-        got = got + 1;
       end
     end
   endtask

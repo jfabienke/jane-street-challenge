@@ -283,10 +283,9 @@ module tb_onewire;
     host_write_csr(CSR_RX_FRAME_LEN, 8'd0);
     host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h52);
 
-    // Disable CAN and stuffer
+    // Disable line modulator and stuffer
     host_write_csr(CSR_LINE_MOD_CONFIG, 8'h00);
     host_write_csr(CSR_STUFFER_CONFIG, 8'h00);
-    host_write_csr(CSR_CAN_CTRL, 8'h00);
 
     // 2. Load compiled onewire_master.hex into SRAM (74 instructions)
     $display("[Step 2] Loading onewire_master.hex microcode into SRAM...");

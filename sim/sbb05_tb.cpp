@@ -44,14 +44,20 @@ int main(int argc, char** argv) {
     top->csr_glitch_width = 1;
     top->csr_glitch_trigger = 0;
     top->csr_timestamp_cfg = 0;
+    top->csr_timer_resync = 0;
+    top->csr_event_latch_ctrl = 0;
     top->csr_cond_pin_sel = 0;
+    top->csr_deser_in_pin = 0;
     top->sync_uio_in = 0;
+    top->tx_frame_busy = 0;
     top->timer1_arm_half_bit = 0;
     top->timer1_arm_full_bit = 0;
     top->timer1_abort_halt = 0;
+    top->sfd_event = 0;
     top->hft_match = 0;
     top->glitch_arm_strobe = 0;
     top->clear_glitch_trig = 0;
+    top->clear_event_latch = 0;
 
     for (int i = 0; i < 5; ++i) tick(top.get(), cycle);
     top->rst_n = 1;

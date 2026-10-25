@@ -7,7 +7,7 @@
 //! - Error-Active: `tec <= 127 && rec <= 127`
 //! - Error-Passive: `tec > 127 || rec > 127` (drives passive error flags; ACK errors do not count)
 //! - Bus-Off: `tec >= 256` (suppresses transmission; requires 128 runs of 11 recessive bits to recover)
-//! - Firmware updates ASIC CSRs via `CSR_CAN_CTRL` (`host_error_passive` = bit 6, `host_bus_off` = bit 7).
+//! - Firmware updates ASIC host condition flags via `CSR_COND_PIN_SEL` (`host_error_passive` = bit 6, `host_bus_off` = bit 7, `HOST_FLAGS_ONLY` = bit 5).
 
 use crate::{csr, HostBus};
 
@@ -33,7 +33,7 @@ pub struct CanFaultConfinement {
     pub state: CanState,
     /// Number of 11-recessive-bit runs observed during bus-off recovery (0..128).
     pub bus_off_recovery_runs: u8,
-    /// Whether host allows bus-off recovery (`CSR_CAN_CTRL[4]`).
+    /// Whether host allows bus-off recovery.
     pub recovery_allowed: bool,
 }
 
@@ -159,27 +159,21 @@ impl CanFaultConfinement {
         }
     }
 
-    /// Sync the current state to the emulator ASIC CSR bank.
+    /// Sync the current fault-confinement flags to the emulator ASIC CSR bank.
     ///
-    /// Updates:
-    /// - `CSR_CAN_CTRL`: bit 6 = error_passive, bit 7 = bus_off
-    /// - `CSR_CAN_TEC`: saturates at 255
-    /// - `CSR_CAN_REC`: current REC
+    /// Writes `CSR_COND_PIN_SEL` with `HOST_FLAGS_ONLY` (bit 5) set so microcode's
+    /// active `[3:0]` pin/signal selector is preserved while updating:
+    /// - bit 6 (`HOST_ERROR_PASSIVE`, internal signal 11)
+    /// - bit 7 (`HOST_BUS_OFF`, internal signal 12)
     pub async fn sync_csr<B: HostBus>(&self, bus: &mut B) -> Result<(), B::Error> {
-        let mut ctrl = bus.read_csr(csr::CSR_CAN_CTRL).await?;
+        let mut flags = csr::CondPinInternal::HOST_FLAGS_ONLY;
         if self.is_error_passive() {
-            ctrl |= 1 << 6;
-        } else {
-            ctrl &= !(1 << 6);
+            flags |= csr::CondPinInternal::HOST_ERROR_PASSIVE;
         }
         if self.is_bus_off() {
-            ctrl |= 1 << 7;
-        } else {
-            ctrl &= !(1 << 7);
+            flags |= csr::CondPinInternal::HOST_BUS_OFF;
         }
-        bus.write_csr(csr::CSR_CAN_CTRL, ctrl).await?;
-        bus.write_csr(csr::CSR_CAN_TEC, if self.tec > 255 { 255 } else { self.tec as u8 }).await?;
-        bus.write_csr(csr::CSR_CAN_REC, self.rec).await?;
+        bus.write_csr(csr::CSR_COND_PIN_SEL, flags).await?;
         Ok(())
     }
 }
@@ -282,9 +276,14 @@ mod tests {
 
             can.sync_csr(&mut mock).await.unwrap();
 
-            assert_eq!(mock.read_csr(csr::CSR_CAN_CTRL).await.unwrap() & (1 << 6), 1 << 6);
-            assert_eq!(mock.read_csr(csr::CSR_CAN_TEC).await.unwrap(), 128);
-            assert_eq!(mock.read_csr(csr::CSR_CAN_REC).await.unwrap(), 10);
+            let cond_csr = mock.read_csr(csr::CSR_COND_PIN_SEL).await.unwrap();
+            assert_eq!(
+                cond_csr & csr::CondPinInternal::HOST_ERROR_PASSIVE,
+                csr::CondPinInternal::HOST_ERROR_PASSIVE
+            );
+            assert_eq!(cond_csr & csr::CondPinInternal::HOST_BUS_OFF, 0);
+            assert_eq!(can.tec, 128);
+            assert_eq!(can.rec, 10);
         });
     }
 }

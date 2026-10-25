@@ -48,8 +48,8 @@ module sbb03_seq (
     input  wire        rx_sampled_bit,   // 8: SBB-01/SBB-02 last destuffed/decoded RX bit
     input  wire        bit_monitor_err,  // 9: SBB-04 bit comparator error / arbitration lost
     input  wire        event_latch,      // 10: SBB-05 generic event latch
-    input  wire        error_passive,    // 11: Host/CAN error passive flag
-    input  wire        bus_off,          // 12: Host/CAN bus-off flag
+    input  wire        host_flag0,       // 11: Host status flag 0 (e.g. CAN error passive)
+    input  wire        host_flag1,       // 12: Host status flag 1 (e.g. CAN bus-off)
     input  wire        timer0_running,   // 13: Timer 0 active status
     input  wire        timer1_running,   // 14: Timer 1 active status
     input  wire        sync_locked,      // 15: RX sync detector locked flag
@@ -156,8 +156,8 @@ module sbb03_seq (
       .rx_sampled_bit   (rx_sampled_bit),
       .bit_monitor_err  (bit_monitor_err),
       .event_latch      (event_latch),
-      .error_passive    (error_passive),
-      .bus_off          (bus_off),
+      .host_flag0       (host_flag0),
+      .host_flag1       (host_flag1),
       .timer0_running   (timer0_running),
       .timer1_running   (timer1_running),
       .sync_locked      (sync_locked),

@@ -33,6 +33,7 @@ module sbb05_time (
     input  wire [7:0]  csr_glitch_trigger,    // 0x41
     input  wire [7:0]  csr_timestamp_cfg,     // 0x46 [1:0]=src, [3:2]=edge, [4]=strobe
     input  wire [7:0]  csr_timer_resync,      // 0x47 [0]=en, [2:1]=edge, [3]=sample_pt, [4]=ignore_tx
+    input  wire [6:0]  csr_event_latch_ctrl,  // 0x4B [2:0]=pin_sel, [4:3]=mode, [6:5]=src_sel
     input  wire [3:0]  csr_cond_pin_sel,      // 0x07
     input  wire [2:0]  csr_deser_in_pin,      // 0x15
 
@@ -46,6 +47,7 @@ module sbb05_time (
     input  wire        hft_match,             // SBB-01: Symbol match trigger
     input  wire        glitch_arm_strobe,     // External / CSR arm strobe
     input  wire        clear_glitch_trig,     // Status flag acknowledge
+    input  wire        clear_event_latch,     // Event latch W1C clear strobe (0x4B[7])
 
     // Timing outputs
     output wire        timer0_zero,           // Timer 0 terminal count strobe
@@ -104,7 +106,7 @@ module sbb05_time (
   wire [15:0] resync_arm_val = arm_sample_pt ? sample_pt_arm : timer1_half_bit;
 
   wire eff_t1_arm = timer1_arm_half_bit || resync_arm_strobe;
-  wire [15:0] eff_t1_arm_val = arm_sample_pt ? sample_pt_arm : timer1_half_bit;
+  wire [15:0] eff_t1_arm_val = (resync_en && arm_sample_pt) ? sample_pt_arm : timer1_half_bit;
 
   // --------------------------------------------------------------------------
   // Reference Clock Prescaler Dividers (Decoupled per Timer)
@@ -318,7 +320,68 @@ module sbb05_time (
       .freerun_cnt      (freerun_timestamp)
   );
 
-  assign event_latch    = glitch_trig;
+  // --------------------------------------------------------------------------
+  // Dedicated Event Latch (CSR_EVENT_LATCH_CTRL = 0x4B, internal signal 10)
+  // Independent pin_sel[2:0], mode[4:3], src_sel[6:5], and W1C clear[7]
+  // --------------------------------------------------------------------------
+  wire [2:0] ev_pin_sel = csr_event_latch_ctrl[2:0];
+  wire [1:0] ev_mode    = csr_event_latch_ctrl[4:3];
+  wire       ev_mode0   = csr_event_latch_ctrl[3];
+  wire       ev_mode1   = csr_event_latch_ctrl[4];
+  wire [1:0] ev_src_sel = csr_event_latch_ctrl[6:5];
+
+  wire ev_pin = sync_uio_in[ev_pin_sel];
+  reg [7:0] ev_pins_d;
+  always @(posedge clk) begin
+    if (!rst_n) ev_pins_d <= 8'h00;
+    else        ev_pins_d <= sync_uio_in;
+  end
+  wire ev_pin_d = ev_pins_d[ev_pin_sel];
+
+  wire ev_pin_rise = (ev_pin_d == 1'b0) && (ev_pin == 1'b1);
+  wire ev_pin_fall = (ev_pin_d == 1'b1) && (ev_pin == 1'b0);
+  wire ev_pin_both = ev_pin ^ ev_pin_d;
+
+  reg eff_event_trig;
+  always_comb begin
+    case (ev_src_sel)
+      2'b00: begin // Pin edge
+        case (ev_mode)
+          2'b01:   eff_event_trig = ev_pin_rise;
+          2'b10:   eff_event_trig = ev_pin_fall;
+          2'b11:   eff_event_trig = ev_pin_both;
+          default: eff_event_trig = 1'b0;
+        endcase
+      end
+      2'b01: begin // Pin level / pulse catch
+        case (ev_mode)
+          2'b01:   eff_event_trig = ev_pin;
+          2'b10:   eff_event_trig = ~ev_pin;
+          2'b11:   eff_event_trig = ev_pin_both;
+          default: eff_event_trig = 1'b0;
+        endcase
+      end
+      2'b10: begin // Timer terminal zero
+        eff_event_trig = (ev_mode0 && timer0_zero) || (ev_mode1 && timer1_zero);
+      end
+      2'b11: begin // Match (SFD / sync-word or HFT symbol match)
+        eff_event_trig = (ev_mode0 && sfd_event) || (ev_mode1 && hft_match);
+      end
+    endcase
+  end
+
+  reg event_latch_q;
+  always @(posedge clk) begin
+    if (!rst_n) begin
+      event_latch_q <= 1'b0;
+    end else if (clear_event_latch) begin
+      event_latch_q <= 1'b0;
+    end else if (!core_paused && eff_event_trig) begin
+      event_latch_q <= 1'b1;
+    end
+  end
+
+  assign event_latch    = event_latch_q;
   assign timer0_running = timer0_active;
   assign timer1_running = timer1_active;
 

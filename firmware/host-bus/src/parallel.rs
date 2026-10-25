@@ -231,7 +231,7 @@ pub const fn encode_tx_word_dma(word: u32) -> [u32; 2] {
 ///     nop                     side 0 [d_lo]; [5] 0xA042 | (d_lo << 8)
 ///     jmp x-- rx_data_loop    side 0       ; [6] 0x0043
 ///     push block              side 0       ; [7] 0x8020
-///     jmp end_word            side 0       ; [8] 0x000E
+///     jmp 0                   side 0       ; [8] 0x0000 (jump to .wrap_target)
 /// frame_status:
 ///     irq set 0               side 0       ; [9] 0xC000
 ///     set x, 7                side 0       ; [10] 0xE027
@@ -253,7 +253,7 @@ pub const PARALLEL_RX_PROG_DEFAULT: [u16; 16] = [
     0xA242, // nop side 0 [2] (cycles 1..3 low)
     0x0043, // jmp x-- 3 side 0 (cycle 4 low)
     0x8020, // push block side 0
-    0x000F, // jmp 15 side 0 (end_word)
+    0x0000, // jmp 0 side 0 (wrap to start of next word)
     0xC000, // irq set 0 side 0
     0xE027, // set x, 7 side 0
     0xB242, // nop side 1 [2]
@@ -276,7 +276,7 @@ pub const fn assemble_rx_program(cfg: &PioTimingConfig) -> [u16; 16] {
         0xA042 | (d_lo << 8),
         0x0043,
         0x8020,
-        0x000F,
+        0x0000,
         0xC000,
         0xE027,
         0xB042 | (d_hi << 8),
@@ -864,5 +864,251 @@ mod tests {
             assert_eq!(w1.data, 0x8877_6655);
             assert!(w1.is_status);
         });
+    }
+
+    /// Cycle-accurate RP2040/RP2350 PIO state-machine interpreter with 2-FF ASIC STROBE synchronizer.
+    struct PioSmInterpreter {
+        pc: usize,
+        x: u32,
+        osr: u32,
+        osr_count: u8, // bits shifted out (32 = empty)
+        isr: u32,
+        isr_count: u8,
+        delay: u8,
+        strobe_pin: bool,
+        out_pins: u8, // 7 bits: GPIO 3..9 = {tag[1:0], payload[3:0], cmd_data_n}
+        in_pins: u8,  // 6 bits: GPIO 10..15 = {tag[1:0], data[3:0]}
+        irq0: bool,
+        tx_fifo: [u32; 8],
+        tx_head: usize,
+        tx_tail: usize,
+        rx_fifo: [u32; 8],
+        rx_len: usize,
+        // 2-FF synchronizer modeling SBB-07 HOST_STROBE CDC
+        sync0: bool,
+        sync1: bool,
+        sync_d: bool,
+        cycles: u32,
+    }
+
+    impl PioSmInterpreter {
+        fn new() -> Self {
+            Self {
+                pc: 0,
+                x: 0,
+                osr: 0,
+                osr_count: 32, // initially empty
+                isr: 0,
+                isr_count: 0,
+                delay: 0,
+                strobe_pin: false,
+                out_pins: 0,
+                in_pins: 0,
+                irq0: false,
+                tx_fifo: [0; 8],
+                tx_head: 0,
+                tx_tail: 0,
+                rx_fifo: [0; 8],
+                rx_len: 0,
+                sync0: false,
+                sync1: false,
+                sync_d: false,
+                cycles: 0,
+            }
+        }
+
+        fn push_tx(&mut self, word: u32) {
+            self.tx_fifo[self.tx_tail] = word;
+            self.tx_tail += 1;
+        }
+
+        fn step_cycle(&mut self, prog: &[u16], dev: &mut MockParallelDevice, dreq: bool) -> Result<(), &'static str> {
+            // Update GPIO 15 (is_status) before instruction decode when RX FIFO has a status head
+            if dev.rx_count > 0 && dev.rx_fifo[0].is_status {
+                self.in_pins |= 0x20;
+            } else {
+                self.in_pins &= !0x20;
+            }
+
+            if self.delay > 0 {
+                self.delay -= 1;
+            } else {
+                let instr = prog[self.pc];
+                let op = (instr >> 13) & 0x07;
+                let side = ((instr >> 12) & 0x01) != 0;
+                let dly = ((instr >> 8) & 0x0F) as u8;
+                let arg_hi = ((instr >> 5) & 0x07) as u8;
+                let arg_lo = (instr & 0x1F) as u8;
+
+                self.strobe_pin = side;
+                self.delay = dly;
+                let mut next_pc = (self.pc + 1) % prog.len();
+
+                match op {
+                    0b000 => {
+                        // JMP
+                        let cond = match arg_hi {
+                            0b000 => true,
+                            0b010 => {
+                                let take = self.x != 0;
+                                self.x = self.x.wrapping_sub(1);
+                                take
+                            }
+                            0b110 => (self.in_pins & 0x20) != 0, // JMP PIN (GPIO 15 = is_status)
+                            _ => return Err("Unsupported JMP condition"),
+                        };
+                        if cond {
+                            next_pc = (arg_lo as usize) % prog.len();
+                        }
+                    }
+                    0b001 => {
+                        // WAIT 1 GPIO 16 (HOST_DREQ)
+                        if !dreq {
+                            next_pc = self.pc;
+                            self.delay = 0;
+                        }
+                    }
+                    0b010 => {
+                        // IN PINS, bit_count (right-shift into ISR for LSB-first assembly)
+                        let n = arg_lo;
+                        let mask = (1u32 << n) - 1;
+                        let val = (self.in_pins as u32) & mask;
+                        if n == 4 {
+                            self.isr = (self.isr >> 4) | (val << 28);
+                        } else {
+                            self.isr = val;
+                        }
+                        self.isr_count += n;
+                    }
+                    0b011 => {
+                        // OUT
+                        let n = arg_lo;
+                        let mask = (1u32 << n) - 1;
+                        let val = (self.osr & mask) as u8;
+                        self.osr >>= n;
+                        self.osr_count = self.osr_count.saturating_add(n);
+                        if arg_hi == 0b000 {
+                            // OUT PINS
+                            self.out_pins = val & 0x7F;
+                        }
+                    }
+                    0b100 => {
+                        // PUSH / PULL
+                        let is_pull = (arg_hi & 0b100) != 0;
+                        let if_empty = (arg_hi & 0b010) != 0;
+                        if is_pull {
+                            if !if_empty || self.osr_count >= 32 {
+                                if self.tx_head < self.tx_tail {
+                                    self.osr = self.tx_fifo[self.tx_head];
+                                    self.tx_head += 1;
+                                    self.osr_count = 0;
+                                } else {
+                                    next_pc = self.pc;
+                                    self.delay = 0;
+                                }
+                            }
+                        } else {
+                            // PUSH
+                            self.rx_fifo[self.rx_len] = self.isr;
+                            self.rx_len += 1;
+                            self.isr = 0;
+                            self.isr_count = 0;
+                        }
+                    }
+                    0b101 => {
+                        // MOV / NOP
+                    }
+                    0b110 => {
+                        // IRQ SET 0
+                        self.irq0 = true;
+                    }
+                    0b111 => {
+                        // SET X, data
+                        if arg_hi == 0b001 {
+                            self.x = arg_lo as u32;
+                        }
+                    }
+                    _ => unreachable!(),
+                }
+                self.pc = next_pc;
+            }
+
+            // Step 2-FF ASIC synchronizer on HOST_STROBE
+            let strobe_rise = self.sync1 && !self.sync_d;
+            self.sync_d = self.sync1;
+            self.sync1 = self.sync0;
+            self.sync0 = self.strobe_pin;
+
+            if strobe_rise {
+                let cmd_data_n = (self.out_pins & 0x01) != 0;
+                let payload = (self.out_pins >> 1) & 0x3F;
+                let egress = dev.step_beat(cmd_data_n, payload)?;
+                self.in_pins = egress & 0x3F;
+            }
+
+            self.cycles += 1;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn test_pio_programs_cycle_accurate_execution() {
+        let mut dev = MockParallelDevice::new();
+
+        // 1. Execute CMD_TX_FIFO header (cmd_data_n=1, payload=0x02) via PARALLEL_BEAT_PROG_DEFAULT
+        let mut sm_beat = PioSmInterpreter::new();
+        sm_beat.push_tx(((0x02u32) << 1) | 1);
+        while sm_beat.rx_len == 0 {
+            sm_beat.step_cycle(&PARALLEL_BEAT_PROG_DEFAULT, &mut dev, true).unwrap();
+        }
+
+        // 2. Stream a 32-bit word (0xCAFE_BABE) using PARALLEL_TX_PROG_DEFAULT and encode_tx_word_dma
+        let [dma0, dma1] = encode_tx_word_dma(0xCAFE_BABE);
+        let mut sm_tx = PioSmInterpreter::new();
+        sm_tx.push_tx(dma0);
+        sm_tx.push_tx(dma1);
+        // Run until parallel_tx wraps back to PC 0 after completing all 8 nibble beats
+        loop {
+            let dreq = dev.tx_count < 4;
+            sm_tx.step_cycle(&PARALLEL_TX_PROG_DEFAULT, &mut dev, dreq).unwrap();
+            if sm_tx.pc == 0 && sm_tx.delay == 0 && sm_tx.cycles > 2 {
+                break;
+            }
+        }
+        // Flush final falling edge through synchronizer
+        for _ in 0..4 {
+            sm_tx.step_cycle(&PARALLEL_TX_PROG_DEFAULT, &mut dev, true).unwrap();
+        }
+        assert_eq!(sm_tx.tx_head, 2, "parallel_tx must pull both 32-bit DMA words");
+        assert_eq!(dev.tx_count, 1, "MockParallelDevice must receive 1 complete 32-bit word");
+        assert_eq!(dev.tx_fifo[0], 0xCAFE_BABE);
+
+        // 3. Execute CMD_RX_FIFO header (cmd_data_n=1, payload=0x23) via PARALLEL_BEAT_PROG_DEFAULT
+        let mut sm_beat2 = PioSmInterpreter::new();
+        sm_beat2.push_tx(((0x23u32) << 1) | 1);
+        while sm_beat2.rx_len == 0 {
+            sm_beat2.step_cycle(&PARALLEL_BEAT_PROG_DEFAULT, &mut dev, true).unwrap();
+        }
+
+        // 4. Load 1 data word and 1 status word into MockParallelDevice RX FIFO and run PARALLEL_RX_PROG_DEFAULT
+        dev.rx_fifo[0] = TaggedWord::data(0x1234_5678);
+        dev.rx_fifo[1] = TaggedWord::status(0x1005_0000);
+        dev.rx_count = 2;
+
+        let mut sm_rx = PioSmInterpreter::new();
+        sm_rx.out_pins = 0; // cmd_data_n = 0 for data read beats
+        while sm_rx.rx_len < 1 {
+            let dreq = dev.rx_count > 0;
+            sm_rx.step_cycle(&PARALLEL_RX_PROG_DEFAULT, &mut dev, dreq).unwrap();
+        }
+        assert_eq!(sm_rx.rx_fifo[0], 0x1234_5678);
+        assert!(!sm_rx.irq0, "Data word must not assert PIO IRQ 0");
+
+        while sm_rx.rx_len < 2 {
+            let dreq = dev.rx_count > 0;
+            sm_rx.step_cycle(&PARALLEL_RX_PROG_DEFAULT, &mut dev, dreq).unwrap();
+        }
+        assert_eq!(sm_rx.rx_fifo[1], 0x1005_0000);
+        assert!(sm_rx.irq0, "Status word must assert PIO IRQ 0 via jmp pin (GPIO 15)");
     }
 }

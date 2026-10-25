@@ -161,20 +161,20 @@ module tb_layer1_stream;
       if (!dreq_sync[2]) begin
         $display("ERROR: Timeout waiting for HOST_DREQ in host_read_fifo_word!");
         tag_errors = tag_errors + 1;
-        return;
-      end
-      for (b = 0; b < 8; b = b + 1) begin
-        ui_in = {1'b1, 1'b0, 6'b000000};
-        repeat (4) @(posedge clk); #1;
-        nib = uo_out[5:0];
-        if (b == 0) is_status = nib[5];
-        if (nib[5:4] !== {is_status, b[0]}) begin
-          $display("ERROR: Beat %0d tag mismatch! Expected %b got %b", b, {is_status, b[0]}, nib[5:4]);
-          tag_errors = tag_errors + 1;
+      end else begin
+        for (b = 0; b < 8; b = b + 1) begin
+          ui_in = {1'b1, 1'b0, 6'b000000};
+          repeat (4) @(posedge clk); #1;
+          nib = uo_out[5:0];
+          if (b == 0) is_status = nib[5];
+          if (nib[5:4] !== {is_status, b[0]}) begin
+            $display("ERROR: Beat %0d tag mismatch! Expected %b got %b", b, {is_status, b[0]}, nib[5:4]);
+            tag_errors = tag_errors + 1;
+          end
+          word[b*4 +: 4] = nib[3:0];
+          ui_in[7] = 1'b0;
+          repeat (4) @(posedge clk); #1;
         end
-        word[b*4 +: 4] = nib[3:0];
-        ui_in[7] = 1'b0;
-        repeat (4) @(posedge clk); #1;
       end
     end
   endtask
@@ -407,6 +407,143 @@ module tb_layer1_stream;
       fails = fails + 1;
     end else begin
       $display("PASS Test 4: Microcode pushed status word correctly verified (tags 10/11, flags 0x42)");
+    end
+
+    // ========================================================================
+    // TEST 5: Partial-Bit Residual Count (rx_last_bit_cnt != 32)
+    // ========================================================================
+    $display("\n--- Test 5: Partial-Bit Residual Count (rx_last_bit_cnt) ---");
+
+    // 5A: Receive a 13-bit word via ExtPin clock (CSR_RX_FRAME_LEN = 13), then
+    // reset CSR_RX_FRAME_LEN = 0 before pushing CSR_PUSH_RX_STATUS.
+    host_write_csr(CSR_DESER_IN_PIN, 8'd2);          // uio[2] = data
+    host_write_csr(CSR_SHIFT_CLK_PIN, 8'd1);         // uio[1] = ext clock (rising edge)
+    host_write_csr(CSR_RX_FRAME_LEN, 8'd13);         // 13-bit partial tail word
+    host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h13);      // ExtPin clock (11), auto_push=1, LSB-first
+    for (int b = 0; b < 13; b = b + 1) begin
+      uio_in[2] = (13'h1ABC >> b) & 1'b1;
+      uio_in[1] = 1'b0; repeat (3) @(posedge clk); #1;
+      uio_in[1] = 1'b1; repeat (3) @(posedge clk); #1;
+    end
+    uio_in[1] = 1'b0; repeat (4) @(posedge clk); #1;
+    // Reconfigure CSR_RX_FRAME_LEN back to 0 (32 bits) before status push
+    host_write_csr(CSR_RX_FRAME_LEN, 8'd0);
+    host_write_csr(CSR_PUSH_RX_STATUS, 8'h5A);
+
+    host_start_rx();
+    host_read_fifo_word(rd_word, rd_status, rd_tag_errs);
+    if (rd_word !== 32'h0000_1ABC || rd_status !== 1'b0 || rd_tag_errs !== 0) begin
+      $display("FAIL Test 5A: 13-bit data word mismatch: got %08h (exp 00001ABC), status=%b", rd_word, rd_status);
+      fails = fails + 1;
+    end
+    host_read_fifo_word(rd_word, rd_status, rd_tag_errs);
+    if (rd_status !== 1'b1 || rd_word[31:24] !== 8'h5A || rd_word[7:0] !== 8'd13 || rd_tag_errs !== 0) begin
+      $display("FAIL Test 5A: Status word last_bits=%0d (exp 13), word=%08h", rd_word[7:0], rd_word);
+      fails = fails + 1;
+    end else begin
+      $display("PASS Test 5A: rx_last_bit_cnt preserved 13 bits across CSR_RX_FRAME_LEN reset (word=%08h)", rd_word);
+    end
+
+    // 5B: Variable-length stream (CSR_RX_FRAME_LEN = 0) terminated early after 19 bits by rx_abort
+    host_write_csr(CSR_STUFFER_CONFIG, 8'h80);       // rx_stream = 1
+    for (int b = 0; b < 19; b = b + 1) begin
+      uio_in[2] = (19'h5A3C9 >> b) & 1'b1;
+      uio_in[1] = 1'b0; repeat (3) @(posedge clk); #1;
+      uio_in[1] = 1'b1; repeat (3) @(posedge clk); #1;
+    end
+    uio_in[1] = 1'b0; repeat (4) @(posedge clk); #1;
+    // Pulse rx_abort (simulating Manchester carrier-loss end-of-frame)
+    force dut.u_sbb01.u_rx_deserializer.rx_abort = 1'b1;
+    @(posedge clk); #1;
+    force dut.u_sbb01.u_rx_deserializer.rx_abort = 1'b0;
+    release dut.u_sbb01.u_rx_deserializer.rx_abort;
+    repeat (2) @(posedge clk); #1;
+    host_write_csr(CSR_PUSH_RX_STATUS, 8'h5B);
+    host_write_csr(CSR_STUFFER_CONFIG, 8'h00);
+    host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h00);
+
+    host_start_rx();
+    host_read_fifo_word(rd_word, rd_status, rd_tag_errs);
+    if (rd_word !== 32'h0005_A3C9 || rd_status !== 1'b0 || rd_tag_errs !== 0) begin
+      $display("FAIL Test 5B: 19-bit aborted stream word mismatch: got %08h (exp 0005A3C9)", rd_word);
+      fails = fails + 1;
+    end
+    host_read_fifo_word(rd_word, rd_status, rd_tag_errs);
+    if (rd_status !== 1'b1 || rd_word[31:24] !== 8'h5B || rd_word[7:0] !== 8'd19 || rd_tag_errs !== 0) begin
+      $display("FAIL Test 5B: Status word last_bits=%0d (exp 19), word=%08h", rd_word[7:0], rd_word);
+      fails = fails + 1;
+    end else begin
+      $display("PASS Test 5B: Variable-length stream abort reported exact 19 residual bits (word=%08h)", rd_word);
+    end
+
+    // ========================================================================
+    // TEST 6: Simultaneous rx_auto_push + CSR_PUSH_RX_STATUS & Full-FIFO Backpressure
+    // ========================================================================
+    $display("\n--- Test 6: Simultaneous rx_auto_push + status_rx_push & Full-FIFO Backpressure ---");
+
+    // 6A: Same-cycle collision between rx_auto_push and microcode CSR_PUSH_RX_STATUS
+    push_data_wire = 32'hCAFEF00D;
+    force dut.u_sbb06.rx_holding_data = push_data_wire;
+    force dut.u_sbb06.rx_auto_push    = 1'b1;
+    force dut.u_sbb06.status_rx_push  = 1'b1;
+    force dut.u_sbb06.status_rx_wdata = 32'hCC00_0020;
+    @(posedge clk); #1;
+    force dut.u_sbb06.rx_auto_push    = 1'b0;
+    force dut.u_sbb06.status_rx_push  = 1'b0;
+    release dut.u_sbb06.rx_auto_push;
+    release dut.u_sbb06.rx_holding_data;
+    release dut.u_sbb06.status_rx_push;
+    release dut.u_sbb06.status_rx_wdata;
+    // Allow 1 cycle for status_pending to commit into the RX FIFO
+    @(posedge clk); #1;
+
+    host_read_csr(CSR_DMA_STATUS, val8);
+    if (val8[5:3] !== 3'd2 || val8[6] !== 1'b0) begin
+      $display("FAIL Test 6A: Expected occ=2 and rx_overrun=0 after same-cycle collision, got DMA_STATUS=0x%02h", val8);
+      fails = fails + 1;
+    end
+    host_start_rx();
+    host_read_fifo_word(rd_word, rd_status, rd_tag_errs);
+    if (rd_word !== 32'hCAFEF00D || rd_status !== 1'b0 || rd_tag_errs !== 0) begin
+      $display("FAIL Test 6A: Data word mismatch after collision: %08h (status=%b)", rd_word, rd_status);
+      fails = fails + 1;
+    end
+    host_read_fifo_word(rd_word, rd_status, rd_tag_errs);
+    if (rd_word !== 32'hCC00_0020 || rd_status !== 1'b1 || rd_tag_errs !== 0) begin
+      $display("FAIL Test 6A: Deferred status word mismatch after collision: %08h (status=%b)", rd_word, rd_status);
+      fails = fails + 1;
+    end else begin
+      $display("PASS Test 6A: Same-cycle rx_auto_push + status_rx_push buffered and ordered without loss");
+    end
+
+    // 6B: Full 4-word RX FIFO backpressure on CSR_PUSH_RX_STATUS
+    sim_rx_data_push(32'h1111_0001);
+    sim_rx_data_push(32'h2222_0002);
+    sim_rx_data_push(32'h3333_0003);
+    sim_rx_data_push(32'h4444_0004);
+    // RX FIFO is now full (4 words). Write CSR_PUSH_RX_STATUS = 0xDD.
+    host_write_csr(CSR_PUSH_RX_STATUS, 8'hDD);
+
+    host_read_csr(CSR_DMA_STATUS, val8);
+    if (val8[5:3] !== 3'd4 || val8[6] !== 1'b0) begin
+      $display("FAIL Test 6B: Expected occ=4 and rx_overrun=0 while status_pending held, got DMA_STATUS=0x%02h", val8);
+      fails = fails + 1;
+    end
+    host_start_rx();
+    for (int k = 1; k <= 4; k = k + 1) begin
+      host_read_fifo_word(rd_word, rd_status, rd_tag_errs);
+      if (rd_status !== 1'b0 || rd_word[15:0] !== 16'(k) || rd_tag_errs !== 0) begin
+        $display("FAIL Test 6B: Data word %0d mismatch: %08h (status=%b)", k, rd_word, rd_status);
+        fails = fails + 1;
+      end
+    end
+    // Now pop the 5th word, which was held in status_pending and committed when slot freed
+    host_read_fifo_word(rd_word, rd_status, rd_tag_errs);
+    if (rd_status !== 1'b1 || rd_word[31:24] !== 8'hDD || rd_tag_errs !== 0) begin
+      $display("FAIL Test 6B: Buffered status_pending word mismatch: %08h (status=%b)", rd_word, rd_status);
+      fails = fails + 1;
+    end else begin
+      $display("PASS Test 6B: Full-FIFO CSR_PUSH_RX_STATUS held in status_pending (rx_overrun=0) and delivered as 5th word");
     end
 
     // ========================================================================

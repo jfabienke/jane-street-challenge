@@ -143,10 +143,9 @@ def main():
     drv.write_csr(CSR_CORE_CTRL, 0x00)
     time.sleep(0.001)
 
-    # Disable SBB-02 line modulation, bit stuffing, and CAN engine
+    # Disable SBB-02 line modulation and bit stuffing
     drv.write_csr(0x18, 0x00) # CSR_LINE_MOD_CONFIG = 0 (NRZ)
     drv.write_csr(0x19, 0x00) # CSR_STUFFER_CONFIG = 0 (No bit stuffing)
-    drv.write_csr(0x1A, 0x00) # CSR_CAN_CTRL = 0 (Disable CAN engine)
 
     # Clear latched IRQs / traps (read before write)
     drv.read_csr(CSR_IRQ_STATUS)

@@ -73,6 +73,7 @@ run_one tb_sbb05_time      $SBB05
 run_one tb_sbb05_modes     $SBB05
 run_one tb_sbb07_host      $SBB07
 run_one tb_sbb07_bus       $SBB07
+run_one tb_sbb06_fifos    "$SBB06"
 run_one tb_fpga_shim      "$SBB06 $SBB07 $SHIM"
 run_one tb_fpga_bist      "$BIST"
 run_one tb_proto_core     "$CORE"

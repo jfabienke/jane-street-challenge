@@ -290,10 +290,9 @@ module tb_sent;
     host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h41);// Timer 0, LSB first, chained mode
     host_write_csr(CSR_DMA_CTRL, 8'h01);       // TX flow control
 
-    // Disable CAN and stuffer
+    // Disable line modulator and stuffer
     host_write_csr(CSR_LINE_MOD_CONFIG, 8'h00);
     host_write_csr(CSR_STUFFER_CONFIG, 8'h00);
-    host_write_csr(CSR_CAN_CTRL, 8'h00);
 
     // 2. Load compact 6-word microcode
     $display("[Step 2] Loading 6-word chained microcode into SRAM...");

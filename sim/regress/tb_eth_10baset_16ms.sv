@@ -266,19 +266,48 @@ module tb_eth_10baset_16ms;
     $display("  [PASS] Periodic NLP beacon verified.");
 
     // ------------------------------------------------------------------------
-    // Step 3: Carrier Sense Deferral on RD
+    // Step 3: Carrier Sense Deferral on RD (Toggling Manchester & Static High)
     // ------------------------------------------------------------------------
-    $display("[Step 4] Testing Carrier Sense Deferral (RD active -> defer TX)...");
+    $display("[Step 4] Testing Carrier Sense Deferral (100 ns toggling Manchester RD & static RD -> defer TX)...");
 
-    // Assert carrier on RD (uio[2] = 1)
+    // Assert realistic 10 Mbps Manchester carrier on RD (toggling every 100 ns = 4 clocks)
     uio_in[2] = 1'b1;
-    repeat (10) @(posedge clk);
+    repeat (4) @(posedge clk);
+    uio_in[2] = 1'b0;
+    repeat (4) @(posedge clk);
 
-    // Queue 32-bit frame in TX FIFO (Preamble 0x55555555)
-    host_push_tx(32'h5555_5555);
+    // Queue 32-bit frame in TX FIFO while RD is actively toggling
+    fork
+      begin
+        host_push_tx(32'h5555_5555);
+      end
+      begin : toggle_rd_during_push
+        integer tc;
+        for (tc = 0; tc < 45; tc = tc + 1) begin
+          uio_in[2] = ~uio_in[2];
+          repeat (4) @(posedge clk);
+        end
+      end
+    join
 
-    // Wait 200 clocks: verify DUT defers and does NOT transmit on TD+
-    repeat (200) @(posedge clk);
+    // Continue toggling RD every 100 ns (4 clocks) for 200 clocks (50 half-periods):
+    // verify DUT defers and does NOT transmit on TD+ even when RD is low half the time
+    begin : toggle_rd_defer
+      integer td_cnt;
+      for (td_cnt = 0; td_cnt < 50; td_cnt = td_cnt + 1) begin
+        uio_in[2] = ~uio_in[2];
+        repeat (4) @(posedge clk);
+        if (dut.tx_frame_busy) begin
+          $display("FAIL: DUT transmitted while toggling RD carrier was active! Deferral failed.");
+          $finish(1);
+        end
+      end
+    end
+    $display("  [PASS] Toggling RD (100 ns square wave) carrier sense deferral verified.");
+
+    // Also verify static-high RD deferral for 100 clocks
+    uio_in[2] = 1'b1;
+    repeat (100) @(posedge clk);
     if (dut.tx_frame_busy) begin
       $display("FAIL: DUT transmitted while RD carrier was active! Deferral failed.");
       $finish(1);
@@ -294,16 +323,16 @@ module tb_eth_10baset_16ms;
     t_rd_release = $time;
     uio_in[2] = 1'b0;
 
-    // Measure non-blocking transmission start latency
+    // Measure non-blocking transmission start latency (includes ~2-bit-time = 200 ns carrier-sense window)
     wait (dut.tx_frame_busy);
     tx_latency_ns = ($time - t_rd_release);
     $display("  [TX] Frame transmission started on TD+ (latency = %0.1f ns / %0d clocks).",
              tx_latency_ns, tx_latency_ns / 25);
-    if (tx_latency_ns > 250) begin
+    if (tx_latency_ns > 750) begin
       $display("FAIL: Transmit start latency %0.1f ns is too high (core blocked on link pulse)!", tx_latency_ns);
       $finish(1);
     end
-    $display("  [PASS] Non-blocking transmit start verified (< 250 ns latency).");
+    $display("  [PASS] Non-blocking transmit start verified (< 750 ns including 2-bit-time deferral check).");
 
     // Wait until transmission completes
     wait (!dut.tx_frame_busy);
@@ -364,9 +393,39 @@ module tb_eth_10baset_16ms;
     host_write_csr(CSR_IRQ_STATUS, 8'h10);
 
     // ------------------------------------------------------------------------
+    // Step 5b: Partner Normal Link Pulse (NLP) Arriving Mid-Transmit
+    //          (Single 100 ns pulse on RD must NOT trigger false collision!)
+    // ------------------------------------------------------------------------
+    $display("[Step 5b] Testing Partner 100 ns NLP Link Pulse on RD Mid-Transmit (no false collision)...");
+
+    host_push_tx(32'h5555_5555);
+    wait (dut.tx_frame_busy);
+    repeat (20) @(posedge clk);
+
+    // Inject a single 100 ns (4-clock) Normal Link Pulse on RD mid-frame
+    uio_in[2] = 1'b1;
+    repeat (4) @(posedge clk);
+    uio_in[2] = 1'b0;
+
+    // Verify TX serializer is NOT aborted (csr_tx_shifter_ctrl stays 0x41) while frame finishes
+    while (dut.tx_frame_busy) begin
+      @(posedge clk);
+      if (dut.u_sbb07.u_csr_bank.csr_tx_shifter_ctrl == 8'h00) begin
+        $display("FAIL: Single 100 ns partner NLP link pulse on RD triggered a false collision abort!");
+        $finish(1);
+      end
+    end
+
+    // Wait for clean frame completion IRQ after TP_IDL + 9.6 us IFG
+    wait (dut.u_sbb07.u_csr_bank.csr_irq_status[4] == 1'b1);
+    host_read_csr(CSR_IRQ_STATUS, irq_status);
+    host_write_csr(CSR_IRQ_STATUS, 8'h10);
+    $display("  [PASS] Partner 100 ns NLP link pulse mid-transmit ignored; frame completed cleanly.");
+
+    // ------------------------------------------------------------------------
     // Step 6: In-flight Collision Detection, 32-bit Jam & Jam IFG Measurement
     // ------------------------------------------------------------------------
-    $display("[Step 6] Testing In-flight Collision Detection on RD, 32-bit Jam & IFG...");
+    $display("[Step 6] Testing In-flight Collision Detection on RD (toggling carrier), 32-bit Jam & IFG...");
 
     // Arm TX frame busy edge tracker (verifies no spurious retransmission of stale FIFO words)
     check_tx_busy = 1'b1;
@@ -379,13 +438,18 @@ module tb_eth_10baset_16ms;
     // Wait until transmission is actively running on the wire
     wait (dut.tx_frame_busy);
     repeat (20) @(posedge clk);
-    $display("  [TX] Active transmission on TD+ detected. Injecting collision on RD...");
+    $display("  [TX] Active transmission on TD+ detected. Injecting toggling Manchester collision on RD...");
 
-    // INJECT COLLISION: remote partner transmits on RD (uio[2] = 1)
-    uio_in[2] = 1'b1;
-
+    // INJECT COLLISION: remote partner transmits 100 ns toggling Manchester carrier on RD
     // Fast check: DUT must enter collision handler and abort shifter within 100 clocks of RD carrier
     fork
+      begin : drive_rd_collision
+        integer col_k;
+        for (col_k = 0; col_k < 30; col_k = col_k + 1) begin
+          uio_in[2] = ~uio_in[2];
+          repeat (4) @(posedge clk);
+        end
+      end
       begin
         wait (dut.u_sbb07.u_csr_bank.csr_tx_shifter_ctrl == 8'h00);
       end

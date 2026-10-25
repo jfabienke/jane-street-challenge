@@ -65,6 +65,8 @@ module sbb06_fifos #(
       .rst_n     (rst_n),
       .push      (tx_push),
       .wdata     (tx_wdata),
+      .push2     (1'b0),
+      .wdata2    (32'h0),
       .pop       (ucode_tx_pop),
       .rdata     (tx_head),
       .empty     (tx_empty),
@@ -78,31 +80,72 @@ module sbb06_fifos #(
   wire        pin_cap       = ucode_rx_push & ucode_rx_src_sel & ~rx_auto_push;
   wire [31:0] rx_wdata_data = pin_cap ? {24'h000000, sync_pins} : rx_holding_data;
 
+  // --------------------------------------------------------------------------
+  // RX staging (SBB-06 section 1.2). Per cycle there are up to three
+  // candidates, in arrival order:
+  //   P  the status word held from an earlier cycle (status_pending)
+  //   D  a data word (deserializer auto push or microcode RX_FIFO_PUSH)
+  //   S  a new status word (CSR_PUSH_RX_STATUS)
+  // The first two present candidates are committed in that order, as far as
+  // there is room (free slots after a same-cycle pop; the FIFO stores two
+  // entries per cycle). What does not fit:
+  //   P  stays pending (then D and S of this cycle cannot be kept);
+  //   D  is dropped (a pending status counts as an occupied entry);
+  //   S  becomes the pending status if the holding register is free,
+  //      otherwise it is dropped.
+  // Every drop sets rx_overflow. Nothing is overwritten or reordered.
+  // --------------------------------------------------------------------------
   reg         status_pending;
   reg  [31:0] status_pending_data;
+  wire [2:0]  rx_occ_w;
 
-  wire        collision        = rx_data_push & status_rx_push;
-  wire        eff_status_push  = (status_rx_push & ~rx_data_push) | status_pending;
-  wire [31:0] eff_status_wdata = status_pending ? status_pending_data : status_rx_wdata;
+  wire        rx_do_pop = host_rx_pop && !rx_empty;
+  wire [2:0]  rx_free   = 3'(DEPTH) - rx_occ_w + {2'b00, rx_do_pop};
+  wire        rx_room1  = (rx_free != 3'd0);
+  wire        rx_room2  = (rx_free >= 3'd2);
 
-  wire        rx_push  = rx_data_push | eff_status_push;
-  wire [32:0] rx_wdata = rx_data_push ? {1'b0, rx_wdata_data} : {1'b1, eff_status_wdata};
+  wire        cand_p = status_pending;
+  wire        cand_d = rx_data_push;
+  wire        cand_s = status_rx_push;
+
+  wire [32:0] ent_p = {1'b1, status_pending_data};
+  wire [32:0] ent_d = {1'b0, rx_wdata_data};
+  wire [32:0] ent_s = {1'b1, status_rx_wdata};
+
+  wire        first_v  = cand_p | cand_d | cand_s;
+  wire [32:0] first_e  = cand_p ? ent_p : (cand_d ? ent_d : ent_s);
+  wire        second_v = cand_p ? (cand_d | cand_s) : (cand_d & cand_s);
+  wire [32:0] second_e = (cand_p && cand_d) ? ent_d : ent_s;
+
+  wire        rx_w1 = first_v  && rx_room1;
+  wire        rx_w2 = second_v && rx_room2;
+
+  wire        p_stays   = cand_p && !rx_w1;
+  wire        d_written = cand_d && (cand_p ? rx_w2 : rx_w1);
+  wire        s_written = cand_s && !(cand_p && cand_d) && (cand_p ? rx_w2 : (cand_d ? rx_w2 : rx_w1));
+  wire        s_pend    = cand_s && !s_written && !p_stays;
+  wire        d_drop    = cand_d && !d_written;
+  wire        s_drop    = cand_s && !s_written && p_stays;
+
   wire [32:0] rx_head_33;
 
   sbb06_fifo #(.DEPTH(DEPTH), .WIDTH(33)) u_rx_fifo (
       .clk       (clk),
       .rst_n     (rst_n),
-      .push      (rx_push),
-      .wdata     (rx_wdata),
+      .push      (rx_w1),
+      .wdata     (first_e),
+      .push2     (rx_w2),
+      .wdata2    (second_e),
       .pop       (host_rx_pop),
       .rdata     (rx_head_33),
       .empty     (rx_empty),
       .full      (rx_full),
-      .occ       (rx_occ),
-      .overflow  (rx_ovf),
+      .occ       (rx_occ_w),
+      .overflow  (rx_ovf),          // never fires: pushes are gated by rx_free above
       .underflow (rx_udf_unused)    // host obeys HOST_DREQ (rx_avail); pop on empty is ignored
   );
 
+  assign rx_occ            = rx_occ_w;
   assign rx_head           = rx_head_33[31:0];
   assign rx_head_is_status = rx_head_33[32];
 
@@ -118,16 +161,100 @@ module sbb06_fifos #(
         rx_overflow <= 1'b0;
       end
       if (tx_udf) tx_underrun <= 1'b1;
-      if (rx_ovf) rx_overflow <= 1'b1;
+      if (rx_ovf || d_drop || s_drop) rx_overflow <= 1'b1;
 
-      if (collision) begin
-        status_pending      <= 1'b1;
-        status_pending_data <= status_rx_wdata;
-      end else if (status_pending && !rx_data_push) begin
-        status_pending      <= 1'b0;
+      status_pending <= p_stays || s_pend;
+      if (s_pend) status_pending_data <= status_rx_wdata;
+    end
+  end
+
+`ifdef FORMAL_SBB06
+  // --------------------------------------------------------------------------
+  // Formal Reference Scoreboard (Wolper data-independence watched-entry proof):
+  //   - Proves exact queue occupancy (ref_total), no silent loss (d_drop/s_drop
+  //     iff not kept), and data-level FIFO ordering ({rx_head_is_status, rx_head})
+  //     for every kept D or S arrival across all three distinct datapath slices
+  //     ({is_status, data[8], data[0]}).
+  //   - Any kept arrival may be nondeterministically latched into (watch_pos, watch_ent);
+  //     watch_pos decrements by 1 on each pop, and whenever watch_pos == 0 the
+  //     FIFO head must equal watch_ent.
+  // --------------------------------------------------------------------------
+  reg [2:0] ref_total;
+  reg       watch_v;
+  reg [2:0] watch_pos;
+  reg [2:0] watch_ent;
+
+  wire [2:0] ref_after_pop = ref_total - {2'b00, rx_do_pop};
+  wire       ref_d_keep    = cand_d && (ref_after_pop < 3'(DEPTH));
+  wire [2:0] ref_after_d   = ref_after_pop + {2'b00, ref_d_keep};
+  wire       ref_s_keep    = cand_s && (ref_after_d < 3'(DEPTH + 1));
+
+  wire [2:0] ref_ent_d = {1'b0, rx_wdata_data[8], rx_wdata_data[0]};
+  wire [2:0] ref_ent_s = {1'b1, status_rx_wdata[8], status_rx_wdata[0]};
+
+  wire [2:0] watch_pos_after_pop = watch_pos - {2'b00, rx_do_pop};
+  wire       watch_popped        = watch_v && rx_do_pop && (watch_pos == 3'd0);
+  wire       watch_stays         = watch_v && !watch_popped;
+
+  wire       pick_d = !watch_stays && ref_d_keep && sync_pins[7];
+  wire       pick_s = !watch_stays && !pick_d && ref_s_keep && sync_pins[6];
+
+  always_ff @(posedge clk) begin
+    if (!rst_n) begin
+      ref_total <= 3'd0;
+      watch_v   <= 1'b0;
+      watch_pos <= 3'd0;
+      watch_ent <= 3'd0;
+    end else begin
+      ref_total <= ref_after_d + {2'b00, ref_s_keep};
+      if (pick_d) begin
+        watch_v   <= 1'b1;
+        watch_pos <= ref_after_pop;
+        watch_ent <= ref_ent_d;
+      end else if (pick_s) begin
+        watch_v   <= 1'b1;
+        watch_pos <= ref_after_d;
+        watch_ent <= ref_ent_s;
+      end else if (watch_popped) begin
+        watch_v   <= 1'b0;
+      end else if (watch_stays) begin
+        watch_pos <= watch_pos_after_pop;
       end
     end
   end
+
+  // Entries are only ever committed in arrival order (P before D before S),
+  // every popped word matches its arrival value/tag in exact FIFO order, and
+  // any unkept arrival raises d_drop/s_drop and latches rx_overflow.
+  always @(posedge clk) if (rst_n) begin
+    assert (!(rx_w2 && !rx_w1));
+    assert (!(p_stays && (d_written || s_written)));
+    assert (!(s_pend && p_stays));
+    // FIFO writes == candidates reported committed (none lost without d_drop/s_drop)
+    assert (2'(rx_w1) + 2'(rx_w2) == 2'(cand_p && !p_stays) + 2'(d_written) + 2'(s_written));
+    // A status is only held while the FIFO is full; with one pop per cycle at
+    // most one slot is then free, so P and D are never both written in a cycle.
+    assert (!status_pending || rx_occ_w == 3'(DEPTH));
+    // Scoreboard invariants: exact count, no silent loss, and data-level head ordering
+    assert (ref_total == rx_occ_w + {2'b00, status_pending});
+    assert (rx_empty == (ref_total == 3'd0));
+    assert (d_written == ref_d_keep);
+    assert (d_drop == (cand_d && !ref_d_keep));
+    assert ((s_written || s_pend) == ref_s_keep);
+    assert (s_drop == (cand_s && !ref_s_keep));
+    if (watch_v) begin
+      assert (watch_pos < ref_total);
+      if (watch_pos == 3'd0) begin
+        assert (!rx_empty);
+        assert ({rx_head_is_status, rx_head[8], rx_head[0]} == watch_ent);
+      end
+      if (watch_pos == 3'(DEPTH)) begin
+        assert (status_pending);
+        assert ({1'b1, status_pending_data[8], status_pending_data[0]} == watch_ent);
+      end
+    end
+  end
+`endif
 
 endmodule
 

@@ -34,6 +34,7 @@ module sbb02_rx_decode (
     output wire       rx_abort,               // Manchester sync lost: drop partial word
     output reg        stuff_err,              // Sticky run-length violation flag
     output reg        sof_sync,               // Stream mode: SOF / edge re-sync, arm Timer 1 for a half bit
+    output wire       rx_gate,                // Stream mode: 1 between frames, 0 inside active frame
     output reg        sync_crc_reset,         // Reset the CRC: sync-word match (CSR_SYNC_CTRL[5])
     output reg        sync_hit,               // Sync word matched (1-cycle pulse)
     output reg        sync_locked             // Sync word found; bits flow to the deserializer
@@ -171,6 +172,7 @@ module sbb02_rx_decode (
   // from the old bit grid: drop it, the re-armed timer delivers the sample.
   wire s_pre = s_raw && !(stream_gate && sof_sync);
   reg  gate;
+  assign rx_gate = gate;
   reg  [3:0] idle_need;                       // recessive bits still required before a SOF is accepted
   wire flush    = stream_gate && gate && !rx_idle;
   wire suppress = stream_gate && gate && rx_idle;

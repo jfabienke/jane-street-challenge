@@ -81,6 +81,15 @@ static void reset(Vsbb03_seq* top) {
     top->tx_frame_done = 0;
     top->tx_frame_busy = 0;
     top->rx_frame_done = 0;
+    top->rx_sampled_bit = 0;
+    top->bit_monitor_err = 0;
+    top->event_latch = 0;
+    top->host_flag0 = 0;
+    top->host_flag1 = 0;
+    top->timer0_running = 0;
+    top->timer1_running = 0;
+    top->sync_locked = 0;
+    top->rx_field_val = 0;
     top->csr_trap_vector = 0x80; // Trap vector at 0x80
 
     for (int i = 0; i < 5; i++) tick(top);

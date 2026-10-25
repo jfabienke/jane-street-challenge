@@ -77,7 +77,9 @@ module sbb07_csr_bank (
     output reg  [7:0]  csr_glitch_trigger,
     output reg  [7:0]  csr_timestamp_cfg,
     output reg  [7:0]  csr_timer_resync,      // 0x47
+    output reg  [6:0]  csr_event_latch_ctrl,  // 0x4B [6:0]
     output reg         clear_glitch_trig,     // Strobe on CSR_GLITCH_TRIGGER write with bit 7=1
+    output wire        clear_event_latch,     // Combinational W1C strobe on CSR_EVENT_LATCH_CTRL write with bit 7=1
     input  wire [7:0]  csr_timestamp_b0,
     input  wire [7:0]  csr_timestamp_b1,
     input  wire [7:0]  csr_timestamp_b2,
@@ -111,9 +113,8 @@ module sbb07_csr_bank (
     // SBB-02 Line Coding CSRs
     output reg  [7:0]  csr_line_mod_config,
     output reg  [7:0]  csr_stuffer_config,
-    output reg  [7:0]  csr_can_ctrl,
-    output wire        host_error_passive,   // CSR_CAN_CTRL[6]
-    output wire        host_bus_off,         // CSR_CAN_CTRL[7]
+    output wire        host_flag0,           // CSR_COND_PIN_SEL[6] (internal signal 11)
+    output wire        host_flag1,           // CSR_COND_PIN_SEL[7] (internal signal 12)
     output wire [15:0] csr_sync_pat,         // 0x17:0x16
     output reg  [5:0]  csr_sync_ctrl,        // 0x1E [5:0]
 
@@ -136,8 +137,12 @@ module sbb07_csr_bank (
     output reg  [1:0]  csr_io_spi_mode        // 0x3F: [0] CPHA, [1] CPOL
 );
 
-  assign host_error_passive = csr_can_ctrl[6];
-  assign host_bus_off       = csr_can_ctrl[7];
+  reg [1:0] csr_host_flags; // [0] = host_flag0, [1] = host_flag1
+  assign host_flag0 = csr_host_flags[0];
+  assign host_flag1 = csr_host_flags[1];
+
+  assign clear_event_latch = (core_run && ucode_csr_strobe && (ucode_csr_addr == CSR_EVENT_LATCH_CTRL) && ucode_imm[7]) ||
+                             (host_csr_we && (host_csr_addr == CSR_EVENT_LATCH_CTRL) && host_csr_wdata[7]);
 
   // RX sync-word pattern (SBB-02), written a byte at a time
   reg [7:0] csr_sync_pat_lo, csr_sync_pat_hi;
@@ -223,6 +228,7 @@ module sbb07_csr_bank (
       csr_error_clear      <= 1'b0;
       csr_trap_vector      <= 8'h00;
       csr_cond_pin_sel     <= 4'd0;
+      csr_host_flags       <= 2'b00;
       csr_dma_ctrl         <= 4'h0;
       csr_irq_mask         <= 5'h00;
       csr_irq_status       <= 5'h00;
@@ -238,6 +244,7 @@ module sbb07_csr_bank (
       csr_glitch_trigger   <= 8'h00;
       csr_timestamp_cfg    <= 8'h00;
       csr_timer_resync     <= 8'h00;
+      csr_event_latch_ctrl <= 7'h00;
       csr_tx_shifter_ctrl  <= 8'h00;
       csr_tx_frame_len     <= 5'd0;
       csr_rx_shifter_ctrl  <= 8'h00;
@@ -263,7 +270,6 @@ module sbb07_csr_bank (
       csr_hft_cfg_upper    <= 1'b0;
       csr_line_mod_config  <= 8'h00;
       csr_stuffer_config   <= 8'h00;
-      csr_can_ctrl         <= 8'h00;
       csr_sync_pat_lo      <= 8'h00;
       csr_sync_pat_hi      <= 8'h00;
       csr_sync_ctrl        <= 6'h00;
@@ -329,14 +335,13 @@ module sbb07_csr_bank (
           CSR_TIMER_RESYNC:     csr_timer_resync     <= ucode_imm;
           CSR_PRESCALER_DIV:    csr_prescaler_div    <= ucode_imm;
           CSR_TX_SHIFTER_CTRL:  csr_tx_shifter_ctrl  <= ucode_imm;
-          CSR_TX_FRAME_LEN:     csr_tx_frame_len     <= ucode_imm[4:0];
+          CSR_TX_FRAME_LEN:     if (!ucode_imm[7]) csr_tx_frame_len <= ucode_imm[4:0];
           CSR_RX_SHIFTER_CTRL:  csr_rx_shifter_ctrl  <= ucode_imm;
           CSR_RX_FRAME_LEN:     csr_rx_frame_len     <= ucode_imm[4:0];
           CSR_SHIFT_CLK_PIN:    {csr_shift_clk_edge, csr_shift_clk_pin} <= {ucode_imm[3], ucode_imm[2:0]};
           CSR_DESER_IN_PIN:     csr_deser_in_pin     <= ucode_imm[2:0];
           CSR_LINE_MOD_CONFIG:  csr_line_mod_config  <= ucode_imm;
           CSR_STUFFER_CONFIG:   csr_stuffer_config   <= ucode_imm;
-          CSR_CAN_CTRL:         csr_can_ctrl         <= ucode_imm;
           CSR_SYNC_PAT_LO:      csr_sync_pat_lo      <= ucode_imm;
           CSR_SYNC_PAT_HI:      csr_sync_pat_hi      <= ucode_imm;
           CSR_SYNC_CTRL:        csr_sync_ctrl        <= ucode_imm[5:0];
@@ -378,6 +383,7 @@ module sbb07_csr_bank (
           CSR_HFT_HASH_LO:      csr_hft_hash_lo      <= ucode_imm;
           CSR_HFT_HASH_HI:      csr_hft_hash_hi      <= ucode_imm;
           CSR_HFT_CFG:          csr_hft_cfg_upper    <= ucode_imm[0];
+          CSR_EVENT_LATCH_CTRL: csr_event_latch_ctrl <= ucode_imm[6:0];
           default: ;
         endcase
       end
@@ -403,7 +409,10 @@ module sbb07_csr_bank (
             end
           end
           CSR_TRAP_VECTOR:      csr_trap_vector      <= host_csr_wdata;
-          CSR_COND_PIN_SEL:     csr_cond_pin_sel     <= host_csr_wdata[3:0];
+          CSR_COND_PIN_SEL: begin
+            csr_host_flags <= host_csr_wdata[7:6];
+            if (!host_csr_wdata[5]) csr_cond_pin_sel <= host_csr_wdata[3:0];
+          end
           CSR_TIMER0_RELOAD_LO: csr_timer0_reload_lo <= host_csr_wdata;
           CSR_TIMER0_RELOAD_HI: csr_timer0_reload_hi <= host_csr_wdata;
           CSR_TIMER0_FRAC:      csr_timer0_frac      <= host_csr_wdata;
@@ -421,7 +430,6 @@ module sbb07_csr_bank (
           CSR_DESER_IN_PIN:     csr_deser_in_pin     <= host_csr_wdata[2:0];
           CSR_LINE_MOD_CONFIG:  csr_line_mod_config  <= host_csr_wdata;
           CSR_STUFFER_CONFIG:   csr_stuffer_config   <= host_csr_wdata;
-          CSR_CAN_CTRL:         csr_can_ctrl         <= host_csr_wdata;
           CSR_SYNC_PAT_LO:      csr_sync_pat_lo      <= host_csr_wdata;
           CSR_SYNC_PAT_HI:      csr_sync_pat_hi      <= host_csr_wdata;
           CSR_SYNC_CTRL:        csr_sync_ctrl        <= host_csr_wdata[5:0];
@@ -463,6 +471,7 @@ module sbb07_csr_bank (
           CSR_HFT_HASH_LO:      csr_hft_hash_lo      <= host_csr_wdata;
           CSR_HFT_HASH_HI:      csr_hft_hash_hi      <= host_csr_wdata;
           CSR_HFT_CFG:          csr_hft_cfg_upper    <= host_csr_wdata[0];
+          CSR_EVENT_LATCH_CTRL: csr_event_latch_ctrl <= host_csr_wdata[6:0];
           default: ;
         endcase
       end
@@ -479,7 +488,7 @@ module sbb07_csr_bank (
       CSR_IRQ_MASK:          host_csr_rdata = {3'b000, csr_irq_mask};
       CSR_IRQ_STATUS:        host_csr_rdata = {3'b000, csr_irq_status};
       CSR_TRAP_VECTOR:       host_csr_rdata = csr_trap_vector;
-      CSR_COND_PIN_SEL:      host_csr_rdata = {4'b0000, csr_cond_pin_sel};
+      CSR_COND_PIN_SEL:      host_csr_rdata = {csr_host_flags, 2'b00, csr_cond_pin_sel};
       CSR_TIMER0_RELOAD_LO:  host_csr_rdata = csr_timer0_reload_lo;
       CSR_TIMER0_RELOAD_HI:  host_csr_rdata = csr_timer0_reload_hi;
       CSR_TIMER0_FRAC:       host_csr_rdata = csr_timer0_frac;
@@ -497,10 +506,6 @@ module sbb07_csr_bank (
       CSR_DESER_IN_PIN:      host_csr_rdata = {5'b00000, csr_deser_in_pin};
       CSR_LINE_MOD_CONFIG:   host_csr_rdata = csr_line_mod_config;
       CSR_STUFFER_CONFIG:    host_csr_rdata = csr_stuffer_config;
-      CSR_CAN_CTRL:          host_csr_rdata = csr_can_ctrl;
-      CSR_CAN_STATUS:        host_csr_rdata = 8'h00;
-      CSR_CAN_TEC:           host_csr_rdata = 8'h00;
-      CSR_CAN_REC:           host_csr_rdata = 8'h00;
       CSR_SYNC_PAT_LO:       host_csr_rdata = csr_sync_pat_lo;
       CSR_SYNC_PAT_HI:       host_csr_rdata = csr_sync_pat_hi;
       CSR_SYNC_CTRL:         host_csr_rdata = {sync_locked, 1'b0, csr_sync_ctrl};
@@ -544,6 +549,7 @@ module sbb07_csr_bank (
       CSR_HFT_HASH_LO:       host_csr_rdata = csr_hft_hash_lo;
       CSR_HFT_HASH_HI:       host_csr_rdata = csr_hft_hash_hi;
       CSR_HFT_CFG:           host_csr_rdata = {7'b0000000, csr_hft_cfg_upper};
+      CSR_EVENT_LATCH_CTRL:  host_csr_rdata = {1'b0, csr_event_latch_ctrl};
       CSR_CHIP_ID_REV:       host_csr_rdata = 8'h53; // Silicon ID signature
       default:               host_csr_rdata = 8'h00;
     endcase

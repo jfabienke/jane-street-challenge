@@ -59,16 +59,27 @@ module sbb01_tx_serializer (
     output wire        tx_chain_load,     // SHIFT_LOAD captured into the next-word register
     output wire        tx_chain_xfer,     // autonomous strobe that continues with the next word
     output reg         tx_hold_full,      // next-word register occupied
-    output reg         tx_crc_word        // the word on the wire is an appended CRC (no CRC auto-step)
+    output reg         tx_crc_word,       // the word on the wire is an appended CRC (no CRC auto-step)
+
+    // In-flight variable-frame chaining & arbitration abort interface
+    input  wire        arb_lost,               // SBB-04 arbitration lost: abort active TX frame immediately
+    input  wire        csr_tx_auto_fifo_chain, // CSR_TX_SHIFTER_CTRL[7]: auto-chain 32-bit data words from TX FIFO
+    input  wire        tx_fifo_empty,          // SBB-06 TX FIFO empty status (for auto-chaining)
+    input  wire        tx_crc_chain_req,       // In-flight CRC chain request (CSR_TX_FRAME_LEN[7:6]==2'b10)
+    input  wire        tx_tail_chain_req,      // In-flight tail chain request (CSR_TX_FRAME_LEN[7:6]==2'b11)
+    input  wire [4:0]  tx_chain_len,           // Bit length (1..31) for in-flight CRC/tail chain
+    output wire        auto_tx_pop             // 1-cycle TX FIFO pop strobe when auto-chaining a 32-bit word
 );
 
   // Effective frame length: 0 encodes 32 bits, 1..31 encode 1..31 bits
   wire [5:0] eff_frame_len = (csr_tx_frame_len == 5'd0) ? 6'd32 : {1'b0, csr_tx_frame_len};
+  wire [5:0] eff_chain_len = (tx_chain_len == 5'd0)     ? 6'd32 : {1'b0, tx_chain_len};
 
   // --------------------------------------------------------------------------
   // Bit Counter & Shift Enable Arbitration
   // --------------------------------------------------------------------------
   reg [5:0] tx_bit_cnt;
+  reg       tx_data_phase;
 
   // Determine active shift strobe based on 4-way clock selector
   wire auto_shift_strobe;
@@ -97,9 +108,18 @@ module sbb01_tx_serializer (
                      (csr_tx_clk_sel != SHIFT_CLK_UCODE) && !(word_end && !tx_hold_full);
   wire frame_load  = shift_load && !chain_load;
   wire chain_xfer  = word_end && tx_hold_full;
+
+  wire auto_chain_load     = csr_tx_auto_fifo_chain && csr_tx_chain && tx_frame_busy && !arb_lost &&
+                             tx_data_phase && !tx_hold_full && !tx_crc_word &&
+                             (tx_bit_cnt == 6'd1) && !tx_fifo_empty && !is_auto_shift && !tx_crc_chain_req;
+  wire in_flight_crc_load  = tx_crc_chain_req && tx_frame_busy && !arb_lost && !(is_auto_shift && !stuff_insert);
+  wire in_flight_crc_xfer  = tx_crc_chain_req && tx_frame_busy && !arb_lost &&  (is_auto_shift && !stuff_insert);
+  wire in_flight_tail_load = tx_tail_chain_req && tx_frame_busy && !arb_lost;
+
   assign tx_frame_start = frame_load;
-  assign tx_chain_load  = chain_load;
-  assign tx_chain_xfer  = chain_xfer;
+  assign tx_chain_load  = chain_load || auto_chain_load || in_flight_crc_load || in_flight_tail_load;
+  assign tx_chain_xfer  = chain_xfer || in_flight_crc_xfer;
+  assign auto_tx_pop    = auto_chain_load;
 
   // CRC auto-step: one step per data bit that has just finished; a bit that was
   // inserted by the SBB-02 stuffer is not part of the CRC'd stream.
@@ -125,6 +145,7 @@ module sbb01_tx_serializer (
   wire [31:0] next_word  = hold_crc ? crc_word : hold_word;
   wire hold_first = latched_dir ? (hold_crc ? crc_app_rev0 : hold_word[31])
                                 : (hold_crc ? crc_app0     : hold_word[0]);
+  wire crc_first  = latched_dir ? crc_app_rev0 : crc_app0;
   wire eff_dir = tx_frame_busy ? latched_dir :
                  (csr_tx_clk_sel == SHIFT_CLK_UCODE) ? shift_dir : csr_tx_shifter_dir;
 
@@ -172,17 +193,20 @@ module sbb01_tx_serializer (
   // --------------------------------------------------------------------------
   // SBB-02 event / next-bit taps (same terms that drive the tx_serial_out flop)
   // --------------------------------------------------------------------------
-  wire auto_terminal = word_end && !tx_hold_full;
+  wire auto_terminal = word_end && !tx_hold_full && !in_flight_crc_xfer;
   assign tx_ev_any  = frame_load || is_manual_shift || is_auto_shift;
   assign tx_ev_auto = is_auto_shift;
   assign tx_ev_term = auto_terminal;
   // Next bit of an autonomous (non-stuff) shift, built only from registers and
   // the timer strobe: the SBB-02 stuffer's run counter uses it, so the
   // microcode / SRAM read stays off that path (FPGA timing).
-  assign tx_next_auto = chain_xfer ? hold_first : (latched_dir ? single_shifted[31] : single_shifted[0]);
+  assign tx_next_auto = in_flight_crc_xfer ? crc_first :
+                        chain_xfer         ? hold_first :
+                        (latched_dir ? single_shifted[31] : single_shifted[0]);
   assign tx_next_out = frame_load      ? (active_load_dir ? load_val[31] : load_val[0]) :
                        is_manual_shift ? (tx_frame_busy ? (shift_dir ? manual_shifted[31] : manual_shifted[0]) : 1'b1) :
                        is_auto_shift   ? (stuff_insert ? stuff_bit :
+                                          in_flight_crc_xfer ? crc_first :
                                           chain_xfer ? hold_first :
                                           auto_terminal ? 1'b1 :
                                           (eff_dir ? single_shifted[31] : single_shifted[0])) :
@@ -195,6 +219,7 @@ module sbb01_tx_serializer (
     if (!rst_n) begin
       tx_shift_reg  <= 32'h0;
       tx_bit_cnt    <= 6'd0;
+      tx_data_phase <= 1'b0;
       tx_frame_busy <= 1'b0;
       tx_frame_done <= 1'b0;
       latched_dir   <= 1'b0;
@@ -205,8 +230,17 @@ module sbb01_tx_serializer (
       hold_crc      <= 1'b0;
       tx_crc_word   <= 1'b0;
       crc_fix       <= 1'b0;
+    end else if (arb_lost && tx_frame_busy && !frame_load) begin
+      tx_frame_busy <= 1'b0;
+      tx_bit_cnt    <= 6'd0;
+      tx_data_phase <= 1'b0;
+      tx_hold_full  <= 1'b0;
+      tx_crc_word   <= 1'b0;
+      tx_serial_out <= 1'b1;
+      tx_frame_done <= 1'b0;
+      crc_fix       <= 1'b0;
     end else begin
-      crc_fix       <= is_auto_shift && !stuff_insert && chain_xfer && hold_crc;
+      crc_fix       <= is_auto_shift && !stuff_insert && ((chain_xfer && hold_crc) || in_flight_crc_xfer);
       tx_frame_done <= 1'b0; // Default: 1-cycle strobe
 
       // Next-word register: filled by a chained load, emptied by the transfer
@@ -215,13 +249,38 @@ module sbb01_tx_serializer (
         hold_crc     <= shift_load_src;
         hold_len     <= eff_frame_len;
         tx_hold_full <= 1'b1;
-      end else if (chain_xfer || frame_load) begin
+      end else if (in_flight_crc_load) begin
+        hold_crc      <= 1'b1;
+        hold_len      <= eff_chain_len;
+        tx_hold_full  <= 1'b1;
+        tx_data_phase <= 1'b0;
+      end else if (in_flight_tail_load) begin
+        hold_word     <= 32'hFFFF_FFFF;
+        hold_crc      <= 1'b0;
+        hold_len      <= eff_chain_len;
+        tx_hold_full  <= 1'b1;
+        tx_data_phase <= 1'b0;
+      end else if (auto_chain_load) begin
+        hold_word     <= tx_fifo_head;
+        hold_crc      <= 1'b0;
+        hold_len      <= 6'd32;
+        tx_hold_full  <= 1'b1;
+      end else if (chain_xfer || in_flight_crc_xfer || frame_load) begin
         tx_hold_full <= 1'b0;
       end
 
-      if (frame_load) tx_crc_word <= 1'b0;
-      else if (chain_xfer) tx_crc_word <= hold_crc;
-      else if (auto_terminal) tx_crc_word <= 1'b0;
+      if (frame_load) begin
+        tx_crc_word   <= 1'b0;
+        tx_data_phase <= 1'b1;
+      end else if (in_flight_crc_xfer) begin
+        tx_crc_word   <= 1'b1;
+        tx_data_phase <= 1'b0;
+      end else if (chain_xfer) begin
+        tx_crc_word   <= hold_crc;
+      end else if (auto_terminal) begin
+        tx_crc_word   <= 1'b0;
+        tx_data_phase <= 1'b0;
+      end
 
       if (frame_load) begin
         // Parallel load from either TX FIFO head or CRC engine output
@@ -238,8 +297,15 @@ module sbb01_tx_serializer (
       end else if (is_auto_shift) begin
         if (stuff_insert) begin
           // SBB-02 inserts a stuff bit: hold the shift register and the frame
-          // bit counter, present the stuff bit for one bit period.
+          // bit counter (or terminate current word after stuff bit if in_flight_crc_load),
+          // present the stuff bit for one bit period.
           tx_serial_out <= stuff_bit;
+          if (in_flight_crc_load) tx_bit_cnt <= 6'd1;
+        end else if (in_flight_crc_xfer) begin
+          // Immediate in-flight CRC transfer on the bit boundary
+          tx_shift_reg  <= crc_word;
+          tx_bit_cnt    <= eff_chain_len;
+          tx_serial_out <= crc_first;
         end else if (chain_xfer) begin
           // Chained word: continue the frame with the next word, no idle bit
           tx_shift_reg  <= next_word;
@@ -258,10 +324,15 @@ module sbb01_tx_serializer (
           tx_bit_cnt    <= tx_bit_cnt - 6'd1;
           tx_serial_out <= eff_dir ? single_shifted[31] : single_shifted[0];
         end
-      end else if (crc_fix) begin
-        // Appended CRC: the LFSR now holds the value after the last data bit's
-        // step; bit 0 (or 31) is already on the wire and equals this word's.
-        tx_shift_reg  <= crc_word;
+      end else begin
+        if (in_flight_crc_load) begin
+          tx_bit_cnt <= 6'd1;
+        end
+        if (crc_fix) begin
+          // Appended CRC: the LFSR now holds the value after the last data bit's
+          // step; bit 0 (or 31) is already on the wire and equals this word's.
+          tx_shift_reg <= crc_word;
+        end
       end
     end
   end

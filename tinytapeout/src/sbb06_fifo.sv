@@ -12,6 +12,10 @@
 //     overwritten) and reported by a one-cycle overflow pulse; a pop on an
 //     empty FIFO is ignored and reported by a one-cycle underflow pulse.
 //   - Occupancy is exact: occ = number of stored words (0..DEPTH).
+//   - Optional second write port (push2/wdata2): wdata2 is stored directly
+//     behind wdata in the same cycle. push2 is honoured only together with an
+//     honoured push and only when a second slot is free (counting a same-cycle
+//     pop). Tie push2 low for a single-port FIFO.
 // ============================================================================
 
 `default_nettype none
@@ -25,13 +29,15 @@ module sbb06_fifo #(
 
     input  wire              push,
     input  wire [WIDTH-1:0]  wdata,
+    input  wire              push2,       // second entry, stored after wdata
+    input  wire [WIDTH-1:0]  wdata2,
     input  wire              pop,
     output wire [WIDTH-1:0]  rdata,       // head word, valid when !empty
 
     output wire              empty,
     output wire              full,
     output wire [2:0]        occ,         // stored words, 0..DEPTH
-    output reg               overflow,    // pulse: push dropped (full, no pop)
+    output reg               overflow,    // pulse: push or push2 dropped (no room)
     output reg               underflow    // pulse: pop ignored (empty)
 );
 
@@ -47,8 +53,11 @@ module sbb06_fifo #(
   assign occ   = 3'(count);
   assign rdata = mem[rd_ptr];
 
-  wire do_pop  = pop  && !empty;
-  wire do_push = push && (!full || do_pop);
+  wire          do_pop   = pop && !empty;
+  wire [AW:0]   free     = (AW+1)'(DEPTH) - count + (AW+1)'(do_pop);
+  wire          do_push  = push && (free != '0);
+  wire          do_push2 = push2 && do_push && (free >= (AW+1)'(2));
+  wire [AW:0]   n_push   = (AW+1)'(do_push) + (AW+1)'(do_push2);
 
   always_ff @(posedge clk) begin
     if (!rst_n) begin
@@ -58,21 +67,18 @@ module sbb06_fifo #(
       overflow  <= 1'b0;
       underflow <= 1'b0;
     end else begin
-      overflow  <= push && !do_push;
+      overflow  <= (push && !do_push) || (push2 && !do_push2);
       underflow <= pop  && empty;
-      if (do_push) wr_ptr <= wr_ptr + 1'b1;
+      wr_ptr    <= wr_ptr + AW'(n_push);
       if (do_pop)  rd_ptr <= rd_ptr + 1'b1;
-      case ({do_push, do_pop})
-        2'b10:   count <= count + 1'b1;
-        2'b01:   count <= count - 1'b1;
-        default: ;
-      endcase
+      count     <= count + n_push - (AW+1)'(do_pop);
     end
   end
 
   // Storage has no reset (saves area); an entry is only read after it is written.
   always_ff @(posedge clk) begin
-    if (do_push) mem[wr_ptr] <= wdata;
+    if (do_push)  mem[wr_ptr]             <= wdata;
+    if (do_push2) mem[AW'(wr_ptr + 1'b1)] <= wdata2;
   end
 
 `ifdef FORMAL_SBB06

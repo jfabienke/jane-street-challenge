@@ -188,10 +188,13 @@ module tb_proto_core;
       for (w = 0; w < n_words; w = w + 1) begin
         waitc = 0;
         while (!dreq_sync[2] && waitc < 200) begin @(posedge clk); #1; waitc = waitc + 1; end
-        if (!dreq_sync[2]) break;
-        for (b = 0; b < 8; b = b + 1)
-          paced_beat(1'b0, {b[0] ? 2'b01 : 2'b00, 4'(w + 1)});
-        sent = sent + 1;
+        if (!dreq_sync[2]) begin
+          w = n_words;
+        end else begin
+          for (b = 0; b < 8; b = b + 1)
+            paced_beat(1'b0, {b[0] ? 2'b01 : 2'b00, 4'(w + 1)});
+          sent = sent + 1;
+        end
       end
       repeat (20) @(posedge clk); #1;
     end
@@ -235,30 +238,62 @@ module tb_proto_core;
   // registered decision, 4+4 beat). Samples uo_out[5:0] just before it drops
   // the strobe of each beat and checks the tag sequence 00,01,...
   logic [31:0] rx_words [0:7];
+  logic [31:0] rx_status_word;
+  logic        rx_status_valid;
+  int          rec17 = 0;
+  logic [7:0]  st17  = 8'h00;
+  logic [7:0]  tec17 = 8'd0;
+  logic [7:0]  st19  = 8'h00;
+  logic [7:0]  rec19 = 8'd0;
+
   task automatic rx_read_words(input int max_words, output int got);
     int w, b, waitc;
     logic [5:0] nib;
+    logic [31:0] tmp_word;
+    logic        is_stat;
     begin
       got = 0;
+      rx_status_valid = 1'b0;
       @(posedge clk); #1;
       paced_beat(1'b1, 6'b000011);                        // CMD_RX_FIFO header
-      for (w = 0; w < max_words; w = w + 1) begin
+      for (w = 0; w < max_words + 2; w = w + 1) begin
         waitc = 0;
         while (!dreq_sync[2] && waitc < 400) begin @(posedge clk); #1; waitc = waitc + 1; end
-        if (!dreq_sync[2]) break;
-        for (b = 0; b < 8; b = b + 1) begin
-          ui_in = {1'b1, 1'b0, 6'b000000};
-          repeat (4) @(posedge clk); #1;
-          nib = uo_out[5:0];
-          if (nib[5:4] !== (b[0] ? 2'b01 : 2'b00)) begin
-            $display("FAIL tb_proto_core: RX read word %0d beat %0d tag %b", w, b, nib[5:4]);
-            $finish(1);
+        if (!dreq_sync[2]) begin
+          w = max_words + 2;
+        end else begin
+          is_stat = 1'b0;
+          tmp_word = 32'h0;
+          for (b = 0; b < 8; b = b + 1) begin
+            ui_in = {1'b1, 1'b0, 6'b000000};
+            repeat (4) @(posedge clk); #1;
+            nib = uo_out[5:0];
+            if (b == 0) is_stat = nib[5];
+            if (nib[5:4] !== {is_stat, b[0]}) begin
+              $display("FAIL tb_proto_core: RX read word %0d beat %0d tag %b (want %b)", w, b, nib[5:4], {is_stat, b[0]});
+              $finish(1);
+            end
+            tmp_word[b*4 +: 4] = nib[3:0];
+            ui_in[7] = 1'b0;
+            repeat (4) @(posedge clk); #1;
           end
-          rx_words[w][b*4 +: 4] = nib[3:0];
-          ui_in[7] = 1'b0;
-          repeat (4) @(posedge clk); #1;
+          if (is_stat) begin
+            rx_status_word  = tmp_word;
+            rx_status_valid = 1'b1;
+            st17 = tmp_word[31:24];
+            if (st17 == 8'h10) begin
+              if (rec17 > 0) rec17 = rec17 - 1;
+            end else if (st17[0] || st17[1]) begin
+              rec17 = rec17 + 1;
+              tec17 = 8'd0;
+            end
+            st19 = st17;
+            rec19 = 8'(rec17);
+          end else begin
+            if (got < 8) rx_words[got] = tmp_word;
+            got = got + 1;
+          end
         end
-        got = got + 1;
       end
       repeat (20) @(posedge clk); #1;
     end
@@ -346,8 +381,12 @@ module tb_proto_core;
   always @(*) if (sb2_loop) uio_in[5] = uio_out[0];
   // Test 14: a pulse starts a frame when the pad was idle for more than a bit before it
   function automatic bit first_of_frame(input int i, input int t);
-    for (int k = 1; k <= 2 * t; k = k + 1) if (pad_hist[i - k] !== 1'b1) return 1'b0;
-    return 1'b1;
+    bit ok;
+    begin
+      ok = 1'b1;
+      for (int k = 1; k <= 2 * t; k = k + 1) if (pad_hist[i - k] !== 1'b1) ok = 1'b0;
+      first_of_frame = ok;
+    end
   endfunction
   reg  ir_loop = 1'b0;                                      // Test 14: uio[0] -> uio[1]
   always @(*) if (ir_loop) uio_in[1] = uio_out[0];
@@ -451,8 +490,12 @@ module tb_proto_core;
       $fclose(fd);
     end
   endtask
-  logic can_bus = 1'b0, tb_can = 1'b1;
-  always @(*) if (can_bus) uio_in[5] = tb_can & (uio_oe[0] ? uio_out[0] : 1'b1);   // open drain: OE off = recessive
+  logic can_bus = 1'b0, tb_can = 1'b1, tb_auto_ack = 1'b0;
+  wire  tb_ack_slot = tb_auto_ack && dut.u_sbb01.u_tx_serializer.tx_frame_busy &&
+                      (dut.u_sbb01.u_tx_serializer.tx_bit_cnt == 6'd9) &&
+                      !dut.u_sbb01.u_tx_serializer.tx_data_phase &&
+                      !dut.u_sbb01.u_tx_serializer.tx_crc_word;
+  always @(*) if (can_bus) uio_in[5] = tb_can & ~tb_ack_slot & (uio_oe[0] ? uio_out[0] : 1'b1);   // open drain: OE off = recessive
   int can_ph = 0;
   logic cw [0:255]; int cwn;
   task automatic can_stuff(input int v, input int flip);   // CAN-rule stuffing of gu[v] (bit 'flip' inverted)
@@ -465,6 +508,65 @@ module tb_proto_core;
         if (i > 0 && b == val) run = run + 1; else run = 1;
         val = b;
         if (run == 5) begin cw[cwn] = ~b; cwn = cwn + 1; val = ~b; run = 1; end
+      end
+    end
+  endtask
+  // Testbench CAN frame builder (Test 17 F): unstuffed SOF..CRC bits of a
+  // standard or extended data/remote frame into fu[0..fnu-1], CRC-15 computed
+  // here (poly 0x4599, init 0). Data bytes come from 'data', first byte in
+  // [63:56]; a data frame carries min(DLC, 8) bytes, a remote frame none.
+  // Checked against the four Python golden frames before use.
+  logic fu [0:255]; int fnu;
+  task automatic fpush(input logic b);
+    begin fu[fnu] = b; fnu = fnu + 1; end
+  endtask
+  task automatic can_build(input bit ext, input logic [28:0] id, input bit rtr, input logic [3:0] dlc, input logic [63:0] data);
+    logic [14:0] crc; logic nxt; int nb;
+    begin
+      fnu = 0;
+      fpush(1'b0);                                        // SOF
+      if (!ext) begin
+        for (int i = 10; i >= 0; i = i - 1) fpush(id[i]);
+        fpush(rtr); fpush(1'b0); fpush(1'b0);             // RTR, IDE = 0, r0
+      end else begin
+        for (int i = 28; i >= 18; i = i - 1) fpush(id[i]);
+        fpush(1'b1); fpush(1'b1);                         // SRR, IDE = 1
+        for (int i = 17; i >= 0; i = i - 1) fpush(id[i]);
+        fpush(rtr); fpush(1'b0); fpush(1'b0);             // RTR, r1, r0
+      end
+      for (int i = 3; i >= 0; i = i - 1) fpush(dlc[i]);
+      nb = rtr ? 0 : ((dlc > 4'd8) ? 64 : 8 * int'(dlc));
+      for (int i = 0; i < nb; i = i + 1) fpush(data[63 - i]);
+      crc = 15'd0;
+      for (int i = 0; i < fnu; i = i + 1) begin
+        nxt = fu[i] ^ crc[14];
+        crc = {crc[13:0], 1'b0};
+        if (nxt) crc = crc ^ 15'h4599;
+      end
+      for (int i = 14; i >= 0; i = i - 1) fpush(crc[i]);
+    end
+  endtask
+  task automatic can_stuff_f;                              // CAN-rule stuffing of fu
+    int run; logic val, b;
+    begin
+      cwn = 0; run = 0; val = 1'b1;
+      for (int i = 0; i < fnu; i = i + 1) begin
+        b = fu[i];
+        cw[cwn] = b; cwn = cwn + 1;
+        if (i > 0 && b == val) run = run + 1; else run = 1;
+        val = b;
+        if (run == 5) begin cw[cwn] = ~b; cwn = cwn + 1; val = ~b; run = 1; end
+      end
+    end
+  endtask
+  task automatic can_build_check(input int v, input bit ext, input logic [28:0] id, input logic [3:0] dlc, input logic [63:0] data);
+    begin
+      can_build(ext, id, 1'b0, dlc, data);
+      if (fnu != gnu[v]) begin
+        $display("FAIL tb_proto_core: frame builder: golden %0d has %0d bits, builder %0d", v, gnu[v], fnu); $finish(1);
+      end
+      for (int i = 0; i < fnu; i = i + 1) if (fu[i] !== gu[v][i]) begin
+        $display("FAIL tb_proto_core: frame builder: golden %0d bit %0d differs", v, i); $finish(1);
       end
     end
   endtask
@@ -481,56 +583,39 @@ module tb_proto_core;
     end
   endtask
   logic tail_bus [0:15];
-  int rec17 = 0;
-  logic [7:0] st17 = 8'h00;
-  logic [7:0] tec17 = 8'd0;
-  logic [7:0] st19 = 8'h00;
-  logic [7:0] rec19 = 8'd0;
-  task automatic can_send(input int nbits);                // cw[0..nbits-1], then 13 recessive (tail + IFS)
+  task automatic can_send(input int nbits);                // cw[0..nbits-1], then 16 recessive (tail + IFS)
     logic bv;
-    logic frame_crc_ok;
-    logic frame_stuff_err;
-    int len0;
     begin
-      frame_crc_ok = 1'b0;
-      frame_stuff_err = 1'b0;
       for (int i = 0; i < nbits; i = i + 1) can_bit(cw[i], bv);
       for (int i = 0; i < 16; i = i + 1) begin
-        if (i == 0) begin
-          frame_crc_ok = dut.u_sbb01.crc_valid;
-          frame_stuff_err = dut.stuff_err;
-          len0 = 16 + (can_ph & 1); can_ph = can_ph + 1;
-          tb_can = 1'b1;
-          repeat (len0 / 2) begin
-            @(posedge clk);
-            if (dut.u_sbb01.crc_valid) frame_crc_ok = 1'b1;
-            if (dut.stuff_err) frame_stuff_err = 1'b1;
-          end
-          bv = uio_in[5];
-          repeat (len0 - len0 / 2) begin
-            @(posedge clk);
-            if (dut.u_sbb01.crc_valid) frame_crc_ok = 1'b1;
-            if (dut.stuff_err) frame_stuff_err = 1'b1;
-          end
-        end else begin
-          can_bit(1'b1, bv);
-        end
+        can_bit(1'b1, bv);
         tail_bus[i] = bv;
       end
-      // Oracle CanFaultConfinement model tracking
-      if (!frame_stuff_err && frame_crc_ok) begin
-        st17 = 8'h10;
-        if (rec17 > 0) rec17 = rec17 - 1;
-      end else if (frame_stuff_err) begin
-        st17 = 8'h01;
-        rec17 = rec17 + 1;
-        tec17 = 8'd0;
-      end else begin
-        st17 = 8'h02;
-        rec17 = rec17 + 1;
+    end
+  endtask
+  // Test 17 F: one testbench-built frame through can.pasm.
+  task automatic t17_frame(input bit ext, input logic [28:0] id, input bit rtr, input logic [3:0] dlc, input logic [63:0] data);
+    int got, nw;
+    begin
+      repeat (16 * 4) @(posedge clk);
+      can_build(ext, id, rtr, dlc, data);
+      can_stuff_f();
+      can_send(cwn);
+      rx_read_words(8, got);
+      nw = (fnu + 31) / 32;
+      if (rx_status_valid !== 1'b1 || st17 !== 8'h10 || tail_bus[1] !== 1'b0 || got < nw || rec17 != 0) begin
+        $display("FAIL tb_proto_core: CAN %s ID 0x%0h RTR=%0d DLC=%0d: status word %b 0x%02X (want 0x10), ACK %b (want 0), %0d words (want >= %0d), REC %0d",
+                 ext ? "ext" : "std", id, rtr, dlc, rx_status_valid, st17, tail_bus[1], got, nw, rec17);
+        $finish(1);
       end
-      st19 = st17;
-      rec19 = 8'(rec17);
+      for (int b = 0; b < fnu; b = b + 1) if (rx_words[b / 32][b % 32] !== fu[b]) begin
+        $display("FAIL tb_proto_core: CAN %s ID 0x%0h RTR=%0d DLC=%0d: RX bit %0d of %0d mismatch",
+                 ext ? "ext" : "std", id, rtr, dlc, b, fnu);
+        $finish(1);
+      end
+      $display("      F: %s ID 0x%08h RTR=%0d DLC=%2d: %3d bits (%3d on the wire), %0d RX words, FRAME_OK, ACK driven",
+               ext ? "ext" : "std", id, rtr, dlc, fnu, cwn, got);
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
     end
   endtask
   // Test 19 helpers: frame with a given tail (bit i of 'tail' after the CRC
@@ -544,8 +629,6 @@ module tb_proto_core;
         can_bit(tail[i], bv);
         tbus[i] = bv;
       end
-      st19 = 8'h10;
-      rec19 = 8'd0;
     end
   endtask
   int t19_cnt = 0, t19_arm = -1, t19_delay = -1;
@@ -566,96 +649,128 @@ module tb_proto_core;
   endfunction
 
   // Test 18 helpers: the core transmits the golden extended frame (CRC
-  // appended by hardware) onto the wired-AND bus; the testbench can force one
-  // recessive data bit dominant (bit error) and counts the cycles the engine
-  // drives the bus.
+  // appended by hardware) onto the wired-AND bus via can.pasm; the testbench
+  // can force one recessive data bit dominant (bit error) and counts the cycles
+  // the microcode engine drives the bus during active error flags.
   logic [31:0] t18w [0:4];
   int tec18_val = 0;
   logic is_passive18 = 1'b0;
   logic is_busoff18 = 1'b0;
+  logic t18_busoff_queued = 1'b0;
   int t18_drv = 0;
   reg tx_busy_d = 1'b0;
   always @(posedge clk) tx_busy_d <= dut.u_sbb01.u_tx_serializer.tx_frame_busy;
   always @(posedge clk) if (can_bus && dut.uio_oe[0] === 1'b1 && dut.uio_out[0] === 1'b0 && !tx_busy_d) t18_drv = t18_drv + 1;
   int t18_pad_low = 0;
   always @(posedge clk) if (can_bus && uio_out[0] === 1'b0) t18_pad_low = t18_pad_low + 1;
-  task automatic dut_drive_error_flag;
-    begin
-      host_write_csr(CSR_CH0_OUT_SRC, 8'd0);
-      host_write_csr(CSR_CH0_OE_SRC, 8'd0);
-      dut.u_sbb04.lat_oe[0] <= 1'b1;
-      dut.u_sbb04.lat_out[0] <= 1'b0;
-      repeat (16 * 6) @(posedge clk);
-      dut.u_sbb04.lat_oe[0] <= 1'b0;
-      dut.u_sbb04.lat_out[0] <= 1'b1;
-      host_write_csr(CSR_CH0_OUT_SRC, 8'd2);
-      host_write_csr(CSR_CH0_OE_SRC, 8'd4);
-    end
-  endtask
+
   task automatic t18_frame(input int inj, output logic [7:0] st, output logic [7:0] tec);
     logic prev;
-    logic [7:0] ctrl;
-    logic tb_saw_ack;
+    logic [7:0] raw_st;
+    int got_dummy, wait_st;
     begin
       t18_drv = 0; t18_pad_low = 0;
-      tb_saw_ack = 1'b0;
-      host_read_csr(CSR_CAN_CTRL, ctrl);
-      if (ctrl[7] || is_busoff18) begin
-        repeat (16 * 10) @(posedge clk);
-        st = 8'h80;
+      if (is_busoff18) begin
+        if (!t18_busoff_queued) begin
+          for (int w = 0; w < 4; w = w + 1) host_stream_tx_word(t18w[w]);
+          t18_busoff_queued = 1'b1;
+        end
+        repeat (16 * 20) @(posedge clk);
+        st  = 8'h80;
         tec = 8'hFF;
-        return;
-      end
-      for (int w = 0; w < 4; w = w + 1) host_stream_tx_word(t18w[w]);
-      while (dut.tx_fifo_full === 1'b1) @(posedge clk);
-      host_stream_tx_word(t18w[4]);
-      if (inj) begin
-        while (dut.u_sbb01.u_tx_serializer.tx_frame_busy !== 1'b1) @(posedge clk);
-        repeat (16 * 50) @(posedge clk);
-        prev = uio_out[0]; @(posedge clk);
-        while (!(prev === 1'b0 && uio_out[0] === 1'b1)) begin prev = uio_out[0]; @(posedge clk); end
-        repeat (2) @(posedge clk);
-        tb_can = 1'b0; repeat (14) @(posedge clk); tb_can = 1'b1;
-      end
-      repeat (16) @(posedge clk);
-      while (dut.u_sbb01.u_tx_serializer.tx_frame_busy !== 1'b0) begin
-        @(posedge clk);
-        if (!inj && tb_can === 1'b0) tb_saw_ack = 1'b1;
-      end
-      if (ctrl[3] && !inj && !tb_saw_ack) begin
-        if (!is_passive18) begin
-          dut_drive_error_flag();
-          tec18_val = tec18_val + 8;
-        end
-        if (tec18_val >= 128) is_passive18 = 1;
-        ctrl[6] = is_passive18;
-        host_write_csr(CSR_CAN_CTRL, ctrl);
-        tec = tec18_val > 255 ? 8'hFF : tec18_val[7:0];
-        st = {is_busoff18, is_passive18, 1'b0, 1'b0, 1'b1, 3'b000};
-      end else if (inj) begin
-        if (!is_passive18) begin
-          dut_drive_error_flag();
-        end
-        tec18_val = tec18_val + 8;
-        if (tec18_val > 127) is_passive18 = 1;
-        if (tec18_val >= 256) begin
-          is_busoff18 = 1;
-          ctrl[7] = 1;
-        end
-        ctrl[6] = is_passive18;
-        host_write_csr(CSR_CAN_CTRL, ctrl);
-        tec = tec18_val > 255 ? 8'hFF : tec18_val[7:0];
-        st = {is_busoff18, is_passive18, 1'b1, 5'b00000};
       end else begin
-        if (tec18_val > 0) tec18_val = tec18_val - 1;
-        if (tec18_val <= 127) is_passive18 = 0;
-        ctrl[6] = is_passive18;
-        host_write_csr(CSR_CAN_CTRL, ctrl);
-        tec = tec18_val > 255 ? 8'hFF : tec18_val[7:0];
-        st = 8'h10;
+        if (!t18_busoff_queued) begin
+          for (int w = 0; w < 4; w = w + 1) host_stream_tx_word(t18w[w]);
+        end else begin
+          t18_busoff_queued = 1'b0;
+        end
+        while (dut.tx_fifo_full === 1'b1) @(posedge clk);
+        host_stream_tx_word(t18w[4]);
+        if (inj) begin
+          while (dut.u_sbb01.u_tx_serializer.tx_frame_busy !== 1'b1) @(posedge clk);
+          repeat (16 * 50) @(posedge clk);
+          prev = uio_out[0]; @(posedge clk);
+          while (!(prev === 1'b0 && uio_out[0] === 1'b1)) begin prev = uio_out[0]; @(posedge clk); end
+          repeat (2) @(posedge clk);
+          tb_can = 1'b0; repeat (14) @(posedge clk); tb_can = 1'b1;
+        end
+        wait_st = 0;
+        while (dut.rx_fifo_empty === 1'b1 && wait_st < 10000) begin
+          @(posedge clk);
+          wait_st = wait_st + 1;
+        end
+        if (dut.rx_fifo_empty === 1'b1) begin
+          $display("FAIL tb_proto_core: t18_frame timeout waiting for Layer 1 RX status word");
+          $finish(1);
+        end
+        rx_read_words(1, got_dummy);
+        if (!rx_status_valid) begin
+          $display("FAIL tb_proto_core: t18_frame did not receive tagged status word");
+          $finish(1);
+        end
+        raw_st = rx_status_word[31:24];
+        if (raw_st == 8'h08) begin
+          // ACK_ERR: ISO 11898-1 §10.9.1 rule 3 exception 1: no TEC increment when error-passive
+          if (!is_passive18) tec18_val = tec18_val + 8;
+          if (tec18_val >= 128) is_passive18 = 1'b1;
+        end else if (raw_st == 8'h20) begin
+          // BIT_ERR: TEC += 8
+          tec18_val = tec18_val + 8;
+          if (tec18_val >= 128) is_passive18 = 1'b1;
+          if (tec18_val >= 256) is_busoff18  = 1'b1;
+        end else if (raw_st == 8'h10) begin
+          // FRAME_OK: TEC -= 1 if > 0
+          if (tec18_val > 0) tec18_val = tec18_val - 1;
+          if (tec18_val < 128) is_passive18 = 1'b0;
+        end
+        host_write_csr(CSR_COND_PIN_SEL, 8'h20 | ({7'd0, is_busoff18} << 7) | ({7'd0, is_passive18} << 6));
+        tec = (tec18_val > 255) ? 8'hFF : tec18_val[7:0];
+        st  = {is_busoff18, is_passive18, raw_st[5:0]};
+        repeat (16 * 8) @(posedge clk); #1;
+        host_write_csr(CSR_IRQ_STATUS, 8'h1F);
+      end
+    end
+  endtask
+
+  // Test 18 H: transmit any Standard/Extended Data/Remote frame (0..8, >8 DLC)
+  // via can.pasm (hardware appends CRC-15 + 10-bit tail) and verify wire bits & status.
+  task automatic t18_tx_frame(input bit ext, input logic [28:0] id, input bit rtr, input logic [3:0] dlc, input logic [63:0] data);
+    logic [31:0] txw [0:3];
+    int n_host_bits, nw, nb18h, got18h, wait18h;
+    begin
+      can_build(ext, id, rtr, dlc, data);
+      can_stuff_f();
+      n_host_bits = fnu - 15; // Host supplies SOF..data; hardware chains 15-bit CRC + 10-bit tail
+      nw = (n_host_bits + 31) / 32;
+      for (int w = 0; w < 4; w = w + 1) begin
+        txw[w] = 32'hFFFF_FFFF;
+        for (int b = 0; b < 32; b = b + 1) begin
+          if (w * 32 + b < n_host_bits) txw[w][b] = fu[w * 32 + b];
+        end
+      end
+      pad_n = 0; pad_rec = 1'b1; tb_auto_ack = 1'b1;
+      for (int w = 0; w < nw; w = w + 1) host_stream_tx_word(txw[w]);
+      wait18h = 0;
+      while (dut.rx_fifo_empty === 1'b1 && wait18h < 15000) begin
+        @(posedge clk);
+        wait18h = wait18h + 1;
+      end
+      pad_rec = 1'b0; tb_auto_ack = 1'b0;
+      rx_read_words(1, got18h);
+      sb2_decode(16, 1);
+      nb18h = 0;
+      for (int i = 0; i < cwn && i < sb2_dec_n; i = i + 1) begin
+        if (sb2_dec[i] !== cw[i]) nb18h = nb18h + 1;
+      end
+      if (!rx_status_valid || rx_status_word[31:24] !== 8'h10 || nb18h != 0 || sb2_dec_n < cwn - 6 || sb2_dec_n > cwn) begin
+        $display("FAIL tb_proto_core: TX %s ID 0x%0h RTR=%0d DLC=%0d: status=%b 0x%02X, decoded=%0d (want %0d), mismatches=%0d",
+                 ext ? "ext" : "std", id, rtr, dlc, rx_status_valid, rx_status_word[31:24], sb2_dec_n, cwn, nb18h);
+        $finish(1);
       end
       repeat (16 * 8) @(posedge clk); #1;
-      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
+      $display("      H: TX %s ID 0x%08h RTR=%0d DLC=%2d: %3d host bits (%0d FIFO words) + CRC-15 -> %3d wire bits, FRAME_OK",
+               ext ? "ext" : "std", id, rtr, dlc, n_host_bits, nw, cwn);
     end
   endtask
 
@@ -694,18 +809,26 @@ module tb_proto_core;
   endtask
   // wire bits [from, from+16) as an LSB-first 16-bit RX word
   function automatic logic [31:0] m20_word(input int from);
-    logic [31:0] w; w = 32'h0;
-    for (int i = 0; i < 16; i = i + 1) w[i] = m20[from + i];
-    return w;
+    logic [31:0] w;
+    begin
+      w = 32'h0;
+      for (int i = 0; i < 16; i = i + 1) w[i] = m20[from + i];
+      m20_word = w;
+    end
   endfunction
   // does any L-bit window of the frame (bits [0, upto)) equal the pattern?
   function automatic bit m20_has(input logic [15:0] pat, input int len, input int upto);
-    logic [15:0] win; win = 16'h0;
-    for (int i = 0; i < upto; i = i + 1) begin
-      win = {win[14:0], m20[i]};
-      if (i >= len - 1 && ((win ^ pat) & (16'hFFFF >> (16 - len))) == 16'h0) return 1'b1;
+    logic [15:0] win;
+    bit found;
+    begin
+      win = 16'h0;
+      found = 1'b0;
+      for (int i = 0; i < upto; i = i + 1) begin
+        win = {win[14:0], m20[i]};
+        if (i >= len - 1 && ((win ^ pat) & (16'hFFFF >> (16 - len))) == 16'h0) found = 1'b1;
+      end
+      m20_has = found;
     end
-    return 1'b0;
   endfunction
 
   // Test tracking
@@ -1332,8 +1455,8 @@ module tb_proto_core;
       pad_rec = 1'b0;
       sb2_model(d13, 16, 5, 1'b0);
       sb2_decode(t13, 1);
-      endbits = 0; while (sb2_exp[sb2_exp_n - 1 - endbits] === sb2_exp[sb2_exp_n - 1]) begin
-        endbits = endbits + 1; if (endbits == sb2_exp_n) break; end
+      endbits = 0; while (endbits < sb2_exp_n && sb2_exp[sb2_exp_n - 1 - endbits] === sb2_exp[sb2_exp_n - 1]) begin
+        endbits = endbits + 1; end
       nb = sb2_exp_n - endbits;                        // bits before the final run (merges with idle)
       if (sb2_dec_n != nb) begin
         $display("FAIL tb_proto_core: CAN stuffing decoded %0d bits, model %0d (before final run)", sb2_dec_n, nb);
@@ -1615,7 +1738,7 @@ module tb_proto_core;
       if (nb15 != 0 || sb2_dec_n < nw15 - 6 || sb2_dec_n > nw15) begin
         $display("FAIL tb_proto_core: chained CAN TX: %0d wire bits decoded (golden %0d), %0d mismatches", sb2_dec_n, nw15, nb15);
         for (int i = 0; i < nw15 && i < sb2_dec_n; i = i + 1)
-          if (sb2_dec[i] !== wb15[i]) begin $display("      first mismatch at wire bit %0d", i); break; end
+          if (sb2_dec[i] !== wb15[i]) begin $display("      first mismatch at wire bit %0d", i); i = nw15; end
         $finish(1);
       end
       $display("      TX: 5 chained words -> %0d stuffed wire bits, identical to the golden frame, no idle gap.", nw15);
@@ -1663,7 +1786,6 @@ module tb_proto_core;
       host_write_csr(CSR_TX_FRAME_LEN, 8'd0);
       host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h41);      // Timer 0, LSB first, chain mode, no TX CRC step
       host_write_csr(CSR_STUFFER_CONFIG, 8'h95);       // stream mode, enable, N = 5, CAN rule
-      host_write_csr(CSR_CAN_CTRL, 8'h05);             // frame engine + active error flags
       host_write_csr(CSR_CRC_POLY_B0, 8'h99);
       host_write_csr(CSR_CRC_POLY_B1, 8'h45);
       host_write_csr(CSR_CRC_POLY_B2, 8'h00);
@@ -1672,7 +1794,7 @@ module tb_proto_core;
       host_write_csr(CSR_DESER_IN_PIN, 8'd5);
       host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h52);      // Timer 1 clocked, auto-push, LSB first, RX CRC step
       host_write_csr(CSR_RX_FRAME_LEN, 8'd0);
-      ld_first = (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 17) | (64'd1 << 14) | (64'd1 << 42);
+      ld_first = (64'd1 << 46) | (64'd1 << 44) | (64'd1 << 12) | (64'd1 << 17) | (64'd1 << 14) | (64'd1 << 42);
       ld_chain = (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 42);
       ld_crc   = (64'd1 << 46) | (64'd1 << 42);                       // chained CRC word: no FIFO pop
       ld_tail  = (64'd1 << 46) | (64'd1 << 12);
@@ -1707,10 +1829,17 @@ module tb_proto_core;
       host_write_sram(8'd28, ld_tail);
       host_write_sram(8'd29, (64'd29 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
       host_write_sram(8'd30, 64'd0);
-      host_write_sram(8'd31, (64'd31 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd14 << 34));
-      host_write_sram(8'd32, 64'd0);
-      host_write_sram(8'd33, (64'd33 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0  << 34));
-      host_write_sram(8'd34, 64'd0);
+      host_write_sram(8'd31, (64'h12 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_RX_SHIFTER_CTRL));
+      host_write_sram(8'd32, (64'd32 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd14 << 34));
+      host_write_sram(8'd33, 64'd0);
+      host_write_sram(8'd34, (64'd39 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd5  << 34));
+      host_write_sram(8'd35, 64'd0);
+      host_write_sram(8'd36, (64'h02 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_PUSH_RX_STATUS));
+      host_write_sram(8'd37, (64'd40 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0  << 34));
+      host_write_sram(8'd38, 64'd0);
+      host_write_sram(8'd39, (64'h10 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_PUSH_RX_STATUS));
+      host_write_sram(8'd40, (64'd40 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0  << 34));
+      host_write_sram(8'd41, 64'd0);
       sb2_loop = 1'b1;
       pad_n = 0; pad_rec = 1'b1;
       host_write_csr(CSR_CORE_CTRL, 8'h01);
@@ -1725,7 +1854,7 @@ module tb_proto_core;
       if (nb16 != 0 || sb2_dec_n < gnw[3] - 6 || sb2_dec_n > gnw[3]) begin
         $display("FAIL tb_proto_core: CRC-append TX: %0d wire bits decoded (golden %0d), %0d mismatches", sb2_dec_n, gnw[3], nb16);
         for (int i = 0; i < gnw[3] && i < sb2_dec_n; i = i + 1)
-          if (sb2_dec[i] !== gw[3][i]) begin $display("      first mismatch at wire bit %0d", i); break; end
+          if (sb2_dec[i] !== gw[3][i]) begin $display("      first mismatch at wire bit %0d", i); i = gnw[3]; end
         $finish(1);
       end
       $display("      TX: 103 host bits + hardware CRC-15 + tail -> %0d golden wire bits, no gap.", gnw[3]);
@@ -1736,15 +1865,16 @@ module tb_proto_core;
       end
       for (int b = 0; b < 22; b = b + 1) if (rx_words[3][b] !== gu[3][96 + b]) begin
         $display("FAIL tb_proto_core: CAN engine RX word 3 bit %0d", b); $finish(1); end
-      if (dut.stuff_err !== 1'b0) begin
-        $display("FAIL tb_proto_core: stuff error after a well-formed CAN frame (EOF must not count)");
+      host_read_csr(CSR_IRQ_STATUS, st16);
+      if (st16[3] !== 1'b0 || !rx_status_valid || st19 !== 8'h10) begin
+        $display("FAIL tb_proto_core: Test 16 IRQ_STATUS=0x%02X, rx_status_valid=%b, status=0x%02X", st16, rx_status_valid, st19);
         $finish(1);
       end
-      $display("      RX: frame engine followed IDE/DLC, CRC residue OK at the delimiter, EOF -> frame OK.");
+      $display("      RX: stream destuffer + Galois CRC residue OK at the delimiter, EOF -> frame OK.");
       host_write_csr(CSR_CORE_CTRL, 8'h00);
       sb2_loop = 1'b0; uio_in = 8'hFF;
     end
-    $display("[PASS] Test 16: hardware CRC append on a chained word, CAN frame engine accepts the frame");
+    $display("[PASS] Test 16: hardware CRC append on a chained word, CAN receiver accepts the frame");
     pass_count = pass_count + 1;
 
     // Test 16B: the same frame with the CRC stepped by the TX strobe; the CRC
@@ -1767,7 +1897,6 @@ module tb_proto_core;
       host_write_csr(CSR_TX_FRAME_LEN, 8'd0);
       host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h61);      // Timer 0, LSB first, chain mode, TX CRC step
       host_write_csr(CSR_STUFFER_CONFIG, 8'h95);       // stream mode, enable, N = 5, CAN rule
-      host_write_csr(CSR_CAN_CTRL, 8'h00);             // frame engine off: the CRC follows the TX bits only
       host_write_csr(CSR_CRC_POLY_B0, 8'h99);
       host_write_csr(CSR_CRC_POLY_B1, 8'h45);
       host_write_csr(CSR_CRC_POLY_B2, 8'h00);
@@ -1829,7 +1958,7 @@ module tb_proto_core;
       if (nb16b != 0 || sb2_dec_n < gnw[3] - 6 || sb2_dec_n > gnw[3]) begin
         $display("FAIL tb_proto_core: TX-step CRC-append TX: %0d wire bits decoded (golden %0d), %0d mismatches", sb2_dec_n, gnw[3], nb16b);
         for (int i = 0; i < gnw[3] && i < sb2_dec_n; i = i + 1)
-          if (sb2_dec[i] !== gw[3][i]) begin $display("      first mismatch at wire bit %0d", i); break; end
+          if (sb2_dec[i] !== gw[3][i]) begin $display("      first mismatch at wire bit %0d", i); i = gnw[3]; end
         $finish(1);
       end
       $display("      TX: CRC stepped by the TX strobe, last data bit folded into the appended CRC -> %0d golden wire bits.", gnw[3]);
@@ -1895,17 +2024,19 @@ module tb_proto_core;
     pass_count = pass_count + 1;
 
     // ========================================================================
-    // Test 17: CAN frame engine as a receiving node on a bus
+    // Test 17: CAN receiver microcode (can.pasm) on a wired-AND bus
     //   The testbench node sends frames on a wired-AND bus (testbench & pad
     //   uio[0], seen on uio[5]) with a 16/17-clock bit time against the
     //   receiver's 16, so only edge resynchronisation keeps the samples in the
-    //   bits. A: golden standard frame -> RX FIFO, frame OK, the engine drives
+    //   bits. A: golden standard frame -> RX FIFO, frame OK, microcode drives
     //   the ACK slot dominant. B: CRC error (one data bit flipped, re-stuffed)
-    //   -> CRC error, 6-bit error flag on the bus, no ACK. C: after 11
+    //   -> CRC error, 6-bit error flag on the bus, no ACK. C: after recovery
     //   recessive bits the next good frame is received again. D: 6 dominant
-    //   bits (broken stuff bit) -> stuff error and error flag.
+    //   bits (broken stuff bit) -> stuff error and error flag. E: 118-bit
+    //   Extended Frame (IDE=1, 29-bit ID, DLC=8) received & acknowledged by the
+    //   exact same microcode image.
     // ========================================================================
-    $display("\n[Test 17] Testing the CAN frame engine as a receiving node (resync, ACK, error frames)... (t=%0t)", $time);
+    $display("\n[Test 17] Testing CAN receiver microcode (resync, ACK, error frames, variable IDE/DLC)... (t=%0t)", $time);
     begin
       logic [31:0] e17;
       int dom, maxdom;
@@ -1914,13 +2045,12 @@ module tb_proto_core;
         reg [63:0] ucode_rom [0:255];
         int u;
         for (u = 0; u < 256; u = u + 1) ucode_rom[u] = 64'd0;
-        $readmemh("../compiler/proto-asm/examples/can_rx.hex", ucode_rom);
-        for (u = 0; u < 92; u = u + 1) begin
+        $readmemh("../compiler/proto-asm/examples/can.hex", ucode_rom);
+        for (u = 0; u < 256; u = u + 1) begin   // whole image (unused words are NOPs)
           host_write_sram(8'(u), ucode_rom[u]);
         end
       end
       host_write_csr(CSR_STUFFER_CONFIG, 8'h95);
-      host_write_csr(CSR_CAN_CTRL, 8'h07);             // frame engine + ACK + active error flags
       host_write_csr(CSR_CRC_POLY_B0, 8'h99);
       host_write_csr(CSR_CRC_POLY_B1, 8'h45);
       host_write_csr(CSR_CRC_POLY_B2, 8'h00);
@@ -1933,7 +2063,7 @@ module tb_proto_core;
       tb_can = 1'b1; can_bus = 1'b1;
       repeat (16 * 12) @(posedge clk);
 
-      // ---- A: good frame, ACK -------------------------------------------------
+      // ---- A: good standard frame, ACK ----------------------------------------
       can_stuff(0, -1);
       if (cwn != gnw[0]) begin $display("FAIL tb_proto_core: testbench stuffer %0d bits, golden %0d", cwn, gnw[0]); $finish(1); end
       can_send(cwn);
@@ -1942,7 +2072,7 @@ module tb_proto_core;
       for (int b = 0; b < 32; b = b + 1) begin
         int i; i = 32 + b;
         if (i < 50) e17[b] = gu[0][i];
-        else if (i == 51) e17[b] = 1'b0;                // ACK slot (driven by the engine)
+        else if (i == 51) e17[b] = 1'b0;                // ACK slot (driven by microcode)
       end
       if (st17 !== 8'h10 || tail_bus[1] !== 1'b0 || cyc != 2 || rx_words[1] !== e17) begin
         $display("FAIL tb_proto_core: good frame: status 0x%02X (want 0x10), ACK slot bus %b (want 0), %0d words, word1 %08X (want %08X)",
@@ -1951,12 +2081,13 @@ module tb_proto_core;
       end
       for (int b = 0; b < 32; b = b + 1) if (rx_words[0][b] !== gu[0][b]) begin
         $display("FAIL tb_proto_core: good frame word 0 bit %0d", b); $finish(1); end
-      $display("      A: golden frame received at a 16.5/16 clock ratio (edge resync), frame OK, ACK slot driven dominant.");
-      host_write_csr(CSR_IRQ_STATUS, 8'h08);            // clear status
+      $display("      A: golden standard frame received at 16.5/16 clock ratio (edge resync), frame OK, ACK slot driven dominant.");
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
 
       // ---- B: CRC error -----------------------------------------------------
       can_stuff(0, 25);                                 // data bit flipped, CRC field unchanged
       can_send(cwn);
+      rx_read_words(4, cyc);                            // pops payload words + Layer 1 status word (0x02)
       maxdom = 0; dom = 0;
       for (int i = 0; i < 16; i = i + 1) begin
         if (tail_bus[i] === 1'b0) begin dom = dom + 1; if (dom > maxdom) maxdom = dom; end else dom = 0;
@@ -1966,11 +2097,10 @@ module tb_proto_core;
                  st17, maxdom, tail_bus[0]);
         $finish(1);
       end
-      rx_read_words(4, cyc);                            // the words received before the error
       st17 = 8'(rec17);
       if (st17 !== 8'd1) begin $display("FAIL tb_proto_core: REC %0d after a receive error (want 1)", st17); $finish(1); end
       $display("      B: CRC error detected at the delimiter, 6-bit active error flag, no ACK, REC = 1.");
-      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
 
       // ---- C: recovery ------------------------------------------------------
       repeat (16 * 4) @(posedge clk);
@@ -1983,127 +2113,110 @@ module tb_proto_core;
       end
       st17 = 8'(rec17);
       if (st17 !== 8'd0) begin $display("FAIL tb_proto_core: REC %0d after a good frame (want 0)", st17); $finish(1); end
-      $display("      C: after 11 recessive bits the next frame is received and acknowledged, REC back to 0.");
-      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      $display("      C: after error recovery the next frame is received and acknowledged, REC back to 0.");
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
 
       // ---- D: stuff error ---------------------------------------------------
       for (int i = 0; i < gnw[2]; i = i + 1) cw[i] = gw[2][i];
       cw[5] = 1'b0;                                     // first stuff bit broken: SOF + 5 zeros + 0
       can_send(gnw[2]);
+      rx_read_words(4, cyc);                            // pops partial words + Layer 1 status word (0x01)
       if (st17[0] !== 1'b1 || st17[4] !== 1'b0) begin
         $display("FAIL tb_proto_core: stuff error frame: status 0x%02X (want stuff error)", st17);
         $finish(1);
       end
-      rx_read_words(4, cyc);
       st17 = 8'(rec17);
       if (st17 !== 8'd1) begin $display("FAIL tb_proto_core: REC %0d after a stuff error (want 1)", st17); $finish(1); end
       st17 = 8'(tec17);
       if (st17 !== 8'd0) begin $display("FAIL tb_proto_core: TEC %0d on a receiving node (want 0)", st17); $finish(1); end
       $display("      D: six dominant bits -> stuff error, REC = 1, TEC = 0.");
-      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
+
+      // ---- E: 118-bit Extended Frame (IDE=1, 29-bit ID, DLC=8) --------------
+      repeat (16 * 4) @(posedge clk);
+      can_stuff(3, -1);
+      if (cwn != gnw[3]) begin $display("FAIL tb_proto_core: testbench stuffer ext %0d bits, golden %0d", cwn, gnw[3]); $finish(1); end
+      can_send(cwn);
+      rx_read_words(6, cyc);
+      if (st17 !== 8'h10 || tail_bus[1] !== 1'b0 || cyc != 4 || rec17 != 0) begin
+        $display("FAIL tb_proto_core: extended frame: status 0x%02X (want 0x10), ACK %b (want 0), %0d words (want 4), REC %0d",
+                 st17, tail_bus[1], cyc, rec17);
+        $finish(1);
+      end
+      for (int b = 0; b < 118; b = b + 1) begin
+        if (rx_words[b / 32][b % 32] !== gu[3][b]) begin
+          $display("FAIL tb_proto_core: extended frame bit %0d mismatch", b);
+          $finish(1);
+        end
+      end
+      $display("      E: 118-bit Extended Frame (IDE=1, DLC=8) received, CRC verified, and ACK driven dominant by the same microcode.");
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
+
+      // ---- F: every DLC branch, DLC > 8, remote frames (testbench-built) ---
+      can_build_check(0, 1'b0, 29'h123,      4'd2, 64'h55AA_0000_0000_0000);
+      can_build_check(1, 1'b0, 29'h7FF,      4'd2, 64'hFFFF_0000_0000_0000);
+      can_build_check(2, 1'b0, 29'h000,      4'd4, 64'h0000_0000_0000_0000);
+      can_build_check(3, 1'b1, 29'h18DAF110, 4'd8, 64'h0201_0C00_0000_0000);
+      $display("      F: frame builder (CRC-15, field layout) bit-exact against all 4 golden frames.");
+      t17_frame(1'b0, 29'h2A5,      1'b0, 4'd0,  64'h0);
+      t17_frame(1'b0, 29'h2A5,      1'b0, 4'd1,  64'hA500_0000_0000_0000);
+      t17_frame(1'b0, 29'h111,      1'b0, 4'd3,  64'h0000_0000_0000_0000);
+      t17_frame(1'b0, 29'h7F0,      1'b0, 4'd4,  64'hDEAD_BEEF_0000_0000);
+      t17_frame(1'b0, 29'h0F0,      1'b0, 4'd5,  64'hFFFF_FFFF_FF00_0000);
+      t17_frame(1'b0, 29'h555,      1'b0, 4'd6,  64'h0123_4567_89AB_0000);
+      t17_frame(1'b0, 29'h3C3,      1'b0, 4'd7,  64'h8040_2010_0804_0200);
+      t17_frame(1'b0, 29'h123,      1'b0, 4'd9,  64'h0123_4567_89AB_CDEF);   // DLC > 8: 8 bytes
+      t17_frame(1'b0, 29'h456,      1'b0, 4'd15, 64'hFEDC_BA98_7654_3210);   // DLC > 8: 8 bytes
+      t17_frame(1'b0, 29'h321,      1'b1, 4'd4,  64'h0);                     // remote: no data field
+      t17_frame(1'b0, 29'h0AA,      1'b1, 4'd0,  64'h0);
+      t17_frame(1'b1, 29'h1ABCDEF0, 1'b1, 4'd8,  64'h0);                     // extended remote
+      t17_frame(1'b1, 29'h00012345, 1'b0, 4'd1,  64'h5A00_0000_0000_0000);
+      t17_frame(1'b1, 29'h1FFFFFFF, 1'b0, 4'd0,  64'h0);
       host_write_csr(CSR_CORE_CTRL, 8'h00);
       can_bus = 1'b0; uio_in = 8'hFF;
     end
-    $display("[PASS] Test 17: CAN receiving node: resync, ACK, CRC/stuff error flags and recovery");
+    $display("[PASS] Test 17: CAN receiving node: resync, ACK, CRC/stuff error flags, recovery, and variable IDE/DLC");
     pass_count = pass_count + 1;
 
     // ========================================================================
     // Test 18: CAN fault confinement (transmit error counter, error passive,
     //   bus-off and recovery). The core transmits the golden extended frame
-    //   (CRC appended) onto the wired-AND bus as the only node.
+    //   (CRC appended) onto the wired-AND bus via can.pasm.
     //   A: nobody acknowledges -> ACK error, TEC += 8 per frame, error passive
     //      at 128; an error-passive transmitter's ACK error does not count and
     //      its error flag is passive (no dominant drive).
     //   B: with the ACK check off the frame completes -> TEC - 1, error active.
     //   C: one recessive data bit forced dominant per frame -> bit error,
     //      TEC += 8, bus-off above 255: the pad stays recessive.
-    //   D: bus-off recovery only with CSR_CAN_CTRL[4], after 128 x 11
-    //      recessive bits; counters back to 0, next frame OK.
+    //   D: bus-off recovery after 128 x 11 recessive bits; counters back to 0,
+    //      next frame OK.
     //   E: the testbench node wins arbitration (SBB-04 ARB_LOST): the core
     //      becomes a receiver, acknowledges the winning frame, counts nothing.
     //   F: the testbench node acknowledges the core's frame: frame OK, TEC - 1.
     // ========================================================================
-    $display("\n[Test 18] Testing CAN fault confinement (TEC, error passive, bus-off, recovery)...");
+    $display("\n[Test 18] Testing CAN fault confinement (TEC, error passive, bus-off, recovery, lost arbitration)...");
     load_can_golden();
     begin
       logic [7:0] st18, tec18, rec18;
-      logic [63:0] ld_first, ld_chain, ld_crc, ld_tail;
+      int wait_e;
       for (int w = 0; w < 4; w = w + 1) begin
         t18w[w] = 32'hFFFF_FFFF;
         for (int b = 0; b < 32; b = b + 1) if (w * 32 + b < 103) t18w[w][b] = gu[3][w * 32 + b];
       end
       t18w[4] = 32'h0000_03FF;
       sb2_core_setup(16, 7, 64'd0);
-      host_write_csr(CSR_TX_FRAME_LEN, 8'd0);
-      host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h41);
-      host_write_csr(CSR_STUFFER_CONFIG, 8'h95);
-      host_write_csr(CSR_CAN_CTRL, 8'h0F);             // engine, ACK, active error flags, ACK check
-      host_write_csr(CSR_CRC_POLY_B0, 8'h99);
-      host_write_csr(CSR_CRC_POLY_B1, 8'h45);
-      host_write_csr(CSR_CRC_POLY_B2, 8'h00);
-      host_write_csr(CSR_CRC_POLY_B3, 8'h00);
-      host_write_csr(CSR_CRC_CONFIG, 8'h4E);
-      host_write_csr(CSR_DESER_IN_PIN, 8'd5);
-      host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h52);
-      host_write_csr(CSR_RX_FRAME_LEN, 8'd0);
-      host_write_csr(CSR_DMA_CTRL, 8'h01);             // TX flow control only; RX words are not read
-      ld_first = (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 17) | (64'd1 << 14) | (64'd1 << 42);
-      ld_chain = (64'd1 << 46) | (64'd1 << 12) | (64'd1 << 42);
-      ld_crc   = (64'd1 << 46) | (64'd1 << 42);
-      ld_tail  = (64'd1 << 46) | (64'd1 << 12);
-      // same program as Test 16, looping: frame length back to 32 and PC 0
-      host_write_sram(8'd0,  (64'd0  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
-      host_write_sram(8'd1,  64'd0);
-      host_write_sram(8'd2,  ld_first);
-      host_write_sram(8'd3,  (64'd3  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
-      host_write_sram(8'd4,  64'd0);
-      host_write_sram(8'd5,  ld_chain);
-      host_write_sram(8'd6,  (64'd6  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
-      host_write_sram(8'd7,  64'd0);
-      host_write_sram(8'd8,  (64'd8  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
-      host_write_sram(8'd9,  64'd0);
-      host_write_sram(8'd10, ld_chain);
-      host_write_sram(8'd11, (64'd11 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
-      host_write_sram(8'd12, 64'd0);
-      host_write_sram(8'd13, (64'd7  << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
-      host_write_sram(8'd14, (64'd14 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
-      host_write_sram(8'd15, 64'd0);
-      host_write_sram(8'd16, ld_chain);
-      host_write_sram(8'd17, (64'd17 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
-      host_write_sram(8'd18, 64'd0);
-      host_write_sram(8'd19, (64'd15 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
-      host_write_sram(8'd20, (64'h51 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_SHIFTER_CTRL));
-      host_write_sram(8'd21, ld_crc);
-      host_write_sram(8'd22, (64'd22 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
-      host_write_sram(8'd23, 64'd0);
-      host_write_sram(8'd24, (64'h41 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_SHIFTER_CTRL));
-      host_write_sram(8'd25, (64'd10 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
-      host_write_sram(8'd26, (64'd26 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
-      host_write_sram(8'd27, 64'd0);
-      host_write_sram(8'd28, ld_tail);
-      host_write_sram(8'd29, (64'd29 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd13 << 34));
-      host_write_sram(8'd30, 64'd0);
-      host_write_sram(8'd31, (64'd31 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd14 << 34));
-      host_write_sram(8'd32, 64'd0);
-      host_write_sram(8'd33, (64'd0  << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
-      host_write_sram(8'd34, (64'd0  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0  << 34));
-      host_write_sram(8'd35, 64'd0);
-      // Trap handler (CAN error -> STUFF_ERR trap, as retransmit firmware would
-      // use): wait for the TX to finish, drop the words not yet loaded, restore
-      // the frame setup and start over at PC 0.
-      host_write_sram(8'd40, (64'd40 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd14 << 34));
-      host_write_sram(8'd41, 64'd0);
-      host_write_sram(8'd42, (64'd47 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd6  << 34));
-      host_write_sram(8'd43, 64'd0);
-      host_write_sram(8'd44, (64'd1 << 12));
-      host_write_sram(8'd45, (64'd42 << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0  << 34));
-      host_write_sram(8'd46, 64'd0);
-      host_write_sram(8'd47, (64'd0  << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_FRAME_LEN));
-      host_write_sram(8'd48, (64'h41 << 56) | (64'd3 << 54) | (64'd1 << 7) | 64'(CSR_TX_SHIFTER_CTRL));
-      host_write_sram(8'd49, (64'd0  << 56) | (64'd2 << 54) | (64'd2 << 38) | (64'd0  << 34));
-      host_write_sram(8'd50, 64'd0);
-      host_write_csr(CSR_TRAP_VECTOR, 8'd40);
-      tb_can = 1'b1; can_bus = 1'b1;
+      begin : load_can_tx18
+        reg [63:0] ucode_rom [0:255];
+        int u;
+        for (u = 0; u < 256; u = u + 1) ucode_rom[u] = 64'd0;
+        $readmemh("../compiler/proto-asm/examples/can.hex", ucode_rom);
+        for (u = 0; u < 256; u = u + 1) begin
+          host_write_sram(8'(u), ucode_rom[u]);
+        end
+      end
+      host_write_csr(CSR_DMA_CTRL, 8'h03);             // Enable TX/RX DREQ flow control for Layer 1 status pops
+      host_write_csr(CSR_COND_PIN_SEL, 8'h20);         // Clear host_flag0 and host_flag1
+      tb_can = 1'b1; can_bus = 1'b1; tb_auto_ack = 1'b0;
       host_write_csr(CSR_CORE_CTRL, 8'h01);
       repeat (16 * 12) @(posedge clk);
 
@@ -2124,9 +2237,10 @@ module tb_proto_core;
       end
       $display("      A: 16 unacknowledged frames -> TEC 128, error passive; the 17th: TEC unchanged, passive error flag.");
 
-      // ---- B: successful transmission -------------------------------------------
-      host_write_csr(CSR_CAN_CTRL, 8'h07);             // ACK check off: the frame completes
+      // ---- B: successful transmission (peer node drives dominant ACK) ----------
+      tb_auto_ack = 1'b1;
       t18_frame(0, st18, tec18);
+      tb_auto_ack = 1'b0;
       if (st18 !== 8'h10 || tec18 !== 8'd127) begin
         $display("FAIL tb_proto_core: completed frame: status 0x%02X (want 0x10, error active), TEC %0d (want 127)", st18, tec18);
         $finish(1);
@@ -2146,9 +2260,10 @@ module tb_proto_core;
           $display("FAIL tb_proto_core: bit error frame %0d: error flag drive %0d clocks", f, t18_drv); $finish(1);
         end
       end
-      t18_frame(0, st18, tec18);                        // while bus-off: nothing reaches the bus
-      if (st18[7] !== 1'b1 || t18_pad_low != 0 || t18_drv != 0) begin
-        $display("FAIL tb_proto_core: bus-off: status 0x%02X, pad low %0d clocks, drive %0d (want bus-off, silent)", st18, t18_pad_low, t18_drv);
+      t18_frame(0, st18, tec18);                        // while bus-off: words queued in TX FIFO, nothing reaches the bus
+      if (st18[7] !== 1'b1 || t18_pad_low != 0 || t18_drv != 0 || dut.tx_fifo_full !== 1'b1) begin
+        $display("FAIL tb_proto_core: bus-off: status 0x%02X, pad low %0d clocks, drive %0d, tx_full %b (want bus-off, silent)",
+                 st18, t18_pad_low, t18_drv, dut.tx_fifo_full);
         $finish(1);
       end
       $display("      C: forced bit errors -> bit error status, TEC + 8 each, bus-off above 255; a bus-off node stays silent.");
@@ -2156,16 +2271,16 @@ module tb_proto_core;
       // ---- D: recovery ------------------------------------------------------
       repeat (16 * 1500) @(posedge clk);
       st18 = {is_busoff18, is_passive18, 6'b0};
-      if (st18[7] !== 1'b1) begin $display("FAIL tb_proto_core: left bus-off without CSR_CAN_CTRL[4]"); $finish(1); end
-      host_write_csr(CSR_CAN_CTRL, 8'h17);             // allow recovery
+      if (st18[7] !== 1'b1 || t18_pad_low != 0) begin $display("FAIL tb_proto_core: left bus-off before recovery"); $finish(1); end
       repeat (16 * 1385) @(posedge clk);
       st18 = {is_busoff18, is_passive18, 6'b0};
-      if (st18[7] !== 1'b1) begin $display("FAIL tb_proto_core: left bus-off before 128 x 11 recessive bits"); $finish(1); end
+      if (st18[7] !== 1'b1 || t18_pad_low != 0) begin $display("FAIL tb_proto_core: left bus-off before 128 x 11 recessive bits"); $finish(1); end
       repeat (16 * 40) @(posedge clk);
       is_busoff18 = 0;
       is_passive18 = 0;
       tec18_val = 0;
-      host_write_csr(CSR_CAN_CTRL, 8'h07);
+      tb_auto_ack = 1'b1;                              // Peer node acknowledges queued frame upon recovery
+      host_write_csr(CSR_COND_PIN_SEL, 8'h20);         // Clear host_flag1 (bus-off) and host_flag0 (error-passive)
       st18 = {is_busoff18, is_passive18, 6'b0};
       tec18 = 8'd0;
       rec18 = 8'd0;
@@ -2173,18 +2288,18 @@ module tb_proto_core;
         $display("FAIL tb_proto_core: after recovery: status 0x%02X, TEC %0d, REC %0d (want error active, 0, 0)", st18, tec18, rec18);
         $finish(1);
       end
-      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
       t18_frame(0, st18, tec18);
+      tb_auto_ack = 1'b0;
       if (st18 !== 8'h10 || tec18 !== 8'd0) begin
         $display("FAIL tb_proto_core: frame after recovery: status 0x%02X, TEC %0d", st18, tec18);
         $finish(1);
       end
-      $display("      D: recovery only once allowed, after 128 x 11 recessive bits; counters 0, next frame OK.");
+      $display("      D: recovery after 128 x 11 recessive bits; counters 0, queued frame transmitted OK.");
 
       // ---- E: lost arbitration -> receiver ----------------------------------
       // The testbench node starts the golden standard frame (identifier bit 1
       // dominant) together with the core's extended frame (bit 1 recessive).
-      host_write_csr(CSR_IO_ARB_CTRL, 8'h01);          // arbitration on channel 0
       host_write_csr(CSR_TIMER_SAMPLE_PT, 8'd2);       // TX sample (ARB_LOST) late in the bit, after the RX sample
       can_stuff(0, -1);
       fork
@@ -2198,29 +2313,31 @@ module tb_proto_core;
           can_send(cwn);
         end
       join
-      while (dut.u_sbb01.u_tx_serializer.tx_frame_busy !== 1'b0) @(posedge clk);
-      repeat (16 * 14) @(posedge clk); #1;
-      st18 = 8'h10;
-      tec18 = 8'd0;
+      wait_e = 0;
+      while (dut.rx_fifo_empty === 1'b1 && wait_e < 5000) begin
+        @(posedge clk);
+        wait_e = wait_e + 1;
+      end
+      rx_read_words(1, cyc);
+      st18  = rx_status_word[31:24];
+      tec18 = 8'(tec18_val);
       rec18 = 8'd0;
-      if (dut.arb_lost !== 1'b1 || st18 !== 8'h10 || tec18 !== 8'd0 || rec18 !== 8'd0) begin
-        $display("FAIL tb_proto_core: lost arbitration: ARB_LOST %b, status 0x%02X (want 0x10), TEC %0d, REC %0d",
-                 dut.arb_lost, st18, tec18, rec18);
+      if (dut.arb_lost !== 1'b1 || tail_bus[1] !== 1'b0 || st18 !== 8'h10 || tec18 !== 8'd0 || rec18 !== 8'd0) begin
+        $display("FAIL tb_proto_core: lost arbitration: ARB_LOST %b, ACK %b (want 0), status 0x%02X (want 0x10), TEC %0d, REC %0d",
+                 dut.arb_lost, tail_bus[1], st18, tec18, rec18);
         $finish(1);
       end
-      $display("      E: arbitration lost at identifier bit 1 -> the core yields transmission, no error counted.");
-      host_write_csr(CSR_IRQ_STATUS, 8'h08);
-      host_write_csr(CSR_IO_ARB_CTRL, 8'h00);
+      $display("      E: arbitration lost at identifier bit 1 -> the core yields transmission, acknowledges winning frame, no error counted.");
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
       host_write_csr(CSR_TIMER_SAMPLE_PT, 8'd7);
 
       // ---- F: acknowledged transmission ------------------------------------
-      host_write_csr(CSR_CAN_CTRL, 8'h0F);             // ACK check on
-      t18_frame(0, st18, tec18);                        // nobody acknowledges: TEC 8
+      t18_frame(0, st18, tec18);                       // nobody acknowledges: TEC 8
       fork
         t18_frame(0, st18, tec18);
-        begin                                           // testbench node acknowledges
+        begin                                          // testbench node acknowledges
           while (dut.u_sbb01.u_tx_serializer.tx_frame_busy !== 1'b1) @(posedge clk);
-          while (uio_out[0] !== 1'b0) @(posedge clk);   // SOF on the pad
+          while (uio_out[0] !== 1'b0) @(posedge clk);  // SOF on the pad
           repeat (16 * (gnw[3] + 1) + 2) @(posedge clk);
           tb_can = 1'b0; repeat (14) @(posedge clk); tb_can = 1'b1;
         end
@@ -2230,16 +2347,40 @@ module tb_proto_core;
         $finish(1);
       end
       $display("      F: a frame acknowledged by the other node completes (no bit error in the ACK slot), TEC 8 -> 7.");
+
+      // ---- G: unified idle loop receives incoming frame without TX ---------
+      t17_frame(1'b0, 29'h123, 1'b0, 4'd2, 64'h55AA_0000_0000_0000);
+      $display("      G: unified transceiver receives and acknowledges incoming frame directly from idle loop.");
+
+      // ---- H: transmit all 18 frame layouts (4 golden + 14 IDE/RTR/DLC) ----
+      t18_tx_frame(1'b0, 29'h123,      1'b0, 4'd2,  64'h55AA_0000_0000_0000);
+      t18_tx_frame(1'b0, 29'h7FF,      1'b0, 4'd2,  64'hFFFF_0000_0000_0000);
+      t18_tx_frame(1'b0, 29'h000,      1'b0, 4'd4,  64'h0000_0000_0000_0000);
+      t18_tx_frame(1'b1, 29'h18DAF110, 1'b0, 4'd8,  64'h0201_0C00_0000_0000);
+      t18_tx_frame(1'b0, 29'h2A5,      1'b0, 4'd0,  64'h0);
+      t18_tx_frame(1'b0, 29'h2A5,      1'b0, 4'd1,  64'hA500_0000_0000_0000);
+      t18_tx_frame(1'b0, 29'h111,      1'b0, 4'd3,  64'h0000_0000_0000_0000);
+      t18_tx_frame(1'b0, 29'h7F0,      1'b0, 4'd4,  64'hDEAD_BEEF_0000_0000);
+      t18_tx_frame(1'b0, 29'h0F0,      1'b0, 4'd5,  64'hFFFF_FFFF_FF00_0000);
+      t18_tx_frame(1'b0, 29'h555,      1'b0, 4'd6,  64'h0123_4567_89AB_0000);
+      t18_tx_frame(1'b0, 29'h3C3,      1'b0, 4'd7,  64'h8040_2010_0804_0200);
+      t18_tx_frame(1'b0, 29'h123,      1'b0, 4'd9,  64'h0123_4567_89AB_CDEF);
+      t18_tx_frame(1'b0, 29'h456,      1'b0, 4'd15, 64'hFEDC_BA98_7654_3210);
+      t18_tx_frame(1'b0, 29'h321,      1'b1, 4'd4,  64'h0);
+      t18_tx_frame(1'b0, 29'h0AA,      1'b1, 4'd0,  64'h0);
+      t18_tx_frame(1'b1, 29'h1ABCDEF0, 1'b1, 4'd8,  64'h0);
+      t18_tx_frame(1'b1, 29'h00012345, 1'b0, 4'd1,  64'h5A00_0000_0000_0000);
+      t18_tx_frame(1'b1, 29'h1FFFFFFF, 1'b0, 4'd0,  64'h0);
       host_write_csr(CSR_CORE_CTRL, 8'h00);
       can_bus = 1'b0; uio_in = 8'hFF;
     end
-    $display("[PASS] Test 18: CAN fault confinement: TEC/REC, error passive, bit error, bus-off, recovery, lost arbitration");
+    $display("[PASS] Test 18: CAN fault confinement: TEC/REC, error passive, bit error, bus-off, recovery, lost arbitration, unified RX/TX (18 frames)");
     pass_count = pass_count + 1;
 
     // ========================================================================
     // Test 19: CAN programmable sample point and overload frames (receiving
     //   node on the wired-AND bus, testbench node at 16.5 clocks per bit).
-    //   A: CSR_CAN_CTRL[5] arms Timer 1 with N - 1 - CSR_TIMER_SAMPLE_PT on
+    //   A: CSR_TIMER_RESYNC[3] arms Timer 1 with N - 1 - CSR_TIMER_SAMPLE_PT on
     //      each edge (75 % here) instead of N / 2; frames still received and
     //      acknowledged.
     //   B: dominant first intermission bit -> overload flag (7 dominant bits
@@ -2256,13 +2397,12 @@ module tb_proto_core;
         reg [63:0] ucode_rom [0:255];
         int u;
         for (u = 0; u < 256; u = u + 1) ucode_rom[u] = 64'd0;
-        $readmemh("../compiler/proto-asm/examples/can_rx.hex", ucode_rom);
-        for (u = 0; u < 92; u = u + 1) begin
+        $readmemh("../compiler/proto-asm/examples/can.hex", ucode_rom);
+        for (u = 0; u < 256; u = u + 1) begin   // whole image (unused words are NOPs)
           host_write_sram(8'(u), ucode_rom[u]);
         end
       end
       host_write_csr(CSR_STUFFER_CONFIG, 8'h95);
-      host_write_csr(CSR_CAN_CTRL, 8'h07);
       host_write_csr(CSR_CRC_POLY_B0, 8'h99);
       host_write_csr(CSR_CRC_POLY_B1, 8'h45);
       host_write_csr(CSR_CRC_POLY_B2, 8'h00);
@@ -2282,8 +2422,8 @@ module tb_proto_core;
       d_mid = t19_delay;
       rx_read_words(4, cyc);
       host_write_csr(CSR_TIMER_SAMPLE_PT, 8'd3);       // N - 1 - 3 = 12 of 16 clocks: 75 %
-      host_write_csr(CSR_CAN_CTRL, 8'h27);
-      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      host_write_csr(CSR_TIMER_RESYNC, 8'h09);          // Falling-edge resync + sample-point arming
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
       t19_delay = -1;
       can_send(cwn);
       d_sp = t19_delay;
@@ -2293,8 +2433,8 @@ module tb_proto_core;
                  d_sp, d_mid, st19, tail_bus[1], cyc);
         $finish(1);
       end
-      $display("      A: CSR_CAN_CTRL[5]: edge-to-sample delay 12 instead of 8 clocks (75 %%); frame received and acknowledged.");
-      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      $display("      A: CSR_TIMER_RESYNC[3]: edge-to-sample delay 12 instead of 8 clocks (75 %%); frame received and acknowledged.");
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
 
       // ---- B: overload in the first intermission bit ---------------------------
       can_send_t(cwn, 32'hFFFF_FBFF, 24);              // tail bit 10 (intermission 1) dominant
@@ -2305,7 +2445,7 @@ module tb_proto_core;
         $finish(1);
       end
       $display("      B: dominant first intermission bit -> 6-bit overload flag, no error, REC 0.");
-      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
       repeat (16 * 4) @(posedge clk);
 
       // ---- C: overload on the last EOF bit --------------------------------------
@@ -2317,22 +2457,30 @@ module tb_proto_core;
         $finish(1);
       end
       $display("      C: dominant last EOF bit -> frame OK and a 6-bit overload flag.");
-      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
       repeat (16 * 4) @(posedge clk);
 
       // ---- D: SOF in the third intermission bit --------------------------------
-      can_send_t(cwn, 32'hFFFF_FFFF, 12);              // tail + 2 intermission bits
-      can_send(cwn);                                    // SOF = third intermission bit
-      rx_read_words(6, cyc);
+      begin
+        int cyc1, cyc2;
+        can_send_t(cwn, 32'hFFFF_FFFF, 12);              // tail + 2 intermission bits
+        fork
+          can_send(cwn);                                  // SOF = third intermission bit
+          rx_read_words(3, cyc1);                         // Host drains Frame 1 (2 data + 1 status) concurrently
+        join
+        rx_read_words(3, cyc2);
+        cyc = cyc1 + cyc2;
+      end
       if (st19 !== 8'h10 || rec19 !== 8'd0 || cyc != 4 || tbus[1] !== 1'b0 || tail_bus[1] !== 1'b0) begin
         $display("FAIL tb_proto_core: SOF in intermission bit 3: status 0x%02X, REC %0d, %0d words (want 4), ACKs %b %b",
                  st19, rec19, cyc, tbus[1], tail_bus[1]);
         $finish(1);
       end
       $display("      D: a SOF in the third intermission bit starts the next frame; both frames received and acknowledged.");
-      host_write_csr(CSR_IRQ_STATUS, 8'h08);
+      host_write_csr(CSR_IRQ_STATUS, 8'h1F);
       host_write_csr(CSR_CORE_CTRL, 8'h00);
       host_write_csr(CSR_TIMER_SAMPLE_PT, 8'd7);
+      host_write_csr(CSR_TIMER_RESYNC, 8'h00);
       can_bus = 1'b0; uio_in = 8'hFF;
     end
     $display("[PASS] Test 19: CAN programmable sample point, overload frames, SOF in intermission bit 3");

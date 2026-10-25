@@ -95,7 +95,9 @@ module sbb07_host #(
     output wire [7:0]  csr_glitch_trigger,   // 0x41
     output wire [7:0]  csr_timestamp_cfg,    // 0x46
     output wire [7:0]  csr_timer_resync,     // 0x47
+    output wire [6:0]  csr_event_latch_ctrl, // 0x4B [6:0]
     output wire        clear_glitch_trig,    // Clear strobe on CSR_GLITCH_TRIGGER write bit 7
+    output wire        clear_event_latch,    // Clear strobe on CSR_EVENT_LATCH_CTRL write bit 7
     input  wire [7:0]  csr_timestamp_b0,     // 0x42 (from SBB-05)
     input  wire [7:0]  csr_timestamp_b1,     // 0x43 (from SBB-05)
     input  wire [7:0]  csr_timestamp_b2,     // 0x44 (from SBB-05)
@@ -129,9 +131,8 @@ module sbb07_host #(
     // SBB-02 Line Coding CSRs
     output wire [7:0]  csr_line_mod_config,  // 0x18
     output wire [7:0]  csr_stuffer_config,   // 0x19
-    output wire [7:0]  csr_can_ctrl,         // 0x1A
-    output wire        host_error_passive,   // CSR_CAN_CTRL[6]
-    output wire        host_bus_off,         // CSR_CAN_CTRL[7]
+    output wire        host_flag0,           // CSR_COND_PIN_SEL[6]
+    output wire        host_flag1,           // CSR_COND_PIN_SEL[7]
     output wire [15:0] csr_sync_pat,         // 0x17:0x16
     output wire [5:0]  csr_sync_ctrl,        // 0x1E
 
@@ -284,7 +285,9 @@ module sbb07_host #(
       .csr_glitch_trigger   (csr_glitch_trigger),
       .csr_timestamp_cfg    (csr_timestamp_cfg),
       .csr_timer_resync     (csr_timer_resync),
+      .csr_event_latch_ctrl (csr_event_latch_ctrl),
       .clear_glitch_trig    (clear_glitch_trig),
+      .clear_event_latch    (clear_event_latch),
       .csr_timestamp_b0     (csr_timestamp_b0),
       .csr_timestamp_b1     (csr_timestamp_b1),
       .csr_timestamp_b2     (csr_timestamp_b2),
@@ -314,9 +317,8 @@ module sbb07_host #(
       .csr_hft_cfg_upper    (csr_hft_cfg_upper),
       .csr_line_mod_config  (csr_line_mod_config),
       .csr_stuffer_config   (csr_stuffer_config),
-      .csr_can_ctrl         (csr_can_ctrl),
-      .host_error_passive   (host_error_passive),
-      .host_bus_off         (host_bus_off),
+      .host_flag0           (host_flag0),
+      .host_flag1           (host_flag1),
       .csr_sync_pat         (csr_sync_pat),
       .csr_sync_ctrl        (csr_sync_ctrl),
       .csr_ch0_out_src      (csr_ch0_out_src),

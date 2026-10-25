@@ -232,8 +232,8 @@ module sbb04_io (
     end
   end
 
-  // A node that lost arbitration releases the driver; in bit-error mode OE is not forced low.
-  wire [3:0] arb_force = (arb_lost && arb_en && !arb_mode) ? (4'b0001 << arb_ch) : 4'b0000;
+  // A node that lost arbitration releases the driver; in bit-error mode OE is not forced low unless arb_lost is already set.
+  wire [3:0] arb_force = (arb_lost && arb_en) ? (4'b0001 << arb_ch) : 4'b0000;
   assign ch_oe = ch_oe_raw & ~arb_force;
 
   // --------------------------------------------------------------------------
@@ -289,7 +289,7 @@ module sbb04_io (
   end
 
   wire arb_trip     = arb_en && !arb_mode && tx_frame_busy && timer0_sample_strobe && tx_delayed && !rx_bus;
-  wire bit_err_trip = arb_en &&  arb_mode && tx_frame_busy && timer0_sample_strobe && (tx_delayed != rx_bus);
+  wire bit_err_trip = arb_en &&  arb_mode && !arb_lost && tx_frame_busy && timer0_sample_strobe && (tx_delayed != rx_bus);
 
   reg bit_err_latched;
 
@@ -306,7 +306,7 @@ module sbb04_io (
     end
   end
 
-  assign bit_monitor_err = arb_lost | bit_err_latched;
+  assign bit_monitor_err = arb_mode ? bit_err_latched : arb_lost;
 
 `ifdef FORMAL_SBB04
   // Open drain never drives high.

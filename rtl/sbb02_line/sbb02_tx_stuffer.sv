@@ -102,9 +102,9 @@ module sbb02_tx_stuffer (
           // run carries on across the word boundary.
           // Stuffing that switches on at a chained word starts a fresh run there,
           // as at a frame start.
-          if (tx_chain_xfer) lat_en <= next_en;
+          if (tx_chain_xfer) lat_en <= tx_chain_load ? ucode_stuff_en : next_en;
           run_val    <= tx_next_out;
-          if (tx_chain_xfer && next_en && !lat_en)
+          if (tx_chain_xfer && (tx_chain_load ? ucode_stuff_en : next_en) && !lat_en)
                    run_cnt <= usb ? {3'b000, nx_run} : 4'd1;
           else if (usb) run_cnt <= nx_run ? cnt_inc : 4'd0;
           else     run_cnt <= (tx_next_out == run_val) ? cnt_inc : 4'd1;

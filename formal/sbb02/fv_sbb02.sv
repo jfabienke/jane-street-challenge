@@ -77,8 +77,8 @@ module fv_sbb02_stuffer (input wire clk, input wire rst_n,
         if (tx_ev_term) busy <= 1'b0;
         else begin
           wval <= wnext;
-          if (tx_chain_xfer) act <= next_act;
-          if (tx_chain_xfer && next_act && !act)          // stuffing switches on: fresh run
+          if (tx_chain_xfer) act <= tx_chain_load ? ucode_stuff_en : next_act;
+          if (tx_chain_xfer && (tx_chain_load ? ucode_stuff_en : next_act) && !act) // stuffing switches on: fresh run
             wrun <= fv_usb ? {4'd0, wnext ^ fv_rpol} : 5'd1;
           else if (fv_usb) wrun <= (wnext ^ fv_rpol) ? wrun + 5'd1 : 5'd0;
           else        wrun <= (wnext == wval) ? wrun + 5'd1 : 5'd1;

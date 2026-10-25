@@ -143,7 +143,9 @@ module proto_core (
   wire [7:0]  csr_glitch_trigger;
   wire [7:0]  csr_timestamp_cfg;
   wire [7:0]  csr_timer_resync;
+  wire [6:0]  csr_event_latch_ctrl;
   wire        clear_glitch_trig;
+  wire        clear_event_latch;
   wire [7:0]  csr_tx_shifter_ctrl;
   wire [4:0]  csr_tx_frame_len;
   wire [7:0]  csr_rx_shifter_ctrl;
@@ -175,10 +177,7 @@ module proto_core (
   wire        stuff_insert, stuff_bit, tx_prev_stuff;
   wire        tx_ev_any, tx_ev_auto, tx_ev_term, tx_next_out, tx_next_auto;
   wire        tx_frame_start, tx_chain_load, tx_chain_xfer, tx_hold_full, sbb02_sof_sync;
-  wire [7:0]  csr_can_ctrl;
-  wire        host_error_passive, host_bus_off;
-  wire        error_passive = host_error_passive;
-  wire        bus_off       = host_bus_off;
+  wire        host_flag0, host_flag1;
   wire        bit_monitor_err;
   wire        event_latch;
   wire        timer0_running;
@@ -192,6 +191,7 @@ module proto_core (
   wire        arb_lost;
   wire        tx_last_bit;
   wire [5:0]  rx_last_bit_cnt;
+  wire        auto_tx_pop;
 
   reg         rx_sampled_bit;
   always @(posedge clk or negedge rst_n) begin
@@ -200,6 +200,16 @@ module proto_core (
     else if (rx_dec_strobe)
       rx_sampled_bit <= rx_dec_data;
   end
+
+  // In-flight TX chain commands encoded in CSR_TX_FRAME_LEN (0x11) writes with imm[7]=1:
+  //   0x8F (imm[7:6]=2'b10, imm[4]=0): chain 15-bit CRC unconditionally
+  //   0x9F (imm[7:6]=2'b10, imm[4]=1): chain 15-bit CRC when !rx_sampled_bit (DLC[0]==0)
+  //   0xCA (imm[7:6]=2'b11):           chain 10-bit recessive tail (0x3FF, stuff_en=0)
+  wire ucode_tx_len_wr   = active_ucode[CSR_STROBE_BIT] && (active_ucode[CSR_ADDR_MSB:CSR_ADDR_LSB] == CSR_TX_FRAME_LEN);
+  wire tx_crc_chain_req  = ucode_tx_len_wr && (active_ucode[IMM_LSB+7:IMM_LSB+6] == 2'b10) &&
+                           (!active_ucode[IMM_LSB+4] || !rx_sampled_bit);
+  wire tx_tail_chain_req = ucode_tx_len_wr && (active_ucode[IMM_LSB+7:IMM_LSB+6] == 2'b11);
+  wire [4:0] tx_chain_len = {1'b0, active_ucode[IMM_LSB+3:IMM_LSB]};
 
   // --------------------------------------------------------------------------
   // SBB-07: Host Interface, DPU Bridge & CSR Bank
@@ -267,7 +277,9 @@ module proto_core (
       .csr_glitch_trigger   (csr_glitch_trigger),
       .csr_timestamp_cfg    (csr_timestamp_cfg),
       .csr_timer_resync     (csr_timer_resync),
+      .csr_event_latch_ctrl (csr_event_latch_ctrl),
       .clear_glitch_trig    (clear_glitch_trig),
+      .clear_event_latch    (clear_event_latch),
       .csr_timestamp_b0     (csr_timestamp_b0),
       .csr_timestamp_b1     (csr_timestamp_b1),
       .csr_timestamp_b2     (csr_timestamp_b2),
@@ -313,9 +325,8 @@ module proto_core (
       .csr_io_spi_mode      (csr_io_spi_mode),
       .csr_line_mod_config  (csr_line_mod_config),
       .csr_stuffer_config   (csr_stuffer_config),
-      .csr_can_ctrl         (csr_can_ctrl),
-      .host_error_passive   (host_error_passive),
-      .host_bus_off         (host_bus_off),
+      .host_flag0           (host_flag0),
+      .host_flag1           (host_flag1),
       .csr_sync_pat         (csr_sync_pat),
       .csr_sync_ctrl        (csr_sync_ctrl),
 
@@ -369,6 +380,13 @@ module proto_core (
   // --------------------------------------------------------------------------
   // SBB-03: Sequencer & Microcode Execution Engine
   // --------------------------------------------------------------------------
+  // During an active stuffed RX or TX frame ((!rx_gate || tx_frame_busy) && !pin_latch_drv0),
+  // Timer 1 pacing steps on destuffed bits (rx_dec_strobe); between frames or while driving an
+  // ACK/error/overload flag on pad 0 via pin_latch, it steps on raw Timer 1 strobes.
+  wire rx_gate;
+  wire pin_latch_drv0 = uio_oe[0] && !uio_out[0] && !tx_frame_busy;
+  wire seq_timer1_zero = (csr_stuffer_config[4] && (csr_stuffer_config[3:0] != 4'd0) && (!rx_gate || tx_frame_busy) && !pin_latch_drv0)
+                         ? rx_dec_strobe : timer1_zero;
 
   sbb03_seq u_sbb03 (
       .clk               (clk),
@@ -380,7 +398,7 @@ module proto_core (
       .sync_uio_in       (sync_uio_in),
       .csr_cond_pin_sel  (csr_cond_pin_sel),
       .timer0_zero       (timer0_zero),
-      .timer1_zero       (timer1_zero),
+      .timer1_zero       (seq_timer1_zero),
       .crc_valid         (crc_valid),
       .tx_fifo_empty     (tx_fifo_empty),
       .tx_fifo_full      (tx_fifo_full),
@@ -395,8 +413,8 @@ module proto_core (
       .rx_sampled_bit    (rx_sampled_bit),
       .bit_monitor_err   (bit_monitor_err),
       .event_latch       (event_latch),
-      .error_passive     (error_passive),
-      .bus_off           (bus_off),
+      .host_flag0        (host_flag0),
+      .host_flag1        (host_flag1),
       .timer0_running    (timer0_running),
       .timer1_running    (timer1_running),
       .sync_locked       (sync_locked),
@@ -441,7 +459,8 @@ module proto_core (
       .csr_glitch_width     (csr_glitch_width),
       .csr_glitch_trigger   (csr_glitch_trigger),
       .csr_timestamp_cfg    (csr_timestamp_cfg),
-      .csr_timer_resync     (csr_timer_resync | {4'b0000, csr_can_ctrl[5], 3'b000}),
+      .csr_timer_resync     (csr_timer_resync),
+      .csr_event_latch_ctrl (csr_event_latch_ctrl),
       .csr_cond_pin_sel     (csr_cond_pin_sel),
       .csr_deser_in_pin     (csr_deser_in_pin),
       .sync_uio_in          (sync_uio_in),
@@ -455,6 +474,7 @@ module proto_core (
       .hft_match            (hft_symbol_match),
       .glitch_arm_strobe    (1'b0),
       .clear_glitch_trig    (clear_glitch_trig),
+      .clear_event_latch    (clear_event_latch),
       .timer0_zero          (timer0_zero),
       .timer1_zero          (timer1_zero),
       .timer0_sample_strobe (timer0_sample_strobe),
@@ -484,7 +504,7 @@ module proto_core (
       .shift_load          (active_ucode[SHIFT_LOAD_BIT]),
       .crc_en              (active_ucode[CRC_EN_BIT]),
       .crc_reset           (active_ucode[CRC_RESET_BIT]),
-      .can_crc_reset       (sync_crc_reset),
+      .sync_crc_reset      (sync_crc_reset),
       .rx_fifo_push_ucode  (active_ucode[RX_FIFO_PUSH_BIT]),
       .timer0_strobe       (timer0_zero),
       .timer1_strobe       (timer1_zero),
@@ -520,6 +540,12 @@ module proto_core (
       .csr_hft_hash_lo     (csr_hft_hash_lo),
       .csr_hft_hash_hi     (csr_hft_hash_hi),
       .csr_hft_cfg         ({7'h00, csr_hft_cfg_upper}),
+      .arb_lost            (arb_lost),
+      .tx_fifo_empty       (tx_fifo_empty),
+      .tx_crc_chain_req    (tx_crc_chain_req),
+      .tx_tail_chain_req   (tx_tail_chain_req),
+      .tx_chain_len        (tx_chain_len),
+      .auto_tx_pop         (auto_tx_pop),
       .tx_serial_out       (tx_serial_out),
       .tx_frame_busy       (tx_frame_busy),
       .tx_frame_done       (tx_frame_done),
@@ -564,7 +590,7 @@ module proto_core (
       .csr_timer1_reload    ({csr_timer1_reload_hi, csr_timer1_reload_lo}),
       .csr_error_clear      (csr_error_clear),
       .ucode_line_mod_en    (active_ucode[LINE_MOD_EN_BIT]),
-      .ucode_stuff_en       (active_ucode[STUFF_EN_BIT]),
+      .ucode_stuff_en       (active_ucode[STUFF_EN_BIT] | auto_tx_pop),
       .ucode_stuff_err_clr  (active_ucode[STUFF_ERR_CLR_BIT]),
       .ucode_shift_load     (tx_frame_start),
       .tx_chain_load        (tx_chain_load),
@@ -581,7 +607,7 @@ module proto_core (
       .stuff_bit            (stuff_bit),
       .tx_prev_stuff        (tx_prev_stuff),
       .line_coder_out       (line_coder_out),
-      .rx_pin               (rx_pin_raw),
+      .rx_pin               ((tx_frame_busy && csr_io_arb_ctrl[3]) ? uio_out[0] : rx_pin_raw),
       .rx_strobe_raw        (rx_strobe_raw),
       .rx_idle              (rx_idle_w),
       .rx_data              (rx_dec_data),
@@ -590,6 +616,7 @@ module proto_core (
       .rx_abort             (rx_dec_abort),
       .stuff_err            (stuff_err),
       .sof_sync             (sbb02_sof_sync),
+      .rx_gate              (rx_gate),
       .csr_sync_ctrl        (csr_sync_ctrl),
       .csr_sync_pat         (csr_sync_pat),
       .sync_hit             (sync_hit),
@@ -605,7 +632,7 @@ module proto_core (
       .rst_n            (rst_n),
       .tx_push          (tx_fifo_push),
       .tx_wdata         (tx_fifo_wdata),
-      .ucode_tx_pop     (active_ucode[TX_FIFO_POP_BIT]),
+      .ucode_tx_pop     (active_ucode[TX_FIFO_POP_BIT] | auto_tx_pop),
       .tx_head          (tx_fifo_head),
       .tx_empty         (tx_fifo_empty),
       .tx_full          (tx_fifo_full),

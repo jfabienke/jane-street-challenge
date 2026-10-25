@@ -55,6 +55,7 @@ module sbb02_line (
     // Status
     output wire       stuff_err,             // Sticky run-length violation flag
     output wire       sof_sync,              // Stream mode: SOF / edge re-sync, arm Timer 1 for a half bit
+    output wire       rx_gate,               // Stream mode: 1 between frames (EOF..SOF), 0 inside active frame
 
     // RX sync-word detector
     input  wire [5:0] csr_sync_ctrl,         // 0x1E [5:0]
@@ -117,6 +118,7 @@ module sbb02_line (
       .rx_abort            (rx_abort),
       .stuff_err           (stuff_err),
       .sof_sync            (sof_sync),
+      .rx_gate             (rx_gate),
       .csr_sync_ctrl       (csr_sync_ctrl),
       .csr_sync_pat        (csr_sync_pat),
       .sync_hit            (sync_hit),

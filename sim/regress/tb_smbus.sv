@@ -294,10 +294,9 @@ module tb_smbus;
     host_write_csr(CSR_CRC_EXPECT_B2, 8'h00);
     host_write_csr(CSR_CRC_EXPECT_B3, 8'h00);
 
-    // Disable CAN and stuffer
+    // Disable line modulator and stuffer
     host_write_csr(CSR_LINE_MOD_CONFIG, 8'h00);
     host_write_csr(CSR_STUFFER_CONFIG, 8'h00);
-    host_write_csr(CSR_CAN_CTRL, 8'h00);
 
     // 2. Load compiled smbus_pec.hex into SRAM (131 instructions)
     $display("[Step 2] Loading smbus_pec.hex microcode into SRAM...");

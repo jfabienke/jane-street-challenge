@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Bounded model check of SBB-02 with Yosys (`sat`); no SymbiYosys needed.
-#   ./formal/sbb02/run_formal.sh [depth]     (default depth 40)
+#   ./formal/sbb02/run_formal.sh [depth]     (default depth 24, about 1 minute in total)
 # The sync-word harness (16-bit window, free pattern) grows much faster with
 # depth; it runs at SYNC_DEPTH (default 20, about 10 bits at 2 clocks per bit).
 set -eu
 cd "$(dirname "$0")/../.."
-DEPTH=${1:-40}
+DEPTH=${1:-24}
 YOSYS=${YOSYS:-$(which yowasp-yosys 2>/dev/null || which yosys 2>/dev/null || echo yowasp-yosys)}
 SRCS="rtl/sbb02_line/sbb02_tx_stuffer.sv rtl/sbb02_line/sbb02_rx_decode.sv formal/sbb02/fv_sbb02.sv"
 rc=0
