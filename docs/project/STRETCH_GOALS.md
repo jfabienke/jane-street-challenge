@@ -4,7 +4,7 @@
 > **Target Substrate:** IHP 130nm CMOS5L (Tiny Tapeout 6x4 Tile Allocation, 24 Tiles Total)  
 > **Target On-Chip Memory:** 256×64 Single-Port SRAM Macro (4×1 Tile Footprint)  
 > **Companion Processing Unit:** RP2040 / RP2350 Microcontroller running Async Rust (`embassy-rp`) with PIO-assisted DMA  
-> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
+> **Primary References:** [ADD.md](../architecture/ADD.md), [ARS.md](../architecture/ARS.md), [docs/reviews/REVIEW-3.md](../reviews/REVIEW-3.md), [SBB-07.md](../architecture/SBB-07.md), [SBB-08.md](../architecture/SBB-08.md)  
 
 ---
 
@@ -12,7 +12,7 @@
 
 The Jane Street Protocol Emulator ASIC Competition proposes **Low-Speed USB (1.5 Mbit/s)** and **10Mbit Ethernet (10BASE-T)** as baseline stretch targets. 
 
-In accordance with [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md), we establish a **disciplined four-phase delivery roadmap** to guarantee that the core architecture achieves tapeout closure ahead of the January 18, 2027 deadline before extending into complex protocols:
+In accordance with [docs/reviews/REVIEW-3.md](../reviews/REVIEW-3.md), we establish a **disciplined four-phase delivery roadmap** to guarantee that the core architecture achieves tapeout closure ahead of the January 18, 2027 deadline before extending into complex protocols:
 
 ```
 +-----------------------------------------------------------------------------------------------+
@@ -29,7 +29,7 @@ In accordance with [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md), we esta
 +-----------------------------------------------------------------------------------------------+
 ```
 
-*(Note: Unrealistic candidate targets identified in [docs/reviews/REVIEW-1.md](docs/reviews/REVIEW-1.md)—specifically the 14-pin dual-port RMII tap and 10BASE-T1S SPE—have been pruned to eliminate asynchronous clock-domain crossing hazards and pin-budget overruns).*
+*(Note: Unrealistic candidate targets identified in [docs/reviews/REVIEW-1.md](../reviews/REVIEW-1.md)—specifically the 14-pin dual-port RMII tap and 10BASE-T1S SPE—have been pruned to eliminate asynchronous clock-domain crossing hazards and pin-budget overruns).*
 
 ---
 
@@ -52,9 +52,9 @@ Rather than forcing a single 50 MHz clock onto protocols with incompatible bit w
 ### 3.1 USB 1.1 / 2.0 Physical & Link Engine (Low-Speed & Full-Speed)
 - **Clocking:** Driven at **48.0 MHz** system clock.
 - **Data-Plane Silicon Acceleration:**
-  - [SBB-02](SBB-02.md): Hardware single-cycle NRZI modulation and hardware **6-consecutive-`1` bit-stuffing on TX and destuffing on RX**.
-  - [SBB-01](SBB-01.md): Hardware CRC-5 ($x^5 + x^2 + 1$, residue `01100b`) and CRC-16 ($x^{16} + x^{15} + x^2 + 1$, `0x8005`, residue `0x800D`) via the programmable 32-bit Galois LFSR.
-  - [SBB-04](SBB-04.md): Differential driving and Single-Ended Zero (SE0) End-of-Packet detection on `uio[1:0]`.
+  - [SBB-02](../architecture/SBB-02.md): Hardware single-cycle NRZI modulation and hardware **6-consecutive-`1` bit-stuffing on TX and destuffing on RX**.
+  - [SBB-01](../architecture/SBB-01.md): Hardware CRC-5 ($x^5 + x^2 + 1$, residue `01100b`) and CRC-16 ($x^{16} + x^{15} + x^2 + 1$, `0x8005`, residue `0x800D`) via the programmable 32-bit Galois LFSR.
+  - [SBB-04](../architecture/SBB-04.md): Differential driving and Single-Ended Zero (SE0) End-of-Packet detection on `uio[1:0]`.
 - **Control-Plane Embassy Firmware:**
   - The companion RP2040 microcontroller handles endpoint descriptor queues and standard enumeration requests (`GET_DESCRIPTOR`) over DMA.
 
@@ -63,16 +63,16 @@ Rather than forcing a single 50 MHz clock onto protocols with incompatible bit w
 ### 3.2 10BASE-T Ethernet (Official Competition Stretch Target)
 - **Clocking:** Driven at **40.0 MHz** (2 cycles per 50 ns half-bit) or **60.0 MHz** (3 cycles per half-bit).
 - **Data-Plane Silicon Acceleration:**
-  - [SBB-02](SBB-02.md): Hardware Manchester phase encoding (low-to-high for `1`, high-to-low for `0` per IEEE 802.3 Clause 14) and transition edge recovery.
-  - [SBB-01](SBB-01.md): Streaming IEEE 802.3 CRC-32 calculation over packet payload bytes.
-  - [SBB-06](SBB-06.md) & [SBB-07](SBB-07.md): DMA frame streaming between split FIFOs and companion MCU memory.
-- **Plan and status:** [docs/plans/10BASE-T.md](docs/plans/10BASE-T.md) (layer split, three RTL additions, microcode, board, clocking). Done so far: the RX sync-word detector that finds the SFD at any preamble length ([SBB-02](SBB-02.md) §1.8).
+  - [SBB-02](../architecture/SBB-02.md): Hardware Manchester phase encoding (low-to-high for `1`, high-to-low for `0` per IEEE 802.3 Clause 14) and transition edge recovery.
+  - [SBB-01](../architecture/SBB-01.md): Streaming IEEE 802.3 CRC-32 calculation over packet payload bytes.
+  - [SBB-06](../architecture/SBB-06.md) & [SBB-07](../architecture/SBB-07.md): DMA frame streaming between split FIFOs and companion MCU memory.
+- **Plan and status:** [docs/plans/10BASE-T.md](../plans/10BASE-T.md) (layer split, three RTL additions, microcode, board, clocking). Done so far: the RX sync-word detector that finds the SFD at any preamble length ([SBB-02](../architecture/SBB-02.md) §1.8).
 
 ---
 
 ### 3.3 Hardware Security: 20 ns Cycle-Exact Glitch & Fault Injector
 - **Cycle-Exact Glitch Synthesis:**
-  - Utilizing [SBB-05](SBB-05.md) down-counters and [SBB-04](SBB-04.md) pin drivers, delivers power or clock glitch pulses configurable down to a **single clock cycle ($20\text{ ns}$ at 50 MHz)**.
+  - Utilizing [SBB-05](../architecture/SBB-05.md) down-counters and [SBB-04](../architecture/SBB-04.md) pin drivers, delivers power or clock glitch pulses configurable down to a **single clock cycle ($20\text{ ns}$ at 50 MHz)**.
 - **Protocol-Triggered Glitch Injection:**
   - Microcode triggers glitch strobes conditionally based on exact protocol state matches (e.g. pulsing `uio[3]` low for 40 ns exactly $N$ cycles following an ARM SWD authenticate packet).
 - **Physical Protocol Fuzzing:**
@@ -83,7 +83,7 @@ Rather than forcing a single 50 MHz clock onto protocols with incompatible bit w
 ### 3.4 Quantitative Finance: Line-Rate SBE/ITCH Filtering & 20ns Timestamping
 Directly aligned with Jane Street's core engineering domain:
 - **Zero-Latency Message Filtering:**
-  - [SBB-01](SBB-01.md) and [SBB-03](SBB-03.md) inspect incoming serialized market data headers at 50 MHz.
+  - [SBB-01](../architecture/SBB-01.md) and [SBB-03](../architecture/SBB-03.md) inspect incoming serialized market data headers at 50 MHz.
   - Matches Order Book Symbol Hash IDs in hardware against `CSR_HFT_HASH_LO/HI`. If a message does not match the configured symbol filter, the sequencer drops the packet **before FIFO insertion, saving 100% of host CPU and DMA bandwidth**.
 - **Hardware Timestamping:**
   - Latches a 32-bit freerunning counter upon detection of the Start-of-Frame Delimiter (SFD) entering the pin synchronizer, providing calibrated nanosecond event recording.

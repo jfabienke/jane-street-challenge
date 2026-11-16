@@ -1,6 +1,6 @@
 //! CAN 2.0B / ISO 11898-1 Fault Confinement in Host Firmware (Layer 1).
 //!
-//! Defined in `docs/plans/FOUNDATIONS.md` (Step F6) and `claude/DESIGN_ASSESSMENT.md` (§3).
+//! Defined in `docs/plans/FOUNDATIONS.md` (Step F6) and `docs/claude/DESIGN_ASSESSMENT.md` (§3).
 //!
 //! Protocol fault confinement is offloaded from hardware to firmware:
 //! - Firmware tracks Transmit Error Counter (`tec`) and Receive Error Counter (`rec`).

@@ -2,7 +2,7 @@
 
 > **Date:** 2026-10-08  
 > **Repo state:** `f952c11`, plus uncommitted `LICENSE` (MIT), `THIRD_PARTY_NOTICES.md` and crate `license` fields, and Antigravity's in-progress 10BASE-T edits.  
-> **Scope:** the whole design against [JANE_STREET_CHALLENGE.md](../JANE_STREET_CHALLENGE.md); a plan to rebuild the SBB-02 CAN frame engine from generic engine-lets; a review of `docs/plans/OCAML-DSL.md` (revision 3) and `docs/plans/OCAML-DSL-AMENDMENTS.md`; the overall elegance if all of it is done.  
+> **Scope:** the whole design against [JANE_STREET_CHALLENGE.md](../project/JANE_STREET_CHALLENGE.md); a plan to rebuild the SBB-02 CAN frame engine from generic engine-lets; a review of `docs/plans/OCAML-DSL.md` (revision 3) and `docs/plans/OCAML-DSL-AMENDMENTS.md`; the overall elegance if all of it is done.  
 > **Status:** analysis. Nothing here is implemented except the `LICENSE` file.
 
 ---
@@ -162,7 +162,7 @@ With these, the submission should read as unusually coherent for its size. Witho
 
 | Item | State |
 |---|---|
-| 10BASE-T link-pulse prescaler fix, link-pulse-after-clean-frame check, 16 ms bench | Patches in `Claude outputs/` (verified in a cloud copy: 16.000 ms period); not applied |
+| 10BASE-T link-pulse prescaler fix, link-pulse-after-clean-frame check, 16 ms bench | Patches in `docs/claude/outputs/` (verified in a cloud copy: 16.000 ms period); not applied |
 | SMBus `tb_smbus` Step 6 (flipped PEC) | Passes with the PEC intact (stale slave state and stale CRC from Step 5); fix is a `crc_reset` step at the start of `smbus_pec.pasm` plus a slave-model reset; recorded in commit `d45c47d` |
 | `tb_smbus.sv` under Verilator 5.020 | Does not compile (named-fork `disable`); also an address mismatch under Verilator only |
 | BMC depth 40 for stuffer and round-trip on the current RTL | Unconfirmed (cloud runs did not finish); TIMELOG's "Formal Depth 40" is unsupported until then |

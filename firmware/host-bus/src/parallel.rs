@@ -1,6 +1,6 @@
 //! Fixed, verified RP2040 / RP2350 PIO transport program (`ParallelHostBus`).
 //!
-//! Defined in `docs/plans/FOUNDATIONS.md` (Step F4(d)), `SBB-07.md` (§7.2, §7.3, §8),
+//! Defined in `docs/plans/FOUNDATIONS.md` (Step F4(d)), `docs/architecture/SBB-07.md` (§7.2, §7.3, §8),
 //! and `docs/plans/OCAML-DSL.md` (§7.2, §7.3).
 //!
 //! Pin Mapping on RP2040 / Pico (SBB-07 §7.3):

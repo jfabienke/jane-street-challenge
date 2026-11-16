@@ -9,10 +9,10 @@
 
 ## 1. Executive Summary
 
-Cycle-accurate TLA+ formal modeling of the **SBB-07 Host Bus Protocol** was established under [`formal/tla/`](../formal/tla/), covering:
-1. **Interrupt Signaling Path ([`SBB07Irq.tla`](../formal/tla/SBB07Irq.tla)):** Edge detectors, `CSR_IRQ_STATUS` latching, write-1-to-clear (W1C), re-arming, and the registered `IRQ_LINE` pad (`uo_out[7]`).
-2. **TX Flow Control Streaming ([`SBB07TxStream.tla`](../formal/tla/SBB07TxStream.tla)):** Host driver with asynchronous beat timing, 2-FF input synchronizers, `CMD_TX_FIFO` nibble assembly, the SBB-06 TX FIFO (or the earlier holding register), serializer pop, the microcode `DMA_REQ_TRIG` request, and `HOST_DREQ` flow control (`uo_out[6]`).
-3. **RX Flow Control Streaming ([`SBB07RxStream.tla`](../formal/tla/SBB07RxStream.tla)):** Deserializer frames arriving at any clock edge (dropped when the FIFO is full), the SBB-06 RX FIFO with its first-word-fall-through head, the `CMD_RX_FIFO` read path (per-beat egress register, registered pop at beat 7), `HOST_DREQ` in the RX direction and the microcode `DMA_REQ_TRIG` request.
+Cycle-accurate TLA+ formal modeling of the **SBB-07 Host Bus Protocol** was established under [`formal/tla/`](../../formal/tla/), covering:
+1. **Interrupt Signaling Path ([`SBB07Irq.tla`](../../formal/tla/SBB07Irq.tla)):** Edge detectors, `CSR_IRQ_STATUS` latching, write-1-to-clear (W1C), re-arming, and the registered `IRQ_LINE` pad (`uo_out[7]`).
+2. **TX Flow Control Streaming ([`SBB07TxStream.tla`](../../formal/tla/SBB07TxStream.tla)):** Host driver with asynchronous beat timing, 2-FF input synchronizers, `CMD_TX_FIFO` nibble assembly, the SBB-06 TX FIFO (or the earlier holding register), serializer pop, the microcode `DMA_REQ_TRIG` request, and `HOST_DREQ` flow control (`uo_out[6]`).
+3. **RX Flow Control Streaming ([`SBB07RxStream.tla`](../../formal/tla/SBB07RxStream.tla)):** Deserializer frames arriving at any clock edge (dropped when the FIFO is full), the SBB-06 RX FIFO with its first-word-fall-through head, the `CMD_RX_FIFO` read path (per-beat egress register, registered pop at beat 7), `HOST_DREQ` in the RX direction and the microcode `DMA_REQ_TRIG` request.
 
 Model checking with TLC identified two race/timing vulnerabilities in the RTL baseline (prior to `c403138`) and one in the firmware driver (F1-F3), and three more when SBB-06 connected an RX FIFO (F4-F6), before any hardware run. All six were formally repaired and verified against the RTL; F1-F3 were also validated on the Tang Nano 20K FPGA hardware.
 
@@ -119,7 +119,7 @@ Model checking with TLC identified two race/timing vulnerabilities in the RTL ba
 
 ## 6. Limits and Obligations
 
-As documented in the authoritative formal specification [`formal/tla/README.md`](../formal/tla/README.md) and [`SBB-07.md`](../SBB-07.md) §2.3 / §2.5 / §2.6, integration and software work must adhere to the following contracts:
+As documented in the authoritative formal specification [`formal/tla/README.md`](../../formal/tla/README.md) and [`SBB-07.md`](../architecture/SBB-07.md) §2.3 / §2.5 / §2.6, integration and software work must adhere to the following contracts:
 
 1. **Host Firmware W1C Read-Before-Clear Contract (F1):**
    - Because `sbb07_csr_bank.sv` maintains `irq_since_read` to prevent silent event loss, issuing a write-1-to-clear to `CSR_IRQ_STATUS` without first reading it will **not** clear unread events.

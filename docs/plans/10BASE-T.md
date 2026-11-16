@@ -1,7 +1,7 @@
 # 10BASE-T Plan
 
 Status: plan. Item 3 below (the RX sync-word detector) is implemented and verified; items 1 and 2 are not started.
-Owner of this page: the stretch target in [STRETCH_GOALS.md](../../STRETCH_GOALS.md) §3.2 and `REQ-STR-ETH-10M-01` in [ARS.md](../../ARS.md).
+Owner of this page: the stretch target in [STRETCH_GOALS.md](../project/STRETCH_GOALS.md) §3.2 and `REQ-STR-ETH-10M-01` in [ARS.md](../architecture/ARS.md).
 
 ## 1. Goal
 
@@ -45,7 +45,7 @@ Today a Manchester sync loss raises `rx_abort` and the deserializer drops the pa
 
 ### 3.3 RX sync-word detector (implemented)
 
-`CSR_SYNC_PAT_HI:LO` (0x17:0x16), `CSR_SYNC_CTRL` (0x1E). Holds the decoded bits back until the last L bits equal the pattern, then lets the payload through word-aligned, resets the CRC and pulses the SFD timestamp. Details and verification in [SBB-02.md](../../SBB-02.md) §1.8. For Ethernet: pattern `0xAAAB`, L = 16 (last preamble byte and the SFD, wire order), `CSR_SYNC_CTRL = 0x3F`. A receiver that locks late (the decoder needs one falling edge, the comparator may miss the first preamble bits) still finds the SFD as long as 8 preamble bits remain.
+`CSR_SYNC_PAT_HI:LO` (0x17:0x16), `CSR_SYNC_CTRL` (0x1E). Holds the decoded bits back until the last L bits equal the pattern, then lets the payload through word-aligned, resets the CRC and pulses the SFD timestamp. Details and verification in [SBB-02.md](../architecture/SBB-02.md) §1.8. For Ethernet: pattern `0xAAAB`, L = 16 (last preamble byte and the SFD, wire order), `CSR_SYNC_CTRL = 0x3F`. A receiver that locks late (the decoder needs one falling edge, the comparator may miss the first preamble bits) still finds the SFD as long as 8 preamble bits remain.
 
 ## 4. Clocking
 
