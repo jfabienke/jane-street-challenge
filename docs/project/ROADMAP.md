@@ -77,7 +77,7 @@ flowchart TD
 * **Owner:** Antigravity
 * **Scope:**
   1. Create Rust CLI crate `compiler/proto-asm`.
-  2. Parse human-readable assembly syntax for 64-bit horizontal VLIW microcode words according to [SBB-08.md](SBB-08.md).
+  2. Parse human-readable assembly syntax for 64-bit horizontal VLIW microcode words according to [SBB-08.md](../architecture/SBB-08.md).
   3. Enforce architectural constraints:
      - Strict delay-slot validator: compile-time error if any branch, jump, trap, or loop-branch is scheduled inside a delay slot.
      - Immediate operand allocator (`IMM[7:0]` and `IMM_DEST[1:0]`).

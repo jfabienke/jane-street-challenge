@@ -1,7 +1,7 @@
 # OCaml Protocol-Spec Front End Plan
 
 Status: **Implemented (Milestones C1–C6 complete and verified)**. The OCaml compiler package lives in [`compiler/proto-dsl/`](../../compiler/proto-dsl/) and generates `.pasm` microcode, `.csr.json` initialization tables, `#![no_std]` Embassy Layer-1 Rust host drivers ([`firmware/host-bus/src/generated_host.rs`](../../firmware/host-bus/src/generated_host.rs)), and spec-level golden traces verified against all 20 compile-time and mutation checks in §7 and §9.
-Related: [JANE_STREET_CHALLENGE.md](../../JANE_STREET_CHALLENGE.md) §4.1-4.2, [SBB-09.md](../../SBB-09.md) (compiler architecture, frozen baseline), [SBB-07.md](../../SBB-07.md) (host bus), [ADD.md](../../ADD.md) §7 (PIO/PRU comparison), [ARS.md](../../ARS.md) `DRV-04`, `REQ-FR-COMP-07`, `REQ-INT-DMA-01`, [formal/tla](../../formal/tla/README.md), `firmware/host-bus/`, [10BASE-T.md](10BASE-T.md), [claude/DESIGN_PRINCIPLES.md](../../claude/DESIGN_PRINCIPLES.md), [claude/DESIGN_ASSESSMENT.md](../../claude/DESIGN_ASSESSMENT.md), [OCAML-DSL-AMENDMENTS.md](OCAML-DSL-AMENDMENTS.md) (draft amendments, on hold).
+Related: [JANE_STREET_CHALLENGE.md](../project/JANE_STREET_CHALLENGE.md) §4.1-4.2, [SBB-09.md](../architecture/SBB-09.md) (compiler architecture, frozen baseline), [SBB-07.md](../architecture/SBB-07.md) (host bus), [ADD.md](../architecture/ADD.md) §7 (PIO/PRU comparison), [ARS.md](../architecture/ARS.md) `DRV-04`, `REQ-FR-COMP-07`, `REQ-INT-DMA-01`, [formal/tla](../../formal/tla/README.md), `firmware/host-bus/`, [10BASE-T.md](10BASE-T.md), [claude/DESIGN_PRINCIPLES.md](../claude/DESIGN_PRINCIPLES.md), [claude/DESIGN_ASSESSMENT.md](../claude/DESIGN_ASSESSMENT.md), [OCAML-DSL-AMENDMENTS.md](OCAML-DSL-AMENDMENTS.md) (draft amendments, on hold).
 
 Decisions taken (2026-10-08):
 1. The end state is an OCaml spec that **replaces the SBB-09 front end**.
@@ -43,7 +43,7 @@ Today the microcode, the bench and the host driver are written separately by han
 | §4.2 "DSLs and compilers that map high-level protocol definitions down to microcode or state-machine schedules" | One spec lowers to ASIC microcode and to host firmware; PIO protocol lanes follow after C7 |
 | §4.2 "clean software-hardware co-design" | The spec places each action on ASIC, PIO or CPU, and the compiler checks every placement against its deadline |
 | §4.1 golden software models, verification as the critical criterion | The golden model interprets the spec, independently of the lowering, and is accepted by mutation testing (§9) |
-| Competition prompt "rethink the PIO / PRU paradigm" ([ADD.md](../../ADD.md) §7) | After C7, compiling one `wire` block to both ASIC and PIO turns the ADD §7 instruction counts into measured outputs; layer 1 makes both look identical to host code |
+| Competition prompt "rethink the PIO / PRU paradigm" ([ADD.md](../architecture/ADD.md) §7) | After C7, compiling one `wire` block to both ASIC and PIO turns the ADD §7 instruction counts into measured outputs; layer 1 makes both look identical to host code |
 | §4.1 / §4.2 Hardcaml | Optional, after C7: Hardcaml model of the sequencer. Not on the critical path; the RTL stays in Verilog |
 
 ## 3. Why (evidence from the 10BASE-T and SMBus work)

@@ -6,7 +6,7 @@
 > **On-Chip Memory:** Tiny Tapeout 256×64 Single-Port SRAM Macro (4×1 Tile Footprint)  
 > **Companion Processing Unit:** RP2040 / RP2350 Microcontroller running Async Rust (`embassy-rp`) with PIO-Assisted DMA  
 > **Companion Specification:** [Architecture Requirements Specification (ARS)](ARS.md)  
-> **Primary References:** [STRETCH_GOALS.md](STRETCH_GOALS.md), [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md), [SBB-01.md](SBB-01.md)–[SBB-09.md](SBB-09.md)  
+> **Primary References:** [STRETCH_GOALS.md](../project/STRETCH_GOALS.md), [docs/reviews/REVIEW-3.md](../reviews/REVIEW-3.md), [SBB-01.md](SBB-01.md)–[SBB-09.md](SBB-09.md)  
 
 ---
 
@@ -170,7 +170,7 @@ To directly address the competition prompt ("rethink the PIO / PRU paradigm"), t
 
 ## 8. Milestone Delivery Roadmap
 
-In accordance with [docs/reviews/REVIEW-3.md](docs/reviews/REVIEW-3.md), development follows a four-phase roadmap:
+In accordance with [docs/reviews/REVIEW-3.md](../reviews/REVIEW-3.md), development follows a four-phase roadmap:
 1. **Phase 1 (Core MVP):** Baseline UART, SPI, and I2C end-to-end (DSL $\rightarrow$ microcode $\rightarrow$ Verilator $\rightarrow$ FPGA + Pico demo).
 2. **Phase 2 (Official Stretch):** USB Low-Speed (1.5 Mbps @ 48 MHz) and 10BASE-T Ethernet (10 Mbps @ 40/60 MHz).
 3. **Phase 3 (Novel Capability):** 20 ns Cycle-Exact Hardware Glitcher and HFT Binary Stream Filter.

@@ -1,6 +1,6 @@
 //! Layer 1 Frame-Stream Contract & Tagged Status Word Driver.
 //!
-//! Defined in `docs/plans/FOUNDATIONS.md` (Step F4) and `SBB-07.md` (Section 8).
+//! Defined in `docs/plans/FOUNDATIONS.md` (Step F4) and `docs/architecture/SBB-07.md` (Section 8).
 //!
 //! Layer 1 separates protocol physical-layer timing (microcode running on the
 //! ASIC core) from protocol state machine logic (host driver running on the companion MCU):

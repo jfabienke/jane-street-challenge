@@ -3,7 +3,7 @@
 > **Document Status:** Implemented (Release 2.5): `rtl/sbb06_fifo/sbb06_fifo.sv`, `rtl/sbb06_fifo/sbb06_fifos.sv`, instantiated in `rtl/proto_core.sv`  
 > **Assigned Tile Footprint:** 1–2 Tiles (see §3 for measured size)  
 > **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout shuttle)  
-> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md) (REQ-FR-FIFO-01..03, REQ-INT-DMA-03), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [formal/tla/README.md](formal/tla/README.md)  
+> **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md) (REQ-FR-FIFO-01..03, REQ-INT-DMA-03), [SBB-01.md](SBB-01.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md), [formal/tla/README.md](../../formal/tla/README.md)  
 
 ---
 
@@ -11,7 +11,7 @@
 
 `SBB-06` decouples high-speed serial shift registers from external host DMA bandwidth. To enable true **full-duplex protocols** (e.g. concurrent UART TX/RX, SPI full-duplex transactions), `SBB-06` is split into dedicated, independent transmit and receive FIFO channels.
 
-*(Note: In accordance with [docs/reviews/REVIEW-1.md](docs/reviews/REVIEW-1.md) §3.2, microcode instruction fetch address generation has been relocated to [SBB-03](SBB-03.md) where it structurally belongs).*
+*(Note: In accordance with [docs/reviews/REVIEW-1.md](../reviews/REVIEW-1.md) §3.2, microcode instruction fetch address generation has been relocated to [SBB-03](SBB-03.md) where it structurally belongs).*
 
 Both channels are instances of one synchronous register FIFO (`sbb06_fifo`, `DEPTH = 4`; `WIDTH = 32` for TX, `WIDTH = 33` for RX to carry the Layer 1 status-word tag in bit `[32]`, ARS REQ-INT-DMA-03 Option A), wrapped by `sbb06_fifos`.
 

@@ -2,7 +2,7 @@
 
 > **Date:** 2026-10-08  
 > **Status:** proposed. Not yet adopted into ADD; the frozen documents (ARS, ADD, SBB-07, SBB-08) are unchanged.  
-> **Related:** [DESIGN_ASSESSMENT.md](DESIGN_ASSESSMENT.md) (brief alignment, CAN redesign, elegance), [SBB-07.md](../SBB-07.md) (host bus), `formal/tla/README.md` (host-bus findings F1-F6), `docs/plans/OCAML-DSL.md` (compiler plan).
+> **Related:** [DESIGN_ASSESSMENT.md](DESIGN_ASSESSMENT.md) (brief alignment, CAN redesign, elegance), [SBB-07.md](../architecture/SBB-07.md) (host bus), `formal/tla/README.md` (host-bus findings F1-F6), `docs/plans/OCAML-DSL.md` (compiler plan).
 
 The two principles are mirror images. On the chip: generic primitives, with each protocol written in microcode. On the host: one frame-stream contract, with each protocol written as code on top of it.
 

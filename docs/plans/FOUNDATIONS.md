@@ -1,8 +1,8 @@
 # Foundations Plan: Design Changes Before the Compiler
 
 Status: **Phase F (F0–F7) and Gate G1 complete and frozen.** Decisions D1-D6 (§4) approved and executed; RTL frozen and hardened (F7 signoff complete).
-Date: 2026-10-08. Deadline: **January 18, 2027** (14 weeks from Monday October 12). Shuttle: March 2027 ([JANE_STREET_CHALLENGE.md](../../JANE_STREET_CHALLENGE.md)).
-Sources: [claude/DESIGN_PRINCIPLES.md](../../claude/DESIGN_PRINCIPLES.md) (placement by deadline, one frame-stream contract), [claude/DESIGN_ASSESSMENT.md](../../claude/DESIGN_ASSESSMENT.md) (brief alignment, CAN rebuild, elegance).
+Date: 2026-10-08. Deadline: **January 18, 2027** (14 weeks from Monday October 12). Shuttle: March 2027 ([JANE_STREET_CHALLENGE.md](../project/JANE_STREET_CHALLENGE.md)).
+Sources: [claude/DESIGN_PRINCIPLES.md](../claude/DESIGN_PRINCIPLES.md) (placement by deadline, one frame-stream contract), [claude/DESIGN_ASSESSMENT.md](../claude/DESIGN_ASSESSMENT.md) (brief alignment, CAN rebuild, elegance).
 Followed by: [OCAML-DSL.md](OCAML-DSL.md) revision 5 (the compiler, phase C).
 
 Decision taken (2026-10-08): the design changes from the two documents above are made **before** the compiler is started.
@@ -36,7 +36,7 @@ The compiler starts at **G1**: when the ISA, the CSR map and the layer-1 contrac
 
 | Step | Content | Exit criterion | Touches RTL |
 |---|---|---|---|
-| **F0** | Decisions (§4). Apply the two pending microcode fixes: 10BASE-T prescaler switching (`Claude outputs/eth_10baset_prescaler.patch`, with the link-pulse-after-frame and 16 ms bench patches) and SMBus `crc_reset` on entry with a slave-model reset | decisions recorded; `tb_eth_10baset` shows a 16 ms link-pulse interval (`tb_eth_10baset_16ms`); `tb_smbus` Step 6 fails a flipped PEC | **done** (no RTL) |
+| **F0** | Decisions (§4). Apply the two pending microcode fixes: 10BASE-T prescaler switching (`docs/claude/outputs/eth_10baset_prescaler.patch`, with the link-pulse-after-frame and 16 ms bench patches) and SMBus `crc_reset` on entry with a slave-model reset | decisions recorded; `tb_eth_10baset` shows a 16 ms link-pulse interval (`tb_eth_10baset_16ms`); `tb_smbus` Step 6 fails a flipped PEC | **done** (no RTL) |
 | **F1** | Measure worst-case host latency: IRQ to completed CSR write, and sustained FIFO word rate under DMA. Tang Nano 20K uses an on-board BL616 MCU over SPI shim; measure the BL616 first as an empirical debug baseline (**13.06 ms** mean IRQ-to-CSR write, **64.7 words/s** sustained TX FIFO push), while documenting the analytical RP2040 PIO wire-timing bounds (**1.5–3.0 µs**, **781.25k words/s** at 8-cycle beats, vs. the ~11 µs inter-frame host deadline for CAN fault-confinement updates) and a collision-free J1/J2 Raspberry Pi Pico bring-up pin map in `SBB-07.md` §7.2–7.3 (physical Pico hardware measurement pending) | empirical BL616 numbers and analytical RP2040 bounds in SBB-07 with method, spread, and ~11 µs CAN deadline caveat; non-colliding J1/J2 pin table in SBB-07 §7.3; host row of principle 1 filled in | **done** (no RTL) |
 | **F2** | Draft an ADD section adopting principle 1 (rules A-C, review test). Audit every hardware block with the review test: CAN engine, RX stream-framing gate (`sbb02_rx_decode`), IrDA 3/16, USB SE0, `sbb01_hft_filter.sv`, glitch generator, timestamp, sync detector. Generalise the compiler's `activity` into a dedicated **event latch** (`CSR_EVENT_LATCH_CTRL` at `0x4B`: independent `pin_sel[2:0]`, `edge_mode[4:3]`, `src_sel[6:5]`, and W1C `clear[7]`, decoupled from `CSR_GLITCH_TRIGGER`, `CSR_COND_PIN_SEL`, and `CSR_TIMESTAMP_CFG`) serving 10BASE-T RD carrier deferral & collision detection simultaneously with Timer 1 NLP link pulses | one table in `ADD.md` §9.2: each block **keep / generalise / remove** (including `sbb02_rx_decode` stream framing), with its two users or the reason it goes | **done** |
 | **F3** | One machine-readable ISA/CSR description (`spec/isa_csr.toml` + `scripts/gen_isa_csr.py --check`) that generates `rtl/include/proto_pkg.sv`, `tinytapeout/src/proto_pkg.sv`, `compiler/proto-asm/src/isa.rs`, `firmware/host-bus/src/csr.rs`, and `scripts/proto_constants.py` (OCaml types added in C1) | `python3 scripts/gen_isa_csr.py --check` passes across all 5 generated files; every example `.hex` reassembles byte-identically from its `.pasm`; all benches pass | **done** |
@@ -87,7 +87,7 @@ Notes:
 | 7 | Nov 23-29 | **G1** (hard date: formal BMC + TLA replay pass), start F7 eleventh harden |
 | 7-12 | Nov 23-Jan 3 | Compiler C1-C6 (F7 harden runs in parallel; includes Christmas / holiday slowdown) |
 | 13 | Jan 4-10 | C7 go/no-go, documents, amendments applied or discarded |
-| 14 | Jan 11-18 | Submission checklist ([ROADMAP.md](../../ROADMAP.md) workstream 6), final buffer |
+| 14 | Jan 11-18 | Submission checklist ([ROADMAP.md](../project/ROADMAP.md) workstream 6), final buffer |
 
 ## 6. Risks
 

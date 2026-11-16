@@ -11,7 +11,7 @@
 
 This directory contains the cycle-accurate reference models, mathematical checksum generators, and golden framing oracles for the **Jane Street Protocol Emulator ASIC**. 
 
-In accordance with the 3-tier formal verification strategy defined in [`ADD.md`](../../ADD.md) (§6), these oracles serve as the authoritative source of truth for:
+In accordance with the 3-tier formal verification strategy defined in [`ADD.md`](../../docs/architecture/ADD.md) (§6), these oracles serve as the authoritative source of truth for:
 1. **Cocotb & Python-based testbenches** driving simulation models of `SBB-01` through `SBB-08`.
 2. **Formal SymbiYosys bounded model checking (BMC)** asserting line-coding invariants and CRC residue values.
 3. **Embassy Companion MCU software validation**, supplying known-good DMA stream buffers across the `ui_in[7:0]` / `uo_out[7:0]` host interface.
@@ -59,7 +59,7 @@ tests/
   | **2** | `1` (Idle High) | `0` | Falling (Sample) | Rising (Shift) |
   | **3** | `1` (Idle High) | `1` | Falling (Shift) | Rising (Sample) |
 * **Framing Invariants:** Active-low Chip Select (`CS_N`) asserted at least 1/2 bit time prior to first active clock edge, and held low until trailing edge completion.
-* **Hardware Engine Mapping:** `SBB-01` TX serializer (MOSI, paced by Timer 0) and RX deserializer (MISO, clocked by the SCK pad on the sampling edge); `SBB-04` SPI clock source (`CSR_CHx_OUT_SRC = 101`, mode in `CSR_IO_SPI_MODE`, [SBB-04](../../SBB-04.md) §1.7) and a pin latch channel for `CS_N`.
+* **Hardware Engine Mapping:** `SBB-01` TX serializer (MOSI, paced by Timer 0) and RX deserializer (MISO, clocked by the SCK pad on the sampling edge); `SBB-04` SPI clock source (`CSR_CHx_OUT_SRC = 101`, mode in `CSR_IO_SPI_MODE`, [SBB-04](../../docs/architecture/SBB-04.md) §1.7) and a pin latch channel for `CS_N`.
 
 ### 3.3 I2C (Inter-Integrated Circuit)
 * **Reference:** NXP UM10204 I2C-bus Specification Rev 7.0.

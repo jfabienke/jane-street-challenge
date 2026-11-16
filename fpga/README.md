@@ -62,7 +62,7 @@ The FPGA implementation maintains a strict **zero-fork policy** with respect to 
 
 ### 2.6 Reset & I/O Pinning
 - User button S2 (pin 88, active-low) drives `rst_n` directly into module reset nets without hardware debouncing.
-- External channel pins `ext_uio[7:0]` are routed straight to headers as tri-state pads (`fpga_top` drives each from `uio_out`/`uio_oe`). SBB-04 decides per pad what drives it: after reset only `ext_uio[0]` (Pin 25, TX serializer) is an output and the other seven are inputs, as before; the crossbar, open-drain and pin-latch settings are described in [SBB-04.md](../SBB-04.md). The header pins have no pull-ups (`PULL_MODE=NONE`), so an open-drain bus (I2C) needs external pull-up resistors.
+- External channel pins `ext_uio[7:0]` are routed straight to headers as tri-state pads (`fpga_top` drives each from `uio_out`/`uio_oe`). SBB-04 decides per pad what drives it: after reset only `ext_uio[0]` (Pin 25, TX serializer) is an output and the other seven are inputs, as before; the crossbar, open-drain and pin-latch settings are described in [SBB-04.md](../docs/architecture/SBB-04.md). The header pins have no pull-ups (`PULL_MODE=NONE`), so an open-drain bus (I2C) needs external pull-up resistors.
 
 ### 2.7 Staging FIFOs & DMA Verification
 - SBB-06 provides 4-word TX and RX FIFOs (`rtl/sbb06_fifo`, Release 2.5). DREQ-paced TX was verified on hardware with the earlier 1-word holding register (`scripts/demo_uart_hardware.py`, 328/328 bytes); the SBB-06 build has not been run on hardware yet.
