@@ -1,0 +1,96 @@
+// ============================================================================
+// File: fpga/constraints/tangnano20k_pico.cst
+// Target: Sipeed Tang Nano 20K (PCB rev 3923) — External RP2040 Pico Host Bus
+// FPGA: Gowin GW2AR-LV18QN88C8/I7 (Package QFN88)
+// ============================================================================
+
+// 27.0 MHz Onboard Crystal Oscillator
+IO_LOC  "clk" 4;
+IO_PORT "clk" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+CLOCK_LOC "clk" BUFG;
+
+// User Reset Button S2 (External 1k pull-down on board, active high when pressed)
+IO_LOC  "rst_n_btn" 88;
+IO_PORT "rst_n_btn" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+
+// User Retest Button S1 (External 1k pull-down on board, active high when pressed)
+IO_LOC  "retest_btn" 87;
+IO_PORT "retest_btn" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+
+// Onboard User LEDs (Active Low; led[4] = Pin 19 = HOST_DREQ, led[5] = Pin 20 = IRQ_LINE)
+IO_LOC  "led[0]" 15;
+IO_PORT "led[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "led[1]" 16;
+IO_PORT "led[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "led[2]" 17;
+IO_PORT "led[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "led[3]" 18;
+IO_PORT "led[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "led[4]" 19;
+IO_PORT "led[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "led[5]" 20;
+IO_PORT "led[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+
+// BL616 Companion MCU Inter-Chip Link (PCB Rev 3923 internal nets)
+IO_LOC  "spi_sclk" 13;
+IO_PORT "spi_sclk" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC  "spi_cs_n" 86;
+IO_PORT "spi_cs_n" IO_TYPE=LVCMOS33 PULL_MODE=UP;
+IO_LOC  "spi_mosi" 76;
+IO_PORT "spi_mosi" IO_TYPE=LVCMOS33 PULL_MODE=NONE;
+IO_LOC  "spi_miso" 75;
+IO_PORT "spi_miso" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+
+// BL616 UART RX Pin (FPGA TX output, used for hardware IRQ edge interrupt)
+IO_LOC  "uart_txd" 69;
+IO_PORT "uart_txd" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+
+// External 2.54mm Header Pins: Protocol Under Test Channels (ext_uio[7:0])
+IO_LOC  "ext_uio[0]" 25;
+IO_PORT "ext_uio[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "ext_uio[1]" 26;
+IO_PORT "ext_uio[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "ext_uio[2]" 27;
+IO_PORT "ext_uio[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "ext_uio[3]" 28;
+IO_PORT "ext_uio[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "ext_uio[4]" 29;
+IO_PORT "ext_uio[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "ext_uio[5]" 30;
+IO_PORT "ext_uio[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "ext_uio[6]" 31;
+IO_PORT "ext_uio[6]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "ext_uio[7]" 71;
+IO_PORT "ext_uio[7]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+
+// External Raspberry Pi Pico Parallel Host Bus (SBB-07 §7.3 J3/J4 Header)
+// Avoids 79 (WS2812 RGB LED) and 80..85 (MicroSD/TF-card slot).
+IO_LOC  "pico_ui_in[0]" 48;
+IO_PORT "pico_ui_in[0]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+IO_LOC  "pico_ui_in[1]" 49;
+IO_PORT "pico_ui_in[1]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+IO_LOC  "pico_ui_in[2]" 51;
+IO_PORT "pico_ui_in[2]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+IO_LOC  "pico_ui_in[3]" 52;
+IO_PORT "pico_ui_in[3]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+IO_LOC  "pico_ui_in[4]" 53;
+IO_PORT "pico_ui_in[4]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+IO_LOC  "pico_ui_in[5]" 54;
+IO_PORT "pico_ui_in[5]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+IO_LOC  "pico_ui_in[6]" 42;
+IO_PORT "pico_ui_in[6]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+IO_LOC  "pico_ui_in[7]" 41;
+IO_PORT "pico_ui_in[7]" IO_TYPE=LVCMOS33 PULL_MODE=DOWN;
+
+IO_LOC  "pico_uo_out[0]" 72;
+IO_PORT "pico_uo_out[0]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "pico_uo_out[1]" 73;
+IO_PORT "pico_uo_out[1]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "pico_uo_out[2]" 74;
+IO_PORT "pico_uo_out[2]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "pico_uo_out[3]" 77;
+IO_PORT "pico_uo_out[3]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "pico_uo_out[4]" 55;
+IO_PORT "pico_uo_out[4]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;
+IO_LOC  "pico_uo_out[5]" 56;
+IO_PORT "pico_uo_out[5]" IO_TYPE=LVCMOS33 PULL_MODE=NONE DRIVE=8;

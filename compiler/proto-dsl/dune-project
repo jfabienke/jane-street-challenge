@@ -1,0 +1,16 @@
+(lang dune 3.16)
+(name proto_dsl)
+(generate_opam_files true)
+
+(authors "John Fabienke <jfabienke@arqitekta.com>")
+(maintainers "John Fabienke <jfabienke@arqitekta.com>")
+(license Apache-2.0)
+
+(package
+ (name proto_dsl)
+ (synopsis "OCaml Protocol-Specification Front End & Lowering Compiler for proto_core")
+ (description
+  "Typed OCaml embedded DSL for hardware-software protocol co-design across ASIC microcode, RP2040 PIO, and Embassy async Rust on Layer 1.")
+ (depends
+  (ocaml (>= 5.0))
+  (dune (>= 3.16))))

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
 scripts/gen_isa_csr.py
-Generates SystemVerilog packages, Rust ISA & CSR modules, and Python constants
-from the single-source machine-readable specification in spec/isa_csr.toml.
-Single-source promise of REQ-FR-COMP-07 (Phase F3).
+Generates SystemVerilog packages, Rust ISA & CSR modules, Python constants,
+and OCaml ISA & CSR types from the single-source machine-readable specification
+in spec/isa_csr.toml.
+Single-source promise of REQ-FR-COMP-07 (Phase F3 & C1).
 
 Usage:
-  python3 scripts/gen_isa_csr.py          # Regenerates all 5 target files
-  python3 scripts/gen_isa_csr.py --check  # Verifies all 5 target files match spec/isa_csr.toml
+  python3 scripts/gen_isa_csr.py          # Regenerates all 6 target files
+  python3 scripts/gen_isa_csr.py --check  # Verifies all 6 target files match spec/isa_csr.toml
 """
 
 import argparse
@@ -590,6 +591,157 @@ def build_py_constants(ucode: dict, csrs: dict) -> str:
     return "\n".join(py)
 
 
+def build_isa_csr_ml(meta: dict, ucode: dict, csrs: dict, bitfields: dict) -> str:
+    ml = []
+    ml.append("(* ============================================================================ *)")
+    ml.append("(* File: compiler/proto-dsl/lib/isa_csr.ml                                      *)")
+    ml.append(f"(* Project: {meta['project']:<67} *)")
+    ml.append(f"(* Release: {meta['release']} — Single-Source Generated Baseline{'':<30} *)")
+    ml.append(f"(* NOTE: {meta['generated_notice']:<70} *)")
+    ml.append("(* ============================================================================ *)")
+    ml.append("")
+    ml.append(f"let microcode_width = {ucode['width']}")
+    ml.append("")
+
+    # 1. imm_dest
+    ml.append("type imm_dest =")
+    for _k, v in ucode["imm_dest"].items():
+        ml.append(f"  | {v['name']} (* {v['desc']} *)")
+    ml.append("")
+    ml.append("let imm_dest_to_int = function")
+    for _k, v in ucode["imm_dest"].items():
+        ml.append(f"  | {v['name']} -> {v['value']}")
+    ml.append("")
+
+    # 2. next_addr_sel
+    ml.append("type next_addr_sel =")
+    for _k, v in ucode["next_addr_sel"].items():
+        ml.append(f"  | {v['name']} (* {v['desc']} *)")
+    ml.append("")
+    ml.append("let next_addr_sel_to_int = function")
+    for _k, v in ucode["next_addr_sel"].items():
+        ml.append(f"  | {v['name']} -> {v['value']}")
+    ml.append("")
+
+    # 3. shift_clk_sel
+    ml.append("type shift_clk_sel =")
+    for _k, v in ucode["shift_clk_sel"].items():
+        ml.append(f"  | {v['name']} (* {v['desc']} *)")
+    ml.append("")
+    ml.append("let shift_clk_sel_to_int = function")
+    for _k, v in ucode["shift_clk_sel"].items():
+        ml.append(f"  | {v['name']} -> {v['value']}")
+    ml.append("")
+
+    # 4. cond_code
+    ml.append("type cond_code =")
+    for _k, v in ucode["cond_code"].items():
+        ml.append(f"  | {v['name']} (* 0x{v['value']:X}: {v['desc']} *)")
+    ml.append("")
+    ml.append("let cond_code_to_int = function")
+    for _k, v in ucode["cond_code"].items():
+        ml.append(f"  | {v['name']} -> 0x{v['value']:X}")
+    ml.append("")
+    ml.append("let cond_code_to_pasm = function")
+    for k, v in ucode["cond_code"].items():
+        pasm_kw = k.removeprefix("COND_").lower()
+        ml.append(f'  | {v["name"]} -> "{pasm_kw}"')
+    ml.append("")
+    ml.append("let is_single_cycle_strobe = function")
+    ml.append("  | Timer0Zero | Timer1Zero -> true")
+    ml.append("  | _ -> false")
+    ml.append("")
+
+    # 5. loop_ctrl
+    ml.append("type loop_ctrl =")
+    for _k, v in ucode["loop_ctrl"].items():
+        ml.append(f"  | {v['name']} (* {v['desc']} *)")
+    ml.append("")
+    ml.append("let loop_ctrl_to_int = function")
+    for _k, v in ucode["loop_ctrl"].items():
+        ml.append(f"  | {v['name']} -> {v['value']}")
+    ml.append("")
+
+    # 6. timer_mode
+    ml.append("type timer_mode =")
+    for _k, v in ucode["timer_mode"].items():
+        ml.append(f"  | {v['name']} (* {v['desc']} *)")
+    ml.append("")
+    ml.append("let timer_mode_to_int = function")
+    for _k, v in ucode["timer_mode"].items():
+        ml.append(f"  | {v['name']} -> {v['value']}")
+    ml.append("")
+    ml.append("let timer_mode_to_pasm = function")
+    for k, v in ucode["timer_mode"].items():
+        pasm_kw = k.removeprefix("TIMER_MODE_").lower()
+        ml.append(f'  | {v["name"]} -> "{pasm_kw}"')
+    ml.append("")
+
+    # 7. timestamp_trig
+    ml.append("type timestamp_trig =")
+    for _k, v in ucode["timestamp_trig"].items():
+        ml.append(f"  | {v['name']} (* {v['desc']} *)")
+    ml.append("")
+    ml.append("let timestamp_trig_to_int = function")
+    for _k, v in ucode["timestamp_trig"].items():
+        ml.append(f"  | {v['name']} -> {v['value']}")
+    ml.append("")
+
+    # 8. CSR access & CSR enum
+    ml.append("type csr_access = RW | RO | W1C | WO")
+    ml.append("")
+    ml.append("type csr =")
+    for name, cinfo in csrs.items():
+        addr = cinfo["addr"]
+        desc = cinfo.get("desc", "")
+        ml.append(f"  | {name} (* 0x{addr:02X}: {desc} *)")
+    ml.append("")
+    ml.append("let csr_addr = function")
+    for name, cinfo in csrs.items():
+        ml.append(f"  | {name} -> 0x{cinfo['addr']:02X}")
+    ml.append("")
+    ml.append("let csr_name = function")
+    for name in csrs.keys():
+        ml.append(f'  | {name} -> "{name}"')
+    ml.append("")
+    ml.append("let csr_access = function")
+    for name, cinfo in csrs.items():
+        acc = cinfo.get("access", "RW")
+        ml.append(f"  | {name} -> {acc}")
+    ml.append("")
+    ml.append("let csr_of_addr = function")
+    for name, cinfo in csrs.items():
+        ml.append(f"  | 0x{cinfo['addr']:02X} -> Some {name}")
+    ml.append("  | _ -> None")
+    ml.append("")
+    ml.append("let all_csrs = [")
+    for name in csrs.keys():
+        ml.append(f"  {name};")
+    ml.append("]")
+    ml.append("")
+
+    # 9. Named bitfield submodules
+    for bf_name, fields in bitfields.items():
+        csr_name = fields.get("csr", "")
+        ml.append(f"module {bf_name} = struct")
+        if csr_name:
+            ml.append(f"  let csr = {csr_name}")
+        for f_key, f_val in fields.items():
+            if f_key == "csr":
+                continue
+            val_name = f_key.lower()
+            if "bit" in f_val:
+                ml.append(f"  let {val_name} = 1 lsl {f_val['bit']}")
+            elif "mask" in f_val:
+                ml.append(f"  let {val_name} = 0x{f_val['mask']:02X}")
+            elif "val" in f_val:
+                ml.append(f"  let {val_name} = 0x{f_val['val']:02X}")
+        ml.append("end")
+        ml.append("")
+
+    return "\n".join(ml)
+
+
 def generate(check_only: bool = False) -> int:
     root = Path(__file__).resolve().parent.parent
     toml_path = root / "spec" / "isa_csr.toml"
@@ -610,6 +762,7 @@ def generate(check_only: bool = False) -> int:
     isa_rs_text = build_isa_rs(meta, ucode, csrs)
     csr_rs_text = build_csr_rs(csrs, bitfields)
     py_text = build_py_constants(ucode, csrs)
+    ml_text = build_isa_csr_ml(meta, ucode, csrs, bitfields)
 
     targets = [
         (root / "rtl" / "include" / "proto_pkg.sv", sv_text),
@@ -617,6 +770,7 @@ def generate(check_only: bool = False) -> int:
         (root / "compiler" / "proto-asm" / "src" / "isa.rs", isa_rs_text),
         (root / "firmware" / "host-bus" / "src" / "csr.rs", csr_rs_text),
         (root / "scripts" / "proto_constants.py", py_text),
+        (root / "compiler" / "proto-dsl" / "lib" / "isa_csr.ml", ml_text),
     ]
 
     if check_only:
@@ -637,6 +791,7 @@ def generate(check_only: bool = False) -> int:
         return 0
 
     for path, content in targets:
+        path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
         print(f"Generated {path}")
 

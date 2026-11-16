@@ -7,6 +7,7 @@
 #   - compiler/proto-asm/src/isa.rs
 #   - firmware/host-bus/src/csr.rs
 #   - scripts/proto_constants.py
+#   - compiler/proto-dsl/lib/isa_csr.ml
 # ============================================================================
 
 [meta]

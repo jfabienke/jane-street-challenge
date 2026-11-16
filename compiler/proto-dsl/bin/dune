@@ -1,0 +1,4 @@
+(executable
+ (name main)
+ (public_name proto-dsl)
+ (libraries proto_dsl))

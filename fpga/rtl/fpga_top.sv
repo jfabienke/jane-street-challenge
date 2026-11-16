@@ -19,12 +19,25 @@ module fpga_top (
     // Onboard LEDs (active low on Tang Nano 20K)
     output wire [5:0]  led,        // Pins 20..15
 
-    // BL616 Inter-Chip Link (Tang Nano 20K internal nets)
+    // BL616 Inter-Chip Link (Tang Nano 20K internal nets) or RP2040 Parallel Host Bus
+`ifdef PICO_HOST_BUS
+    input  wire [7:0]  pico_ui_in,
+    output wire [5:0]  pico_uo_out,
+`elsif SYNTHESIS
     input  wire        spi_sclk,   // Pin 13
     input  wire        spi_cs_n,   // Pin 86
     input  wire        spi_mosi,   // Pin 76
     output wire        spi_miso,   // Pin 75
     output wire        uart_txd,   // Pin 69: Routed to BL616 UART RX for IRQ
+`else
+    input  wire        spi_sclk,   // Pin 13
+    input  wire        spi_cs_n,   // Pin 86
+    input  wire        spi_mosi,   // Pin 76
+    output wire        spi_miso,   // Pin 75
+    output wire        uart_txd,   // Pin 69: Routed to BL616 UART RX for IRQ
+    input  wire [7:0]  pico_ui_in,
+    output wire [5:0]  pico_uo_out,
+`endif
 
     // External 2.54mm Header Pins (Protocol Channels Under Test)
     inout  wire [7:0]  ext_uio     // Mapped to free header pins
@@ -92,11 +105,15 @@ module fpga_top (
   wire rst_n = por_shift[7] & ~s2_sync[1];
 
   // --------------------------------------------------------------------------
-  // 1. Host Bus Signals (Between SPI Shim and SBB-07)
+  // 1. Host Bus Signals (Between SPI Shim / RP2040 Parallel Bus and SBB-07)
   // --------------------------------------------------------------------------
   wire [7:0] ui_in;
   wire [7:0] uo_out;
 
+`ifdef PICO_HOST_BUS
+  assign ui_in       = pico_ui_in;
+  assign pico_uo_out = uo_out[5:0];
+`elsif SYNTHESIS
   fpga_spi_shim u_spi_shim (
       .clk         (sys_clk),
       .rst_n       (rst_n),
@@ -108,6 +125,22 @@ module fpga_top (
       .shim_uo_out (uo_out),
       .irq_to_mcu  (uart_txd)
   );
+`else
+  wire [7:0] shim_ui_in;
+  fpga_spi_shim u_spi_shim (
+      .clk         (sys_clk),
+      .rst_n       (rst_n),
+      .spi_sclk    (spi_sclk),
+      .spi_cs_n    (spi_cs_n),
+      .spi_mosi    (spi_mosi),
+      .spi_miso    (spi_miso),
+      .shim_ui_in  (shim_ui_in),
+      .shim_uo_out (uo_out),
+      .irq_to_mcu  (uart_txd)
+  );
+  assign ui_in       = (pico_ui_in === 8'hzz || pico_ui_in === 8'hxx) ? shim_ui_in : pico_ui_in;
+  assign pico_uo_out = uo_out[5:0];
+`endif
 
   // --------------------------------------------------------------------------
   // 2. Inferred 256x64 Gowin BSRAM Microcode Memory
@@ -219,7 +252,15 @@ module fpga_top (
   assign led[1] = show_bist_details ? ~pass_usb     : ~trapped;         // LED1: USB CRC-5 / Core Trapped
   assign led[2] = show_bist_details ? ~pass_eth32   : ~uo_out[6];       // LED2: Eth ARP CRC-32 / HOST_DREQ
   assign led[3] = show_bist_details ? ~pass_uart    : ~uo_out[7];       // LED3: UART 1-bit Parity / IRQ_LINE
+`ifdef PICO_HOST_BUS
+  assign led[4] = uo_out[6];                                            // Pin 19: Direct active-high HOST_DREQ to Pico GP22
+  assign led[5] = uo_out[7];                                            // Pin 20: Direct active-high IRQ_LINE to Pico GP26
+`elsif SYNTHESIS
   assign led[4] = show_bist_details ? ~bist_running : ~hb_cnt[24];      // LED4: BIST Active / 1 Hz Heartbeat
   assign led[5] = ~bist_all_pass;                                       // LED5: Solid ON when All Oracles Pass
+`else
+  assign led[4] = (pico_ui_in === 8'hzz || pico_ui_in === 8'hxx) ? (show_bist_details ? ~bist_running : ~hb_cnt[24]) : uo_out[6];
+  assign led[5] = (pico_ui_in === 8'hzz || pico_ui_in === 8'hxx) ? ~bist_all_pass : uo_out[7];
+`endif
 
 endmodule

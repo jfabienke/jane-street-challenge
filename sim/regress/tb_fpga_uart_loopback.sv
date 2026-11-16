@@ -39,6 +39,8 @@ module tb_fpga_uart_loopback;
       .spi_mosi   (spi_mosi),
       .spi_miso   (spi_miso),
       .uart_txd   (uart_txd),
+      .pico_ui_in (8'hzz),
+      .pico_uo_out(),
       .ext_uio    (ext_uio)
   );
 

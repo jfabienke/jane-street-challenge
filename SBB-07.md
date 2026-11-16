@@ -261,15 +261,17 @@ The ~12–18 ms latency measured above is dominated by the multi-tier host USB t
 
 ---
 
-### 7.2 Companion MCU (RP2040) Parallel Host Bus Contract (Analytical Wire-Timing Bound)
+### 7.2 Companion MCU (RP2040) Parallel Host Bus Contract (Analytical & Dual-Clock Cycle-Accurate Benchmarks)
 
-For the primary Tiny Tapeout submission target (RP2040 / RP2350 companion MCU running bare-metal Embassy async Rust over the parallel nibble bus via PIO), the table below states the **calculated wire-timing and firmware latency bounds** derived from the §2.3 8-cycle beat contract (only the BL616 USB-SPI path in §7.1 has been empirically measured on hardware so far; physical Raspberry Pi Pico hardware measurement is pending):
+For the primary Tiny Tapeout submission target (RP2040 / RP2350 companion MCU running bare-metal Embassy async Rust over the parallel nibble bus via PIO), the table below states both the **analytical 50.000 MHz wire-timing bounds** derived from the §2.3 8-cycle beat contract and the **cycle-accurate dual-clock measurements** from [`sim/regress/tb_pico_host_bus_latency.sv`](sim/regress/tb_pico_host_bus_latency.sv) driving [`fpga/rtl/fpga_top.sv`](fpga/rtl/fpga_top.sv) at its `50.143 MHz` `rPLL` clock from a `125.000 MHz` RP2040 PIO model (`16.8` fractional clock divider `638/256 = 2.4922`, `Th = 4, Tl = 4`) over the 16 collision-free `J3`/`J4` pins in §7.3 (physical Raspberry Pi Pico bench measurement is ready to run as soon as the two boards are jumpered):
 
-| Operation | Wire Clocks (Core @ 50 MHz) | Calculated Wire Time | Estimated Host Firmware Overhead | Calculated Total Latency |
-|---|---|---|---|---|
-| **Single CSR Write** (6 beats) | 48 cycles (8-cycle beats) | **0.96 µs** | ~0.5–2.0 µs (CPU/ISR dispatch @ 133 MHz) | **~1.5 – 3.0 µs** *(analytical)* |
-| **Single CSR Read** (6 beats) | 48 cycles (8-cycle beats) | **0.96 µs** | ~0.5–2.0 µs | **~1.5 – 3.0 µs** *(analytical)* |
-| **32-Bit FIFO Word Transfer** (8 beats) | 64 cycles (8-cycle beats) | **1.28 µs** | 0 ns (Hardware DMA streaming) | **1.28 µs / word (781,250 words/s = 3.125 MB/s)** *(analytical)* |
+| Operation | Wire Beats | Analytical Wire Time (50.000 MHz) | Dual-Clock Measured Wire Time (`tb_pico_host_bus_latency`) | Estimated Host Firmware Overhead | Total Latency |
+|---|---|---|---|---|---|
+| **Single CSR Read** (`CMD_CSR`, `RNW=1`) | 5 beats (40 PIO ticks) | **0.800 µs** | **0.797 µs** | ~0.5–2.0 µs (CPU/ISR dispatch @ 125–133 MHz) | **~1.3 – 2.8 µs** |
+| **Single CSR Write** (`CMD_CSR`, `RNW=0`) | 5 beats (40 PIO ticks) | **0.800 µs** | **0.798 µs** | ~0.5–2.0 µs | **~1.3 – 2.8 µs** |
+| **32-Bit TX FIFO Word Transfer** (`CMD_TX_FIFO`, DREQ-paced) | 8 beats (64 PIO ticks) | **1.280 µs** | **1.276 µs** (`min=1.272 µs, max=1.280 µs`, **783.7 kwords/s = 3.135 MB/s**) | 0 ns (Hardware DMA streaming) | **1.276 µs / word** |
+| **32-Bit Tagged RX FIFO Word Transfer** (`CMD_RX_FIFO`, DREQ-paced) | 8 beats (64 PIO ticks) | **1.280 µs** | **1.280 µs** (including `ASIC_TAG[1]` `is_status` demux on Pin 56 / GPIO 15) | 0 ns (Hardware DMA streaming) | **1.280 µs / word** |
+| **IRQ $\to$ F1 Read+W1C $\to$ CAN `sync_csr`** | 15 beats (3 CSR ops) | **2.400 µs** | **2.392 µs** (`IRQ_LINE` on Pin 20 $\to$ read `0x05` $\to$ W1C `0x05` $\to$ write `0x07`) | ~1.5–3.0 µs | **~3.9 – 5.4 µs** ($\le 11.0\text{ µs}$ CAN deadline) |
 
 - **Protocol Deadline Implications (Rule A & Rule C):**
   - Under the calculated RP2040 PIO + DMA timing (`1.28 µs/word`, `~1.5–3.0 µs` CSR turn-around), FIFO streaming satisfies Rule C and host-side CAN 2.0B fault-confinement updates (`CSR_COND_PIN_SEL[7:6]` for `host_flag0`/`host_flag1`) fit within the **~11 µs inter-frame window** at 1 Mbit/s (8-bit error delimiter + 3-bit intermission = 11 bit-times = 11 µs before the next frame's arbitration or error flag).
@@ -358,8 +360,8 @@ Based on the timing analysis in §7 and the formal verification invariants in §
 1. **FIFO Capacity & Deadlines:**
    - 4-word FIFO depth provides 16 bytes of staging in each direction.
    - At 10BASE-T (10 Mbit/s = 3.2 µs per 32-bit word), the host has a maximum service window of $4 \times 3.2\text{ µs} = 12.8\text{ µs}$.
-2. **Sustained Word Transfer Rate (Calculated RP2040 PIO Bound):**
-   - At the §2.3 8-cycle beat divider (50 MHz core), the companion MCU PIO + DMA wire transfer time is 1.28 µs per 32-bit word (781,250 words/s calculated), providing $> 2.5\times$ analytical margin over 10BASE-T line rate.
+2. **Sustained Word Transfer Rate (RP2040 PIO + DMA):**
+   - At the §2.3 8-cycle beat divider (50 MHz core), the companion MCU PIO + DMA wire transfer time is **1.280 µs** analytical / **1.276 µs** measured in dual-clock simulation (`tb_pico_host_bus_latency.sv`, 783,699 words/s = 3.135 MB/s), providing $> 2.5\times$ margin over 10BASE-T line rate.
 3. **Flow Control Rule:**
    - Host PIO/DMA samples `HOST_DREQ` before beat 0 of each 32-bit word. If `HOST_DREQ` is asserted, the transfer is guaranteed safe without mid-word checks.
 4. **Configuration Contract:**

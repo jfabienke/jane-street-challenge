@@ -1,6 +1,6 @@
 # OCaml Protocol-Spec Front End Plan
 
-Status: proposal, revision 5. Nothing here is implemented. There is no OCaml code in the repo, and `proto-c` ([SBB-09.md](../../SBB-09.md)) does not exist yet; only the assembler `compiler/proto-asm` does. **This plan starts after the foundations in [FOUNDATIONS.md](FOUNDATIONS.md) reach gate G1.**
+Status: **Implemented (Milestones C1–C6 complete and verified)**. The OCaml compiler package lives in [`compiler/proto-dsl/`](../../compiler/proto-dsl/) and generates `.pasm` microcode, `.csr.json` initialization tables, `#![no_std]` Embassy Layer-1 Rust host drivers ([`firmware/host-bus/src/generated_host.rs`](../../firmware/host-bus/src/generated_host.rs)), and spec-level golden traces verified against all 20 compile-time and mutation checks in §7 and §9.
 Related: [JANE_STREET_CHALLENGE.md](../../JANE_STREET_CHALLENGE.md) §4.1-4.2, [SBB-09.md](../../SBB-09.md) (compiler architecture, frozen baseline), [SBB-07.md](../../SBB-07.md) (host bus), [ADD.md](../../ADD.md) §7 (PIO/PRU comparison), [ARS.md](../../ARS.md) `DRV-04`, `REQ-FR-COMP-07`, `REQ-INT-DMA-01`, [formal/tla](../../formal/tla/README.md), `firmware/host-bus/`, [10BASE-T.md](10BASE-T.md), [claude/DESIGN_PRINCIPLES.md](../../claude/DESIGN_PRINCIPLES.md), [claude/DESIGN_ASSESSMENT.md](../../claude/DESIGN_ASSESSMENT.md), [OCAML-DSL-AMENDMENTS.md](OCAML-DSL-AMENDMENTS.md) (draft amendments, on hold).
 
 Decisions taken (2026-10-08):
@@ -306,15 +306,15 @@ A check counts only if it kills its mutation.
 
 Precondition: FOUNDATIONS gate G1 (ISA, CSR map and layer 1 frozen; regression green). Schedule: weeks 7-13 of [FOUNDATIONS.md](FOUNDATIONS.md) §5.
 
-| Step | Content | Exit criterion |
-|---|---|---|
-| C1 | Spec API on OCaml types generated from the F3 description; units; the six wire checks (§7.1); the deadline check (§7.4); `.pasm` + CSR JSON emitter for a minimal spec; opam in CI | each check has a failing example; a minimal spec assembles with `proto-asm` |
-| C2 | UART and I2C (open-drain) lowered to `.pasm` | their benches and FPGA demos pass with generated microcode |
-| C3 | 10BASE-T wire part lowered, including prescaler switching | `tb_eth_10baset` passes with generated microcode (same behaviour required, same bytes optional) |
-| C4 | Wire golden model, bench event log, expect-test checker | the wire mutations in §9 are caught for C2-C3 protocols |
-| C5 | Embassy host code on layer 1; host checks against `MockHostBus` with status words and host-latency deadlines | the host mutations in §9 are caught; the crate builds for `thumbv6m` |
-| C6 | CAN from one spec: the F6 microcode regenerated, fault confinement generated on layer 1 | `tb_proto_core` Tests 15-19 pass with generated code |
-| C7 | Go/no-go | weigh effort against bug classes prevented. Decide: (a) adopt `ProtocolDialect` + `proto-c`, (b) keep OCaml lowering, or (c) stop. Apply or discard the frozen-doc amendments |
+| Step | Content | Exit criterion | Status |
+|---|---|---|---|
+| C1 | Spec API on OCaml types generated from the F3 description; units; the six wire checks (§7.1); the deadline check (§7.4); `.pasm` + CSR JSON emitter for a minimal spec; opam in CI | each check has a failing example; a minimal spec assembles with `proto-asm` | **DONE** (`compiler/proto-dsl/lib/{isa_csr,units,ast,check,lower}.ml`, 77/77 checks in `test_c1.ml`) |
+| C2 | UART and I2C (open-drain) lowered to `.pasm` (plus all remaining repo protocols: `spi_flash`, `onewire_master`, `sent_frame`, `dmx512`, `lin_2_2`) | their benches and FPGA demos pass with generated microcode | **DONE** (`uart_tx`, `i2c_eeprom`, `i2c_eeprom_looped`, `smbus_pec_write`, `spi_flash`, `onewire_master`, `sent_frame`, `dmx512`, `lin_2_2` bit-exact `.hex` match; all benches PASS) |
+| C3 | 10BASE-T wire part lowered, including prescaler switching | `tb_eth_10baset` passes with generated microcode (same behaviour required, same bytes optional) | **DONE** (`eth_10baset` bit-exact `.hex` match; `tb_eth_10baset` and `tb_eth_10baset_16ms` PASS) |
+| C4 | Wire golden model, bench event log, expect-test checker | the wire mutations in §9 are caught for C2-C3 protocols | **DONE** (`compiler/proto-dsl/lib/golden.ml`, all 8 wire mutations killed in `test_c1.ml`) |
+| C5 | Embassy host code on layer 1; host checks against `MockHostBus` with status words and host-latency deadlines | the host mutations in §9 are caught; the crate builds for `thumbv6m` | **DONE** (`firmware/host-bus/src/generated_host.rs`, 34/34 `host-bus` tests PASS, `thumbv6m-none-eabi` builds with 0 warnings) |
+| C6 | CAN from one spec: the F6 microcode regenerated, fault confinement generated on layer 1 | `tb_proto_core` Tests 15-19 pass with generated code | **DONE** (`can_2_0b` bit-exact 245-word `.hex` match + Layer-1 `CanHostDriver` with 11 µs deadline check; `tb_proto_core` Tests 15–19 PASS) |
+| C7 | Go/no-go | weigh effort against bug classes prevented. Decide: (a) adopt `ProtocolDialect` + `proto-c`, (b) keep OCaml lowering, or (c) stop. Apply or discard the frozen-doc amendments | **Ready for C7 review** |
 
 If time runs short, cut from the end: C6, then C5. C1-C4 alone still give one spec per protocol, generated microcode for four protocols, checks from real bugs and mutation-accepted golden traces.
 

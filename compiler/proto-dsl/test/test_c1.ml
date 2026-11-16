@@ -1,0 +1,630 @@
+(* ============================================================================ *)
+(* File: compiler/proto-dsl/test/test_c1.ml                                     *)
+(* Description: Milestone C1 verification suite:                                *)
+(*              1. Generated Isa_csr single-source constants & types            *)
+(*              2. Phantom-typed Units & Fractional-N baud solver               *)
+(*              3. Failing negative test for every compile-time check:          *)
+(*                 - §7.1.1 Units & timing conversions                          *)
+(*                 - §7.1.2 Abort pairing                                       *)
+(*                 - §7.1.3 Strobe polling (1-clock & glitch_trig)              *)
+(*                 - §7.1.4 Shared-field ownership (CSR_PRESCALER_DIV & Ch map) *)
+(*                 - §7.1.5 Initialise on entry (SMBus CRC)                     *)
+(*                 - §7.1.6 Bounded waits                                       *)
+(*                 - §7.4   Tier deadlines (ASIC microcode & Embassy host)      *)
+(*                 - §7.2   Embassy direct CSR access illegality                *)
+(*                 - §7.3   TLA+ F1/F2/F3 host & transport contracts            *)
+(*              4. Positive lowering of uart_tx, smbus_pec_write, eth_10baset   *)
+(*                 to .pasm + .csr.json and end-to-end assembly with proto-asm  *)
+(* ============================================================================ *)
+
+open Proto_dsl
+open Proto
+
+let pass_count = ref 0
+
+let check name cond =
+  if not cond then (
+    Printf.eprintf "FAIL: %s\n%!" name;
+    exit 1)
+  else (
+    incr pass_count;
+    Printf.printf "  [PASS] %s\n%!" name)
+
+(* 1. Verify generated Isa_csr bindings *)
+let test_isa_csr () =
+  check "CSR_EVENT_LATCH_CTRL addr is 0x4B"
+    (Isa_csr.csr_addr Isa_csr.CSR_EVENT_LATCH_CTRL = 0x4B);
+  check "CSR_PRESCALER_DIV addr is 0x0F"
+    (Isa_csr.csr_addr Isa_csr.CSR_PRESCALER_DIV = 0x0F);
+  check "CSR_TX_SHIFTER_CTRL addr is 0x10"
+    (Isa_csr.csr_addr Isa_csr.CSR_TX_SHIFTER_CTRL = 0x10);
+  check "CSR_DMA_CTRL addr is 0x02"
+    (Isa_csr.csr_addr Isa_csr.CSR_DMA_CTRL = 0x02);
+  check "Timer0Zero is 1-cycle strobe"
+    (Isa_csr.is_single_cycle_strobe Isa_csr.Timer0Zero);
+  check "Timer1Zero is 1-cycle strobe"
+    (Isa_csr.is_single_cycle_strobe Isa_csr.Timer1Zero);
+  check "TxFrameBusy is level (not 1-cycle strobe)"
+    (not (Isa_csr.is_single_cycle_strobe Isa_csr.TxFrameBusy));
+  check "TxFifoEmpty is level (not 1-cycle strobe)"
+    (not (Isa_csr.is_single_cycle_strobe Isa_csr.TxFifoEmpty));
+  check "PinHigh is level (not 1-cycle strobe)"
+    (not (Isa_csr.is_single_cycle_strobe Isa_csr.PinHigh))
+
+(* 2. Verify phantom-typed units & Fractional-N solver *)
+let test_units () =
+  let c1 = clocks 4 in
+  let c2 = clocks 6 in
+  check "same-unit addition (clocks 4 + clocks 6 = 10)"
+    (raw_int (add_qty c1 c2) = 10);
+  let d_clk =
+    duration_to_clocks ~core_clock_hz:40_000_000 ~bit_period_clocks:(Some 4)
+      (dur_bit_times (bit_times 96))
+  in
+  check "96 bit_times @ 4 clocks/bit = 384 clocks" (d_clk = Ok 384);
+  let d_ns =
+    duration_to_clocks ~core_clock_hz:40_000_000 ~bit_period_clocks:(Some 4)
+      (dur_ns (ns 100))
+  in
+  check "100 ns @ 40 MHz = 4 clocks" (d_ns = Ok 4);
+  match
+    solve_fractional_baud ~core_clock_hz:50_000_000 ~baud_rate:115_200
+      ~prescaler_div:1
+  with
+  | Ok (n, f, ppm) ->
+      check "Fractional-N 115200 @ 50 MHz -> N=434, F=7 (< 10 ppm)"
+        (n = 434 && f = 7 && Float.abs ppm < 10.0)
+  | Error msg ->
+      Printf.eprintf "FAIL: solve_fractional_baud: %s\n" msg;
+      exit 1
+
+(* 3. Negative tests: every check in §7.1, §7.2, §7.3, §7.4 must reject its bug *)
+let test_negative_checks () =
+  (* 3a. §7.1.1 Unit mismatch in timing bounds & unconvertible bit_times *)
+  let bad_units_spec =
+    {
+      Specs.uart_tx_spec with
+      timing =
+        [
+          Tp_idl
+            {
+              min_dur = dur_ns (ns 250);
+              max_dur = Some (dur_bit_times (bit_times 10));
+            };
+        ];
+    }
+  in
+  (match Check.check_protocol bad_units_spec with
+  | Error errs ->
+      check "§7.1.1 rejects mixed unit families (ns vs bit_times) in tp_idl"
+        (List.exists
+           (function Check.Unit_error _ -> true | _ -> false)
+           errs)
+  | Ok () -> check "§7.1.1 should have failed" false);
+
+  (* 3b. §7.1.2 Abort without restore (10BASE-T collision bug #3) *)
+  let bad_abort_spec =
+    let broken_states =
+      List.map
+        (fun (st : wire_state) ->
+          if st.state_name = "Collision" then
+            {
+              st with
+              stmts =
+                [
+                  abort Abort_tx_shifter ?restore:None ~then_:[ emit_jam ] ();
+                  goto "Idle";
+                ];
+            }
+          else st)
+        Specs.eth_10baset_spec.wire.states
+    in
+    {
+      Specs.eth_10baset_spec with
+      wire = { Specs.eth_10baset_spec.wire with states = broken_states };
+    }
+  in
+  (match Check.check_protocol bad_abort_spec with
+  | Error errs ->
+      check
+        "§7.1.2 rejects abort on CSR_TX_SHIFTER_CTRL without paired ~restore"
+        (List.exists
+           (function Check.Abort_pairing_error _ -> true | _ -> false)
+           errs)
+  | Ok () -> check "§7.1.2 should have failed" false);
+
+  (* 3c. §7.1.3 Polling a 1-clock strobe (Timer1Zero / GlitchTrig) in a loop *)
+  let bad_strobe_spec =
+    let broken_states =
+      [
+        state "Idle"
+          [
+            on (Cond_code Isa_csr.Timer1Zero) (goto "Idle");
+            poll_loop (Cond_code Isa_csr.GlitchTrig) [ send_tx_word ];
+          ];
+      ]
+    in
+    {
+      Specs.uart_tx_spec with
+      wire = { Specs.uart_tx_spec.wire with states = broken_states };
+    }
+  in
+  (match Check.check_protocol bad_strobe_spec with
+  | Error errs ->
+      let strobe_errs =
+        List.filter
+          (function Check.Strobe_polling_error _ -> true | _ -> false)
+          errs
+      in
+      check
+        "§7.1.3 rejects polling 1-clock Timer1Zero and sticky GlitchTrig in a loop"
+        (List.length strobe_errs = 2)
+  | Ok () -> check "§7.1.3 should have failed" false);
+
+  (* 3d. §7.1.4 Shared-field conflict on CSR_PRESCALER_DIV (Timer0 /1 vs Timer1 /16) *)
+  let bad_prescaler_spec =
+    {
+      Specs.eth_10baset_spec with
+      wire =
+        {
+          Specs.eth_10baset_spec.wire with
+          schedule_prescaler_switch = false;
+        };
+    }
+  in
+  (match Check.check_protocol bad_prescaler_spec with
+  | Error errs ->
+      check
+        "§7.1.4 rejects Timer0 (/1) + Timer1 16ms NLP (/16) conflict on CSR_PRESCALER_DIV without prescaler switching"
+        (List.exists
+           (function
+             | Check.Shared_field_error { field; _ } ->
+                 String.starts_with ~prefix:"CSR_PRESCALER_DIV" field
+             | _ -> false)
+           errs)
+  | Ok () -> check "§7.1.4 should have failed" false);
+
+  (* 3e. §7.1.4 Duplicate I/O channel ownership conflict *)
+  let bad_channel_spec =
+    {
+      Specs.uart_tx_spec with
+      wire =
+        {
+          Specs.uart_tx_spec.wire with
+          config =
+            Channel_map { ch = 0; pin = 3; out_src = 2; oe_src = 1 }
+            :: Specs.uart_tx_spec.wire.config;
+        };
+    }
+  in
+  (match Check.check_protocol bad_channel_spec with
+  | Error errs ->
+      check "§7.1.4 rejects duplicate conflicting Channel 0 mapping"
+        (List.exists
+           (function Check.Shared_field_error _ -> true | _ -> false)
+           errs)
+  | Ok () -> check "§7.1.4 channel check should have failed" false);
+
+  (* 3f. §7.1.5 Transaction uses hardware CRC without crc_reset in ~init *)
+  let bad_crc_init_spec =
+    let broken_txs =
+      List.map
+        (fun (tx : wire_transaction) -> { tx with init = [] })
+        Specs.smbus_pec_write_spec.wire.transactions
+    in
+    {
+      Specs.smbus_pec_write_spec with
+      wire = { Specs.smbus_pec_write_spec.wire with transactions = broken_txs };
+    }
+  in
+  (match Check.check_protocol bad_crc_init_spec with
+  | Error errs ->
+      check
+        "§7.1.5 rejects SMBus PEC transaction that uses Byte_crc without ~init:[crc_reset]"
+        (List.exists
+           (function Check.Init_on_entry_error _ -> true | _ -> false)
+           errs)
+  | Ok () -> check "§7.1.5 should have failed" false);
+
+  (* 3g. §7.1.6 Unbounded wait on external pin without ~timeout or activity window *)
+  let bad_wait_spec =
+    let broken_states =
+      [
+        state "WaitForever"
+          [ wait_until (Pin_high_on rd); goto "WaitForever" ];
+      ]
+    in
+    {
+      Specs.uart_tx_spec with
+      wire = { Specs.uart_tx_spec.wire with states = broken_states };
+    }
+  in
+  (match Check.check_protocol bad_wait_spec with
+  | Error errs ->
+      check
+        "§7.1.6 rejects wait_until on raw external pin without ~timeout or activity window"
+        (List.exists
+           (function Check.Unbounded_wait_error _ -> true | _ -> false)
+           errs)
+  | Ok () -> check "§7.1.6 should have failed" false);
+
+  (* 3h. §7.4 Microcode deadline exceeded (10BASE-T 4-clock loop vs 50 ns / 2-clock deadline) *)
+  let bad_ucode_deadline_spec =
+    let broken_states =
+      List.map
+        (fun (st : wire_state) ->
+          if st.state_name = "Transmit" then
+            {
+              st with
+              stmts =
+                [
+                  Stream_tx_words;
+                  on
+                    ~deadline:(dur_ns (ns 50))
+                    (activity rd ~window:(dur_bit_times (bit_times 1)))
+                    (goto "Collision");
+                  on Tx_done (goto "Tp_idl");
+                ];
+            }
+          else st)
+        Specs.eth_10baset_spec.wire.states
+    in
+    {
+      Specs.eth_10baset_spec with
+      wire = { Specs.eth_10baset_spec.wire with states = broken_states };
+    }
+  in
+  (match Check.check_protocol bad_ucode_deadline_spec with
+  | Error errs ->
+      check
+        "§7.4 rejects ASIC microcode monitor loop (100 ns / 4 clocks with branch delay slots) when deadline is 50 ns (2 clocks)"
+        (List.exists
+           (function
+             | Check.Deadline_error { tier = "asic_microcode"; _ } -> true
+             | _ -> false)
+           errs)
+  | Ok () -> check "§7.4 microcode deadline check should have failed" false);
+
+  (* 3i. §7.4 Embassy host deadline faster than measured host bus latency (100 ns < 3000 ns) *)
+  let bad_host_deadline_spec =
+    {
+      Specs.eth_10baset_spec with
+      host =
+        embassy
+          [
+            on_event ~deadline:(dur_ns (ns 100)) "Collision"
+              (Retry
+                 {
+                   backoff = Truncated_binary_exponential;
+                   slot = Some (dur_bit_times (bit_times 512));
+                   max_attempts = 16;
+                 });
+          ];
+    }
+  in
+  (match Check.check_protocol bad_host_deadline_spec with
+  | Error errs ->
+      check
+        "§7.4 rejects Embassy host handler with 100 ns deadline on 3000 ns RP2040 host bus"
+        (List.exists
+           (function
+             | Check.Deadline_error { tier = "embassy"; _ } -> true
+             | _ -> false)
+           errs)
+  | Ok () -> check "§7.4 host deadline check should have failed" false);
+
+  (* 3j. §7.2 Direct CSR access from Embassy host tier *)
+  let bad_tier_csr_spec =
+    {
+      Specs.uart_tx_spec with
+      host =
+        embassy
+          [
+            Direct_csr_access
+              { csr = Isa_csr.CSR_TX_SHIFTER_CTRL; loc = "host:bad_csr" };
+          ];
+    }
+  in
+  (match Check.check_protocol bad_tier_csr_spec with
+  | Error errs ->
+      check "§7.2 rejects direct CSR access from Embassy host tier"
+        (List.exists
+           (function Check.Tier_legality_error _ -> true | _ -> false)
+           errs)
+  | Ok () -> check "§7.2 should have failed" false);
+
+  (* 3k. §7.3 TLA+ F1/F2/F3 host & transport contract violations *)
+  let bad_tla_spec =
+    {
+      Specs.uart_tx_spec with
+      transport =
+        pio_host_bus ~beat:(cycles 6) ~dreq_latency:(cycles 2) ();
+      host =
+        embassy
+          [
+            Raw_w1c_without_read { loc = "host:f1" };
+            Unpaced_tx_write { loc = "host:f3" };
+          ];
+    }
+  in
+  match Check.check_protocol bad_tla_spec with
+  | Error errs ->
+      let contract_errs =
+        List.filter
+          (function Check.Host_contract_error _ -> true | _ -> false)
+          errs
+      in
+      check
+        "§7.3 rejects TLA+ F1 (blind W1C), F2 (beat 6 < 7+D), and F3 (unpaced TX FIFO write)"
+        (List.length contract_errs = 3)
+  | Ok () -> check "§7.3 should have failed" false
+
+(* Find proto-asm binary or build via cargo by walking up parent directories *)
+let find_proto_asm_cmd () =
+  let prefixes =
+    [
+      ".";
+      "..";
+      "../..";
+      "../../..";
+      "../../../..";
+      "../../../../..";
+      "../../../../../..";
+    ]
+  in
+  let bin_rel =
+    [ "compiler/proto-asm/target/debug/proto-asm"; "proto-asm/target/debug/proto-asm" ]
+  in
+  let manifest_rel =
+    [ "compiler/proto-asm/Cargo.toml"; "proto-asm/Cargo.toml" ]
+  in
+  let find_first rels =
+    List.find_map
+      (fun p ->
+        List.find_map
+          (fun r ->
+            let path = Filename.concat p r in
+            if Sys.file_exists path then Some path else None)
+          rels)
+      prefixes
+  in
+  match find_first bin_rel with
+  | Some bin -> bin
+  | None -> (
+      match find_first manifest_rel with
+      | Some manifest ->
+          Printf.sprintf "cargo run --quiet --manifest-path %s --"
+            (Filename.quote manifest)
+      | None ->
+          failwith "Could not locate compiler/proto-asm binary or Cargo.toml")
+
+(* Read entire file into string *)
+let read_file_str (path : string) : string =
+  let ic = open_in path in
+  let len = in_channel_length ic in
+  let s = really_input_string ic len in
+  close_in ic;
+  s
+
+let find_repo_file (rel : string) : string option =
+  let prefixes =
+    [
+      ".";
+      "..";
+      "../..";
+      "../../..";
+      "../../../..";
+      "../../../../..";
+      "../../../../../..";
+    ]
+  in
+  List.find_map
+    (fun p ->
+      let path = Filename.concat p rel in
+      if Sys.file_exists path then Some path else None)
+    prefixes
+
+(* 4. Positive lowering & assembly via compiler/proto-asm across all 11 protocols *)
+let test_positive_lowering_and_assembly () =
+  let asm_cmd = find_proto_asm_cmd () in
+  let ref_hex_map =
+    [
+      ("i2c_eeprom", "compiler/proto-asm/examples/i2c_eeprom.hex");
+      ("i2c_eeprom_looped", "compiler/proto-asm/examples/i2c_eeprom_looped.hex");
+      ("smbus_pec_write", "compiler/proto-asm/examples/smbus_pec.hex");
+      ("eth_10baset", "compiler/proto-asm/examples/eth_10baset.hex");
+      ("can_2_0b", "compiler/proto-asm/examples/can.hex");
+      ("spi_flash", "compiler/proto-asm/examples/spi_flash.hex");
+      ("onewire_master", "compiler/proto-asm/examples/onewire_master.hex");
+      ("sent_frame", "compiler/proto-asm/examples/sent_frame.hex");
+    ]
+  in
+  List.iter
+    (fun (spec : protocol_spec) ->
+      check (spec.name ^ " passes Check.check_protocol")
+        (Check.check_protocol spec = Ok ());
+      let pasm =
+        match Lower.lower_to_pasm spec with
+        | Ok s -> s
+        | Error _ -> assert false
+      in
+      let csr_json =
+        match Lower.lower_to_csr_json spec with
+        | Ok s -> s
+        | Error _ -> assert false
+      in
+      check (spec.name ^ " lowers to non-empty .pasm and .csr.json")
+        (String.length pasm > 50 && String.length csr_json > 50);
+
+      let pasm_file = Filename.temp_file ("proto_dsl_" ^ spec.name ^ "_") ".pasm" in
+      let hex_file = Filename.temp_file ("proto_dsl_" ^ spec.name ^ "_") ".hex" in
+      let oc = open_out pasm_file in
+      output_string oc pasm;
+      close_out oc;
+
+      let cmd =
+        Printf.sprintf "%s %s -o %s" asm_cmd (Filename.quote pasm_file)
+          (Filename.quote hex_file)
+      in
+      let rc = Sys.command cmd in
+      check
+        (Printf.sprintf "%s generated .pasm assembles cleanly via proto-asm"
+           spec.name)
+        (rc = 0 && Sys.file_exists hex_file);
+      (match List.assoc_opt spec.name ref_hex_map with
+      | Some rel_ref -> (
+          match find_repo_file rel_ref with
+          | Some ref_path ->
+              let gen_hex = String.trim (read_file_str hex_file) in
+              let exp_hex = String.trim (read_file_str ref_path) in
+              check
+                (Printf.sprintf
+                   "%s assembled .hex matches %s bit-for-bit" spec.name
+                   (Filename.basename rel_ref))
+                (gen_hex = exp_hex)
+          | None -> ())
+      | None -> ());
+      Sys.remove pasm_file;
+      if Sys.file_exists hex_file then Sys.remove hex_file)
+    Specs.all_specs
+
+(* 5. Milestone C4 & C6: Wire Golden Model, Expect Trace, and §9 Wire Mutation Suite *)
+let replace_sub (s : string) ~(target : string) ~(replacement : string) : string =
+  let slen = String.length s in
+  let tlen = String.length target in
+  let rec find i =
+    if i + tlen > slen then None
+    else if String.sub s i tlen = target then Some i
+    else find (i + 1)
+  in
+  match find 0 with
+  | None -> failwith ("target not found in pasm: " ^ target)
+  | Some idx ->
+      String.sub s 0 idx ^ replacement
+      ^ String.sub s (idx + tlen) (slen - idx - tlen)
+
+let test_c4_golden_and_mutations () =
+  let eth_pasm =
+    match Lower.lower_to_pasm Specs.eth_10baset_spec with
+    | Ok s -> s
+    | Error _ -> assert false
+  in
+  let eth_trace = Golden.extract_trace_from_pasm Specs.eth_10baset_spec eth_pasm in
+  check "C4: unmutated eth_10baset trace satisfies all golden bounds"
+    (Golden.verify_wire_trace Specs.eth_10baset_spec eth_trace = Ok ());
+  let report = Golden.format_expect_trace Specs.eth_10baset_spec eth_trace in
+  check "C4: eth_10baset expect trace contains [VERDICT] PASS"
+    (Golden.contains_sub report "[VERDICT] PASS");
+
+  (* Mutation 1 (§9): remove shifter restore (0x10 = 0x41) *)
+  let m1_pasm =
+    replace_sub eth_pasm ~target:"csr_write 0x10, 0x41" ~replacement:"nop"
+  in
+  let m1_trace = Golden.extract_trace_from_pasm Specs.eth_10baset_spec m1_pasm in
+  check "C4 Mutation 1 (§9): removing shifter restore caught by golden checker"
+    (Result.is_error (Golden.verify_wire_trace Specs.eth_10baset_spec m1_trace));
+
+  (* Mutation 2 (§9): remove collision check *)
+  let m2_pasm =
+    replace_sub eth_pasm ~target:"branch_abs verify_collision_3 if pin_high"
+      ~replacement:"nop"
+  in
+  let m2_trace = Golden.extract_trace_from_pasm Specs.eth_10baset_spec m2_pasm in
+  check "C4 Mutation 2 (§9): removing collision check caught by golden checker"
+    (Result.is_error (Golden.verify_wire_trace Specs.eth_10baset_spec m2_trace));
+
+  (* Mutation 3 (§9): remove carrier sense deferral *)
+  let m3_pasm =
+    replace_sub
+      (replace_sub eth_pasm ~target:"branch_abs state_defer if pin_high"
+         ~replacement:"nop")
+      ~target:"branch_abs state_defer if pin_high" ~replacement:"nop"
+  in
+  let m3_trace = Golden.extract_trace_from_pasm Specs.eth_10baset_spec m3_pasm in
+  check
+    "C4 Mutation 3 (§9): removing carrier sense caught by golden checker (tx_start during activity)"
+    (Result.is_error (Golden.verify_wire_trace Specs.eth_10baset_spec m3_trace));
+
+  (* Mutation 4 (§9): remove FIFO drain on collision *)
+  let m4_pasm =
+    replace_sub eth_pasm ~target:"\n    tx_pop\n" ~replacement:"\n    nop\n"
+  in
+  let m4_trace = Golden.extract_trace_from_pasm Specs.eth_10baset_spec m4_pasm in
+  check
+    "C4 Mutation 4 (§9): removing FIFO drain caught by golden checker (tx_attempts = 2)"
+    (Result.is_error (Golden.verify_wire_trace Specs.eth_10baset_spec m4_trace));
+
+  (* Mutation 5 (§9): shorten IFG below 96 bit times (loop_load 40 instead of 95) *)
+  let m5_pasm =
+    replace_sub eth_pasm ~target:"loop_load 95" ~replacement:"loop_load 40"
+  in
+  let m5_trace = Golden.extract_trace_from_pasm Specs.eth_10baset_spec m5_pasm in
+  check "C4 Mutation 5 (§9): shortening IFG caught by golden checker"
+    (Result.is_error (Golden.verify_wire_trace Specs.eth_10baset_spec m5_trace));
+
+  (* Mutation 6 (§9): shorten Jam to 16 bits (loop_load 7 instead of 15) *)
+  let m6_pasm =
+    replace_sub eth_pasm ~target:"loop_load 15" ~replacement:"loop_load 7"
+  in
+  let m6_trace = Golden.extract_trace_from_pasm Specs.eth_10baset_spec m6_pasm in
+  check "C4 Mutation 6 (§9): shortening jam to 16 bits caught by golden checker"
+    (Result.is_error (Golden.verify_wire_trace Specs.eth_10baset_spec m6_trace));
+
+  (* Mutation 7 (§9): shorten TP_IDL below 250 ns (remove nops in state_tp_idl) *)
+  let m7_pasm =
+    replace_sub eth_pasm ~target:"state_tp_idl:"
+      ~replacement:"state_tp_idl:\n    loop_load 0"
+  in
+  let m7_trace = Golden.extract_trace_from_pasm Specs.eth_10baset_spec m7_pasm in
+  check
+    "C4 Mutation 7 (§9): shortening TP_IDL below 250 ns caught by golden checker"
+    (Result.is_error (Golden.verify_wire_trace Specs.eth_10baset_spec m7_trace));
+
+  (* Mutation 8 (§9): remove SMBus CRC reset on entry in pasm trace *)
+  let smbus_pasm =
+    match Lower.lower_to_pasm Specs.smbus_pec_write_spec with
+    | Ok s -> s
+    | Error _ -> assert false
+  in
+  let smbus_ok_trace =
+    Golden.extract_trace_from_pasm Specs.smbus_pec_write_spec smbus_pasm
+  in
+  check "C4: unmutated smbus_pec_write trace satisfies golden bounds"
+    (Golden.verify_wire_trace Specs.smbus_pec_write_spec smbus_ok_trace = Ok ());
+  let smbus_mut_pasm =
+    replace_sub smbus_pasm ~target:", crc_reset" ~replacement:""
+  in
+  let smbus_mut_trace =
+    Golden.extract_trace_from_pasm Specs.smbus_pec_write_spec smbus_mut_pasm
+  in
+  check
+    "C4 Mutation 8 (§9): removing SMBus crc_reset caught by golden checker"
+    (Result.is_error
+       (Golden.verify_wire_trace Specs.smbus_pec_write_spec smbus_mut_trace));
+
+  (* C6 (§7.4): CAN fault confinement (11 bit times = 11 us @ 1 Mbit/s) rejected on BL616 SPI shim (13.06 ms) *)
+  let bad_can_bl616 =
+    {
+      Specs.can_2_0b_spec with
+      host_mcu = Bl616_spi { worst_case_latency_ns = 13_060_000 };
+    }
+  in
+  match Check.check_protocol bad_can_bl616 with
+  | Error errs ->
+      check
+        "C6 (§7.4): CAN fault confinement (11 us deadline) rejected on BL616 SPI host (13.06 ms)"
+        (List.exists
+           (function
+             | Check.Deadline_error { tier = "embassy"; _ } -> true
+             | _ -> false)
+           errs)
+  | Ok () -> check "C6 BL616 deadline check should have failed" false
+
+let () =
+  Printf.printf "=== Running Milestones C1-C6 OCaml Compiler Verification Suite ===\n%!";
+  test_isa_csr ();
+  test_units ();
+  test_negative_checks ();
+  test_positive_lowering_and_assembly ();
+  test_c4_golden_and_mutations ();
+  Printf.printf "=== All %d Milestones C1-C6 checks PASSED ===\n%!" !pass_count

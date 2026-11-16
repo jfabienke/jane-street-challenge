@@ -29,7 +29,14 @@ CORE_SRCS      = $(RTL_DIR)/proto_core.sv \
 FPGA_SRCS      = rtl/fpga_sram_macro.sv rtl/fpga_spi_shim.sv rtl/fpga_oracle_bist.sv rtl/fpga_top.sv
 
 ALL_SRCS       = $(PKG_SRC) $(CORE_SRCS) $(FPGA_SRCS)
-CONSTRAINTS    = constraints/tangnano20k.cst
+HOST          ?= spi
+ifeq ($(HOST),pico)
+  CONSTRAINTS  = constraints/tangnano20k_pico.cst
+  SYNTH_DEFS   = -DFPGA_SYNTH -DPICO_HOST_BUS
+else
+  CONSTRAINTS  = constraints/tangnano20k.cst
+  SYNTH_DEFS   = -DFPGA_SYNTH
+endif
 
 BUILD_DIR      = build
 
@@ -44,7 +51,7 @@ $(BUILD_DIR):
 synth: $(BUILD_DIR)/$(PROJECT).json
 
 $(BUILD_DIR)/$(PROJECT).json: $(ALL_SRCS) | $(BUILD_DIR)
-	$(YOSYS) -p "read_verilog -sv -DFPGA_SYNTH -I$(RTL_DIR)/include $(ALL_SRCS); synth_gowin -family gw2a -nowidelut -top $(TOP_MODULE) -json $@"
+	$(YOSYS) -p "read_verilog -sv $(SYNTH_DEFS) -I$(RTL_DIR)/include $(ALL_SRCS); synth_gowin -family gw2a -nowidelut -top $(TOP_MODULE) -json $@"
 
 # 2. Place and Route with nextpnr-himbaechel (50.143 MHz rPLL system clock, >= 90 MHz timing signoff)
 FREQ ?= 90

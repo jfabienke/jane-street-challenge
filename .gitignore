@@ -17,6 +17,9 @@ env/
 target/
 **/*.rs.bk
 
+# OCaml & Dune Build Artifacts
+_build/
+
 # EDA, Waveforms & Simulation Outputs
 *.vcd
 *.fst

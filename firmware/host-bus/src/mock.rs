@@ -14,6 +14,11 @@ pub struct MockHostBus {
     /// annotated with Layer 1 status tags.
     pub rx_fifo: [TaggedWord; MockHostBus::RX_FIFO_DEPTH],
     pub rx_count: usize,
+    /// Recorded TX FIFO words written by the host.
+    pub tx_words: [u32; 64],
+    pub tx_count: usize,
+    /// Count of TX FIFO writes performed without TX DREQ flow control enabled (TLA+ F3 violation).
+    pub tx_unpaced_writes: usize,
 }
 
 impl Default for MockHostBus {
@@ -25,6 +30,9 @@ impl Default for MockHostBus {
             irq_since_read: 0,
             rx_fifo: [TaggedWord::default(); MockHostBus::RX_FIFO_DEPTH],
             rx_count: 0,
+            tx_words: [0u32; 64],
+            tx_count: 0,
+            tx_unpaced_writes: 0,
         }
     }
 }
@@ -176,7 +184,16 @@ impl HostBus for MockHostBus {
         async move { Ok(()) }
     }
 
-    fn write_tx_fifo(&mut self, _word: u32) -> impl core::future::Future<Output = Result<(), Self::Error>> {
+    fn write_tx_fifo(&mut self, word: u32) -> impl core::future::Future<Output = Result<(), Self::Error>> {
+        let dma = self.csrs[csr::CSR_DMA_CTRL as usize];
+        let tx_flow_en = (dma & csr::DmaCtrl::DMA_EN != 0) && (dma & csr::DmaCtrl::DIR_RX == 0);
+        if !tx_flow_en {
+            self.tx_unpaced_writes += 1;
+        }
+        if self.tx_count < self.tx_words.len() {
+            self.tx_words[self.tx_count] = word;
+            self.tx_count += 1;
+        }
         async move { Ok(()) }
     }
 
