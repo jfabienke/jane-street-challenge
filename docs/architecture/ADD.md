@@ -54,14 +54,14 @@ The architecture employs a modern **Data Processing Unit (DPU) co-design pattern
 ## 2. System Scope & Context
 
 ### 2.1 Boundary Definitions
-- **In-Scope:** RTL microarchitecture, engine-let decomposition, 64-bit VLIW microcode ISA with embedded immediate operands, 256×64 SRAM macro bootloading, 128-entry byte CSR map, OCaml-inspired DSL compiler in Rust, cycle-accurate reference simulator, and targeted SymbiYosys formal verification.
+- **In-Scope:** RTL microarchitecture, engine-let decomposition, 64-bit VLIW microcode ISA with embedded immediate operands, 256×64 SRAM macro bootloading, 128-entry byte CSR map, OCaml protocol-specification front end (`compiler/proto-dsl`) with a Rust microcode back end (`compiler/proto-asm`) targeting ASIC microcode, RP2040 PIO and Embassy firmware, cycle-accurate reference simulator, and targeted SymbiYosys formal verification.
 - **Out-of-Scope:** Multi-gigabit SerDes physical layers, full TCP/IP offload engines, and high-order algorithmic trading strategies.
 
 ### 2.2 Goals & Key Objectives
 1. **Universal Protocol Reconfigurability:** Any serial protocol bounded by pin bandwidth can be emulated purely via microcode and CSR updates post-fabrication.
 2. **Cycle Determinism:** Elimination of pipeline bubbles, branch prediction jitter, and cache misses. All operations execute with mathematical cycle determinism.
 3. **Silicon Feasibility:** Grounded standard-cell gate budget (~8,490 cells projected, 6,836 cells implemented against a 10,000-cell 20-tile silicon limit), fitting comfortably within 20 standard-cell tiles alongside a 4×1 tile SRAM macro with standard OpenLane placement targets (~30–40%).
-4. **Developer Experience:** Expressive OCaml-inspired DSL compiled via a modern Rust toolchain with rich `miette` source diagnostics and automated test vector generation.
+4. **Developer Experience:** One typed OCaml specification per protocol, compiled by our OCaml/Rust toolchain to microcode, PIO programs and Embassy firmware, with source-located diagnostics, a spec-level golden model, and automated test vector generation.
 
 ---
 
@@ -104,7 +104,7 @@ The silicon architecture is partitioned across the 24-tile layout (6 columns × 
 The software architecture decouples the language contract from the optimizing compiler:
 
 ### 5.1 Language & ISA Contract ([SBB-08](SBB-08.md))
-- **OCaml-Inspired DSL:** Declarative syntax for defining protocol state machines, header fields, timing annotations, and CSR register mappings.
+- **OCaml Protocol Specification:** Typed OCaml (embedded DSL in `compiler/proto-dsl`) for defining protocol state machines, header fields, timing annotations, CSR register mappings and tier placement (ASIC, PIO, Embassy).
 - **Refactored 64-Bit Horizontal VLIW ISA:**
   ```
   +---------------+----------------+---------------+---------------+---------------+---------------+---------------+---------------+

@@ -1,6 +1,6 @@
-# Draft Amendments for the OCaml Front End
+# Amendments for the OCaml Front End (`C7` Applied)
 
-Status: **draft, on hold until at least C2.** Not applied; the frozen documents (ARS, ADD, SBB-08, SBB-09) are unchanged. Each entry gives the current text, the proposed text, and the reason. Apply only after approval and only at the gate shown in the table below.
+Status: **Applied at Milestone C7 (2026-11-16).** All amendments (`ARS` `A1–A10`, `SBB-09` `B1–B5`, `SBB-08` `C1`, `ADD` `D1–D4`, and non-frozen references `E`) have been applied to [`docs/architecture/ARS.md`](../architecture/ARS.md), [`docs/architecture/SBB-09.md`](../architecture/SBB-09.md), [`docs/architecture/SBB-08.md`](../architecture/SBB-08.md), [`docs/architecture/ADD.md`](../architecture/ADD.md), and [`docs/references/`](../references/), reflecting our completed two-stage compiler toolchain (`compiler/proto-dsl` in OCaml + `compiler/proto-asm` in Rust).
 Source design: [OCAML-DSL.md](OCAML-DSL.md) revision 5. Preceded by [FOUNDATIONS.md](FOUNDATIONS.md).
 
 Decisions these amendments encode:

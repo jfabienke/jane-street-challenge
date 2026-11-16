@@ -37,7 +37,7 @@ flowchart TD
     end
 
     subgraph Submission ["Signoff & Submission Track"]
-        SUBMIT["9. Pre-Submission Checklist<br/>• Apply OCAML-DSL-AMENDMENTS.md at C7<br/>• Top module rename: tt_um_<handle>_proto_emu<br/>• Complete Tiny Tapeout datasheet<br/>• Register on Jane Street submission form"]
+        SUBMIT["9. Pre-Submission Checklist<br/>• OCAML-DSL-AMENDMENTS.md applied at C7 (DONE)<br/>• Top module rename: tt_um_<handle>_proto_emu<br/>• Complete Tiny Tapeout datasheet<br/>• Register on Jane Street submission form"]
     end
 
     Hardware --> Ingest["Phase 1 Full Integration & Fourth Harden"]

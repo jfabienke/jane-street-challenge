@@ -9,7 +9,7 @@
 ## 1. Executive Summary & Architectural Contract
 
 `SBB-08` defines the **formal interface contract** between the software compiler toolchain and the ASIC execution hardware:
-1. **OCaml-Inspired Domain-Specific Language (DSL):** Declarative syntax for specifying protocol state machines, packet framing, and timing constraints.
+1. **OCaml Protocol Specification (embedded DSL):** Typed OCaml for specifying protocol state machines, packet framing, timing constraints and tier placement (ASIC, PIO, Embassy); see [SBB-09](SBB-09.md) and [docs/plans/OCAML-DSL.md](../plans/OCAML-DSL.md). Items 2–4 (the ISA contract) are unchanged.
 2. **64-Bit Horizontal VLIW Microcode ISA:** Directly drives the seven ASIC engine-lets in parallel, featuring an embedded 8-bit immediate operand, a flat 7-bit CSR address space (128 byte-wide registers), dual-shifter full-duplex control, and split-FIFO streaming.
 3. **1-Cycle Branch Delay Slot Execution Model:** Synchronous on-chip SRAM read latency requires a 1-instruction branch delay slot, which is scheduled and filled by the [SBB-09.md](SBB-09.md) compiler.
 4. **Autonomous Datapath-to-Pin Plumbing:** Channel output sources (`CSR_CHx_OUT_SRC`) and output-enable sources (`CSR_CHx_OE_SRC`) in [SBB-04.md](SBB-04.md) eliminate manual bit-copying loops, allowing the serializer, line coder, and baud clocks to drive pins directly in hardware.

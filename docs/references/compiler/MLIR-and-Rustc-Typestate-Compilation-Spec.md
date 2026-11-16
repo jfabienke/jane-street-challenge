@@ -17,7 +17,7 @@ Simultaneously, **Rust’s type system and the typestate pattern** provide a mec
 ## 2. MLIR-Inspired Dialect Lowering Pipeline
 
 ```
-[OCaml-Subset Protocol DSL]
+[OCaml Protocol Specification (front end)]
             │
             ▼
  ┌─────────────────────────────────────────────────────────────┐

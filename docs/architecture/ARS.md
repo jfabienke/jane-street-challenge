@@ -85,7 +85,7 @@ Requirement priority levels follow RFC 2119 keywords:
 | **DRV-01** | **Universal Programmable Primitives** | The ASIC must provide general-purpose, parameterizable hardware primitives capable of emulating entirely unforeseen protocols post-fabrication via microcode and CSR configuration. |
 | **DRV-02** | **Extreme Silicon Area Efficiency** | Hard silicon boundary of 24 Tiny Tapeout tiles. Active logic must remain under ~5,000 standard cells to provide $\ge 70\%$ routing relief margin alongside the 4×1 tile SRAM macro. |
 | **DRV-03** | **Grounded Verification Rigor** | Competition emphasizes mathematical correctness. A cycle-accurate Rust reference simulator, gate-level Verilator co-simulation, and targeted SymbiYosys SVA proofs must prove correctness prior to tapeout. |
-| **DRV-04** | **Modern Tooling & Ergonomics** | High-level declarative protocol modeling via an OCaml-inspired DSL compiled by a high-performance Rust toolchain with rich `miette` source diagnostics. |
+| **DRV-04** | **Modern Tooling & Ergonomics** | High-level declarative protocol modeling as a typed OCaml specification (embedded DSL, `compiler/proto-dsl`), compiled with the Rust microcode toolchain (`compiler/proto-asm`) to ASIC microcode, RP2040 PIO programs and Embassy firmware from one source, with source-located diagnostics in both stages. |
 | **DRV-05** | **100% Open-Source Reproducibility** | All RTL, compiler toolchains, formal models, testbenches, and documentation must be permissively licensed (Apache 2.0 / MIT). |
 
 ---
@@ -94,7 +94,7 @@ Requirement priority levels follow RFC 2119 keywords:
 
 1. **P1: Programmable Hardware Primitives:** Complex physical-layer transformations (multi-bit shifts, dynamic bit reversal, Galois LFSR CRC, NRZI/Manchester modulation, and run-length stuffing) MUST be handled by dedicated hardware engine-lets rather than microcode spin-loops.
 2. **P2: Decoupled Control Storage via 256×64 Single-Port SRAM:** Microcode instruction memory MUST NOT be synthesized using flip-flops. The ASIC SHALL incorporate a **256×64 single-port SRAM macro** (4×1 tiles), providing 256 full 64-bit microcode instructions fetched in a single clock cycle.
-3. **P3: DPU Co-Design Partitioning:** Real-time physical bit timing and line coding MUST execute in the ASIC data-plane; upper-layer packetization, session handling, and transport state machines MUST execute in the companion MCU control-plane.
+3. **P3: DPU Co-Design Partitioning:** Real-time physical bit timing and line coding MUST execute in the ASIC data-plane (or, for protocols needing no hardware CRC, line coding, or bit-stuffing, optionally on an RP2040/RP2350 PIO protocol lane presenting the identical Layer-1 stream); upper-layer packetization, session handling, and transport state machines MUST execute in the companion MCU control-plane.
 4. **P4: 1-Cycle Branch Delay Slot Execution:** Synchronous SRAM read latency SHALL be managed honestly through a 1-cycle branch delay slot, scheduled productively by the compiler.
 5. **P5: Zero-Jitter Cycle Determinism:** Instruction execution, branch evaluation, and timer countdowns MUST be strictly cycle-deterministic. The architecture SHALL NOT contain speculative execution, caches, or unpredictable pipeline stalls.
 
@@ -217,14 +217,16 @@ Requirement priority levels follow RFC 2119 keywords:
   *(Total: 10 + 10 + 3 + 15 + 8 + 5 + 3 + 10 = 64 bits, with bits [1:0] reclaimed to address 128 CSR registers directly)*.
 * **REQ-FR-ISA-02 (Single-Cycle Dispatch):** All bitfield commands within a 64-bit microcode word SHALL be dispatched and latched into their respective engine-lets simultaneously on the rising clock edge.
 
-### 5.9 SBB-09: Rust DSL Compiler & Code Generator Architecture
-* **REQ-FR-COMP-01 (Progressive Dialect Lowering):** The compiler SHALL lower protocol specifications through three intermediate representations (`ProtocolDialect` $\rightarrow$ `TimedCFGDialect` $\rightarrow$ `VLIWMicrocodeDialect`), preserving domain semantics during optimization.
+### 5.9 SBB-09: Protocol Compiler (OCaml Front End, Rust Back End) & Code Generator Architecture
+* **REQ-FR-COMP-01 (Progressive Dialect Lowering):** The compiler SHALL lower protocol specifications through three progressive representations (typed OCaml `protocol_spec` AST $\rightarrow$ timed control-flow & Fractional-N parameter synthesis $\rightarrow$ DFA-bundled horizontal VLIW microcode `.pasm` assembled and validated by `proto-asm`), preserving domain semantics during optimization.
 * **REQ-FR-COMP-02 (P4-Style Parser FSM & Match-Action):** The compiler SHALL support declarative packet header definitions, state transitions (`extract`, `select`, `transition`), and match-action tables for line-rate packet dropping (HFT stretch target).
 * **REQ-FR-COMP-03 (LLVM DFA-Based VLIW Packetizer):** The compiler SHALL implement a Deterministic Finite Automaton (DFA) resource tracker to pack parallel operations into 64-bit microcode words without structural or data hazards.
 * **REQ-FR-COMP-04 (Delay Slot Scheduling):** The compiler optimizer SHALL schedule non-dependent instructions into 1-cycle branch delay slots, emitting explicit `NOP`s only when no independent operation is available.
 * **REQ-FR-COMP-05 (Timing & Fractional-N Solver):** The compiler SHALL resolve human-readable timing declarations into exact integer prescaler divisions and 8-bit fractional phase accumulator step values.
-* **REQ-FR-COMP-06 (Typestate Safety & Miette Diagnostics):** The compiler frontend SHALL use Rust affine typestates to detect bus driver contention, buffer overflows, and state non-exhaustiveness at compile time, presenting rich source-span diagnostics via `miette`.
-* **REQ-FR-COMP-07 (Tri-Target Code Generation):** The compiler backend SHALL emit ASIC microcode binaries (`.bin`, `.hex`, Verilog `$readmemh`), Embassy companion MCU driver crates (`#[repr(C)]` zero-copy codecs and async tasks), and cycle-accurate JSON simulation oracles.
+* **REQ-FR-COMP-06 (Front-End Safety Checks & Diagnostics):** The OCaml front end SHALL reject, before lowering: bus driver contention, buffer overflows, state non-exhaustiveness, timing values with mismatched units, CSR-clearing aborts without a declared restore, loop polling of single-cycle strobe conditions, conflicting requirements on a CSR field shared between resources (for example the timer prescaler shared by Timer 0 and Timer 1) unless the lowering schedules the switches between them, hardware state carried between transactions (CRC accumulator, shifter control, channel source, timer reloads) that is not initialised at transaction entry, waits without an exit or timeout, and work placed on a tier that cannot perform it. Errors SHALL point to the spec source location. The lowering stage SHALL report lowering errors (packing, delay slots, budgets) with source locations.
+* **REQ-FR-COMP-07 (Multi-Target Code Generation):** The compiler back end SHALL emit, from one specification: ASIC microcode binaries (`.bin`, `.hex`, Verilog `$readmemh`) with the 128-entry CSR initialization table; timing parameters for the fixed RP2040/RP2350 PIO host-bus program and PIO programs for protocol lanes (REQ-FR-COMP-08); Embassy companion MCU crates (`#[repr(C)]` zero-copy codecs and async tasks) written against the SBB-07 layer-1 frame-stream contract; and cycle-accurate JSON simulation oracles.
+* **REQ-FR-COMP-08 (Tier Placement, Deadlines & PIO Transport Timing):** A specification SHALL place each action of a protocol explicitly on the ASIC, PIO or Embassy tier and SHALL give it a deadline, explicit or derived from a timing declaration. The compiler SHALL reject a placement whose tier cannot meet the deadline: generic hardware within a clock, microcode by the lowered path length including the delay slot, host by the measured worst-case host latency (SBB-07). The SBB-07 host-bus PIO program is fixed and verified separately; the compiler SHALL derive only its beat timing and clock divider and SHALL check the divider error at the beat rate. The compiler SHALL also generate PIO programs for protocol lanes placed on PIO, presenting the same layer-1 frame stream as an ASIC implementation; it SHALL reject PIO placements that need CRC, line coding or bit stuffing, and SHALL budget lanes together with the fixed host-bus program (32 instruction slots per block, shared by its state machines).
+* **REQ-FR-COMP-09 (Host Contract Enforcement):** Generated host code SHALL use only the SBB-07 layer-1 frame-stream operations and SHALL NOT access protocol CSRs directly. The layer-1 driver SHALL read `CSR_IRQ_STATUS` before any W1C write (TLA finding F1) and SHALL pace TX FIFO writes on `HOST_DREQ` with TX flow control enabled at initialization (F3). Beat settings for the host-bus PIO program SHALL satisfy $T_h + T_l \ge 7 + D$ for the declared DREQ latency $D$ (F2). The compiler SHALL compute the FIFO service margin at the declared line rate (word period against host-bus word transfer time and FIFO depth) and SHALL fail below a configurable minimum.
 
 ---
 
@@ -310,7 +312,7 @@ Requirement priority levels follow RFC 2119 keywords:
 * **REQ-INT-PIN-05 (Bidirectional PHY Bus `uio[7:0]`):** The ASIC SHALL map external physical serial lines to `uio[7:0]` via the 4-channel crossbar matrix.
 
 ### 9.2 DMA Streaming & RP2040 PIO Pacing
-* **REQ-INT-DMA-01 (RP2040 PIO Flow Control):** The companion RP2040 SHALL execute a dedicated PIO program that samples the dedicated `HOST_DREQ` line on `uo_out[6]` and asserts hardware DMA `DREQ` pacing signals with zero CPU overhead.
+* **REQ-INT-DMA-01 (RP2040 PIO Flow Control):** The companion RP2040 SHALL execute a dedicated PIO program that samples the dedicated `HOST_DREQ` line on `uo_out[6]` and asserts hardware DMA `DREQ` pacing signals with zero CPU overhead. This program SHALL be the fixed, verified SBB-07 host-bus program; the protocol compiler SHALL derive only its beat timing and clock divider (REQ-FR-COMP-08, REQ-FR-COMP-09).
 * **REQ-INT-DMA-02 (Zero-Copy Frame Codecs):** The Rust toolchain SHALL auto-generate `#[repr(C, packed)]` zero-copy packet structs and deserializers matching the microcode packet definitions.
 * **REQ-INT-DMA-03 (DMA Control & Status Register Architecture - Option A):**
   - **`CSR_DMA_STATUS` (`0x03`):** 3-bit occupancy counters: `[2:0]` TX FIFO occupancy ($0..4$ words), `[5:3]` RX FIFO occupancy ($0..4$ words), `[6]` RX overrun, `[7]` TX underrun.
@@ -338,6 +340,7 @@ Requirement priority levels follow RFC 2119 keywords:
   - USB Token CRC-5 residue: `01100b` (`0x0C`)
   - USB Data CRC-16 residue: `0x800D` ($x^{16}+x^{15}+x^2+1$, `0x8005`)
   - Ethernet CRC-32 residue: `0xC704DD7B`
+* **REQ-VER-SIM-04 (Spec-Level Golden Model):** The OCaml front end SHALL interpret each specification into an ordered trace of wire and host events with timing bounds. Expect tests SHALL compare this trace with the RTL bench event log and with the generated Embassy code run against `MockHostBus`. A check SHALL count as verified only if it fails under its corresponding mutation (`docs/plans/OCAML-DSL.md` §9). This model works at specification level; it SHALL NOT be counted as meeting REQ-VER-SIM-01 (cycle-accurate reference model).
 
 ### 10.2 Tier 2: Verilator Gate-Level Co-Simulation
 * **REQ-VER-VERIL-01 (Differential Co-Simulation):** The CI testbench SHALL execute all golden vectors against synthesized SystemVerilog RTL in Verilator, requiring 100% bit-for-bit, cycle-for-cycle parity.
@@ -418,13 +421,16 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-FR-BRG-05**| Host RX read transaction & PIO DREQ pacing | `SBB-07`, MCU | §4, SBB-07 | Hardware DREQ pacing benchmarks |
 | **REQ-FR-ISA-01**| 64-bit horizontal VLIW microcode (7-bit CSR) | `SBB-08` | §5.1, SBB-08 | Microcode disassembler cross-check |
 | **REQ-FR-ISA-02**| Embedded 8-bit immediate (`IMM`) & dest selector | `SBB-08` | §5.1, SBB-08 | Rust compiler immediate emitter tests |
-| **REQ-FR-COMP-01**| Progressive dialect lowering | `SBB-09` | §5.2, SBB-09 | Compiler intermediate IR unit tests |
-| **REQ-FR-COMP-02**| P4-style parser FSM & match-action | `SBB-09` | §5.2, SBB-09 | P4 AST match-action test suite |
-| **REQ-FR-COMP-03**| LLVM DFA-based VLIW packetizer | `SBB-09` | §5.2, SBB-09 | DFA bundling hazard unit tests |
-| **REQ-FR-COMP-04**| Branch delay slot scheduling pass | `SBB-09` | §5.2, SBB-09 | Compiler delay slot filler test suite |
-| **REQ-FR-COMP-05**| Timing & Fractional-N phase solver | `SBB-09` | §5.2, SBB-09 | Bounded phase jitter math checks |
-| **REQ-FR-COMP-06**| Typestate safety engine & Miette | `SBB-09` | §5.2, SBB-09 | Rust `compile_fail` test suite |
-| **REQ-FR-COMP-07**| Tri-target code generator | `SBB-09` | §5.2, SBB-09 | End-to-end multi-target generation suite |
+| **REQ-FR-COMP-01**| Progressive dialect lowering | `SBB-09` | §5.2, SBB-09 | `compiler/proto-dsl/lib/lower.ml` + `compiler/proto-asm` unit & roundtrip tests |
+| **REQ-FR-COMP-02**| P4-style parser FSM & match-action | `SBB-09` | §5.2, SBB-09 | `compiler/proto-dsl/lib/specs.ml` state/frame FSM & HFT match tests |
+| **REQ-FR-COMP-03**| LLVM DFA-based VLIW packetizer | `SBB-09` | §5.2, SBB-09 | `Lower.optimize_pasm` (`pass1_bundle`) + `proto-asm` VLIW resource exclusivity checks |
+| **REQ-FR-COMP-04**| Branch delay slot scheduling pass | `SBB-09` | §5.2, SBB-09 | `Lower.optimize_pasm` (`pass2_delay`) + `proto-asm` delay-slot safety tests |
+| **REQ-FR-COMP-05**| Timing & Fractional-N phase solver | `SBB-09` | §5.2, SBB-09 | `Units.solve_fractional_baud` bounded phase jitter math checks |
+| **REQ-FR-COMP-06**| Front-end safety checks & diagnostics | `SBB-09` | §5.2, SBB-09 | OCaml negative-spec expect tests (`compiler/proto-dsl/test/test_proto_dsl.ml`: 107/107 checks) |
+| **REQ-FR-COMP-07**| Multi-target code generator | `SBB-09` | §5.2, SBB-09 | End-to-end generation suite: `.hex` passes its bench, derived PIO timing passes the beat check, `.pio` lanes pass budget checks, crate builds for `thumbv6m` |
+| **REQ-FR-COMP-08**| Tier placement, deadlines & PIO transport timing | `SBB-09`, MCU PIO | §5.2, SBB-09 | Deadline negative tests (action placed on a too-slow tier); `tb_pico_host_bus_latency.sv` with derived timing; `Lower.lower_to_pio_lane` (`--asic-vs-pio`) |
+| **REQ-FR-COMP-09**| Host contract enforcement | `SBB-09`, MCU | §5.2, §9 | Host mutation tests (raw CSR access, W1C without read, unpaced TX, beat rule) against `MockHostBus` (`firmware/host-bus`) |
+| **REQ-VER-SIM-04**| Spec-level golden model | `SBB-09` | §10.1 | `Golden.extract_trace_from_pasm` expect suites against RTL bench logs and `MockHostBus`; 9-mutation suite (`Golden.run_mutation_suite`) |
 | **REQ-NFR-PERF-01**| Multi-corner static timing closure | All SBBs | §6.1, ADD | OpenSTA multi-corner timing reports |
 | **REQ-NFR-PERF-02**| Zero cycle jitter & execution determinism| `SBB-03`, `SBB-05` | §6.1, ADD | Cycle-accurate trace comparison |
 | **REQ-NFR-PERF-03**| Global clock tree skew $\le 400\text{ ps}$| Clock Tree | §6.1, ADD | OpenLane CTS post-synthesis report |
@@ -445,8 +451,8 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-PROT-FPGA-01**| Tang Nano 20K physical target signoff | FPGA Target | §7.4 | nextpnr-himbaechel ($F_{\max} = 98.96\text{ MHz}$, 3.66× @ 27 MHz) |
 | **REQ-PROT-BIST-01**| In-fabric autonomous oracle BIST (5 tests)| `fpga_oracle_bist` | §7.4 | `tb_fpga_bist.sv` / 50-retest simulation PASS / Silicon LEDs |
 | **REQ-PROT-DEMO-01**| Live UART text streaming & strict wire check| `proto_core`, Shim | §7.4 | `scripts/demo_uart_hardware.py` / 100% byte match |
-| **REQ-STR-USB-LS-01**| USB Low-Speed (1.5 Mbps, 48 MHz) | `SBB-01`, `SBB-02` | §8, STRETCH | `tb_sbb02_golden.sv`: NRZI, 6-bit stuffing, CRC-5/16 bit-exact against `usb_golden.json` (4 packets, component level); multi-word continuity available (TX chaining, RX stream mode, SBB-02 §1.6) but not yet run for USB; SE0/EOP open |
-| **REQ-STR-ETH-10M-01**| 10BASE-T Ethernet (10 Mbps, 40/60 MHz) | `SBB-02`, `SBB-01` | §8, STRETCH | `ethernet_golden.json` / Verilator TB; plan and status in `docs/plans/10BASE-T.md` (SFD hunt done, `REQ-FR-LC-05`) |
+| **REQ-STR-USB-LS-01**| USB Low-Speed (1.5 Mbps, 24/48 MHz) | `SBB-01`, `SBB-02`, `SBB-04`, `SBB-05` | §8, STRETCH | `tb_sbb02_golden.sv` (component level) & `sim/regress/tb_usb_ls.sv` (full packet/transaction level on frozen `F7` RTL with `compiler/proto-asm/examples/usb_ls.pasm`: `SETUP` token TX, 3-word chained `DATA0` TX with 6-ones bit stuffing, exact `2T SE0 + 1T J` EOP, device `ACK` `0xD2` RX with `8`-bit `SYNC` lock & Layer-1 status word `0x10004008`, and bit-stuffed packet RX destuffing) |
+| **REQ-STR-ETH-10M-01**| 10BASE-T Ethernet (10 Mbps, 40/60 MHz) | `SBB-02`, `SBB-01`, `SBB-04`, `SBB-05` | §8, STRETCH | `sim/regress/tb_eth_10baset.sv` (`7/7` steps PASS: Manchester TX/RX, SFD `0xD5` hunt + `sync_crc_reset`, CRC-32 residue `0xDEBB20E3`, CSMA/CD collision jam + abort recovery, `250 ns` `TP_IDL`, `96`-bit IFG, and `16 ms` NLP link pulse; `docs/plans/10BASE-T.md`) |
 | **REQ-STR-SEC-01** | 20 ns single-pulse glitch generation | `SBB-05`, `SBB-04` | §8, STRETCH | Oscilloscope / Verilator pulse width check |
 | **REQ-STR-SEC-02** | Protocol-state triggered glitch strobes | `SBB-03`, `SBB-05` | §8, STRETCH | Verilator SWD authentication glitch TB |
 | **REQ-STR-HFT-01** | Line-rate SBE/ITCH stream packet parsing| `SBB-01`, `SBB-03` | §8, STRETCH | Verilator ITCH order stream test |

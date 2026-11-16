@@ -1,65 +1,69 @@
-# SBB-09: Rust DSL Compiler & Code Generator Architecture
+# SBB-09: Protocol Compiler (OCaml Front End, Rust Back End) & Code Generator Architecture
 
-> **Document Status:** Technical Architecture Baseline (Release 2.4 — Frozen Baseline)  
-> **Assigned Scope:** Software Toolchain, Optimizing Compiler & Code Generator  
+> **Document Status:** Technical Architecture Baseline (Release 2.5 — Milestones C1–C7 Complete)  
+> **Assigned Scope:** Software Toolchain, Optimizing Compiler & Code Generator (`compiler/proto-dsl` + `compiler/proto-asm`)  
 > **Primary References:** [ADD.md](ADD.md), [ARS.md](ARS.md), [SBB-01.md](SBB-01.md), [SBB-03.md](SBB-03.md), [SBB-04.md](SBB-04.md), [SBB-05.md](SBB-05.md), [SBB-07.md](SBB-07.md), [SBB-08.md](SBB-08.md)  
-> **Architectural Inspirations:** **P4-16** (Parser FSM, match-action filtering), **LLVM** (DFA resource packetizer, TableGen declarative ISA), **MLIR** (Progressive dialect lowering), **Rustc** (Affine typestate checking, rich `miette` diagnostics).  
+> **Architectural Inspirations:** **P4-16** (Parser FSM, match-action filtering), **LLVM** (DFA resource packetizer, TableGen declarative ISA in `spec/isa_csr.toml`), **MLIR** (Progressive dialect lowering), **OCaml embedded DSLs** (typed specifications, phantom units/pins, expect testing), **Rustc** (source-located assembler & VLIW hazard diagnostics).  
 
 ---
 
 ## 1. Executive Summary & Architectural Role
 
-`SBB-09` defines the internal architecture of the `proto-c` compiler toolchain. It compiles high-level, declarative protocol specifications into:
-1. **64-Bit Horizontal Microcode Binaries:** Packaged for on-chip single-port $256 \times 64$ SRAM execution in silicon ([SBB-08](SBB-08.md)).
-2. **Static CSR Initialization Tables:** 128-entry byte-addressed register maps (`0x00`–`0x7F`) configured by the companion MCU bootloader before core release ([SBB-07](SBB-07.md)).
-3. **Embassy Companion MCU Crates:** Emitting `#[repr(C)]` zero-copy packet codecs and asynchronous DMA flow-control handlers for the RP2040/RP2350 DPU.
+`SBB-09` defines the architecture of our two-stage protocol compiler toolchain (`compiler/proto-dsl` in OCaml + `compiler/proto-asm` in Rust, both generated from the single machine-readable ISA/CSR specification [`spec/isa_csr.toml`](../../spec/isa_csr.toml)). Protocol specifications are written as strongly typed OCaml EDSL modules ([`compiler/proto-dsl/lib/specs.ml`](../../compiler/proto-dsl/lib/specs.ml)); the OCaml front end checks them ([`lib/check.ml`](../../compiler/proto-dsl/lib/check.ml)) and lowers them ([`lib/lower.ml`](../../compiler/proto-dsl/lib/lower.ml)) together with the Rust microcode assembler ([`compiler/proto-asm`](../../compiler/proto-asm/src/main.rs)) into:
+1. **64-Bit Horizontal Microcode Binaries (`.pasm` $\rightarrow$ `.hex` / `.bin`):** Packaged for on-chip single-port $256 \times 64$ SRAM execution in silicon ([SBB-08](SBB-08.md)), with automated DFA horizontal VLIW bundling and branch delay-slot scheduling (`--optimize`).
+2. **Static CSR Initialization Tables (`.csr.json`):** 128-entry byte-addressed register maps (`0x00`–`0x7F`) configured by the companion MCU bootloader before core release ([SBB-07](SBB-07.md)).
+3. **Embassy Companion MCU Crates (`generated_host.rs`):** Emitting `#![no_std]` `#[repr(C)]` zero-copy packet codecs and asynchronous handlers for the RP2040/RP2350 DPU, written strictly against the SBB-07 Layer-1 frame-stream contract (never protocol CSRs) and obeying the TLA+ host contracts in §6.
 4. **Automated Verification Fixtures:** Emitting cycle-accurate JSON golden test vectors, SystemVerilog testbenches, and Cocotb test suites.
+5. **RP2040/RP2350 PIO Output (`.csr.json` & `.pio`):** Beat timing and `16.8` fractional clock divider for the fixed SBB-07 `ParallelHostBus` transport program, plus `.pio` state-machine programs (`--out-pio`) and compiler-measured ASIC-vs-PIO resource tables (`--asic-vs-pio`) for protocol lanes placed on PIO (§5).
+
+In addition, the OCaml front end produces:
+6. **Spec-Level Golden Model ([`lib/golden.ml`](../../compiler/proto-dsl/lib/golden.ml)):** An ordered trace of wire and host events with timing bounds, used by expect tests against the RTL benches and `MockHostBus`, verified against a 9-category mutation suite (`ARS` `REQ-VER-SIM-04`).
 
 ---
 
 ## 2. Progressive Lowering Pipeline
 
-To preserve domain-specific semantic intent, `proto-c` lowers protocol specifications through three distinct intermediate representations:
+To preserve domain-specific semantic intent, the toolchain lowers protocol specifications through three progressive representations across `compiler/proto-dsl` and `compiler/proto-asm`:
 
 ```
-[Declarative Protocol DSL Source (.proto / .ml)]
+[OCaml protocol specification (embedded DSL, compiler/proto-dsl/lib/specs.ml)]
                │
-               ▼ (Logos Lexer + Chumsky Parser)
-[AST with Spans] ────> [Miette Diagnostics: Precise Source Spans & Hints]
-               │
-               ▼
+               ▼ (OCaml front end — lib/check.ml: phantom units & pins, abort pairing,
+               │   strobe polling, shared CSR fields, init on entry, tier legality,
+               │   deadline verification, TLA+ F1/F2/F3 host checks; source-located errors)
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ 1. ProtocolDialect (High-Level Semantic Representation)                     │
-│    - P4-style packet parser FSM (`extract`, `select`, `transition`).        │
+│ 1. ProtocolDialect (Typed OCaml AST — lib/ast.ml)                           │
+│    - P4-style packet parser & framing FSM (`wire_op`, `frame_step`).        │
 │    - Match-action line-rate filtering (e.g. 16-bit HFT symbol hash match).  │
 │    - Shifting strategy selection: Dual Autonomous Shifters vs. Paced.       │
-│    - Typestate safety pass: statically prevents bus contention & empty load.│
+│    - Explicit tier placement & deadlines: ASIC / RP2040 PIO / Embassy.      │
 └─────────────────────────────────────────────────────────────────────────────┘
                │
-               ▼ (Timing Solver & Additive Fractional-N Accumulator Calculation)
+               ▼ (Timing Solver & Additive Fractional-N Accumulator — lib/units.ml)
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│ 2. TimedCFGDialect (Mid-Level Temporal Control Flow)                        │
+│ 2. TimedCFGDialect (Mid-Level Temporal Control Flow — lib/lower.ml)         │
 │    - Basic blocks weighted with cycle-accurate delay bounds.                │
 │    - Additive Fractional-N parameter synthesis ($N + F/256$).               │
-│    - Dead-State Elimination (DSE) & unreachable transition pruning.         │
+│    - RP2040 PIO 16.8 fractional clock divider & 32-slot block budgeting.    │
 └─────────────────────────────────────────────────────────────────────────────┘
                │
-               ▼ (VLIW Instruction Bundler & Delay Slot Scheduler)
+               ▼ (DFA VLIW Bundler & Delay Slot Scheduler — lib/lower.ml + proto-asm)
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │ 3. VLIWMicrocodeDialect (Machine-Level Horizontal ISA Representation)       │
-│    - Horizontal VLIW instruction bundling across 7 parallel engine-lets.    │
-│    - DFA resource tracker: enforces engine-let exclusivity per cycle.       │
-│    - Branch Delay Slot Scheduler: fills 1-cycle delay slots productively.   │
-│    - Delay Slot Safety Check: strictly forbids branches inside delay slots. │
-│    - Immediate Allocator: maps literals into IMM[7:0] and IMM_DEST[1:0].    │
-│    - CSR Static Allocator: generates 128-byte bootloader initialization map.│
+│    - 8-bit DFA resource tracker (`dfa_resource_mask`): enforces exclusivity.│
+│    - Greedy Horizontal VLIW Bundler (`pass1_bundle`): merges disjoint ops.  │
+│    - Branch Delay Slot Scheduler (`pass2_delay`): hoists safe single-cycle  │
+│      instructions into 1-cycle branch delay slots (`--optimize`).           │
+│    - Delay Slot Safety Check (`proto-asm`): forbids branches in delay slots.│
+│    - Immediate & CSR Static Allocator: maps `IMM[7:0]` + 128-byte CSR map.  │
 └─────────────────────────────────────────────────────────────────────────────┘
                │
-       ┌───────┴─────────────────────────────┬─────────────────────────────┐
-       ▼                                     ▼                             ▼
-[Target A: ASIC Silicon]              [Target B: Embassy Crate]     [Target C: Test Oracles]
-- 64-bit `.bin` & `.hex` images       - `#[repr(C)]` Packet Codecs  - Cycle-accurate JSON vectors
-- Verilog `$readmemh` fixtures        - Async DPU DMA Handlers      - Cocotb simulation suites
+       ┌───────┴───────────────────┬─────────────────────────┬────────────────────────┐
+       ▼                           ▼                         ▼                        ▼
+[Target A: ASIC Silicon]    [Target B: Embassy Crate] [Target C: Test Oracles] [Target D: PIO]
+- `.pasm` -> `.hex` / `.bin`- `#![no_std]` codecs     - Spec-level golden      - `ParallelHostBus`
+- 128-entry `.csr.json`     - Async handlers on the     expect traces            beat timing & clkdiv
+- Verilog `$readmemh`         Layer-1 frame stream    - 9-mutation suite       - `.pio` protocol lanes
 ```
 
 ---
@@ -147,41 +151,35 @@ The compiler handles runtime literals and static hardware configurations through
 
 ---
 
-## 4. Formal Verification & Typestate Safety (Tier 2)
+## 4. Static Safety Checks (Tier 2)
 
-`proto-c` incorporates an affine typestate system in Rust that statically enforces hardware physical safety at compile time:
+Physical-safety checks run in two places across the toolchain. The OCaml front end ([`compiler/proto-dsl/lib/check.ml`](../../compiler/proto-dsl/lib/check.ml)) checks the specification before lowering: drive contention, FIFO hazards, physical units ([`lib/units.ml`](../../compiler/proto-dsl/lib/units.ml)), abort-restore pairing, 1-cycle strobe polling in loops, shared CSR fields (such as the Timer 0 / Timer 1 prescaler), transaction-entry hardware initialization, bounded waits, tier legality, and deadlines ([ARS.md](ARS.md) `REQ-FR-COMP-06`, `REQ-FR-COMP-08`). Pin directions and roles are tracked with OCaml phantom types ([`lib/proto.ml`](../../compiler/proto-dsl/lib/proto.ml)):
 
-```rust
-// Typestate pattern preventing bus contention and invalid transitions at compile time
-pub struct BusInput;
-pub struct BusOutputActive;
+```ocaml
+type input_mode
+type output_mode
+type bidir_mode
+type ('dir, 'role) pin
 
-pub struct PinChannel<Mode> {
-    channel_id: u8,
-    _marker: PhantomData<Mode>,
-}
-
-impl PinChannel<BusInput> {
-    pub fn drive_output(self, level: LogicLevel) -> PinChannel<BusOutputActive> {
-        // Emits a drive command ({PIN_OE_EN, PIN_OUT_VAL} = 1x) for the channel; the pin latch holds it
-        PinChannel { channel_id: self.channel_id, _marker: PhantomData }
-    }
-}
-
-impl PinChannel<BusOutputActive> {
-    pub fn release_to_input(self) -> PinChannel<BusInput> {
-        // Emits a release command ({PIN_OE_EN, PIN_OUT_VAL} = 01, high-Z)
-        PinChannel { channel_id: self.channel_id, _marker: PhantomData }
-    }
-}
-
-// Compile-time check preventing simultaneous drive conflicts across channels
-pub fn verify_pin_allocation(pins: &[PinChannel<BusOutputActive>]) {
-    // Statically verified by rustc borrow checker & typestate rules
-}
+val input_pin  : string -> int -> (input_mode, 'role) pin
+val output_pin : string -> int -> (output_mode, 'role) pin
+val bidir_pin  : string -> int -> (bidir_mode, 'role) pin
 ```
 
-### Static Compiler Checks:
-1. **Drive Contention Prevention:** Emitting an active output drive (`PIN_OE_EN = 1`) on a pin mapped to an external clock or active input causes a static compile-time error.
-2. **FIFO Hazard Prevention:** Pushing to an unvalidated RX FIFO or popping an empty TX FIFO without a guard condition generates a compile-time warning or automated guard insertion.
-3. **Delay Slot Branch Ban:** Placing any branch instruction inside the delay slot of another branch is detected as a fatal compile-time error.
+Standard OCaml does not prevent a value from being used twice, so single use and cross-channel contention of pin handles are enforced by the front-end checker pass (`Check.check_protocol`), not by affine types alone.
+
+The lowering stage ([`lib/lower.ml`](../../compiler/proto-dsl/lib/lower.ml)) and Rust back-end assembler ([`compiler/proto-asm/src/parser.rs`](../../compiler/proto-asm/src/parser.rs)) check what only exists after lowering:
+1. **Delay Slot Branch Ban:** Placing any branch, jump, or trap instruction inside the 1-cycle delay slot of another branch is rejected as a fatal error.
+2. **Packing and Budgets:** Engine-let resource exclusivity per 64-bit VLIW word (`dfa_resource_mask` and `proto-asm` field conflict checks), the 256-word ASIC SRAM ceiling, and RP2040 PIO 32-instruction block budgets.
+
+---
+
+## 5. Tier Placement, Deadlines & PIO
+
+Each protocol action is placed explicitly on the ASIC, RP2040/RP2350 PIO, or Embassy tier and carries a deadline; a placement whose tier cannot meet its deadline is rejected (generic hardware within a clock, microcode by its lowered path length including the 1-cycle branch delay slot, and host firmware by the measured worst-case latency in [SBB-07](SBB-07.md)). The SBB-07 host-bus program on RP2040/RP2350 hosts (`ParallelHostBus` in [`firmware/host-bus/src/parallel.rs`](../../firmware/host-bus/src/parallel.rs)) is fixed and verified separately; the compiler derives only its beat timing and `16.8` fractional clock divider (the BL616 host uses the SPI shim and has no PIO tier). PIO protocol lanes (`Lower.lower_to_pio_lane`, `--out-pio` / `--asic-vs-pio`), for protocols that need no hardware CRC, Manchester/NRZI line coding, or dynamic bit-stuffing, present the same Layer-1 frame stream as an ASIC implementation and are budgeted alongside the 15-instruction `ParallelHostBus` transport ($\le 32$ slots per PIO block). Budgets and legality: [ARS.md](ARS.md) `REQ-FR-COMP-08`.
+
+---
+
+## 6. Host Contracts
+
+Generated host code ([`firmware/host-bus/src/generated_host.rs`](../../firmware/host-bus/src/generated_host.rs)) uses only the SBB-07 Layer-1 frame-stream operations ([`firmware/host-bus/src/layer1.rs`](../../firmware/host-bus/src/layer1.rs)), never protocol CSRs directly. The Layer-1 driver reads `CSR_IRQ_STATUS` before W1C writes (TLA+ finding `F1`) and paces TX FIFO writes on `HOST_DREQ` with TX flow control enabled at initialization (`F3`); beat settings for the host-bus PIO program satisfy $T_h + T_l \ge 7 + D$ (`F2`); and the FIFO service margin is computed per protocol at the line rate. Details: [ARS.md](ARS.md) `REQ-FR-COMP-09`, [`formal/tla/`](../../formal/tla/README.md).
