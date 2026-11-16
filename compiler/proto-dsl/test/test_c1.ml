@@ -718,7 +718,24 @@ let test_c4_golden_and_mutations () =
     Specs.all_specs;
   check
     "SBB-09 Optimizer: DFA VLIW bundler + delay-slot scheduler compacts microcode across suite"
-    (!total_saved >= 10)
+    (!total_saved >= 10);
+
+  (* Milestone P4: Hardcaml SBB-03 Sequencer Model, Waveterm, Verilog Emission & 10BASE-T/USB Co-Sim *)
+  check "P4 Hardcaml Signal DAG width check passes"
+    (Sbb03_hardcaml.sbb03_signal_dag_check ());
+  let verilog_str = Sbb03_hardcaml.Rtl.to_verilog () in
+  check "P4 Hardcaml Rtl.to_verilog emits sbb03_seq_hardcaml module"
+    (Golden.contains_sub verilog_str "module sbb03_seq_hardcaml");
+  List.iter
+    (fun (msg, ok) -> check msg ok)
+    (Sbb03_hardcaml.run_all_sbb03_property_tests ());
+  let hex_dir =
+    Filename.dirname
+      (Option.get (find_repo_file "compiler/proto-asm/examples/eth_10baset.hex"))
+  in
+  List.iter
+    (fun (msg, ok) -> check msg ok)
+    (Sbb03_hardcaml.verify_p4_protocol_co_sim hex_dir)
 
 let () =
   Printf.printf "=== Running Milestones C1-C6 OCaml Compiler Verification Suite ===\n%!";

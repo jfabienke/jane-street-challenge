@@ -325,7 +325,7 @@ After C7, if (a):
 | P1 | `ProtocolDialect` schema, `proto-c` reader, timing solver, TimedCFG, VLIW bundler | for every C-phase protocol, `proto-c` output gives the same bench trace as the OCaml reference lowering |
 | P2 | PIO protocol lanes on layer 1 and a PIO simulator (or Pico bench); ARS P3 amendment | a UART spec passes its bounds on both ASIC and PIO; instruction counts reported for ADD §7 |
 | P3 | ASIC-vs-PIO cross-check (§8.3) | both traces satisfy the same bounds |
-| P4 (optional) | Hardcaml model of the SBB-03 sequencer against the same golden trace | Hardcaml simulation and RTL agree on the 10BASE-T trace |
+| P4 (optional) | Hardcaml model of the SBB-03 sequencer against the same golden trace | Hardcaml simulation and RTL agree on the 10BASE-T trace | **DONE** (`compiler/proto-dsl/lib/sbb03_hardcaml.ml`, `sim/regress/sbb03_seq_hardcaml.v`, `sim/regress/tb_sbb03_hardcaml_equiv.sv`: 11/11 SBB-03 properties, 4/4 `10BASE-T` + `USB 1.1 LS` co-sim scenarios, and 1,657 lockstep SV vs. Hardcaml cycles with 0 mismatches; see [`docs/plans/P4-HARDCAML-SBB03.md`](P4-HARDCAML-SBB03.md)) |
 
 ## 12. Open questions
 

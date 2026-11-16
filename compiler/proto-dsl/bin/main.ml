@@ -13,8 +13,10 @@ let out_pasm = ref ""
 let out_csr = ref ""
 let out_rust = ref ""
 let out_pio = ref ""
+let out_sbb03_v = ref ""
 let optimize = ref false
 let print_asic_vs_pio = ref false
+let print_sbb03_waves = ref false
 let print_golden = ref false
 let check_only = ref false
 
@@ -25,6 +27,8 @@ let speclist =
     ("--out-csr", Arg.Set_string out_csr, "Output path for .csr.json table");
     ("--out-rust", Arg.Set_string out_rust, "Output path for Layer-1 Rust host module");
     ("--out-pio", Arg.Set_string out_pio, "Output path for RP2040 .pio protocol lane");
+    ("--emit-sbb03-verilog", Arg.Set_string out_sbb03_v, "Emit Hardcaml SBB-03 Verilog module (Milestone P4)");
+    ("--print-sbb03-waves", Arg.Set print_sbb03_waves, "Print Hardcaml Waveterm ASCII waveform of SBB-03 sequencer");
     ("--optimize", Arg.Set optimize, "Run SBB-09 §3.3/§3.4 DFA VLIW bundler and delay-slot scheduler");
     ("--asic-vs-pio", Arg.Set print_asic_vs_pio, "Print ASIC-vs-PIO comparison table across all 12 protocols");
     ("--print-golden", Arg.Set print_golden, "Print golden wire expect trace");
@@ -39,6 +43,21 @@ let write_file path content =
 
 let () =
   Arg.parse speclist (fun _ -> ()) usage_msg;
+  if !out_sbb03_v <> "" then (
+    write_file !out_sbb03_v (Sbb03_hardcaml.Rtl.to_verilog ());
+    if not !print_sbb03_waves && not !print_asic_vs_pio then exit 0);
+  if !print_sbb03_waves then (
+    let sim = Sbb03_hardcaml.Cyclesim.create () in
+    let waves = Sbb03_hardcaml.Waveterm.create () in
+    Sbb03_hardcaml.load_branch_test_prog sim;
+    Sbb03_hardcaml.reset_sim sim;
+    sim.inputs.core_run <- true;
+    for _ = 1 to 14 do
+      let out = Sbb03_hardcaml.Cyclesim.cycle sim in
+      Sbb03_hardcaml.Waveterm.record waves ~core_run:sim.inputs.core_run out
+    done;
+    print_string (Sbb03_hardcaml.Waveterm.render ~max_cycles:14 waves);
+    exit 0);
   if !print_asic_vs_pio then (
     print_string (Lower.format_asic_vs_pio_table Specs.all_specs);
     exit 0);

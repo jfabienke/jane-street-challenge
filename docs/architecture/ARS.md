@@ -332,8 +332,8 @@ Requirement priority levels follow RFC 2119 keywords:
 
 ## 10. Verification, Testing & Correctness Requirements
 
-### 10.1 Tier 1: Rust Reference Behavioral Simulation
-* **REQ-VER-SIM-01 (Rust Cycle-Accurate Reference Model):** The toolchain SHALL implement a cycle-accurate software simulator in Rust modeling all 7 engine-lets, the 256×64 SRAM macro, and external I/O pins.
+### 10.1 Tier 1: Reference Behavioral & Hardcaml Sequencer Simulation
+* **REQ-VER-SIM-01 (Cycle-Accurate Reference Model):** The toolchain SHALL implement a cycle-accurate software simulator modeling the `SBB-03` sequencer, the `256×64` synchronous SRAM macro, and peripheral timer/shifter/pin interaction (`compiler/proto-dsl/lib/sbb03_hardcaml.ml`, verified in lockstep against SystemVerilog RTL in `sim/regress/tb_sbb03_hardcaml_equiv.sv`).
 * **REQ-VER-SIM-02 (Golden Vector Generation):** The reference model SHALL synthesize authoritative golden JSON vectors for all baseline and stretch protocols ([tests/oracles/]).
 * **REQ-VER-SIM-03 (CRC Residual Golden Verification):** All generated golden vectors SHALL verify residue invariants:
   - CAN CRC-15 residue: `0x0000`

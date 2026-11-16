@@ -68,6 +68,7 @@ run_one tb_sbb02_line     "$SBB01 $SBB02"
 run_one tb_sbb02_golden   "$SBB02 $RTL/sbb01_shift/sbb01_galois_crc.sv"
 run_one tb_sbb03_pace_trap $SBB03
 run_one tb_sbb03_pause     $SBB03
+run_one tb_sbb03_hardcaml_equiv "$SBB03 regress/sbb03_seq_hardcaml.v"
 run_one tb_sbb04_io        "$SBB04"
 run_one tb_sbb05_time      $SBB05
 run_one tb_sbb05_modes     $SBB05
