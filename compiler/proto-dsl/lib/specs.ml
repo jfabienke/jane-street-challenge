@@ -75,6 +75,17 @@ let uart_tx_spec : protocol_spec =
                 deadline = Some (dur_us (us 100));
                 loc = "uart_tx:on_send";
               };
+            Host_session
+              {
+                pattern =
+                  Pat_framed_stream
+                    {
+                      frame_codec = "UartFrameCodec";
+                      direction = `Tx_only;
+                      parity_or_crc_check = false;
+                    };
+                loc = "uart_tx:session";
+              };
           ];
       };
   }
@@ -184,6 +195,18 @@ let i2c_eeprom_spec : protocol_spec =
                 prepend_preamble = false;
                 deadline = Some (dur_us (us 100));
                 loc = "i2c_eeprom:on_send";
+              };
+            Host_session
+              {
+                pattern =
+                  Pat_cmd_ack_crc
+                    {
+                      cmd_codec = "I2cEepromWrite";
+                      crc_width = None;
+                      crc_poly = None;
+                      expect_rx_words = 0;
+                    };
+                loc = "i2c_eeprom:session";
               };
           ];
       };
@@ -368,6 +391,18 @@ let smbus_pec_write_spec : protocol_spec =
                 deadline = Some (dur_us (us 50));
                 loc = "smbus:on_nack";
               };
+            Host_session
+              {
+                pattern =
+                  Pat_cmd_ack_crc
+                    {
+                      cmd_codec = "SmbusWriteBytePec";
+                      crc_width = Some 8;
+                      crc_poly = Some 0x07;
+                      expect_rx_words = 0;
+                    };
+                loc = "smbus:session";
+              };
           ];
       };
   }
@@ -532,6 +567,17 @@ let eth_10baset_spec : protocol_spec =
                 deadline = None;
                 loc = "eth_10baset:on_frame";
               };
+            Host_session
+              {
+                pattern =
+                  Pat_contention_backoff
+                    {
+                      frame_codec = "EthernetArpFrame";
+                      max_attempts = 16;
+                      slot_ns = 51_200;
+                    };
+                loc = "eth_10baset:session";
+              };
           ];
       };
   }
@@ -617,6 +663,17 @@ let can_2_0b_spec : protocol_spec =
                 filter_dst = None;
                 deadline = None;
                 loc = "can_2_0b:on_frame";
+              };
+            Host_session
+              {
+                pattern =
+                  Pat_can_fault_confinement
+                    {
+                      frame_codec = "CanFrame20B";
+                      bus_off_tec_threshold = 256;
+                      recovery_idle_sequences = 128;
+                    };
+                loc = "can_2_0b:session";
               };
           ];
       };
@@ -717,6 +774,18 @@ let spi_flash_spec : protocol_spec =
                 deadline = None;
                 loc = "spi_flash:on_frame";
               };
+            Host_session
+              {
+                pattern =
+                  Pat_cmd_ack_crc
+                    {
+                      cmd_codec = "SpiFlashCmd";
+                      crc_width = None;
+                      crc_poly = None;
+                      expect_rx_words = 1;
+                    };
+                loc = "spi_flash:session";
+              };
           ];
       };
   }
@@ -794,6 +863,18 @@ let onewire_master_spec : protocol_spec =
                 deadline = None;
                 loc = "onewire_master:on_frame";
               };
+            Host_session
+              {
+                pattern =
+                  Pat_cmd_ack_crc
+                    {
+                      cmd_codec = "OnewireRom64";
+                      crc_width = Some 8;
+                      crc_poly = Some 0x31;
+                      expect_rx_words = 2;
+                    };
+                loc = "onewire_master:session";
+              };
           ];
       };
   }
@@ -864,6 +945,17 @@ let sent_frame_spec : protocol_spec =
                 prepend_preamble = false;
                 deadline = Some (dur_us (us 100));
                 loc = "sent_frame:on_send";
+              };
+            Host_session
+              {
+                pattern =
+                  Pat_framed_stream
+                    {
+                      frame_codec = "SentFastFrame";
+                      direction = `Tx_only;
+                      parity_or_crc_check = false;
+                    };
+                loc = "sent_frame:session";
               };
           ];
       };
@@ -943,6 +1035,17 @@ let dmx512_spec : protocol_spec =
                 prepend_preamble = false;
                 deadline = Some (dur_us (us 44)); (* 11-bit slot = 44 us *)
                 loc = "dmx512:on_send";
+              };
+            Host_session
+              {
+                pattern =
+                  Pat_framed_stream
+                    {
+                      frame_codec = "DmxUniverseFrame";
+                      direction = `Tx_only;
+                      parity_or_crc_check = false;
+                    };
+                loc = "dmx512:session";
               };
           ];
       };
@@ -1024,6 +1127,17 @@ let lin_2_2_spec : protocol_spec =
                 prepend_preamble = false;
                 deadline = Some (dur_us (us 520)); (* 10-bit byte @ 19.2 kbaud *)
                 loc = "lin_2_2:on_send";
+              };
+            Host_session
+              {
+                pattern =
+                  Pat_framed_stream
+                    {
+                      frame_codec = "LinFrame";
+                      direction = `Tx_only;
+                      parity_or_crc_check = false;
+                    };
+                loc = "lin_2_2:session";
               };
           ];
       };
@@ -1112,6 +1226,289 @@ let usb_ls_spec : protocol_spec =
                 deadline = Some (dur_bit_times (bit_times 7));
                 loc = "usb_ls:on_frame";
               };
+            Host_session
+              {
+                pattern =
+                  Pat_control_handshake
+                    {
+                      token_codec = "UsbTokenPacket";
+                      data_codec = "UsbSetupPacket";
+                      ack_pid = 0xD2;
+                      nak_pid = 0x5A;
+                    };
+                loc = "usb_ls:session";
+              };
+          ];
+      };
+  }
+
+(* 12. ARM Serial Wire Debug (ADIv5.2) Packet Transceiver Spec (swd.pasm / tb_swd.sv) *)
+let swd_spec : protocol_spec =
+  {
+    name = "swd";
+    core_clock = mhz 50.0;
+    host_mcu = Rp2350 { sys_clock = mhz 150.0; worst_case_latency_ns = 2_500 };
+    timing =
+      [
+        Baud_rate (khz 3_125.0); (* 3.125 MHz SWCLK @ 50 MHz (16 clocks/bit) *)
+        Custom_bound
+          {
+            name = "swd_trn";
+            min_dur = dur_bit_times (bit_times 1);
+            max_dur = None;
+          };
+      ];
+    wire =
+      {
+        config =
+          [
+            Timer0_reload { cycles = 16; frac = 0 };
+            Tx_shifter_ctrl 0x01;
+            Tx_frame_len 8;
+            Rx_shifter_ctrl 0x51;
+            Rx_frame_len 0;
+            Channel_map { ch = 0; pin = 0; out_src = 1; oe_src = 2 }; (* uio[0] SWDIO *)
+            Channel_map { ch = 1; pin = 1; out_src = 5; oe_src = 4 }; (* uio[1] SWCLK *)
+            Crc_cfg
+              {
+                width = 1;
+                poly = 0x01l;
+                seed = 0x00l;
+                expect = 0x00l;
+                refin = false;
+                refout = false;
+                xorout = false;
+              };
+            Csr_init (Isa_csr.CSR_TIMER_SAMPLE_PT, 8);
+            Csr_init (Isa_csr.CSR_DESER_IN_PIN, 0);
+          ];
+        link_pulse = None;
+        schedule_prescaler_switch = false;
+        states =
+          [
+            {
+              state_name = "Swd_transceiver";
+              stmts = [ Swd_transceiver ];
+              loc = "swd:Swd_transceiver";
+            };
+          ];
+        transactions = [];
+      };
+    transport =
+      Pio_host_bus
+        {
+          beat_cycles = 9;
+          dreq_latency_cycles = 2;
+          loc = "swd:transport";
+        };
+    host =
+      {
+        handlers =
+          [
+            On_send
+              {
+                pad_to_bytes = None;
+                prepend_preamble = false;
+                deadline = Some (dur_us (us 15));
+                loc = "swd:on_send";
+              };
+            On_frame
+              {
+                require_crc_ok = true;
+                filter_dst = None;
+                deadline = Some (dur_us (us 15));
+                loc = "swd:on_frame";
+              };
+            Host_session
+              {
+                pattern =
+                  Pat_control_handshake
+                    {
+                      token_codec = "SwdRequestPacket";
+                      data_codec = "SwdIdcodeWord";
+                      ack_pid = 0x01; (* ACK_OK   = 0b001 *)
+                      nak_pid = 0x02; (* ACK_WAIT = 0b010 *)
+                    };
+                loc = "swd:session";
+              };
+          ];
+      };
+  }
+
+(* 13. IEEE 1149.1 JTAG TAP Controller & IDCODE Scan Spec (jtag.pasm / tb_jtag.sv) *)
+let jtag_spec : protocol_spec =
+  {
+    name = "jtag";
+    core_clock = mhz 50.0;
+    host_mcu = Rp2350 { sys_clock = mhz 150.0; worst_case_latency_ns = 2_500 };
+    timing =
+      [
+        Baud_rate (khz 3_125.0); (* 3.125 MHz TCK @ 50 MHz (16 clocks/bit) *)
+        Custom_bound
+          {
+            name = "tap_reset";
+            min_dur = dur_bit_times (bit_times 5); (* >= 5 TCK with TMS=1 *)
+            max_dur = None;
+          };
+      ];
+    wire =
+      {
+        config =
+          [
+            Timer0_reload { cycles = 16; frac = 0 };
+            Tx_shifter_ctrl 0x01;
+            Tx_frame_len 0;
+            Rx_shifter_ctrl 0x11;
+            Rx_frame_len 0;
+            Channel_map { ch = 0; pin = 0; out_src = 5; oe_src = 4 }; (* uio[0] TCK *)
+            Channel_map { ch = 1; pin = 1; out_src = 1; oe_src = 4 }; (* uio[1] TMS *)
+            Channel_map { ch = 2; pin = 2; out_src = 0; oe_src = 4 }; (* uio[2] TDI *)
+            Csr_init (Isa_csr.CSR_TIMER_SAMPLE_PT, 8);
+            Csr_init (Isa_csr.CSR_DESER_IN_PIN, 3); (* uio[3] TDO *)
+          ];
+        link_pulse = None;
+        schedule_prescaler_switch = false;
+        states =
+          [
+            {
+              state_name = "Jtag_transceiver";
+              stmts = [ Jtag_transceiver ];
+              loc = "jtag:Jtag_transceiver";
+            };
+          ];
+        transactions = [];
+      };
+    transport =
+      Pio_host_bus
+        {
+          beat_cycles = 9;
+          dreq_latency_cycles = 2;
+          loc = "jtag:transport";
+        };
+    host =
+      {
+        handlers =
+          [
+            On_send
+              {
+                pad_to_bytes = None;
+                prepend_preamble = false;
+                deadline = Some (dur_us (us 15));
+                loc = "jtag:on_send";
+              };
+            On_frame
+              {
+                require_crc_ok = false;
+                filter_dst = None;
+                deadline = Some (dur_us (us 15));
+                loc = "jtag:on_frame";
+              };
+            Host_session
+              {
+                pattern =
+                  Pat_control_handshake
+                    {
+                      token_codec = "JtagTapHeader";
+                      data_codec = "JtagIdcode32";
+                      ack_pid = 0x01;
+                      nak_pid = 0x02;
+                    };
+                loc = "jtag:session";
+              };
+          ];
+      };
+  }
+
+(* 14. Bidirectional Open-Drain PS/2 Keyboard/Mouse Spec (ps2.pasm / tb_ps2.sv) *)
+let ps2_spec : protocol_spec =
+  {
+    name = "ps2";
+    core_clock = mhz 24.0;
+    host_mcu = Rp2350 { sys_clock = mhz 150.0; worst_case_latency_ns = 2_500 };
+    timing =
+      [
+        Baud_rate (khz 12.5); (* 12.5 kHz PS/2 clock -> 80 us bit period *)
+        Custom_bound
+          {
+            name = "host_inhibit_clk_low";
+            min_dur = dur_us (us 100); (* >= 100 us host clock inhibit before RTS *)
+            max_dur = None;
+          };
+      ];
+    wire =
+      {
+        config =
+          [
+            Timer0_reload { cycles = 960; frac = 0 };
+            Tx_shifter_ctrl 0x03;
+            Tx_frame_len 11;
+            Rx_shifter_ctrl 0x43;
+            Rx_frame_len 11;
+            Channel_map { ch = 0; pin = 0; out_src = 0; oe_src = 3 }; (* uio[0] PS2_CLK  *)
+            Channel_map { ch = 1; pin = 1; out_src = 1; oe_src = 3 }; (* uio[1] PS2_DATA *)
+            Crc_cfg
+              {
+                width = 1;
+                poly = 0x01l;
+                seed = 0x00l;
+                expect = 0x00l;
+                refin = false;
+                refout = false;
+                xorout = false;
+              };
+            Csr_init (Isa_csr.CSR_SHIFT_CLK_PIN, 0x08);
+            Csr_init (Isa_csr.CSR_DESER_IN_PIN, 0x01);
+            Csr_init (Isa_csr.CSR_COND_PIN_SEL, 0x01);
+          ];
+        link_pulse = None;
+        schedule_prescaler_switch = false;
+        states =
+          [
+            {
+              state_name = "Ps2_transceiver";
+              stmts = [ Ps2_transceiver ];
+              loc = "ps2:Ps2_transceiver";
+            };
+          ];
+        transactions = [];
+      };
+    transport =
+      Pio_host_bus
+        {
+          beat_cycles = 9;
+          dreq_latency_cycles = 2;
+          loc = "ps2:transport";
+        };
+    host =
+      {
+        handlers =
+          [
+            On_send
+              {
+                pad_to_bytes = None;
+                prepend_preamble = false;
+                deadline = Some (dur_us (us 880));
+                loc = "ps2:on_send";
+              };
+            On_frame
+              {
+                require_crc_ok = true;
+                filter_dst = None;
+                deadline = Some (dur_us (us 880));
+                loc = "ps2:on_frame";
+              };
+            Host_session
+              {
+                pattern =
+                  Pat_cmd_ack_crc
+                    {
+                      cmd_codec = "Ps2ScanCodeFrame";
+                      crc_width = Some 1;
+                      crc_poly = Some 1;
+                      expect_rx_words = 1;
+                    };
+                loc = "ps2:session";
+              };
           ];
       };
   }
@@ -1130,4 +1527,7 @@ let all_specs : protocol_spec list =
     dmx512_spec;
     lin_2_2_spec;
     usb_ls_spec;
+    swd_spec;
+    jtag_spec;
+    ps2_spec;
   ]

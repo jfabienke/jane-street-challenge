@@ -92,7 +92,7 @@ impl RxStatus {
         let tx_underrun = (flags & (1 << 1)) != 0;
 
         let last_bits_raw = (raw & 0xFF) as u8;
-        let last_word_bits = if last_bits_raw == 0 { 32 } else { last_bits_raw };
+        let last_word_bits = if last_bits_raw == 0 || last_bits_raw >= 32 { 32 } else { last_bits_raw };
 
         Self {
             ucode_flags,

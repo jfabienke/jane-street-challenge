@@ -158,6 +158,57 @@ let on_frame ?(loc = "on_frame") ?(require_crc_ok = true) ?filter_dst ?deadline
     () : host_stmt =
   On_frame { require_crc_ok; filter_dst; deadline; loc }
 
+let session_control_handshake ?(loc = "session_control_handshake")
+    ~(token_codec : string) ~(data_codec : string) ~(ack_pid : int)
+    ~(nak_pid : int) () : host_stmt =
+  Host_session
+    {
+      pattern =
+        Pat_control_handshake { token_codec; data_codec; ack_pid; nak_pid };
+      loc;
+    }
+
+let session_contention_backoff ?(loc = "session_contention_backoff")
+    ~(frame_codec : string) ~(max_attempts : int) ~(slot_ns : int) () :
+    host_stmt =
+  Host_session
+    {
+      pattern =
+        Pat_contention_backoff { frame_codec; max_attempts; slot_ns };
+      loc;
+    }
+
+let session_can_fault ?(loc = "session_can_fault") ~(frame_codec : string)
+    ?(bus_off_tec_threshold = 256) ?(recovery_idle_sequences = 128) () :
+    host_stmt =
+  Host_session
+    {
+      pattern =
+        Pat_can_fault_confinement
+          { frame_codec; bus_off_tec_threshold; recovery_idle_sequences };
+      loc;
+    }
+
+let session_cmd_ack_crc ?(loc = "session_cmd_ack_crc") ~(cmd_codec : string)
+    ?crc_width ?crc_poly ~(expect_rx_words : int) () : host_stmt =
+  Host_session
+    {
+      pattern =
+        Pat_cmd_ack_crc { cmd_codec; crc_width; crc_poly; expect_rx_words };
+      loc;
+    }
+
+let session_framed_stream ?(loc = "session_framed_stream")
+    ~(frame_codec : string)
+    ~(direction : [ `Tx_only | `Rx_only | `Full_duplex ])
+    ~(parity_or_crc_check : bool) () : host_stmt =
+  Host_session
+    {
+      pattern =
+        Pat_framed_stream { frame_codec; direction; parity_or_crc_check };
+      loc;
+    }
+
 let protocol (name : string) ~(core_clock : hz qty) ~(host_mcu : host_mcu)
     ?(timing = []) ~(wire : wire_spec)
     ?(transport =

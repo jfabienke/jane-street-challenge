@@ -151,8 +151,9 @@ A detailed audit of [`rtl/sbb01_shift/`](rtl/sbb01_shift/sbb01_shift.sv), [`rtl/
 
 #### 7.2 Deliverables for Workstream 7
 1. Author `compiler/proto-asm/examples/swd.pasm` (`.hex`), `jtag.pasm` (`.hex`), and `ps2.pasm` (`.hex`).
-2. Add `swd_spec`, `jtag_spec`, and `ps2_spec` to [`compiler/proto-dsl/lib/specs.ml`](compiler/proto-dsl/lib/specs.ml) and verify bit-for-bit `.hex` equivalence in `dune runtest`.
-3. Create self-checking regression testbenches `sim/regress/tb_swd.sv`, `sim/regress/tb_jtag.sv` (verified against [`tests/golden_vectors/swd_jtag_golden.json`](tests/golden_vectors/swd_jtag_golden.json)), and `sim/regress/tb_ps2.sv`.
+2. Add `swd_spec`, `jtag_spec`, and `ps2_spec` to [`compiler/proto-dsl/lib/specs.ml`](../../compiler/proto-dsl/lib/specs.ml) and verify bit-for-bit `.hex` equivalence in `dune runtest`.
+3. Create self-checking regression testbenches `sim/regress/tb_swd.sv`, `sim/regress/tb_jtag.sv` (verified against [`tests/golden_vectors/swd_jtag_golden.json`](../../tests/golden_vectors/swd_jtag_golden.json)), and `sim/regress/tb_ps2.sv`.
+4. **Upper-Layer MCU Typestate Session & Zero-Copy Codec Generation ([`docs/plans/UPPER-LAYER-TYPESTATE.md`](../plans/UPPER-LAYER-TYPESTATE.md)):** Extend `compiler/proto-dsl/lib/{ast,lower,specs}.ml` to emit `#![no_std]` Rust typestate session machines (`ZST` phase markers + `#[must_use]` outcome enums) and zero-copy `u32` FIFO word codecs across all **15/15 protocols** into [`firmware/host-bus/src/generated_host.rs`](../../firmware/host-bus/src/generated_host.rs).
 
 ---
 

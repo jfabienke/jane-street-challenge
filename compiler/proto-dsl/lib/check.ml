@@ -632,6 +632,69 @@ let check_host_and_transport (spec : protocol_spec) : check_error list =
                   "TX FIFO write without HOST_DREQ flow-control pacing violates TLA+ F3 no-overflow contract (§7.3)";
               }
             :: !errs
+      | Host_session { pattern; loc } -> (
+          match pattern with
+          | Pat_control_handshake { ack_pid; nak_pid; _ } ->
+              if
+                ack_pid <= 0 || ack_pid > 0xFF || nak_pid <= 0
+                || nak_pid > 0xFF || ack_pid = nak_pid
+              then
+                errs :=
+                  Host_contract_error
+                    {
+                      loc;
+                      rule = "Typestate-Handshake-PIDs";
+                      msg =
+                        Printf.sprintf
+                          "Control-handshake typestate session requires distinct valid 8-bit ACK (0x%02X) and NAK (0x%02X) PIDs (§7.5)"
+                          ack_pid nak_pid;
+                    }
+                  :: !errs
+          | Pat_contention_backoff { max_attempts; slot_ns; _ } ->
+              if max_attempts < 1 || slot_ns <= 0 then
+                errs :=
+                  Host_contract_error
+                    {
+                      loc;
+                      rule = "Typestate-Backoff-Bounds";
+                      msg =
+                        "Contention-backoff typestate session requires max_attempts >= 1 and slot_ns > 0 (§7.5)";
+                    }
+                  :: !errs
+          | Pat_can_fault_confinement
+              { bus_off_tec_threshold; recovery_idle_sequences; _ } ->
+              if bus_off_tec_threshold < 128 || recovery_idle_sequences < 1 then
+                errs :=
+                  Host_contract_error
+                    {
+                      loc;
+                      rule = "Typestate-CAN-Fault-Bounds";
+                      msg =
+                        "CAN fault-confinement typestate session requires bus_off_tec_threshold >= 128 and recovery_idle_sequences >= 1 (§7.5)";
+                    }
+                  :: !errs
+          | Pat_cmd_ack_crc { crc_width = Some w; crc_poly = Some p; _ } ->
+              let has_matching_wire_crc =
+                List.exists
+                  (function
+                    | Crc_cfg { width; poly; _ } ->
+                        width = w && Int32.to_int poly = p
+                    | _ -> false)
+                  spec.wire.config
+              in
+              if not has_matching_wire_crc then
+                errs :=
+                  Host_contract_error
+                    {
+                      loc;
+                      rule = "Typestate-CRC-Hardware-Match";
+                      msg =
+                        Printf.sprintf
+                          "Upper-layer typestate session expects hardware CRC-%d (poly=0x%X) in RxStatus.crc_valid, but wire block does not configure matching SBB-01 Crc_cfg (§7.5)"
+                          w p;
+                    }
+                  :: !errs
+          | Pat_cmd_ack_crc _ | Pat_framed_stream _ -> ())
       | _ -> ())
     spec.host.handlers;
 

@@ -438,6 +438,9 @@ let test_positive_lowering_and_assembly () =
       ("onewire_master", "compiler/proto-asm/examples/onewire_master.hex");
       ("sent_frame", "compiler/proto-asm/examples/sent_frame.hex");
       ("usb_ls", "compiler/proto-asm/examples/usb_ls.hex");
+      ("swd", "compiler/proto-asm/examples/swd.hex");
+      ("jtag", "compiler/proto-asm/examples/jtag.hex");
+      ("ps2", "compiler/proto-asm/examples/ps2.hex");
     ]
   in
   List.iter
@@ -631,6 +634,7 @@ let test_c4_golden_and_mutations () =
       Specs.sent_frame_spec;
       Specs.dmx512_spec;
       Specs.lin_2_2_spec;
+      Specs.jtag_spec;
     ]
   in
   List.iter
@@ -656,6 +660,8 @@ let test_c4_golden_and_mutations () =
       Specs.can_2_0b_spec;
       Specs.onewire_master_spec;
       Specs.usb_ls_spec;
+      Specs.swd_spec;
+      Specs.ps2_spec;
     ]
   in
   List.iter
@@ -676,10 +682,13 @@ let test_c4_golden_and_mutations () =
     pio_rejected_asic_only;
 
   let cmp_table = Lower.format_asic_vs_pio_table Specs.all_specs in
-  check "Target 4 (PIO): format_asic_vs_pio_table covers all 12 protocols"
+  check "Target 4 (PIO): format_asic_vs_pio_table covers all 15 protocols"
     (Golden.contains_sub cmp_table "`uart_tx`"
     && Golden.contains_sub cmp_table "`usb_ls`"
-    && Golden.contains_sub cmp_table "`can_2_0b`");
+    && Golden.contains_sub cmp_table "`can_2_0b`"
+    && Golden.contains_sub cmp_table "`swd`"
+    && Golden.contains_sub cmp_table "`jtag`"
+    && Golden.contains_sub cmp_table "`ps2`");
 
   (* SBB-09 §3.3 & §3.4: Automated DFA VLIW Bundler & Delay-Slot Scheduler *)
   let asm_cmd = find_proto_asm_cmd () in
@@ -735,7 +744,102 @@ let test_c4_golden_and_mutations () =
   in
   List.iter
     (fun (msg, ok) -> check msg ok)
-    (Sbb03_hardcaml.verify_p4_protocol_co_sim hex_dir)
+    (Sbb03_hardcaml.verify_p4_protocol_co_sim hex_dir);
+
+  (* Upper-Layer MCU Typestate Session & Zero-Copy Codec Generation Across All 15 Protocols *)
+  List.iter
+    (fun (spec : protocol_spec) ->
+      match Lower.lower_to_rust_host spec with
+      | Error _ -> assert false
+      | Ok rs ->
+          check
+            (Printf.sprintf
+               "Upper-Layer Typestate, Codec & Kani Proofs (%s): lowers to valid #![no_std] Rust"
+               spec.name)
+            ((not (Golden.contains_sub rs "SESSION_PATTERN_DESC: &'static str = \"None\""))
+            && Golden.contains_sub rs "pub struct UsbControlSession"
+            && Golden.contains_sub rs "pub struct SwdDebugSession"
+            && Golden.contains_sub rs "pub struct JtagTapSession"
+            && Golden.contains_sub rs "pub type Ps2HostSession"
+            && Golden.contains_sub rs "pub struct CanSession"
+            && Golden.contains_sub rs "pub struct EthTxSession"
+            && Golden.contains_sub rs "pub struct CmdAckCrcSession"
+            && Golden.contains_sub rs "#[cfg(kani)]"))
+    Specs.all_specs;
+
+  (* Negative Check (§7.5.1): Reject Pat_control_handshake with colliding ACK/NAK PIDs *)
+  let bad_usb_session =
+    {
+      Specs.usb_ls_spec with
+      host =
+        {
+          handlers =
+            [
+              Host_session
+                {
+                  pattern =
+                    Pat_control_handshake
+                      {
+                        token_codec = "UsbTokenPacket";
+                        data_codec = "UsbSetupPacket";
+                        ack_pid = 0xD2;
+                        nak_pid = 0xD2;
+                      };
+                  loc = "bad_usb:session";
+                };
+            ];
+        };
+    }
+  in
+  (match Check.check_protocol bad_usb_session with
+  | Error errs ->
+      check
+        "Upper-Layer (§7.5.1): rejects Pat_control_handshake with identical ACK and NAK PIDs"
+        (List.exists
+           (function
+             | Check.Host_contract_error { rule = "Typestate-Handshake-PIDs"; _ }
+               ->
+                 true
+             | _ -> false)
+           errs)
+  | Ok () -> check "bad_usb_session should have failed" false);
+
+  (* Negative Check (§7.5.2): Reject Pat_cmd_ack_crc whose CRC poly mismatches wire Crc_cfg *)
+  let bad_smbus_session =
+    {
+      Specs.smbus_pec_write_spec with
+      host =
+        {
+          handlers =
+            [
+              Host_session
+                {
+                  pattern =
+                    Pat_cmd_ack_crc
+                      {
+                        cmd_codec = "SmbusWriteBytePec";
+                        crc_width = Some 8;
+                        crc_poly = Some 0x31; (* Mismatches wire poly 0x07 *)
+                        expect_rx_words = 0;
+                      };
+                  loc = "bad_smbus:session";
+                };
+            ];
+        };
+    }
+  in
+  match Check.check_protocol bad_smbus_session with
+  | Error errs ->
+      check
+        "Upper-Layer (§7.5.2): rejects Pat_cmd_ack_crc when host CRC poly mismatches SBB-01 wire Crc_cfg"
+        (List.exists
+           (function
+             | Check.Host_contract_error
+                 { rule = "Typestate-CRC-Hardware-Match"; _ } ->
+                 true
+             | _ -> false)
+           errs)
+  | Ok () -> check "bad_smbus_session should have failed" false
 
 let () =
   Printf.printf "=== Running Milestones C1-C6 OCaml Compiler Verification Suite ===\n%!";

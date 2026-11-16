@@ -183,3 +183,30 @@ Each protocol action is placed explicitly on the ASIC, RP2040/RP2350 PIO, or Emb
 ## 6. Host Contracts
 
 Generated host code ([`firmware/host-bus/src/generated_host.rs`](../../firmware/host-bus/src/generated_host.rs)) uses only the SBB-07 Layer-1 frame-stream operations ([`firmware/host-bus/src/layer1.rs`](../../firmware/host-bus/src/layer1.rs)), never protocol CSRs directly. The Layer-1 driver reads `CSR_IRQ_STATUS` before W1C writes (TLA+ finding `F1`) and paces TX FIFO writes on `HOST_DREQ` with TX flow control enabled at initialization (`F3`); beat settings for the host-bus PIO program satisfy $T_h + T_l \ge 7 + D$ (`F2`); and the FIFO service margin is computed per protocol at the line rate. Details: [ARS.md](ARS.md) `REQ-FR-COMP-09`, [`formal/tla/`](../../formal/tla/README.md).
+
+---
+
+## 7. Upper-Layer MCU Typestate Session Machines & Zero-Copy Frame Codecs
+
+Above the Layer-1 frame-stream driver, `compiler/proto-dsl` (`Lower.lower_to_rust_host`) provisions **strongly typed `#![no_std]` Rust session state machines and zero-copy packet codecs** (`REQ-INT-DMA-02`, [`docs/plans/UPPER-LAYER-TYPESTATE.md`](../plans/UPPER-LAYER-TYPESTATE.md)) across all **15 repository and roadmap protocols**:
+
+1. **Zero-Cost Compile-Time Typestates + Exhaustive `#[must_use]` Branch Outcomes:**
+   - **Deterministic Phase Transitions:** Each protocol phase is represented by a Zero-Sized Type (`ZST`, `0` bytes of SRAM). Transition methods consume `self` by value (`Session<B, S1> -> Session<B, S2>`), making out-of-order protocol steps a compile-time error in `rustc`.
+   - **Wire-Dependent Branching:** When a transition depends on a physical bus outcome (e.g., `RxStatus`, `crc_valid`, `ACK`/`NAK`/`WAIT`, collision IRQ, or CAN error flags), the transition consumes `self` and returns a `#[must_use] enum` whose variants wrap the distinct next typestates (`EthTxOutcome`, `UsbHandshakeOutcome`, `CanNodeState`, `SwdOutcome`).
+2. **Four Canonical Upper-Layer Patterns Across All 15 Protocols:**
+   - **Pattern 1 — Multi-Stage Control & Debug Transactions (`Token/Req` $\to$ `Data` $\to$ `Handshake/Parity`):**
+     - **USB 1.1 Low-Speed (`usb_ls`):** `UsbIdle` $\to$ `UsbTokenSent` $\to$ `UsbData0Sent` $\to$ `UsbHandshakeOutcome { Ack(UsbIdle), Nak(UsbRetry), Stall }`, paired with `UsbTokenPacket` (`u32`) and `UsbSetupPacket` (`[u32; 3]`).
+     - **ARM SWD (`swd`):** `SwdIdle` $\to$ `SwdRequestSent` $\to$ `SwdOutcome { Ok(u32, SwdIdle), Wait(SwdRetry), Fault }`, paired with `SwdRequest` (`0xA5` `DP_IDCODE_READ` with even parity) and 33rd-bit hardware parity check (`status.crc_valid`).
+     - **IEEE 1149.1 JTAG (`jtag`):** `JtagReset` $\to$ `JtagRunTestIdle` $\to$ `JtagShiftDr` $\to$ `(JtagIdcode, JtagRunTestIdle)`, paired with `JtagIdcode` bitfield extractor.
+   - **Pattern 2 — Contention, Exponential Backoff & Fault Confinement (`Idle` $\to$ `InFlight` $\to$ `Clean | Backoff | BusOff`):**
+     - **10BASE-T Ethernet (`eth_10baset`):** `EthIdle` $\to$ `EthInFlight` $\to$ `EthTxOutcome { Sent(EthIdle), Collided(EthBackoffRequired) }` (where `EthBackoffRequired` has no `.send_frame()` method and must call `.apply_backoff(prng_seed)` first), paired with `EthernetFrameCodec` and `ArpPacket`.
+     - **CAN 2.0A / 2.0B (`can_2_0b`):** `CanSession<B, CanErrorActive>` $\leftrightarrow$ `CanSession<B, CanErrorPassive>` $\to$ `CanSession<B, CanBusOff>` (where `CanBusOff` has no `.transmit()` method until `.recover_128_idle_occurrences()` completes), paired with `CanFrame20B` (`[u32; 4]` bit-packer/unpacker).
+   - **Pattern 3 — Command / Address $\to$ ACK & Hardware CRC-Checked Bus Transactions:**
+     - **I2C EEPROM (`i2c_eeprom`, `i2c_eeprom_looped`):** `I2cIdle` $\to$ `I2cInFlight` $\to$ `I2cOutcome { Acked(I2cIdle), NackAborted(I2cIdle) }`, paired with `I2cEepromWrite`.
+     - **SMBus / PMBus PEC (`smbus_pec_write`):** `SmbusIdle` $\to$ `SmbusInFlight` $\to$ `SmbusOutcome { PecVerified(SmbusIdle), NackOrPecErr }`, paired with `SmbusWriteBytePec` (CRC-8 `poly=0x07`).
+     - **SPI Flash (`spi_flash`) & Dallas 1-Wire (`onewire_master`):** `SpiIdle` $\to$ `SpiCommandIssued` $\to$ `(u32, SpiIdle)` (`SpiFlashCmd`); `OnewireIdle` $\to$ `OnewireRomSearch` $\to$ `Result<(OnewireRom64, OnewireIdle), CrcMismatch>` (Dallas CRC-8 `poly=0x31`).
+   - **Pattern 4 — Framed Sensor, Lighting, Automotive & Peripheral Streams:**
+     - **LIN 2.2A (`lin_2_2`):** `LinIdle` $\to$ `LinHeaderSent` $\to$ `LinIdle` (`LinProtectedId` $P_0/P_1$ parity + enhanced checksum).
+     - **SAE J2716 SENT (`sent_frame`):** `SentIdle` $\to$ `SentStreaming` $\to$ `SentIdle` (`SentFastFrame` with CRC-4 `poly=0x1D, seed=0x5`).
+     - **ANSI E1.11 DMX512 (`dmx512`) & UART 8N1 (`uart_tx`):** `DmxIdle` $\to$ `DmxBreakSent` $\to$ `DmxIdle` (`DmxPacket`); `UartIdle` $\to$ `UartStreaming` $\to$ `UartIdle` (`UartFrameCodec`).
+     - **PS/2 Keyboard/Mouse (`ps2`):** `Ps2Idle` $\to$ `Ps2Receiving` $\to$ `Result<(Ps2Scancode, Ps2Idle), ParityError>` (`Ps2Scancode` make/break decoder + hardware odd-parity check).

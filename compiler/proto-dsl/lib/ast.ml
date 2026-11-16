@@ -178,6 +178,9 @@ type wire_stmt =
     }
   | Usb_ls_transceiver
   | Can_2_0b_transceiver
+  | Swd_transceiver
+  | Jtag_transceiver
+  | Ps2_transceiver
   | Seq of wire_stmt list
 
 type wire_state = {
@@ -222,6 +225,35 @@ type host_action =
   | Update_fault_counters
   | Report_event
 
+type session_pattern =
+  | Pat_control_handshake of {
+      token_codec : string;
+      data_codec : string;
+      ack_pid : int;
+      nak_pid : int;
+    }
+  | Pat_contention_backoff of {
+      frame_codec : string;
+      max_attempts : int;
+      slot_ns : int;
+    }
+  | Pat_can_fault_confinement of {
+      frame_codec : string;
+      bus_off_tec_threshold : int;
+      recovery_idle_sequences : int;
+    }
+  | Pat_cmd_ack_crc of {
+      cmd_codec : string;
+      crc_width : int option;
+      crc_poly : int option;
+      expect_rx_words : int;
+    }
+  | Pat_framed_stream of {
+      frame_codec : string;
+      direction : [ `Tx_only | `Rx_only | `Full_duplex ];
+      parity_or_crc_check : bool;
+    }
+
 type host_stmt =
   | On_send of {
       pad_to_bytes : int option;
@@ -239,6 +271,10 @@ type host_stmt =
       require_crc_ok : bool;
       filter_dst : string option;
       deadline : duration option;
+      loc : string;
+    }
+  | Host_session of {
+      pattern : session_pattern;
       loc : string;
     }
   | Direct_csr_access of {
