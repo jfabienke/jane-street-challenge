@@ -1,8 +1,9 @@
 # Engineering Roadmap: Phase 1 Completion & Submission Signoff
 
-> **Target Submission Date:** January 18, 2027 (~16 weeks remaining)  
+> **Target Submission Date:** January 18, 2027 (~9 weeks remaining as of Nov 16, 2026)  
 > **Target Process:** IHP 130nm SG13CMOS5L via Tiny Tapeout (6×4 tile grid with 256×64 SRAM macro)  
-> **Hardware Status:** Third Harden Clean (+5.11 ns typ, +4.00 ns slow, 0 DRC/LVS/Antenna, 9/9 prechecks); Tang Nano 20K FPGA hardware verified on wire (328/328 bytes at 115200 baud).
+> **Hardware Status:** **Frozen at Eleventh Harden (`F7`)** (+1.204 ns slow, +5.446 ns typ, +5.880 ns fast @ 50 MHz; 18,029 stdcells, 37.29% utilization, 0 DRC/LVS/Antenna, 9/9 prechecks, 6/6 gate-level cocotb PASS); Tang Nano 20K FPGA upgraded to **50.143 MHz `rPLL`** (3-seed $F_{\max} = 93.96\text{–}114.44\text{ MHz}$, avg $103.90\text{ MHz}$).  
+> **Compiler & Protocol Status:** OCaml EDSL compiler (`compiler/proto-dsl/`, Milestones `C1–C6`, `81/81` checks) and all headline stretch goals (**CAN 2.0A/2.0B**, **10BASE-T Ethernet**, and **USB 1.1 Low-Speed `1.5 Mbit/s`**) complete and verified (`29/29` SV regression benches PASS).
 
 ---
 
@@ -29,19 +30,21 @@ flowchart TD
         VERIF["6. Comprehensive Verification Depth<br/>• SymbiYosys SVA property proofs per block (REQ-VER-SVA-02)<br/>• Constrained-random cocotb testbenches against golden vectors"]
     end
 
-    subgraph Stretch ["Phase 2 Stretch (Post-Phase 1)"]
-        SBB02["7. SBB-02 Line Coding & Bit-Stuffing<br/>• CAN Bus, USB Low-Speed (1.5 Mbit/s), 10BASE-T"]
+    subgraph Stretch ["Phase 2 Stretch & Brief Candidate Protocols"]
+        SBB02["7. Headline Stretch Protocols (DONE)<br/>• CAN 2.0A/2.0B (245-word unified RX+TX)<br/>• 10BASE-T Ethernet (CSMA/CD + NLP)<br/>• USB 1.1 Low-Speed (1.5 Mbit/s, 0 RTL edits)"]
+        CAND["8. Remaining Brief Candidate Protocols (Zero RTL Edits)<br/>• ARM SWD (ADIv5 DP IDCODE Read + 1-bit parity)<br/>• IEEE 1149.1 JTAG (4-wire TAP IDCODE Readout)<br/>• PS/2 Keyboard/Mouse (Ext falling-edge CLK + odd parity)"]
+        SBB02 --> CAND
     end
 
     subgraph Submission ["Signoff & Submission Track"]
-        SUBMIT["8. Pre-Submission Checklist<br/>• Top module rename: tt_um_<handle>_proto_emu<br/>• Complete Tiny Tapeout datasheet<br/>• Register on Jane Street submission form<br/>• Optional: clear slow-corner slew warnings"]
+        SUBMIT["9. Pre-Submission Checklist<br/>• Apply OCAML-DSL-AMENDMENTS.md at C7<br/>• Top module rename: tt_um_<handle>_proto_emu<br/>• Complete Tiny Tapeout datasheet<br/>• Register on Jane Street submission form"]
     end
 
     Hardware --> Ingest["Phase 1 Full Integration & Fourth Harden"]
     Software --> Ingest
     Ingest --> VERIF
     VERIF --> SBB02
-    SBB02 --> SUBMIT
+    CAND --> SUBMIT
 ```
 
 ---
@@ -104,9 +107,58 @@ flowchart TD
      - SBB-06: FIFO push/pop invariants and overrun protection.
   2. Constrained-random cocotb testbenches exercising full protocols against `tests/golden_vectors/`.
 
-### Workstream 6: Pre-Submission Signoff
+### Workstream 6: Headline Stretch Protocols (`CAN 2.0B`, `10BASE-T`, `USB 1.1 Low-Speed`) — **COMPLETED**
+* **Status:** **Done & Verified (`29/29` regression benches PASS, `81/81` OCaml compiler checks PASS).**
+* **Deliverables Completed:**
+  1. **CAN 2.0A/2.0B (`1 Mbit/s`):** Unified 245-word RX+TX transceiver ([`can.pasm`](compiler/proto-asm/examples/can.pasm), [`can_2_0b_spec`](compiler/proto-dsl/lib/specs.ml)) + Layer-1 `CanFaultConfinement` ([`can.rs`](firmware/host-bus/src/can.rs)), verified across 18 RX and 18 TX frame layouts in [`tb_proto_core.sv`](sim/regress/tb_proto_core.sv) Tests 15–19.
+  2. **10BASE-T Ethernet (`10 Mbit/s`):** Manchester CSMA/CD + 16 ms NLP link-pulse `/16` $\leftrightarrow$ `/1` prescaler switching + 2-bit-time event-latch carrier deferral + 32-bit jam ([`eth_10baset.pasm`](compiler/proto-asm/examples/eth_10baset.pasm), [`eth_10baset_spec`](compiler/proto-dsl/lib/specs.ml), [`tb_eth_10baset.sv`](sim/regress/tb_eth_10baset.sv), [`tb_eth_10baset_16ms.sv`](sim/regress/tb_eth_10baset_16ms.sv)).
+  3. **USB 1.1 Low-Speed (`1.5 Mbit/s`):** Implemented **after** the `F7` RTL freeze with **zero hardware modifications** ([`usb_ls.pasm`](compiler/proto-asm/examples/usb_ls.pasm), [`usb_ls_spec`](compiler/proto-dsl/lib/specs.ml), [`tb_usb_ls.sv`](sim/regress/tb_usb_ls.sv)), verifying 32-bit `SETUP` token TX, 96-bit 3-word chained `DATA0` TX with 6-ones bit stuffing, exact `2.0`-bit `SE0` + `1.0`-bit `J` EOP, and device `ACK` (`0xD2`) + bit-stuffed packet RX.
+
+---
+
+### Workstream 7: Remaining Brief Candidate Protocols (`ARM SWD`, `IEEE 1149.1 JTAG`, `PS/2`) & Hardware Sufficiency Analysis
+* **Owner:** Antigravity
+* **Objective:** Implement the final three candidate protocols listed in [`JANE_STREET_CHALLENGE.md` §2.3](JANE_STREET_CHALLENGE.md) (**ARM SWD**, **IEEE 1149.1 JTAG**, and **PS/2**) in VLIW microcode (`.pasm`), the OCaml EDSL ([`compiler/proto-dsl/lib/specs.ml`](compiler/proto-dsl/lib/specs.ml)), and self-checking SystemVerilog regression testbenches against [`tests/golden_vectors/swd_jtag_golden.json`](tests/golden_vectors/swd_jtag_golden.json).
+
+#### 7.1 Hardware Sufficiency Analysis (Conclusion: **Zero New Hardware Functions Required**)
+
+A detailed audit of [`rtl/sbb01_shift/`](rtl/sbb01_shift/sbb01_shift.sv), [`rtl/sbb03_seq/`](rtl/sbb03_seq/sbb03_seq.sv), and [`rtl/sbb04_io/`](rtl/sbb04_io/sbb04_io.sv) confirms that the frozen `F7` silicon already contains every datapath, clock-edge detector, parity engine, and bidirectional I/O control needed for all three protocols:
+
+1. **ARM Serial Wire Debug (`SWD`, ADIv5 — 2-Wire Bidirectional Clock + Data with Turnaround & 33rd-Bit Parity):**
+   - **Protocol Requirements ([`swd_jtag_golden.json`](tests/golden_vectors/swd_jtag_golden.json)):**
+     - `SWCLK` (output clock on `uio[1]`) and `SWDIO` (half-duplex bidirectional data on `uio[0]`).
+     - `SWD_DP_IDCODE_READ`: 8-bit host request (`0xA5` LSB-first) $\to$ 1-clock turnaround (`Trn`, host releases `SWDIO`) $\to$ 3-bit target `ACK` (`0b001` = `1, 0, 0` LSB-first) $\to$ 32-bit `IDCODE` (`0x0BC12477` LSB-first) $\to$ 1-bit **even parity** (`0`) $\to$ 1-clock turnaround (`Trn`, host re-asserts `SWDIO`).
+   - **How Frozen Hardware Supports It with Zero RTL Changes:**
+     - **Single-Cycle Bus Turnaround (`Trn`):** `SBB-04` `pin_latch` (`CSR_CH0_OE_SRC = 0`) switches `uio_oe[0]` (`SWDIO`) from output (`pin_oe 0x1`) to high-impedance input (`pin_out 0x1`) in a single microcode instruction on the exact turnaround clock edge.
+     - **33-Bit Data + Parity Reception on a 32-Bit Deserializer:** While `sbb01_rx_deserializer` is 32 bits wide (`CSR_RX_FRAME_LEN = 0` = 32 bits), `sbb01_galois_crc` supports **1-bit Galois LFSR mode** (`CSR_CRC_CONFIG = 0x00` $\to$ `width = 1`, `CSR_CRC_POLY_B0 = 0x01`, `CSR_CRC_SEED_B0 = 0x00`, `CSR_CRC_EXPECT_B0 = 0x00`), which computes running XOR even parity. Enabling `CSR_RX_SHIFTER_CTRL[6] = 1` (`rx_crc_step`) steps all 32 `IDCODE` bits into the 1-bit CRC while capturing the 32-bit `IDCODE` (`0x0BC12477`) in `rx_holding_reg`. On the **33rd clock (`data_parity_bit`)**, microcode pulses `crc_en` once: per [`sbb01_shift.sv:275–277`](rtl/sbb01_shift/sbb01_shift.sv#L275-L277) (`eff_crc_data = ... raw_deser_pin`), the 33rd wire bit steps directly into the 1-bit CRC so `crc_valid == 1` iff the 32-bit `IDCODE` + parity bit satisfy even parity.
+
+2. **IEEE 1149.1 JTAG (4-Wire Synchronous TAP Controller: `TCK`, `TMS`, `TDI`, `TDO`):**
+   - **Protocol Requirements ([`swd_jtag_golden.json`](tests/golden_vectors/swd_jtag_golden.json)):**
+     - 4 wires: `TCK` (`uio[0]` out), `TMS` (`uio[1]` out), `TDI` (`uio[2]` out), `TDO` (`uio[3]` in).
+     - `JTAG_TAP_IDCODE_Readout` (43 `TCK` cycles): 5 clocks with `TMS = 1` (`Test-Logic-Reset`) $\to$ `TMS = 0, 1, 0, 0` to enter `Shift-DR` $\to$ 32 clocks shifting out `IDCODE` (`0x00000001` LSB-first) on `TDO` (with `TMS = 1` on the 32nd bit to exit into `Exit1-DR`) $\to$ `TMS = 1, 0` (`Update-DR` $\to$ `Run-Test/Idle`).
+   - **How Frozen Hardware Supports It with Zero RTL Changes:**
+     - **Simultaneous Multi-Pin TAP Control:** `SBB-04` maps `Ch0` $\to$ `uio[0]` (`TCK`), `Ch1` $\to$ `uio[1]` (`TMS`), and `Ch2` $\to$ `uio[2]` (`TDI`). A single VLIW instruction updates `{TCK, TMS, TDI}` simultaneously via `pin_oe` / `pin_out` while `SBB-03` hardware loops (`loop_load 4` for reset, `loop_load 30` for `Shift-DR`) compact the 43-cycle TAP schedule into ~25 words.
+     - **Autonomous 32-Bit `TDO` Capture on `TCK` Rising Edges:** Per [`sbb01_shift.sv:131–145`](rtl/sbb01_shift/sbb01_shift.sv#L131-L145), `sbb01_rx_deserializer` has a dedicated external shift-clock mode (`CSR_RX_SHIFTER_CTRL = 0x03` = `SHIFT_CLK_EXT_PIN`, `CSR_SHIFT_CLK_PIN = 0x00` = rising edge of `uio[0]` `TCK`, `CSR_DESER_IN_PIN = 3` = `uio[3]` `TDO`, `CSR_RX_FRAME_LEN = 0` = 32 bits). Because `sync_uio_in[0]` observes the `TCK` edges driven onto `uio[0]`, enabling `CSR_RX_SHIFTER_CTRL = 0x03` upon entering `Shift-DR` causes `sbb01_rx_deserializer` to sample all 32 `TDO` bits automatically on `TCK` rising edges and latch the 32-bit `IDCODE` into `rx_holding_reg`.
+
+3. **PS/2 Keyboard / Mouse Interface (2-Wire Open-Drain Device-Clocked 11-Bit Odd-Parity Frame):**
+   - **Protocol Requirements:**
+     - `PS2_CLK` (`uio[0]`, open-drain clock generated by device at `10–16.7 kHz`; sampled on the **falling edge**) and `PS2_DATA` (`uio[1]`, open-drain data).
+     - 11-bit frame: `1` start bit (`0`), `8` data bits (LSB-first scan code), `1` **odd parity** bit, and `1` stop bit (`1`).
+   - **How Frozen Hardware Supports It with Zero RTL Changes:**
+     - **Falling-Edge External Clock Detector:** Per [`sbb01_shift.sv:143–145`](rtl/sbb01_shift/sbb01_shift.sv#L143-L145), setting `CSR_SHIFT_CLK_PIN = 8'h08` (`csr_shift_clk_edge = 1` falling edge, `csr_shift_clk_pin = 0` `PS2_CLK`) and `CSR_DESER_IN_PIN = 1` (`PS2_DATA`) clocks `sbb01_rx_deserializer` directly on falling edges of the external device's `PS2_CLK`.
+     - **Open-Drain Bus Conditioning:** `SBB-04` `OE_SRC = 3` (open-drain) on `Ch0` (`PS2_CLK`) and `Ch1` (`PS2_DATA`) allows both passive reception and host clock-inhibit / request-to-send.
+     - **8-Bit Scan-Code Alignment + Hardware Odd-Parity Verification:** Configuring `sbb01_galois_crc` for 1-bit odd parity (`CSR_CRC_CONFIG = 0x00`, `poly = 0x01`, `seed = 0x00`, `expect = 0x01`) with `CSR_RX_FRAME_LEN = 8` and `CSR_RX_SHIFTER_CTRL = 0x43` (`ExtPin` falling edge + `rx_crc_step = 1`) captures the clean 8-bit scan code in `rx_holding_reg` while stepping all 8 data bits and the 9th parity bit into the 1-bit CRC (`crc_valid == 1` iff odd parity holds).
+
+#### 7.2 Deliverables for Workstream 7
+1. Author `compiler/proto-asm/examples/swd.pasm` (`.hex`), `jtag.pasm` (`.hex`), and `ps2.pasm` (`.hex`).
+2. Add `swd_spec`, `jtag_spec`, and `ps2_spec` to [`compiler/proto-dsl/lib/specs.ml`](compiler/proto-dsl/lib/specs.ml) and verify bit-for-bit `.hex` equivalence in `dune runtest`.
+3. Create self-checking regression testbenches `sim/regress/tb_swd.sv`, `sim/regress/tb_jtag.sv` (verified against [`tests/golden_vectors/swd_jtag_golden.json`](tests/golden_vectors/swd_jtag_golden.json)), and `sim/regress/tb_ps2.sv`.
+
+---
+
+### Workstream 8: Pre-Submission Signoff
 * **Scope:**
-  1. Rename top module to `tt_um_<handle>_proto_emu` in `info.yaml`, `src/tt_um_proto_emu.sv`, and `test/tb.v`.
-  2. Complete Tiny Tapeout user documentation and datasheet.
-  3. Register on the official Jane Street competition submission form.
-  4. Perform Fourth Harden with LibreLane / OpenROAD, verifying 0 DRC, 0 LVS, 0 antenna violations, and timing closure at 50 MHz.
+  1. Execute Milestone `C7` documentation update: apply [`docs/plans/OCAML-DSL-AMENDMENTS.md`](docs/plans/OCAML-DSL-AMENDMENTS.md) to `ARS.md`, `ADD.md`, `SBB-08.md`, and `SBB-09.md`.
+  2. Rename top module to `tt_um_<handle>_proto_emu` in `info.yaml`, `src/tt_um_proto_emu.sv`, and `test/tb.v` if a custom handle is desired.
+  3. Complete Tiny Tapeout user documentation and datasheet (`tinytapeout/docs/info.md`).
+  4. Register on the official Jane Street competition submission form before January 18, 2027.

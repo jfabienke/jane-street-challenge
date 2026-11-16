@@ -264,7 +264,72 @@ let lower_to_pasm (spec : protocol_spec) :
                (function Can_2_0b_transceiver -> true | _ -> false)
                states_arr.(0).stmts
         in
-        if is_can_transceiver then
+        let is_usb_ls_transceiver =
+          n_states = 1
+          && List.exists
+               (function Usb_ls_transceiver -> true | _ -> false)
+               states_arr.(0).stmts
+        in
+        if is_usb_ls_transceiver then
+          Buffer.add_string buf
+            {|init:
+    csr_write 0x18, 0x01
+    csr_write 0x19, 0xB6
+    csr_write 0x10, 0xC1
+    csr_write 0x11, 0x00
+    csr_write 0x12, 0x02
+    csr_write 0x13, 0x08
+    csr_write 0x15, 0x00
+    csr_write 0x07, 0x00
+    csr_write 0x47, 0x15
+    csr_write 0x16, 0x01
+    csr_write 0x17, 0x00
+    csr_write 0x1E, 0x2F
+    csr_write 0x30, 0x02
+    csr_write 0x31, 0x02
+    csr_write 0x32, 0x00
+    csr_write 0x33, 0x00
+    csr_write 0x34, 0x00
+    csr_write 0x35, 0x00
+    csr_write 0x38, 0x00
+    csr_write 0x39, 0x00
+    csr_write 0x3A, 0x01
+    pin_out 0x6, stuff_err_clr
+
+idle_poll:
+    branch_abs rx_packet if pin_low
+    nop
+    branch_abs idle_poll if tx_fifo_empty
+    nop
+
+tx_packet:
+    csr_write 0x12, 0x00
+    csr_write 0x1E, 0x00
+    shift_load, tx_pop, crc_reset, timer0 start periodic, line_mod_en, stuff_en
+    pin_oe 0x6
+wait_tx_done:
+    branch_abs wait_tx_done if tx_frame_busy
+    nop
+    csr_write 0x08, 15
+    pace_wait timer0, csr_write 0x08, 16
+    pace_wait timer0, pin_oe 0x6, pin_out 0x2
+    pace_wait timer0, pin_out 0x6, stuff_err_clr
+    csr_write 0x12, 0x02
+    csr_write 0x1E, 0x2F
+    branch_abs idle_poll always
+    nop
+
+rx_packet:
+    wait until rx_frame_done
+    wait until pin_low
+    wait until pin_high
+    rx_push, stuff_err_clr
+    csr_write 0x1F, 0x10
+    irq_assert
+    branch_abs idle_poll always
+    nop
+|}
+        else if is_can_transceiver then
           Buffer.add_string buf
             {|init:
     csr_write 0x19, 0x95
@@ -1450,3 +1515,504 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "    }";
       add "}";
       Ok (Buffer.contents buf)
+
+(* ============================================================================ *)
+(* Target 4: RP2040 / RP2350 PIO Protocol Lane Emitter & ASIC-vs-PIO Comparison *)
+(*           (OCAML-DSL.md §1, §5, §7.2)                                        *)
+(* ============================================================================ *)
+
+type pio_lane_output = {
+  pio_source : string;
+  pio_instr_count : int;
+  transport_instr_count : int;
+  total_block_instrs : int;
+  clkdiv_int : int;
+  clkdiv_frac : int;
+  clkdiv_ppm_error : float;
+  asic_ucode_words : int;
+}
+
+let count_pasm_instructions (pasm : string) : int =
+  let lines = String.split_on_char '\n' pasm in
+  List.fold_left
+    (fun acc line ->
+      let s = String.trim line in
+      if
+        s = ""
+        || String.starts_with ~prefix:"//" s
+        || String.starts_with ~prefix:"." s
+        || String.ends_with ~suffix:":" s
+      then acc
+      else acc + 1)
+    0 lines
+
+let lower_to_pio_lane (spec : protocol_spec) :
+    (pio_lane_output, Check.check_error list) result =
+  match Check.check_protocol spec with
+  | Error errs -> Error errs
+  | Ok () ->
+      let errs = ref [] in
+      let add_pio_err msg =
+        errs :=
+          Check.Tier_legality_error
+            { loc = spec.name ^ ":pio_lane"; tier = "pio_lane"; msg }
+          :: !errs
+      in
+
+      (* §7.2 Rule 1: Reject hardware Galois CRC offload on RP2040 PIO *)
+      List.iter
+        (function
+          | Crc_cfg { width; poly; _ } ->
+              add_pio_err
+                (Printf.sprintf
+                   "RP2040 PIO lacks a hardware Galois CRC-%d LFSR (poly=0x%lX); requires SBB-01 ASIC offload (§7.2)"
+                   width poly)
+          | _ -> ())
+        spec.wire.config;
+
+      (* §7.2 Rule 2: Reject Manchester / NRZI / IrDA line coding on RP2040 PIO *)
+      List.iter
+        (function
+          | Line_mod Manchester ->
+              add_pio_err
+                "RP2040 PIO lacks hardware IEEE 802.3 Manchester modulation and CDR phase lock; requires SBB-02 ASIC offload (§7.2)"
+          | Line_mod Nrzi ->
+              add_pio_err
+                "RP2040 PIO lacks hardware NRZI line coding and edge-resync clock recovery; requires SBB-02/SBB-05 ASIC offload (§7.2)"
+          | Line_mod Irda_sir ->
+              add_pio_err
+                "RP2040 PIO lacks hardware 3/16-pulse IrDA SIR modulator; requires SBB-02 ASIC offload (§7.2)"
+          | Line_mod Nrz -> ()
+          | _ -> ())
+        spec.wire.config;
+
+      (* §7.2 Rule 3: Reject dynamic run-length bit stuffing/destuffing on RP2040 PIO *)
+      List.iter
+        (function
+          | Csr_init (Isa_csr.CSR_STUFFER_CONFIG, v) when v land 0x10 <> 0 ->
+              let n_run = v land 0x0F in
+              let rule = if v land 0x20 <> 0 then "USB ones-only" else "CAN symmetric" in
+              add_pio_err
+                (Printf.sprintf
+                   "RP2040 PIO lacks dynamic run-length bit stuffer/destuffer (N=%d, %s rule); requires SBB-02 ASIC offload (§7.2)"
+                   n_run rule)
+          | _ -> ())
+        spec.wire.config;
+
+      if !errs <> [] then Error (List.rev !errs)
+      else
+        let asic_pasm =
+          match lower_to_pasm spec with Ok s -> s | Error _ -> ""
+        in
+        let asic_ucode_words = count_pasm_instructions asic_pasm in
+        let sys_hz =
+          match spec.host_mcu with
+          | Rp2040 { sys_clock; _ } | Rp2350 { sys_clock; _ } ->
+              raw_int sys_clock
+          | Bl616_spi _ -> 125_000_000
+        in
+        let baud_hz =
+          List.find_map
+            (function Baud_rate b -> Some (raw_int b) | _ -> None)
+            spec.timing
+          |> Option.value ~default:115_200
+        in
+        (* 8 PIO cycles per bit for UART/SPI/I2C/SENT lanes *)
+        let pio_target_hz = max 1 (baud_hz * 8) in
+        let clkdiv_int, clkdiv_frac, clkdiv_ppm_error =
+          match
+            solve_fractional_baud ~core_clock_hz:sys_hz
+              ~baud_rate:pio_target_hz ~prescaler_div:1
+          with
+          | Ok (n, f, ppm) -> (n, f, ppm)
+          | Error _ -> (1, 0, 0.0)
+        in
+
+        (* Emit PIO program according to protocol structure *)
+        let has_i2c_tx =
+          List.exists
+            (fun (tx : wire_transaction) ->
+              List.exists
+                (function Start_cond _ -> true | _ -> false)
+                tx.body)
+            spec.wire.transactions
+        in
+        let has_sent_tx =
+          List.exists
+            (fun (tx : wire_transaction) ->
+              List.exists
+                (function Sent_sync_pulse _ -> true | _ -> false)
+                tx.body)
+            spec.wire.transactions
+        in
+        let is_spi =
+          List.exists
+            (function
+              | Channel_map { out_src = 5; _ } -> true
+              | _ -> false)
+            spec.wire.config
+        in
+        let is_8n2 =
+          List.exists
+            (function Tx_frame_len 11 -> true | _ -> false)
+            spec.wire.config
+        in
+
+        let prog_lines =
+          if has_i2c_tx then
+            [
+              "    pull block                  ; Pull address/data byte word";
+              "    set pindirs, 1      side 0  ; START: drive SDA low while SCL high";
+              "    set x, 7            side 1  ; Pull SCL low, load 8-bit counter";
+              "bitloop:";
+              "    out pindirs, 1              ; Open-drain SDA (1=drive low, 0=release)";
+              "    nop                 side 0 [1] ; SCL high pulse";
+              "    jmp x-- bitloop     side 1 [1] ; SCL low";
+              "    set pindirs, 0              ; Release SDA for 9th-clock ACK";
+              "    in pins, 1          side 0 [1] ; Sample slave ACK on SCL high";
+              "    nop                 side 1  ; SCL low";
+              "    set pindirs, 1              ; Prepare STOP (SDA low)";
+              "    nop                 side 0  ; SCL rises high";
+              "    set pindirs, 0              ; SDA rises high (STOP)";
+            ]
+          else if has_sent_tx then
+            [
+              "    pull ifempty block  side 1     ; Pull packed nibble tick word";
+              "    set x, 4            side 0     ; 5-tick low calibration/nibble pulse";
+              "low_loop:";
+              "    jmp x-- low_loop    side 0 [3] ; 1 tick = 4 PIO cycles";
+              "    out y, 6            side 1     ; Shift high-period tick count into Y";
+              "high_loop:";
+              "    jmp y-- high_loop   side 1 [3] ; Hold high for Y+1 ticks";
+              "    nop                 side 1     ; Return to idle high";
+            ]
+          else if is_spi then
+            [
+              "    pull ifempty block  side 0     ; Pull TX byte from OSR";
+              "    set x, 7            side 0     ; 8 bits per byte";
+              "bitloop:";
+              "    out pins, 1         side 0 [1] ; Drive MOSI (CPOL=0, CPHA=0)";
+              "    in pins, 1          side 1 [1] ; Sample MISO on rising SCK";
+              "    jmp x-- bitloop     side 0     ; Next bit";
+              "    push iffull noblock side 0     ; Push RX byte to FIFO";
+            ]
+          else if is_8n2 then
+            [
+              "    pull block          side 1 [7] ; Stop bit 1 (high)";
+              "    nop                 side 1 [7] ; Stop bit 2 (8N2 framing)";
+              "    set x, 7            side 0 [7] ; Start bit (low), 8 data bits";
+              "bitloop:";
+              "    out pins, 1                [6] ; Shift data bit LSB-first";
+              "    jmp x-- bitloop                ; Loop 8 data bits";
+              "    nop                 side 1 [7] ; Inter-slot mark";
+            ]
+          else
+            [
+              "    pull block          side 1 [7] ; Stop/idle high, pull 32-bit word";
+              "    set x, 7            side 0 [7] ; Start bit low, load 8-bit counter";
+              "bitloop:";
+              "    out pins, 1                [6] ; Shift 1 data bit LSB-first";
+              "    jmp x-- bitloop                ; Loop 8 data bits";
+            ]
+        in
+        let pio_instr_count =
+          List.fold_left
+            (fun acc l ->
+              let s = String.trim l in
+              if s = "" || String.ends_with ~suffix:":" s then acc else acc + 1)
+            0 prog_lines
+        in
+        let transport_instr_count = 15 in
+        let total_block_instrs = pio_instr_count + transport_instr_count in
+        if total_block_instrs > 32 then
+          Error
+            [
+              Check.Tier_legality_error
+                {
+                  loc = spec.name ^ ":pio_lane";
+                  tier = "pio_lane";
+                  msg =
+                    Printf.sprintf
+                      "PIO instruction budget exceeded: lane (%d) + ParallelHostBus transport (%d) = %d > 32 slots per PIO block (§7.2)"
+                      pio_instr_count transport_instr_count total_block_instrs;
+                };
+            ]
+        else
+          let buf = Buffer.create 512 in
+          let add line =
+            Buffer.add_string buf line;
+            Buffer.add_char buf '\n'
+          in
+          add "; ============================================================================";
+          add
+            (Printf.sprintf
+               "; Generated by proto-dsl (OCaml front end) — RP2040 PIO Lane: %s"
+               spec.name);
+          add
+            (Printf.sprintf
+               "; Target Clock: %d Hz | Divider: %d + %d/256 (%.2f ppm)"
+               sys_hz clkdiv_int clkdiv_frac clkdiv_ppm_error);
+          add
+            (Printf.sprintf
+               "; PIO Block Budget: %d lane + %d transport = %d / 32 instructions"
+               pio_instr_count transport_instr_count total_block_instrs);
+          add
+            (Printf.sprintf
+               "; ASIC VLIW Comparison: %d words in 256-word SRAM"
+               asic_ucode_words);
+          add "; ============================================================================";
+          add (Printf.sprintf ".program %s_lane" (sanitize_label spec.name));
+          add ".side_set 1 opt";
+          add ".wrap_target";
+          List.iter add prog_lines;
+          add ".wrap";
+          Ok
+            {
+              pio_source = Buffer.contents buf;
+              pio_instr_count;
+              transport_instr_count;
+              total_block_instrs;
+              clkdiv_int;
+              clkdiv_frac;
+              clkdiv_ppm_error;
+              asic_ucode_words;
+            }
+
+(* Format a Markdown comparison table across all protocols for ADD.md §7 *)
+let format_asic_vs_pio_table (specs : protocol_spec list) : string =
+  let buf = Buffer.create 1024 in
+  let add line =
+    Buffer.add_string buf line;
+    Buffer.add_char buf '\n'
+  in
+  add "| Protocol | ASIC VLIW Words (`/256`) | RP2040 PIO Lane Instrs | Shared PIO Block (`/32`) | PIO Verdict / Offload Bottleneck |";
+  add "| :--- | :---: | :---: | :---: | :--- |";
+  List.iter
+    (fun (spec : protocol_spec) ->
+      let asic_words =
+        match lower_to_pasm spec with
+        | Ok s -> count_pasm_instructions s
+        | Error _ -> 0
+      in
+      match lower_to_pio_lane spec with
+      | Ok pio ->
+          add
+            (Printf.sprintf
+               "| `%s` | `%d` | `%d` | `%d / 32` | **Supported on PIO** (`clkdiv=%d+%d/256`) |"
+               spec.name asic_words pio.pio_instr_count pio.total_block_instrs
+               pio.clkdiv_int pio.clkdiv_frac)
+      | Error errs ->
+          let reason =
+            match errs with
+            | Check.Tier_legality_error { msg; _ } :: _ -> msg
+            | e :: _ -> Check.error_to_string e
+            | [] -> "Rejected"
+          in
+          add
+            (Printf.sprintf
+               "| `%s` | `%d` | — | — | **Requires ASIC**: %s |"
+               spec.name asic_words reason))
+    specs;
+  Buffer.contents buf
+
+(* ============================================================================ *)
+(* SBB-09 §3.3 & §3.4: DFA-Based Horizontal VLIW Packetizer & Productive        *)
+(*                     Branch Delay-Slot Scheduler                              *)
+(* ============================================================================ *)
+
+type vliw_opt_stats = {
+  original_words : int;
+  optimized_words : int;
+  bundles_merged : int;
+  delay_slots_filled : int;
+}
+
+let strip_pasm_comment (line : string) : string =
+  let len = String.length line in
+  let rec find_slash i =
+    if i + 1 >= len then None
+    else if line.[i] = '/' && line.[i + 1] = '/' then Some i
+    else find_slash (i + 1)
+  in
+  match find_slash 0 with
+  | None -> String.trim line
+  | Some idx -> String.trim (String.sub line 0 idx)
+
+let contains_tok (s : string) (sub : string) : bool =
+  let slen = String.length s in
+  let tlen = String.length sub in
+  if tlen = 0 || tlen > slen then false
+  else
+    let rec loop i =
+      if i + tlen > slen then false
+      else if String.sub s i tlen = sub then true
+      else loop (i + 1)
+    in
+    loop 0
+
+let is_label_or_directive (s : string) : bool =
+  s = ""
+  || String.starts_with ~prefix:"//" s
+  || String.starts_with ~prefix:"." s
+  || String.ends_with ~suffix:":" s
+
+let is_control_instr (s : string) : bool =
+  String.starts_with ~prefix:"branch_abs" s
+  || String.starts_with ~prefix:"branch_rel" s
+  || String.starts_with ~prefix:"trap" s
+  || String.starts_with ~prefix:"wait " s
+  || String.starts_with ~prefix:"wait_until" s
+  || String.starts_with ~prefix:"halt" s
+  || contains_tok s "loop_decr"
+
+let is_uncond_branch_instr (s : string) : bool =
+  String.starts_with ~prefix:"branch_abs " s
+  && String.ends_with ~suffix:" always" s
+
+(* SBB-09 §3.4 DFA Resource Mask across the 7 horizontal VLIW functional units:
+   bit 0: Shifter (shift_load, shift)
+   bit 1: Control / Loop (branch_abs, branch_rel, trap, wait, loop_load, loop_decr)
+   bit 2: Pin OE (pin_oe)
+   bit 3: Pin OUT (pin_out)
+   bit 4: Timer / Pace (timer0, timer1, pace_wait)
+   bit 5: FIFO (tx_pop, rx_push)
+   bit 6: Immediate / CSR (csr_write, loop_load, branch_abs, ->)
+   bit 7: Aux strobes (irq_assert, stuff_err_clr, crc_reset, crc_en) *)
+let dfa_resource_mask (s : string) : int =
+  let m = ref 0 in
+  if contains_tok s "shift_load" || contains_tok s "shift " then m := !m lor (1 lsl 0);
+  if is_control_instr s || contains_tok s "loop_load" then m := !m lor (1 lsl 1);
+  if contains_tok s "pin_oe" then m := !m lor (1 lsl 2);
+  if contains_tok s "pin_out" then m := !m lor (1 lsl 3);
+  if
+    contains_tok s "timer0"
+    || contains_tok s "timer1"
+    || contains_tok s "pace_wait"
+  then m := !m lor (1 lsl 4);
+  if contains_tok s "tx_pop" || contains_tok s "rx_push" then m := !m lor (1 lsl 5);
+  if
+    contains_tok s "csr_write"
+    || contains_tok s "loop_load"
+    || contains_tok s "branch_abs"
+    || contains_tok s "->"
+  then m := !m lor (1 lsl 6);
+  if
+    contains_tok s "irq_assert"
+    || contains_tok s "stuff_err_clr"
+    || contains_tok s "crc_reset"
+    || contains_tok s "crc_en"
+  then m := !m lor (1 lsl 7);
+  !m
+
+let can_bundle_horizontally (a : string) (b : string) : bool =
+  if
+    is_label_or_directive a
+    || is_label_or_directive b
+    || a = "nop"
+    || b = "nop"
+    || is_control_instr a
+    || is_control_instr b
+    || contains_tok a "pace_wait"
+    || contains_tok b "pace_wait"
+  then false
+  else
+    let ma = dfa_resource_mask a in
+    let mb = dfa_resource_mask b in
+    ma land mb = 0
+
+let can_hoist_into_delay_slot (cand : string) (branch_line : string) : bool =
+  if
+    is_label_or_directive cand
+    || cand = "nop"
+    || is_control_instr cand
+    || contains_tok cand "pace_wait"
+  then false
+  else is_uncond_branch_instr branch_line
+
+(* Run Pass 1 (DFA greedy horizontal VLIW bundling) and Pass 2 (productive
+   branch delay-slot scheduling) on lowered .pasm assembly text.
+   Note: if the program uses absolute PC numbers in CSR_TRAP_VECTOR (e.g. CAN),
+   PC-shifting optimizations are skipped so fixed trap vector addresses stay exact. *)
+let optimize_pasm (pasm : string) : string * vliw_opt_stats =
+  let raw_lines = String.split_on_char '\n' pasm in
+  let orig_words = count_pasm_instructions pasm in
+  let has_fixed_trap_pc = contains_tok pasm "csr_write 0x06," in
+  if has_fixed_trap_pc then
+    ( pasm,
+      {
+        original_words = orig_words;
+        optimized_words = orig_words;
+        bundles_merged = 0;
+        delay_slots_filled = 0;
+      } )
+  else
+    let bundles_merged = ref 0 in
+    let delay_slots_filled = ref 0 in
+
+    (* Pass 1: DFA-Based Greedy Horizontal VLIW Bundling within basic blocks *)
+    let rec pass1_bundle (in_delay : bool) = function
+      | [] -> []
+      | l1 :: rest ->
+          let c1 = strip_pasm_comment l1 in
+          if is_label_or_directive c1 then l1 :: pass1_bundle false rest
+          else if in_delay then l1 :: pass1_bundle false rest
+          else if is_control_instr c1 then
+            let next_is_delay = not (String.starts_with ~prefix:"wait" c1) in
+            l1 :: pass1_bundle next_is_delay rest
+          else
+            match rest with
+            | l2 :: rest2 ->
+                let c2 = strip_pasm_comment l2 in
+                if can_bundle_horizontally c1 c2 then (
+                  incr bundles_merged;
+                  let merged = Printf.sprintf "    %s, %s" c1 c2 in
+                  merged :: pass1_bundle false rest2)
+                else l1 :: pass1_bundle false rest
+            | [] -> [ l1 ]
+    in
+    let after_p1 = pass1_bundle false raw_lines in
+
+    (* Pass 2: Productive Branch Delay-Slot Hoisting (relocate safe single-cycle
+       instruction preceding `branch_abs <lbl> always; nop` into its delay slot) *)
+    let rec pass2_delay (in_delay : bool) = function
+      | [] -> []
+      | l1 :: l2 :: l3 :: rest when not in_delay ->
+          let c1 = strip_pasm_comment l1 in
+          let c2 = strip_pasm_comment l2 in
+          let c3 = strip_pasm_comment l3 in
+          if can_hoist_into_delay_slot c1 c2 && c3 = "nop" then (
+            incr delay_slots_filled;
+            let hoisted =
+              Printf.sprintf "    %s // [SBB-09 delay-slot hoisted]" c1
+            in
+            l2 :: hoisted :: pass2_delay false rest)
+          else
+            let next_delay =
+              if is_label_or_directive c1 then false
+              else is_control_instr c1 && not (String.starts_with ~prefix:"wait" c1)
+            in
+            l1 :: pass2_delay next_delay (l2 :: l3 :: rest)
+      | l1 :: rest ->
+          let c1 = strip_pasm_comment l1 in
+          let next_delay =
+            if is_label_or_directive c1 || in_delay then false
+            else is_control_instr c1 && not (String.starts_with ~prefix:"wait" c1)
+          in
+          l1 :: pass2_delay next_delay rest
+    in
+    let after_p2 = pass2_delay false after_p1 in
+    let opt_pasm = String.concat "\n" after_p2 in
+    let opt_words = count_pasm_instructions opt_pasm in
+    ( opt_pasm,
+      {
+        original_words = orig_words;
+        optimized_words = opt_words;
+        bundles_merged = !bundles_merged;
+        delay_slots_filled = !delay_slots_filled;
+      } )
+
+let lower_to_pasm_opt (spec : protocol_spec) :
+    (string * vliw_opt_stats, Check.check_error list) result =
+  match lower_to_pasm spec with
+  | Error errs -> Error errs
+  | Ok pasm -> Ok (optimize_pasm pasm)

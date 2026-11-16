@@ -176,6 +176,7 @@ type wire_stmt =
       ch : int;
       low_ticks : int;
     }
+  | Usb_ls_transceiver
   | Can_2_0b_transceiver
   | Seq of wire_stmt list
 

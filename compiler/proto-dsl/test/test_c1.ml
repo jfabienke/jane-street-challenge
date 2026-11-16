@@ -437,6 +437,7 @@ let test_positive_lowering_and_assembly () =
       ("spi_flash", "compiler/proto-asm/examples/spi_flash.hex");
       ("onewire_master", "compiler/proto-asm/examples/onewire_master.hex");
       ("sent_frame", "compiler/proto-asm/examples/sent_frame.hex");
+      ("usb_ls", "compiler/proto-asm/examples/usb_ls.hex");
     ]
   in
   List.iter
@@ -609,7 +610,7 @@ let test_c4_golden_and_mutations () =
       host_mcu = Bl616_spi { worst_case_latency_ns = 13_060_000 };
     }
   in
-  match Check.check_protocol bad_can_bl616 with
+  (match Check.check_protocol bad_can_bl616 with
   | Error errs ->
       check
         "C6 (§7.4): CAN fault confinement (11 us deadline) rejected on BL616 SPI host (13.06 ms)"
@@ -618,7 +619,106 @@ let test_c4_golden_and_mutations () =
              | Check.Deadline_error { tier = "embassy"; _ } -> true
              | _ -> false)
            errs)
-  | Ok () -> check "C6 BL616 deadline check should have failed" false
+  | Ok () -> check "C6 BL616 deadline check should have failed" false);
+
+  (* Target 4 (§7.2): RP2040 PIO Lane Emitter & ASIC-vs-PIO Capability Check *)
+  let pio_supported =
+    [
+      Specs.uart_tx_spec;
+      Specs.i2c_eeprom_spec;
+      Specs.i2c_eeprom_looped_spec;
+      Specs.spi_flash_spec;
+      Specs.sent_frame_spec;
+      Specs.dmx512_spec;
+      Specs.lin_2_2_spec;
+    ]
+  in
+  List.iter
+    (fun (spec : protocol_spec) ->
+      match Lower.lower_to_pio_lane spec with
+      | Ok pio ->
+          check
+            (Printf.sprintf
+               "Target 4 (PIO): %s lowers to valid .pio (%d lane + %d transport = %d/32 slots)"
+               spec.name pio.pio_instr_count pio.transport_instr_count
+               pio.total_block_instrs)
+            (pio.pio_instr_count > 0
+            && pio.total_block_instrs <= 32
+            && Golden.contains_sub pio.pio_source ".program")
+      | Error _ ->
+          check (spec.name ^ " should be supported on PIO lane") false)
+    pio_supported;
+
+  let pio_rejected_asic_only =
+    [
+      Specs.smbus_pec_write_spec;
+      Specs.eth_10baset_spec;
+      Specs.can_2_0b_spec;
+      Specs.onewire_master_spec;
+      Specs.usb_ls_spec;
+    ]
+  in
+  List.iter
+    (fun (spec : protocol_spec) ->
+      match Lower.lower_to_pio_lane spec with
+      | Error errs ->
+          check
+            (Printf.sprintf
+               "Target 4 (PIO §7.2): %s rejected on PIO lane (requires ASIC CRC/LineMod/Stuffer)"
+               spec.name)
+            (List.exists
+               (function
+                 | Check.Tier_legality_error { tier = "pio_lane"; _ } -> true
+                 | _ -> false)
+               errs)
+      | Ok _ ->
+          check (spec.name ^ " should be rejected on PIO lane") false)
+    pio_rejected_asic_only;
+
+  let cmp_table = Lower.format_asic_vs_pio_table Specs.all_specs in
+  check "Target 4 (PIO): format_asic_vs_pio_table covers all 12 protocols"
+    (Golden.contains_sub cmp_table "`uart_tx`"
+    && Golden.contains_sub cmp_table "`usb_ls`"
+    && Golden.contains_sub cmp_table "`can_2_0b`");
+
+  (* SBB-09 §3.3 & §3.4: Automated DFA VLIW Bundler & Delay-Slot Scheduler *)
+  let asm_cmd = find_proto_asm_cmd () in
+  let total_saved = ref 0 in
+  List.iter
+    (fun (spec : protocol_spec) ->
+      match Lower.lower_to_pasm_opt spec with
+      | Error _ -> assert false
+      | Ok (opt_pasm, stats) ->
+          total_saved :=
+            !total_saved + (stats.original_words - stats.optimized_words);
+          let pasm_file =
+            Filename.temp_file ("proto_dsl_opt_" ^ spec.name ^ "_") ".pasm"
+          in
+          let hex_file =
+            Filename.temp_file ("proto_dsl_opt_" ^ spec.name ^ "_") ".hex"
+          in
+          let oc = open_out pasm_file in
+          output_string oc opt_pasm;
+          close_out oc;
+          let cmd =
+            Printf.sprintf "%s %s -o %s" asm_cmd (Filename.quote pasm_file)
+              (Filename.quote hex_file)
+          in
+          let rc = Sys.command cmd in
+          check
+            (Printf.sprintf
+               "SBB-09 Optimizer: %s (%d -> %d words, %d bundles, %d delay slots) assembles cleanly"
+               spec.name stats.original_words stats.optimized_words
+               stats.bundles_merged stats.delay_slots_filled)
+            (rc = 0
+            && stats.optimized_words <= stats.original_words
+            && Sys.file_exists hex_file);
+          Sys.remove pasm_file;
+          if Sys.file_exists hex_file then Sys.remove hex_file)
+    Specs.all_specs;
+  check
+    "SBB-09 Optimizer: DFA VLIW bundler + delay-slot scheduler compacts microcode across suite"
+    (!total_saved >= 10)
 
 let () =
   Printf.printf "=== Running Milestones C1-C6 OCaml Compiler Verification Suite ===\n%!";

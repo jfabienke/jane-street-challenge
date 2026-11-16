@@ -163,8 +163,32 @@ To directly address the competition prompt ("rethink the PIO / PRU paradigm"), t
 | **Bit-Stuffing Handling** | Software counter loops (impractical at high speed) | Software conditional branching (e.g. 5–8 instructions/bit) | **Hardware Autonomous Stuffer (SBB-02: 0 instruction overhead)** |
 | **CRC Calculation** | Handled by host CPU in software | Software LFSR loop (dozens of instructions per byte) | **Programmable 32-bit Galois LFSR (SBB-01: concurrent with shifting)** |
 | **Instruction Budget (UART TX 8N1)**| ~6 PIO instructions | ~15 RISC instructions | **4 microcode words (with embedded immediate & autonomous hardware shifting)** |
-| **Instruction Budget (USB Low-Speed)**| Requires significant host CPU assistance for bit-stuffing, NRZI, and CRC calculation (e.g. pico-pio-usb offloads CRC and stuffing to ARM core) | ~40–50 RISC instructions (complex NRZI/stuff loops)| **12 microcode words (all modulation & stuffing offloaded to silicon)** |
-| **Silicon Area per Channel** | ~10k gates per PIO block | ~40k–60k gates per PRU core | **~8,490 logic cells total across all 7 engine-lets (6,836 synthesized so far)** |
+| **Instruction Budget (USB Low-Speed)**| Requires significant host CPU assistance for bit-stuffing, NRZI, and CRC calculation (e.g. pico-pio-usb offloads CRC and stuffing to ARM core) | ~40–50 RISC instructions (complex NRZI/stuff loops)| **45 microcode words (`usb_ls.pasm`: full TX+RX transceiver with NRZI, 6-ones stuffing/destuffing, 8-bit `SYNC` lock, and `2T SE0 + 1T J` EOP)** |
+| **Silicon Area per Channel** | ~10k gates per PIO block | ~40k–60k gates per PRU core | **18,029 stdcells (1,580 DFFs) total across all 7 engine-lets (`F7` frozen signoff)** |
+
+### 7.1 The Two RP2040 PIO Roles & Compiler-Measured Comparison (`proto-dsl --asic-vs-pio`)
+
+In our co-design architecture ([`docs/plans/OCAML-DSL.md` §5](docs/plans/OCAML-DSL.md)), RP2040 PIO serves **two distinct roles**, both driven from the single OCaml protocol specification in [`compiler/proto-dsl/lib/specs.ml`](compiler/proto-dsl/lib/specs.ml):
+
+1. **Role 1 — Fixed SBB-07 Host-Bus Transport (`ParallelHostBus`, [`firmware/host-bus/src/parallel.rs`](firmware/host-bus/src/parallel.rs)):**
+   - A fixed, verified 15-instruction PIO program (`6` TX + `9` RX) that streams 32-bit words and CSRs over the nibble-serial `SBB-07` bus at `1.276 µs/word` (`783.7 kwords/s`, [`tb_pico_host_bus_latency.sv`](sim/regress/tb_pico_host_bus_latency.sv)). The OCaml compiler validates its TLA+ `F2` beat rule ($T_h + T_l \ge 7 + D$) and emits its `16.8` fractional clock divider into `.csr.json`.
+2. **Role 2 — Protocol Lanes & Offload Boundary Verification (`Lower.lower_to_pio_lane`, [`compiler/proto-dsl/lib/lower.ml`](compiler/proto-dsl/lib/lower.ml)):**
+   - As a 4th compiler target (`--out-pio` / `--asic-vs-pio`), `proto-dsl` lowers each protocol's `wire` specification to an RP2040 `.pio` state-machine lane budgeted alongside the 15-instruction `ParallelHostBus` transport ($\le 32$ slots per PIO block), or formally rejects the PIO placement when the protocol requires `SBB-01`/`SBB-02` hardware offloads:
+
+| Protocol | ASIC VLIW Words (`/256`) | RP2040 PIO Lane Instrs | Shared PIO Block (`/32`) | PIO Verdict / Offload Bottleneck |
+| :--- | :---: | :---: | :---: | :--- |
+| `uart_tx` | `7` | `4` | `19 / 32` | **Supported on PIO** (`clkdiv=135+162/256`) |
+| `i2c_eeprom` | `198` | `12` | `27 / 32` | **Supported on PIO** (`clkdiv=39+16/256`) |
+| `i2c_eeprom_looped` | `81` | `12` | `27 / 32` | **Supported on PIO** (`clkdiv=39+16/256`) |
+| `smbus_pec_write` | `131` | — | — | **Requires ASIC**: RP2040 PIO lacks a hardware Galois CRC-8 LFSR (`poly=0x7`); requires `SBB-01` ASIC offload (§7.2) |
+| `eth_10baset` | `111` | — | — | **Requires ASIC**: RP2040 PIO lacks hardware IEEE 802.3 Manchester modulation and CDR phase lock; requires `SBB-02` ASIC offload (§7.2) |
+| `can_2_0b` | `245` | — | — | **Requires ASIC**: RP2040 PIO lacks a hardware Galois CRC-15 LFSR (`poly=0x4599`); requires `SBB-01` ASIC offload (§7.2) |
+| `spi_flash` | `13` | `6` | `21 / 32` | **Supported on PIO** (`clkdiv=1+64/256`) |
+| `onewire_master` | `74` | — | — | **Requires ASIC**: RP2040 PIO lacks a hardware Galois CRC-8 LFSR (`poly=0x31`); requires `SBB-01` ASIC offload (§7.2) |
+| `sent_frame` | `191` | `6` | `21 / 32` | **Supported on PIO** (`clkdiv=46+224/256`) |
+| `dmx512` | `7` | `6` | `21 / 32` | **Supported on PIO** (`clkdiv=62+128/256`) |
+| `lin_2_2` | `7` | `4` | `19 / 32` | **Supported on PIO** (`clkdiv=813+205/256`) |
+| `usb_ls` | `48` | — | — | **Requires ASIC**: RP2040 PIO lacks a hardware Galois CRC-16 LFSR (`poly=0x8005`); requires `SBB-01` ASIC offload (§7.2) |
 
 ---
 

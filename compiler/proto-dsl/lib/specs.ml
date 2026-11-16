@@ -1029,6 +1029,93 @@ let lin_2_2_spec : protocol_spec =
       };
   }
 
+(* 11. USB 1.1 Low-Speed (1.5 Mbit/s) Packet Transceiver Spec (usb_ls.pasm / tb_usb_ls.sv) *)
+let usb_ls_spec : protocol_spec =
+  {
+    name = "usb_ls";
+    core_clock = mhz 24.0;
+    host_mcu = Rp2040 { sys_clock = mhz 125.0; worst_case_latency_ns = 3_000 };
+    timing =
+      [
+        Baud_rate (khz 1_500.0); (* 1.5 Mbit/s Low-Speed USB *)
+        Custom_bound
+          {
+            name = "se0_eop";
+            min_dur = dur_bit_times (bit_times 2); (* 2-bit Single-Ended Zero EOP *)
+            max_dur = None;
+          };
+      ];
+    wire =
+      {
+        config =
+          [
+            Timer0_reload { cycles = 16; frac = 0 };
+            Timer1_reload { cycles = 16; frac = 0 };
+            Line_mod Nrzi;
+            Tx_shifter_ctrl 0xC1;
+            Tx_frame_len 0;
+            Rx_shifter_ctrl 0x02;
+            Rx_frame_len 8;
+            Channel_map { ch = 0; pin = 0; out_src = 2; oe_src = 2 }; (* D- active NRZI *)
+            Channel_map { ch = 1; pin = 0; out_src = 0; oe_src = 0 }; (* D- EOP latch *)
+            Channel_map { ch = 2; pin = 1; out_src = 0; oe_src = 0 }; (* D+ EOP latch *)
+            Crc_cfg
+              {
+                width = 16;
+                poly = 0x8005l;
+                seed = 0xFFFFl;
+                expect = 0x800Dl;
+                refin = true;
+                refout = true;
+                xorout = true;
+              };
+            Csr_init (Isa_csr.CSR_STUFFER_CONFIG, 0xB6);
+            Csr_init (Isa_csr.CSR_TIMER_RESYNC, 0x15);
+            Csr_init (Isa_csr.CSR_SYNC_PAT_LO, 0x01);
+            Csr_init (Isa_csr.CSR_SYNC_PAT_HI, 0x00);
+            Csr_init (Isa_csr.CSR_SYNC_CTRL, 0x2F);
+          ];
+        link_pulse = None;
+        schedule_prescaler_switch = false;
+        states =
+          [
+            {
+              state_name = "Usb_ls_transceiver";
+              stmts = [ Usb_ls_transceiver ];
+              loc = "usb_ls:Usb_ls_transceiver";
+            };
+          ];
+        transactions = [];
+      };
+    transport =
+      Pio_host_bus
+        {
+          beat_cycles = 9;
+          dreq_latency_cycles = 2;
+          loc = "usb_ls:transport";
+        };
+    host =
+      {
+        handlers =
+          [
+            On_send
+              {
+                pad_to_bytes = None;
+                prepend_preamble = false;
+                deadline = Some (dur_bit_times (bit_times 7)); (* 7.5-bit turnaround = ~5 us *)
+                loc = "usb_ls:on_send";
+              };
+            On_frame
+              {
+                require_crc_ok = true;
+                filter_dst = None;
+                deadline = Some (dur_bit_times (bit_times 7));
+                loc = "usb_ls:on_frame";
+              };
+          ];
+      };
+  }
+
 let all_specs : protocol_spec list =
   [
     uart_tx_spec;
@@ -1042,4 +1129,5 @@ let all_specs : protocol_spec list =
     sent_frame_spec;
     dmx512_spec;
     lin_2_2_spec;
+    usb_ls_spec;
   ]

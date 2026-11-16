@@ -1,0 +1,28 @@
+Designator,Quantity,Value,Footprint,Manufacturer,MPN,JLCPCB_Part,Description
+J_PMOD,1,2x6_PMOD_Plug_RA,PinHeader_2x06_P2.54mm_Horizontal,Samtec,TSW-106-08-G-D-RA,C124378,12-Pin Right-Angle PMOD Plug to Tiny Tapeout Carrier Board
+J_ETH,1,J0011D21BNL,RJ45_Pulse_J0011D21BNL,Pulse Electronics,J0011D21BNL,C19059,10BASE-T/100BASE-TX RJ45 MagJack with Integrated 1:1 Magnetics & LEDs
+J_USB,1,USB_A_Receptacle,USB_A_Molex_67643,Molex,67643-0910,C10418,USB 1.1/2.0 Type-A Horizontal Receptacle
+J_CAN_DMX,1,Phoenix_4Pin_3.5mm,TerminalBlock_Phoenix_MKDS-1,5-4-3.5mm,Phoenix Contact,1751264,C8465,4-Pin 3.5mm Screw Terminal Block (CANH / CANL / DMX_A / DMX_B)
+J_QWIIC,1,JST_SH_4Pin,JST_SH_SM04B-SRSS-TB,JST,SM04B-SRSS-TB,C160404,4-Pin 1.0mm Qwiic / STEMMA QT I2C / SMBus Connector
+J_AUX,1,PinHeader_1x06,PinHeader_1x06_P2.54mm_Vertical,Wurth Elektronik,61300611121,C2337,6-Pin Auxiliary Header (UART_TX / RX / SENT / LIN / 1-Wire / GND)
+TP_TRIG,2,Keystone_5000,TestPoint_Keystone_5000,Keystone,5000,C238126,Oscilloscope Probe Turret (uio[7] Trigger & GND)
+SW1,1,DIP_8Pos,SW_DIP_SPSTx08_Slide,CTS,218-8LPST,C99652,8-Position Slide DIP Switch (Protocol PHY Isolation & Pull-Ups)
+U1,1,W25Q32JVSSIQ,SOIC-8_5.23x5.23mm_P1.27mm,Winbond,W25Q32JVSSIQ,C82344,32-Mbit 3.3V Serial NOR Flash (SPI Mode 0/3)
+U2,1,24LC64-I/SN,SOIC-8_3.9x4.9mm_P1.27mm,Microchip,24LC64-I/SN,C9573,64-Kbit 400kHz I2C Serial EEPROM (Address 0x50)
+U3,1,TMP1075DR,SOIC-8_3.9x4.9mm_P1.27mm,Texas Instruments,TMP1075DR,C483823,SMBus / I2C Digital Temperature Sensor with PEC Support
+U4,1,74LVC2G240DC,VSSOP-8_2.3x2.0mm_P0.5mm,Nexperia,74LVC2G240DC,C107152,Dual Tri-State Inverting Buffer (10BASE-T TD- & USB D+ Driver)
+U5,1,TLV3501AIDBVT,SOT-23-6,Texas Instruments,TLV3501AIDBVT,C38376,4.5ns High-Speed Rail-to-Rail Comparator (10BASE-T RD Slicer)
+U6,1,SN65HVD230DR,SOIC-8_3.9x4.9mm_P1.27mm,Texas Instruments,SN65HVD230DR,C12084,3.3V 1-Mbps CAN 2.0B Bus Transceiver
+U7,1,THVD1450DR,SOIC-8_3.9x4.9mm_P1.27mm,Texas Instruments,THVD1450DR,C286334,3.3V 50-Mbps RS-485 / DMX512 Transceiver
+U8,1,DS2401+,SOT-23-3,Analog Devices / Maxim,DS2401+T&R,C75166,1-Wire 64-Bit Silicon Serial Number ROM with CRC-8
+R1,1,4.7k,R_0603,Yageo,RC0603FR-074K7L,C23162,I2C / SMBus SCL Pull-Up Resistor
+R2,1,4.7k,R_0603,Yageo,RC0603FR-074K7L,C23162,I2C / SMBus SDA Pull-Up Resistor
+R3,1,10k,R_0603,Yageo,RC0603FR-0710KL,C25804,W25Q32JV SPI CS# Pull-Up Resistor
+R4,1,4.7k,R_0603,Yageo,RC0603FR-074K7L,C23162,DS2401 1-Wire DQ Pull-Up Resistor
+R5,2,49.9R,R_0603,Yageo,RC0603FR-0749R9L,C23184,10BASE-T TD+ / TD- Differential Termination (1%)
+R6,1,100R,R_0603,Yageo,RC0603FR-07100RL,C22775,10BASE-T RD+ / RD- Differential Load Termination (1%)
+R7,2,27R,R_0603,Yageo,RC0603FR-0727RL,C25190,USB 1.1 D- / D+ Series Damping Resistors
+R8,1,1.5k,R_0603,Yageo,RC0603FR-071K5L,C22843,USB 1.1 Low-Speed D- Pull-Up Resistor
+R9,2,120R,R_0603,Yageo,RC0603FR-07120RL,C22787,CAN 2.0B & DMX512 Differential Line Termination Resistors
+C1,8,100nF,C_0603,Murata,GRM188R71H104KA93D,C14663,Local IC Decoupling Capacitors (50V X7R)
+C2,2,10uF,C_0805,Samsung,CL21A106KAYNNNE,C15850,Bulk 3.3V Rail Bypass Capacitors (25V X5R)

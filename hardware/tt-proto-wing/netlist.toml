@@ -1,0 +1,108 @@
+# ==============================================================================
+# File: hardware/tt-proto-wing/netlist.toml
+# Description: Machine-readable schematic netlist for the TT-Proto-Wing
+#              Companion PMOD PCB (plugs into Tiny Tapeout UIO PMOD or Tang Nano 20K).
+# ==============================================================================
+
+[board]
+name = "TT-Proto-Wing"
+revision = "1.0"
+dimensions_mm = [65.0, 55.0]
+layers = 4
+supply_voltage_v = 3.3
+
+[connectors.J_PMOD]
+description = "2x6 Right-Angle Digilent/TinyTapeout UIO PMOD Plug"
+pin_1  = "UIO_0"   # Primary TX / Bidirectional Data (MOSI, CAN_TX, TD+, USB_DM, 1W, SENT, DMX, LIN, UART_TX)
+pin_2  = "UIO_1"   # USB_DP / SE0_CTRL / SMBUS_SCL / UART_RX / LIN_RX
+pin_3  = "UIO_2"   # I2C_SCL / SMBUS_SDA / ETH_RD
+pin_4  = "UIO_3"   # I2C_SDA
+pin_5  = "GND"
+pin_6  = "VCC_3V3"
+pin_7  = "UIO_4"   # SPI_SCK
+pin_8  = "UIO_5"   # SPI_MISO / CAN_RX
+pin_9  = "UIO_6"   # SPI_CS_N
+pin_10 = "UIO_7"   # SCOPE_TRIG
+pin_11 = "GND"
+pin_12 = "VCC_3V3"
+
+[ics.U1_W25Q32JV]
+description = "32-Mbit SPI NOR Flash (SOIC-8)"
+pin_1_CS_N = "SPI_CS_N_GATED" # UIO_6 via SW1[5] + 10k R3 pull-up to VCC_3V3
+pin_2_DO   = "UIO_5"          # High-Z when CS_N is high
+pin_3_WP_N = "VCC_3V3"
+pin_4_GND  = "GND"
+pin_5_DI   = "UIO_0"
+pin_6_CLK  = "UIO_4"
+pin_7_HOLD = "VCC_3V3"
+pin_8_VCC  = "VCC_3V3"
+
+[ics.U2_24LC64]
+description = "64-Kbit I2C EEPROM (Address 0x50, SOIC-8)"
+pin_1_A0  = "GND"
+pin_2_A1  = "GND"
+pin_3_A2  = "GND"
+pin_4_VSS = "GND"
+pin_5_SDA = "UIO_3"           # 4.7k R2 pull-up via SW1[6]
+pin_6_SCL = "UIO_2"           # 4.7k R1 pull-up via SW1[6]
+pin_7_WP  = "GND"
+pin_8_VCC = "VCC_3V3"
+
+[ics.U3_TMP1075]
+description = "SMBus PEC Digital Temperature Sensor (Address 0x5A / 0x48, SOIC-8)"
+pin_1_SDA   = "UIO_2"
+pin_2_SCL   = "UIO_1"
+pin_3_ALERT = "NC"
+pin_4_GND   = "GND"
+pin_5_A2    = "GND"
+pin_6_A1    = "VCC_3V3"
+pin_7_A0    = "GND"
+pin_8_VCC   = "VCC_3V3"
+
+[ics.U4_74LVC2G240]
+description = "Dual Tri-State Inverting Buffer for 10BASE-T TD- and USB D+"
+pin_1_1OE_N = "ETH_EN_N"      # Controlled by SW1[1]
+pin_2_1A    = "UIO_0"
+pin_3_2Y    = "USB_DP_PRE"
+pin_4_GND   = "GND"
+pin_5_2A    = "UIO_0"
+pin_6_1Y    = "ETH_TD_N_PRE"
+pin_7_2OE_N = "USB_EN_N"      # Controlled by SW1[2]
+pin_8_VCC   = "VCC_3V3"
+
+[ics.U5_TLV3501]
+description = "4.5ns High-Speed Comparator for 10BASE-T RD+/RD- Slicing"
+pin_1_OUT  = "ETH_RD_COMP"    # Routed to UIO_2 via SW1[1]
+pin_2_VEE  = "GND"
+pin_3_IN_P = "ETH_RD_P"
+pin_4_IN_N = "ETH_RD_N"
+pin_5_SHDN = "ETH_EN_N"
+pin_6_VCC  = "VCC_3V3"
+
+[ics.U6_SN65HVD230]
+description = "3.3V CAN 2.0A/2.0B Transceiver (SOIC-8)"
+pin_1_D    = "UIO_0"
+pin_2_GND  = "GND"
+pin_3_VCC  = "VCC_3V3"
+pin_4_R    = "CAN_RX_OUT"     # Routed to UIO_5 via SW1[3]
+pin_5_VREF = "NC"
+pin_6_CANL = "CANL"
+pin_7_CANH = "CANH"
+pin_8_RS   = "GND"            # High-speed mode
+
+[ics.U7_THVD1450]
+description = "3.3V RS-485 / DMX512 Transceiver (SOIC-8)"
+pin_1_R    = "NC"
+pin_2_RE_N = "VCC_3V3"
+pin_3_DE   = "DMX_EN"         # Controlled by SW1[4]
+pin_4_D    = "UIO_0"
+pin_5_GND  = "GND"
+pin_6_A    = "DMX_A"
+pin_7_B    = "DMX_B"
+pin_8_VCC  = "VCC_3V3"
+
+[ics.U8_DS2401]
+description = "1-Wire 64-Bit Silicon Serial Number ROM (SOT-23-3)"
+pin_1_DQ  = "UIO_0"           # 4.7k R4 pull-up via SW1[7]
+pin_2_GND = "GND"
+pin_3_NC  = "NC"
