@@ -159,7 +159,39 @@ To guarantee that Layer 1 (`SBB-03`..`06` RTL & microcode), Layer 2 (`SBB-09` PI
 
 | Protocol | Layer 3 Rust Codec & Typestate Input | Layer 2 Host-Bus DMA Words (`TX` $\to$ `RX`) | Layer 1 Physical Wire Verification (`tb_*.sv` on `uio[7:0]`) |
 | :--- | :--- | :--- | :--- |
-| **ARM SWD** | `SwdDebugSession`: Line reset $\to$ `0xE79E` switch $\to$ `SwdRequestPacket::dp_read_idcode()` (`0xA5`) | `TX`: `0xE79E`, `0xA5`<br/>`RX`: `ACK = 0b001 (OK)`, `IDCODE = 0x2BA01477` (parity `1`) | `tb_swd.sv` target BFM verifies $\ge 50$ `SWCLK` high cycles, `0xE79E` LSB-first, `0xA5` header, 1-cycle `Trn`, and drives `ACK=001` + `0x2BA01477` |
-| **IEEE 1149.1 JTAG** | `JtagTapSession`: `TestLogicReset` $\to$ `RunTestIdle` $\to$ `ShiftDR(32)` $\to$ `JtagIdcode32::parse()` | `TX`: `TMS/TDI` scan vector<br/>`RX`: `0x1000563D` (`Version=1`, `Part=0x0005`, `Mfg=0x31E`, `Bit0=1`) | `tb_jtag.sv` TAP BFM tracks `TCK`/`TMS` state machine, shifts `0x1000563D` out on `TDO` (`uio[3]`) during `Shift-DR`, and verifies `Update-DR` $\to$ `Run-Test/Idle` |
-| **PS/2** | `Ps2HostSession`: `Ps2ScanCodeFrame::encode(0xF4)` (Enable Data Reporting, odd parity `0`) $\to$ `Ack(0xFA)` | `TX`: 11-bit frame for `0xF4` (`0x5F4`)<br/>`RX`: `0xFA` (`ACK`) + `0x1C` (make code `'A'`, odd parity `0`) | `tb_ps2.sv` device BFM verifies $\ge 100\,\mu\text{s}$ `PS2_CLK` inhibit low, `RTS` `PS2_DATA` low, clocks 11-bit frame, asserts `ACK=0`, and sends scan code `0x1C` |
+| **ARM SWD** | `SwdDebugSession`: Line reset $\to$ `0xE79E` switch $\to$ `SwdRequestPacket::dp_read_idcode()` (`0xA5`) | `TX`: `0xA5`<br/>`RX`: `ACK = 0b001 (OK)`, `IDCODE = 0x0BC12477` (parity `0`) | `tb_swd.sv` target BFM verifies `0xA5` header, 1-cycle `Trn` (`uio_oe[0]=0`), drives `ACK=001` + `0x0BC12477` + parity across `46` `SWCLK` cycles |
+| **IEEE 1149.1 JTAG** | `JtagTapSession`: `TestLogicReset` $\to$ `JtagShiftDr` $\to$ `JtagIdcode32::decode_word()` | `TX`: `0x05F`, `0x80000000`, `0x01`<br/>`RX`: `0x1000563D` & `0x00000001` | `tb_jtag.sv` 16-state TAP BFM tracks `43` `TCK` clocks, shifts `IDCODE` out on `TDO` (`uio[3]`), and verifies `Update-DR` $\to$ `Run-Test/Idle` |
+| **PS/2** | `Ps2HostSession`: `Ps2ScanCodeFrame::encode_word(0xF4)` (`0x05E8`) $\to$ `Ack(0xFA)` (`0x07F4`) | `TX`: `0x05E8`<br/>`RX`: `0x07F4` (`0xFA` ACK) + `0x0438` (`0x1C` Make `'A'`) | `tb_ps2.sv` device BFM verifies `PS2_CLK` inhibit low, `RTS` `PS2_DATA` low, clocks 11-bit frames, asserts `ACK=0`, and checks odd parity |
+
+---
+
+## 7. Formal Verification Chain: How TLA+, OCaml Static Checks, and Kani Complement Each Other
+
+TLA+ ([`formal/tla/`](../../formal/tla/README.md)), the OCaml static checker ([`compiler/proto-dsl/lib/check.ml`](../../compiler/proto-dsl/lib/check.ml)), and Kani ([`firmware/host-bus/src/generated_host.rs`](../../firmware/host-bus/src/generated_host.rs)) verify **three orthogonal dimensions** with zero overlap, chaining together at the **33-bit Layer-1 `TaggedWord` / `RxStatus` seam**:
+
+```mermaid
+flowchart LR
+    subgraph TLA["1. TLA+ (TLC Model Checker)<br/>formal/tla/SBB07*.tla"]
+        T1["Abstracts data to small IDs (Ids = 0..N)<br/>Explores ALL clock-edge interleavings:<br/>• 3-stage sync pipelines (sync0..2)<br/>• Variable strobe widths (Th, Tl)<br/>• DREQ pipeline delay (HostSync)<br/>• Concurrent IRQ latch vs. W1C"]
+    end
+
+    subgraph SEAM["The Hand-Off Seam<br/>33-Bit Tagged Word & F1/F2/F3 Contracts"]
+        S1["TLA+ proves the 8 nibbles + status tag<br/>arrive intact as one untorn u32 word"]
+    end
+
+    subgraph KANI["2. Kani (CBMC 6.11.0 SAT Verifier)<br/>generated_host.rs #[cfg(kani)]"]
+        K1["Fixes execution to compiled Rust MIR<br/>Explores ALL 2^32 / 2^64 bit-vector values:<br/>• RxStatus::from_raw / to_raw (2^32 words)<br/>• Codec encode/decode & Hamming distance<br/>• SBB-01 Galois LFSR ↔ Rust CRC/parity<br/>• CAN TEC/REC & 802.3 backoff arithmetic"]
+    end
+
+    TLA --> SEAM --> KANI
+```
+
+| Dimension | **TLA+ (`formal/tla/*.tla`)** | **OCaml Static Checker (`check.ml`)** | **Kani (`#[cfg(kani)]` in `generated_host.rs`)** |
+| :--- | :--- | :--- | :--- |
+| **Primary Question** | *"Can any asynchronous clock/strobe interleaving drop an IRQ, tear a word, or overflow a FIFO?"* | *"Does this protocol spec obey the TLA+ timing contracts, hardware resources, and typestate rules?"* | *"Can any 32-bit/64-bit input value cause the compiled Rust code to panic, overflow, mis-encode, or miss a bit error?"* |
+| **Artifact Verified** | Cycle-accurate TLA+ transcription of `SBB-06`/`SBB-07` RTL + PIO handshake (`SBB07Irq.tla`, `SBB07TxStream.tla`, `SBB07RxStream.tla`) | High-level OCaml `protocol_spec` AST (`15/15` protocols) | Actual compiled `#![no_std]` Rust MIR in [`firmware/host-bus`](../../firmware/host-bus/src/lib.rs) |
+| **Time & Concurrency** | **Exhaustive** (`sync0..2`, `Th`, `Tl`, `HostSync`, concurrent TX/RX/IRQ) | Static worst-case latency & beat inequalities ($T_h + T_l \ge 7 + D$) | Sequential / bounded transition steps |
+| **Data & Bit-Width Precision** | **Abstracted** (`Ids == 0..N`, `Bits \in {1..3}`) to avoid state-space blowup | Exact integer parameters (PIDs, CRC polynomials, timer dividers) | **Bit-exact ($2^{32}$ / $2^{64}$ symbolic bit-vectors via SAT)** |
+| **Real Bug Caught** | Caught **F1** (lost IRQ between read snapshot & W1C), **F2** (`tx_word_open` DREQ race), and **F3/F4** (status demarcation) | Rejects un-restored aborts (§7.1.2), 1-cycle strobe polling (§7.1.3), and BL616 CAN deadline violations (§7.4) | Caught un-clamped `last_word_bits > 32` in [`RxStatus::from_raw`](../../firmware/host-bus/src/layer1.rs) when unpacking arbitrary 32-bit status words |
+
 
