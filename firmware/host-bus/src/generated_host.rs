@@ -26,6 +26,7 @@ impl<E> From<Layer1Error<E>> for HostProtocolError<E> {
 /// Generated configuration constants from the OCaml protocol specification.
 pub const PAD_TO_BYTES: usize = 60;
 pub const PREPEND_PREAMBLE_SFD: bool = true;
+pub const APPEND_FCS_CRC32: bool = true;
 pub const MAX_ATTEMPTS: u8 = 16;
 pub const BACKOFF_SLOT_NS: u64 = 51200;
 pub const TRUNCATED_BINARY_EXPONENTIAL: bool = true;
@@ -33,6 +34,29 @@ pub const REQUIRE_CRC_OK: bool = true;
 pub const FILTER_OWN_MAC_OR_BROADCAST: bool = true;
 pub const HAS_CAN_FAULT_CONFINEMENT: bool = false;
 pub const SESSION_PATTERN_DESC: &'static str = "Pat_contention_backoff:EthernetArpFrame";
+
+/// Compute IEEE 802.3 Galois CRC-32 FCS (poly `0x04C11DB7`, reflected `0xEDB88320`)
+/// over `payload` zero-padded to at least `PAD_TO_BYTES` bytes.
+pub const fn ieee8023_crc32_padded(payload: &[u8], pad_to_bytes: usize) -> u32 {
+    let padded_len = if payload.len() < pad_to_bytes { pad_to_bytes } else { payload.len() };
+    let mut crc: u32 = 0xFFFF_FFFF;
+    let mut idx = 0usize;
+    while idx < padded_len {
+        let b = if idx < payload.len() { payload[idx] } else { 0x00 };
+        crc ^= b as u32;
+        let mut bit = 0;
+        while bit < 8 {
+            if (crc & 1) != 0 {
+                crc = (crc >> 1) ^ 0xEDB8_8320;
+            } else {
+                crc >>= 1;
+            }
+            bit += 1;
+        }
+        idx += 1;
+    }
+    !crc
+}
 
 /// Compute IEEE 802.3 truncated binary exponential backoff upper slot bound `2^min(n, 10) - 1`
 /// for collision attempt `n` (1-indexed). Returns `Err(MaxRetriesExceeded)` when `n > max_attempts`.
@@ -64,7 +88,8 @@ pub const fn sample_backoff_delay_ns(
     }
 }
 
-/// Format an outgoing Ethernet/protocol frame according to `on_send` (`pad_to_bytes` + `prepend_preamble`).
+/// Format an outgoing Ethernet/protocol frame according to `on_send` (`pad_to_bytes`,
+/// `prepend_preamble`, and `APPEND_FCS_CRC32`).
 /// Writes 32-bit little-endian words into `out_words` and returns the number of words written.
 pub fn format_tx_frame(payload: &[u8], out_words: &mut [u32]) -> Result<usize, &'static str> {
     let mut idx = 0usize;
@@ -77,7 +102,13 @@ pub fn format_tx_frame(payload: &[u8], out_words: &mut [u32]) -> Result<usize, &
         idx = 2;
     }
     let padded_len = if payload.len() < PAD_TO_BYTES { PAD_TO_BYTES } else { payload.len() };
-    let word_count = (padded_len + 3) / 4;
+    let fcs_bytes: [u8; 4] = if APPEND_FCS_CRC32 {
+        ieee8023_crc32_padded(payload, PAD_TO_BYTES).to_le_bytes()
+    } else {
+        [0; 4]
+    };
+    let total_frame_bytes = padded_len + if APPEND_FCS_CRC32 { 4 } else { 0 };
+    let word_count = (total_frame_bytes + 3) / 4;
     if idx + word_count > out_words.len() {
         return Err("tx word buffer overflow");
     }
@@ -85,7 +116,15 @@ pub fn format_tx_frame(payload: &[u8], out_words: &mut [u32]) -> Result<usize, &
     for w_i in 0..word_count {
         let mut w = 0u32;
         for k in 0..4 {
-            let byte_val = if b < payload.len() { payload[b] } else { 0x00 };
+            let byte_val = if b < payload.len() {
+                payload[b]
+            } else if b < padded_len {
+                0x00
+            } else if APPEND_FCS_CRC32 && b < total_frame_bytes {
+                fcs_bytes[b - padded_len]
+            } else {
+                0x00
+            };
             w |= (byte_val as u32) << (k * 8);
             b += 1;
         }
@@ -329,14 +368,97 @@ pub struct CanFrame20B {
 }
 
 impl CanFrame20B {
-    /// Pack CAN header + payload into up to 3 little-endian 32-bit FIFO words.
-    pub fn encode_words(&self) -> [u32; 3] {
-        let hdr = (self.id & 0x1FFF_FFFF)
-            | ((self.ide as u32) << 29)
-            | ((self.rtr as u32) << 30);
-        let d0 = u32::from_le_bytes([self.data[0], self.data[1], self.data[2], self.data[3]]);
-        let d1 = u32::from_le_bytes([self.data[4], self.data[5], self.data[6], self.data[7]]);
-        [hdr, d0, d1]
+    /// Encode ISO 11898-1 unstuffed TX bitstream (`SOF` .. payload bytes, prior to hardware CRC-15)
+    /// into little-endian 32-bit FIFO words (`words[0]` bit 0 = SOF `0`, unused tail bits = `1`).
+    /// Returns `(words, active_word_count)` where `active_word_count` is `1..=4`.
+    pub const fn encode_words(&self) -> ([u32; 4], usize) {
+        let mut words = [0xFFFF_FFFFu32; 4];
+        let mut bit_idx = 0usize;
+
+        // SOF = 0 (dominant)
+        words[0] &= !(1u32 << 0);
+        bit_idx += 1;
+
+        if !self.ide {
+            // Standard 11-bit ID (MSB-first: bit 10 down to 0)
+            let mut k = 11usize;
+            while k > 0 {
+                k -= 1;
+                if ((self.id >> k) & 1) == 0 {
+                    words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));
+                }
+                bit_idx += 1;
+            }
+            if !self.rtr {
+                words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));
+            }
+            bit_idx += 1;
+            // IDE = 0, r0 = 0
+            words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));
+            bit_idx += 1;
+            words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));
+            bit_idx += 1;
+        } else {
+            // Extended 29-bit ID: base [28:18] (11b MSB-first)
+            let mut k = 29usize;
+            while k > 18 {
+                k -= 1;
+                if ((self.id >> k) & 1) == 0 {
+                    words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));
+                }
+                bit_idx += 1;
+            }
+            // SRR = 1 (recessive), IDE = 1 (recessive)
+            bit_idx += 2;
+            // Extended [17:0] (18b MSB-first)
+            let mut k2 = 18usize;
+            while k2 > 0 {
+                k2 -= 1;
+                if ((self.id >> k2) & 1) == 0 {
+                    words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));
+                }
+                bit_idx += 1;
+            }
+            if !self.rtr {
+                words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));
+            }
+            bit_idx += 1;
+            // r1 = 0, r0 = 0
+            words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));
+            bit_idx += 1;
+            words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));
+            bit_idx += 1;
+        }
+
+        // DLC[3:0] (MSB-first)
+        let dlc_wire = self.dlc & 0x0F;
+        let mut dk = 4usize;
+        while dk > 0 {
+            dk -= 1;
+            if ((dlc_wire >> dk) & 1) == 0 {
+                words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));
+            }
+            bit_idx += 1;
+        }
+
+        // Payload bytes (MSB-first per byte, clamped to 8 bytes if DLC > 8, 0 if RTR)
+        let n_bytes = if self.rtr { 0usize } else if dlc_wire > 8 { 8usize } else { dlc_wire as usize };
+        let mut bi = 0usize;
+        while bi < n_bytes {
+            let byte_v = self.data[bi];
+            let mut b = 8usize;
+            while b > 0 {
+                b -= 1;
+                if ((byte_v >> b) & 1) == 0 {
+                    words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));
+                }
+                bit_idx += 1;
+            }
+            bi += 1;
+        }
+
+        let word_count = (bit_idx + 31) / 32;
+        (words, word_count)
     }
 }
 
@@ -848,16 +970,24 @@ impl<'a, B: HostBus> UsbControlSession<'a, B, UsbTokenSent> {
 }
 
 impl<'a, B: HostBus> UsbControlSession<'a, B, UsbData0Sent> {
-    /// Phase 3: Only callable after `send_data0`. Verifies Layer-1 status & handshake PID.
+    /// Phase 3: Only callable after `send_data0`. Verifies Layer-1 handshake packet.
+    /// Note: USB 1.1 handshake packets (`ACK=0xD2`, `NAK=0x5A`, `STALL=0x1E`) are PID-only
+    /// with NO CRC-16 field, so `status.crc_valid` is legitimately `false` when `usb_ls`
+    /// CRC-16 CSRs are loaded. Integrity is verified via hardware framing/stuff flags and
+    /// the USB complementary PID check nibble.
     pub async fn await_handshake(
         self,
     ) -> Result<UsbHandshakeOutcome<'a, B>, HostProtocolError<B::Error>> {
         let mut rx_buf = [0u32; 4];
         let (n, status) = self.ep.driver.read_frame_buf(&mut rx_buf).await?;
-        if n == 0 || !status.crc_valid || (status.ucode_flags & 0x01) != 0 {
-            return Err(HostProtocolError::CrcMismatch);
+        if n != 1 || !status.is_ok() || (status.ucode_flags & 0x01) != 0 {
+            return Err(HostProtocolError::FrameBoundaryViolation("invalid USB handshake status"));
         }
-        match (rx_buf[0] & 0xFF) as u8 {
+        let pid = (rx_buf[0] & 0xFF) as u8;
+        if ((pid & 0x0F) ^ ((pid >> 4) & 0x0F)) != 0x0F {
+            return Err(HostProtocolError::FrameBoundaryViolation("USB PID check nibble mismatch"));
+        }
+        match pid {
             UsbTokenPacket::PID_ACK => Ok(UsbHandshakeOutcome::Ack(
                 UsbControlSession { ep: self.ep, _state: core::marker::PhantomData },
             )),
@@ -883,7 +1013,7 @@ impl<'a, B: HostBus> UsbControlSession<'a, B, UsbRetryRequired> {
 }
 
 // --- Pattern 2a: Contention & Exponential Backoff Typestate Machine (`eth_10baset`) ---
-pub struct EthIdle;
+pub struct EthIdle { pub next_attempt: u8 }
 pub struct EthInFlight { pub attempt: u8 }
 pub struct EthBackoffRequired { pub attempt: u8 }
 
@@ -900,7 +1030,11 @@ pub struct EthTxSession<'a, B: HostBus, State> {
 
 impl<'a, B: HostBus> EthTxSession<'a, B, EthIdle> {
     pub fn new(ep: &'a mut GeneratedHostEndpoint<B>) -> Self {
-        Self { ep, state: EthIdle }
+        Self { ep, state: EthIdle { next_attempt: 1 } }
+    }
+
+    pub const fn next_attempt(&self) -> u8 {
+        self.state.next_attempt
     }
 
     pub async fn start_tx(
@@ -908,8 +1042,11 @@ impl<'a, B: HostBus> EthTxSession<'a, B, EthIdle> {
         payload: &[u8],
         scratch: &mut [u32],
     ) -> Result<EthTxSession<'a, B, EthInFlight>, HostProtocolError<B::Error>> {
+        if self.state.next_attempt == 0 || self.state.next_attempt > MAX_ATTEMPTS {
+            return Err(HostProtocolError::MaxRetriesExceeded { attempts: self.state.next_attempt });
+        }
         let _ = self.ep.send_frame(payload, scratch).await?;
-        Ok(EthTxSession { ep: self.ep, state: EthInFlight { attempt: 1 } })
+        Ok(EthTxSession { ep: self.ep, state: EthInFlight { attempt: self.state.next_attempt } })
     }
 }
 
@@ -921,17 +1058,21 @@ impl<'a, B: HostBus> EthTxSession<'a, B, EthInFlight> {
                 state: EthBackoffRequired { attempt: self.state.attempt },
             })
         } else {
-            EthTxOutcome::Sent(EthTxSession { ep: self.ep, state: EthIdle })
+            EthTxOutcome::Sent(EthTxSession { ep: self.ep, state: EthIdle { next_attempt: 1 } })
         }
     }
 }
 
 impl<'a, B: HostBus> EthTxSession<'a, B, EthBackoffRequired> {
     /// Mandatory backoff transition: `EthBackoffRequired` has NO `start_tx` method.
+    /// Advances `next_attempt` across retries until `MAX_ATTEMPTS` (IEEE 802.3 attemptLimit = 16).
     pub fn apply_backoff(
         self,
         prng_seed: u32,
     ) -> Result<(u64, EthTxSession<'a, B, EthIdle>), HostProtocolError<B::Error>> {
+        if self.state.attempt >= MAX_ATTEMPTS {
+            return Err(HostProtocolError::MaxRetriesExceeded { attempts: self.state.attempt });
+        }
         let (_slot, delay_ns) = sample_backoff_delay_ns(
             self.state.attempt,
             prng_seed,
@@ -939,7 +1080,7 @@ impl<'a, B: HostBus> EthTxSession<'a, B, EthBackoffRequired> {
             BACKOFF_SLOT_NS,
             TRUNCATED_BINARY_EXPONENTIAL,
         ).map_err(|a| HostProtocolError::MaxRetriesExceeded { attempts: a })?;
-        Ok((delay_ns, EthTxSession { ep: self.ep, state: EthIdle }))
+        Ok((delay_ns, EthTxSession { ep: self.ep, state: EthIdle { next_attempt: self.state.attempt + 1 } }))
     }
 }
 
@@ -966,8 +1107,8 @@ impl<'a, B: HostBus> CanSession<'a, B, CanErrorActive> {
     }
 
     pub async fn transmit_frame(&mut self, frame: &CanFrame20B) -> Result<(), HostProtocolError<B::Error>> {
-        let words = frame.encode_words();
-        self.ep.driver.write_frame(&words).await?;
+        let (words, count) = frame.encode_words();
+        self.ep.driver.write_frame(&words[..count]).await?;
         Ok(())
     }
 
@@ -988,8 +1129,8 @@ impl<'a, B: HostBus> CanSession<'a, B, CanErrorActive> {
 
 impl<'a, B: HostBus> CanSession<'a, B, CanErrorPassive> {
     pub async fn transmit_frame(&mut self, frame: &CanFrame20B) -> Result<(), HostProtocolError<B::Error>> {
-        let words = frame.encode_words();
-        self.ep.driver.write_frame(&words).await?;
+        let (words, count) = frame.encode_words();
+        self.ep.driver.write_frame(&words[..count]).await?;
         Ok(())
     }
 
@@ -1012,14 +1153,64 @@ impl<'a, B: HostBus> CanSession<'a, B, CanBusOff> {
     // NOTE: `CanBusOff` intentionally has NO `transmit_frame` method!
     // Attempting to transmit while Bus-Off is a static compile-time error in `rustc`.
 
-    /// Recover from Bus-Off after observing 128 occurrences of 11 consecutive recessive bits.
+    /// Authorize bus-off recovery (host policy gate required before counting 11-recessive-bit runs).
+    pub fn permit_recovery(&mut self) {
+        self.ep.can_fault.recovery_allowed = true;
+    }
+
+    /// Observe a single Layer-1 bus-idle status frame (11 consecutive recessive bits) while Bus-Off.
+    /// Transitions to `CanNodeState::Active` strictly when `recovery_allowed` is true AND
+    /// 128 valid idle runs have been observed (`!is_bus_off() && tec == 0`).
+    pub async fn observe_idle_run(
+        self,
+    ) -> Result<CanNodeState<'a, B>, HostProtocolError<B::Error>> {
+        if !self.ep.can_fault.recovery_allowed {
+            return Ok(CanNodeState::BusOff(self));
+        }
+        let mut rx_buf = [0u32; 4];
+        let (_n, status) = self.ep.driver.read_frame_buf(&mut rx_buf).await?;
+        if !status.is_ok() || (status.ucode_flags & 0x10) == 0 {
+            return Err(HostProtocolError::FrameBoundaryViolation(
+                "expected clean CAN 11-recessive-bit idle observation",
+            ));
+        }
+        let recovered = self.ep.can_fault.on_bus_off_recovery_run();
+        self.ep.can_fault.sync_csr(self.ep.driver.bus_mut()).await.map_err(Layer1Error::Bus)?;
+        if recovered && !self.ep.can_fault.is_bus_off() && self.ep.can_fault.tec == 0 {
+            Ok(CanNodeState::Active(CanSession { ep: self.ep, _state: core::marker::PhantomData }))
+        } else {
+            Ok(CanNodeState::BusOff(self))
+        }
+    }
+
+    /// Recover from Bus-Off strictly after `recovery_allowed` is true and 128 actual
+    /// Layer-1 bus-idle status reports (11 consecutive recessive bits each) are observed.
     pub async fn recover_128_idle_occurrences(
         self,
     ) -> Result<CanSession<'a, B, CanErrorActive>, HostProtocolError<B::Error>> {
-        for _ in 0..128 {
-            self.ep.can_fault.on_bus_off_recovery_run();
+        if !self.ep.can_fault.recovery_allowed {
+            return Err(HostProtocolError::ContractViolation(
+                "CAN bus-off recovery not authorized (recovery_allowed == false)",
+            ));
+        }
+        let mut rx_buf = [0u32; 4];
+        for _ in 0..128u8 {
+            let (_n, status) = self.ep.driver.read_frame_buf(&mut rx_buf).await?;
+            if !status.is_ok() || (status.ucode_flags & 0x10) == 0 {
+                return Err(HostProtocolError::FrameBoundaryViolation(
+                    "expected clean CAN 11-recessive-bit idle observation",
+                ));
+            }
+            if self.ep.can_fault.on_bus_off_recovery_run() {
+                break;
+            }
         }
         self.ep.can_fault.sync_csr(self.ep.driver.bus_mut()).await.map_err(Layer1Error::Bus)?;
+        if self.ep.can_fault.is_bus_off() || self.ep.can_fault.tec != 0 {
+            return Err(HostProtocolError::ContractViolation(
+                "CAN node remained BusOff after recovery sequence",
+            ));
+        }
         Ok(CanSession { ep: self.ep, _state: core::marker::PhantomData })
     }
 }
@@ -1074,13 +1265,15 @@ mod tests {
             let mut ep = GeneratedHostEndpoint::new(driver, [0x02, 0x00, 0x00, 0x00, 0x00, 0x01]);
             ep.driver.init().await.unwrap();
 
+            let payload = [0xDE, 0xAD, 0xBE, 0xEF];
             let mut scratch = [0u32; 32];
-            let n_words = ep.send_frame(&[0xDE, 0xAD, 0xBE, 0xEF], &mut scratch).await.unwrap();
-            // 2 preamble/SFD words + 15 words (60 padded bytes) = 17 words
-            assert_eq!(n_words, 17);
+            let n_words = ep.send_frame(&payload, &mut scratch).await.unwrap();
+            // 2 preamble/SFD words + 15 words (60 padded bytes) + 1 IEEE 802.3 CRC-32 FCS word = 18 words (72 bytes)
+            assert_eq!(n_words, 18);
             assert_eq!(ep.driver.bus().tx_words[0], 0x5555_5555);
             assert_eq!(ep.driver.bus().tx_words[1], 0xD555_5555);
             assert_eq!(ep.driver.bus().tx_words[2], 0xEFBE_ADDE);
+            assert_eq!(ep.driver.bus().tx_words[17], ieee8023_crc32_padded(&payload, 60));
             assert_eq!(ep.driver.bus().tx_unpaced_writes, 0, "TLA F3: all TX writes must be DREQ-paced");
         });
     }
@@ -1102,6 +1295,36 @@ mod tests {
         assert_eq!(backoff_max_slots(17, MAX_ATTEMPTS, true), Err(17));
         // Mutation check: non-doubling (fixed) backoff fails the exponential range check for n=2
         assert_ne!(backoff_max_slots(2, MAX_ATTEMPTS, false).unwrap(), 3);
+
+        // Stateful EthTxSession retry tracking: attempt increments 1 -> .. -> 16 and aborts on 16th failure
+        block_on(async {
+            let mock = MockHostBus::new();
+            let driver = Layer1Driver::new(mock);
+            let mut ep = GeneratedHostEndpoint::new(driver, [0x02, 0x00, 0x00, 0x00, 0x00, 0x01]);
+            ep.driver.init().await.unwrap();
+            let mut scratch = [0u32; 32];
+            let mut sess = EthTxSession::new(&mut ep);
+            let mut delays = [0u64; 15];
+            for i in 1..=15u8 {
+                assert_eq!(sess.next_attempt(), i);
+                let in_flight = sess.start_tx(&[0xFF; 6], &mut scratch).await.unwrap();
+                let backoff = match in_flight.resolve_outcome(true) {
+                    EthTxOutcome::Collided(b) => b,
+                    EthTxOutcome::Sent(_) => panic!("expected Collided"),
+                };
+                let (delay_ns, next_idle) = backoff.apply_backoff(0xFFFF_FFFF).unwrap();
+                delays[(i - 1) as usize] = delay_ns;
+                sess = next_idle;
+            }
+            assert!(delays[1] > delays[0] && delays[2] > delays[1] && delays[9] > delays[8]);
+            assert_eq!(sess.next_attempt(), 16);
+            let final_in_flight = sess.start_tx(&[0xFF; 6], &mut scratch).await.unwrap();
+            let final_backoff = match final_in_flight.resolve_outcome(true) {
+                EthTxOutcome::Collided(b) => b,
+                EthTxOutcome::Sent(_) => panic!("expected Collided on attempt 16"),
+            };
+            assert_eq!(final_backoff.apply_backoff(1).err(), Some(HostProtocolError::MaxRetriesExceeded { attempts: 16 }));
+        });
     }
 
     #[test]
@@ -1197,8 +1420,9 @@ mod tests {
             let mut ep = GeneratedHostEndpoint::new(driver, [0; 6]);
             ep.driver.init().await.unwrap();
 
-            // Queue device ACK (0xD2) + Layer-1 valid status word
-            let ack_st = RxStatus { crc_valid: true, rx_frame_done: true, last_word_bits: 8, ucode_flags: 0x10, ..Default::default() };
+            // Queue real hardware device ACK status (0x10000008: crc_valid = false because
+            // USB ACK has no CRC-16 field under usb_ls CRC-16 CSRs!)
+            let ack_st = RxStatus::from_raw(0x1000_0008);
             ep.driver.bus_mut().push_rx_frame(&[0x0000_00D2], ack_st);
 
             // Execute strongly-typed 3-phase USB Control Setup transfer: UsbIdle -> UsbTokenSent -> UsbData0Sent -> Ack(UsbIdle)
@@ -1216,6 +1440,9 @@ mod tests {
                 UsbHandshakeOutcome::Ack(_idle_session) => {}
                 UsbHandshakeOutcome::Nak(_) => panic!("expected ACK"),
             }
+            // Verify DIR_RX was restored prior to reading handshake (Finding 6)
+            let dma_after_rx = ep.driver.bus().csrs[csr::CSR_DMA_CTRL as usize];
+            assert_ne!(dma_after_rx & csr::DmaCtrl::DIR_RX, 0, "await_handshake must restore RX flow control");
             // 1 token word + 3 DATA0 words = 4 TX FIFO words
             assert_eq!(ep.driver.bus().tx_count, 4);
             assert_eq!(ep.driver.bus().tx_words[0] & 0xFFFF, 0x2D80);
@@ -1231,7 +1458,20 @@ mod tests {
             let mut ep = GeneratedHostEndpoint::new(driver, [0; 6]);
             ep.driver.init().await.unwrap();
 
-            // 1. CAN typestate transition: Active -> Passive -> BusOff -> Recover -> Active
+            // Verify CAN bitstream encoding: SOF=0, MSB-first ID, DLC sensitivity, Extended 4-word capacity
+            let std_dlc0 = CanFrame20B { id: 0x123, ide: false, rtr: false, dlc: 0, data: [0; 8] };
+            let (w_dlc0, n_dlc0) = std_dlc0.encode_words();
+            assert_eq!(w_dlc0[0] & 1, 0, "CAN wire bit 0 must be dominant SOF=0");
+            assert_eq!(n_dlc0, 1);
+            let std_dlc8 = CanFrame20B { id: 0x123, ide: false, rtr: false, dlc: 8, data: [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88] };
+            let (w_dlc8, n_dlc8) = std_dlc8.encode_words();
+            assert_eq!(n_dlc8, 3);
+            assert_ne!(w_dlc0, w_dlc8);
+            let ext_dlc8 = CanFrame20B { id: 0x1ABC_DEF0, ide: true, rtr: false, dlc: 8, data: [0xAA; 8] };
+            let (_w_ext, n_ext) = ext_dlc8.encode_words();
+            assert_eq!(n_ext, 4);
+
+            // 1. CAN typestate transition: Active -> Passive -> BusOff
             let mut can_sess = CanSession::new(&mut ep);
             let frame = CanFrame20B { id: 0x123, ide: false, rtr: false, dlc: 4, data: [1, 2, 3, 4, 0, 0, 0, 0] };
             can_sess.transmit_frame(&frame).await.unwrap();
@@ -1249,7 +1489,40 @@ mod tests {
                 CanNodeState::BusOff(s) => s,
                 _ => panic!("expected CanBusOff typestate"),
             };
-            let mut recovered_active = bus_off_sess.recover_128_idle_occurrences().await.unwrap();
+
+            // Refuses recovery while recovery_allowed == false (must stay BusOff / return Err)
+            let recovered_early = bus_off_sess.recover_128_idle_occurrences().await;
+            assert!(recovered_early.is_err());
+
+            // Now authorize recovery AND step through 128 observed clean Layer-1 bus-idle runs (SBB-06 4-word FIFO safe)
+            let mock2 = MockHostBus::new();
+            let idle_st = RxStatus { rx_frame_done: true, ucode_flags: 0x10, ..Default::default() };
+            let driver2 = Layer1Driver::new(mock2);
+            let mut ep2 = GeneratedHostEndpoint::new(driver2, [0; 6]);
+            ep2.driver.init().await.unwrap();
+            let mut s2 = CanNodeState::Active(CanSession::new(&mut ep2));
+            for _ in 0..32 {
+                s2 = match s2 {
+                    CanNodeState::Active(s) => s.on_status_word(&bit_err).await.unwrap(),
+                    CanNodeState::Passive(s) => s.on_status_word(&bit_err).await.unwrap(),
+                    CanNodeState::BusOff(s) => CanNodeState::BusOff(s),
+                };
+            }
+            let mut bus_off2 = match s2 { CanNodeState::BusOff(s) => s, _ => unreachable!() };
+            bus_off2.permit_recovery();
+            let mut cur_state = CanNodeState::BusOff(bus_off2);
+            for run_idx in 1..=128u8 {
+                let bo = match cur_state { CanNodeState::BusOff(s) => s, _ => unreachable!() };
+                bo.ep.driver.bus_mut().push_rx_frame(&[], idle_st);
+                cur_state = bo.observe_idle_run().await.unwrap();
+                if run_idx < 128 {
+                    assert!(matches!(cur_state, CanNodeState::BusOff(_)));
+                }
+            }
+            let mut recovered_active = match cur_state {
+                CanNodeState::Active(a) => a,
+                _ => panic!("expected CanErrorActive only after 128th idle run"),
+            };
             recovered_active.transmit_frame(&frame).await.unwrap();
 
             // 2. Verify SMBus PEC (0xB4, 0x21, 0x5A -> PEC 0x7B), LIN PID, SENT CRC-4, 1-Wire Dallas CRC-8, SPI, I2C, DMX, ARP

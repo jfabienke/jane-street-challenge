@@ -139,7 +139,9 @@ module tb_swd;
     end
   endtask
 
-  // Behavioral ADIv5.2 SWD Target BFM (46 SWCLK cycles)
+  longint swclk_t0, swclk_period_ns;
+
+  // Behavioral ADIv5.2 SWD Target BFM (46 SWCLK cycles on ACK_OK, 13 on WAIT/FAULT)
   task automatic run_swd_target_bfm(
       input  logic [2:0]  ack_bits,
       input  logic [31:0] idcode_val,
@@ -159,6 +161,8 @@ module tb_swd;
       // 1. Sample 8-bit Request Header on rising edges 0..7 of SWCLK
       for (c = 0; c < 8; c = c + 1) begin
         @(posedge swclk_bus);
+        if (c == 0) swclk_t0 = $time;
+        else if (c == 1) swclk_period_ns = ($time - swclk_t0);
         captured_req[c] = swdio_bus;
         total_swclk_edges = total_swclk_edges + 1;
       end
@@ -177,23 +181,25 @@ module tb_swd;
         total_swclk_edges = total_swclk_edges + 1;
       end
 
-      // 4. Drive 32-bit RDATA (IDCODE) across rising edges 12..43
-      for (c = 0; c < 32; c = c + 1) begin
+      // 4. Only drive 32-bit RDATA + 1-bit Parity when target responded ACK_OK (3'b001)
+      if (ack_bits == 3'b001) begin
+        for (c = 0; c < 32; c = c + 1) begin
+          @(negedge swclk_bus);
+          target_drive = 1'b1;
+          target_swdio = idcode_val[c];
+          @(posedge swclk_bus);
+          total_swclk_edges = total_swclk_edges + 1;
+        end
+
+        // 5. Drive 33rd Parity bit immediately on falling edge after bit 31 (rising edge 44)
         @(negedge swclk_bus);
         target_drive = 1'b1;
-        target_swdio = idcode_val[c];
+        target_swdio = parity_bit;
         @(posedge swclk_bus);
         total_swclk_edges = total_swclk_edges + 1;
       end
 
-      // 5. Drive 33rd Parity bit immediately on falling edge after bit 31 (rising edge 44)
-      @(negedge swclk_bus);
-      target_drive = 1'b1;
-      target_swdio = parity_bit;
-      @(posedge swclk_bus);
-      total_swclk_edges = total_swclk_edges + 1;
-
-      // 6. Trailing Turnaround (edge 45): release SWDIO
+      // 6. Trailing Turnaround (edge 45 or edge 12 on WAIT/FAULT): release SWDIO
       @(negedge swclk_bus);
       target_drive = 1'b0;
       target_swdio = 1'b1;
@@ -247,6 +253,8 @@ module tb_swd;
           "Host released SWDIO (uio_oe[0]==0) during turnaround cycle");
     check(swclk_cnt == 46,
           $sformatf("SWD transaction clocked exact %0d SWCLK cycles (golden = 46)", swclk_cnt));
+    check(swclk_period_ns == T * 20,
+          $sformatf("SWCLK wire period is exact %0d clocks / %0d ns (not off-by-1)", swclk_period_ns / 20, swclk_period_ns));
 
     host_pop_rx_tagged(rx_word, is_st);
     check(!is_st && rx_word == 32'h0BC1_2477,
@@ -273,6 +281,44 @@ module tb_swd;
     host_pop_rx_tagged(status_word, is_st);
     check(is_st && status_word[14] == 1'b0,
           $sformatf("Hardware 1-bit Galois LFSR caught corrupted SWD parity bit (crc_valid=%0b)", status_word[14]));
+
+    repeat (20) @(posedge clk);
+
+    // ------------------------------------------------------------------------
+    // Step 3: Target Responds ACK_WAIT (0b010) -> skips RDATA, pushes 0x02
+    // ------------------------------------------------------------------------
+    $display("[Step 3] Testing SWD Target ACK_WAIT (3'b010) handling...");
+    fork
+      host_push_tx(32'h0000_00A5);
+      run_swd_target_bfm(3'b010, 32'h0000_0000, 1'b0, cap_req, trn_ok, swclk_cnt);
+    join
+
+    repeat (30) @(posedge clk);
+
+    check(swclk_cnt == 13,
+          $sformatf("ACK_WAIT clocked exact %0d SWCLK cycles (8 Req + 1 Trn + 3 ACK + 1 Trn = 13)", swclk_cnt));
+    host_pop_rx_tagged(status_word, is_st);
+    check(is_st && status_word[31:24] == 8'h02,
+          $sformatf("Layer-1 status word accurately reports ACK_WAIT (0x%02X, raw=0x%08X)", status_word[31:24], status_word));
+
+    repeat (20) @(posedge clk);
+
+    // ------------------------------------------------------------------------
+    // Step 4: Target Responds ACK_FAULT (0b100) -> skips RDATA, pushes 0x04
+    // ------------------------------------------------------------------------
+    $display("[Step 4] Testing SWD Target ACK_FAULT (3'b100) handling...");
+    fork
+      host_push_tx(32'h0000_00A5);
+      run_swd_target_bfm(3'b100, 32'h0000_0000, 1'b0, cap_req, trn_ok, swclk_cnt);
+    join
+
+    repeat (30) @(posedge clk);
+
+    check(swclk_cnt == 13,
+          $sformatf("ACK_FAULT clocked exact %0d SWCLK cycles (13)", swclk_cnt));
+    host_pop_rx_tagged(status_word, is_st);
+    check(is_st && status_word[31:24] == 8'h04,
+          $sformatf("Layer-1 status word accurately reports ACK_FAULT (0x%02X, raw=0x%08X)", status_word[31:24], status_word));
 
     if (errors == 0) begin
       $display("REGRESS PASS: tb_swd");

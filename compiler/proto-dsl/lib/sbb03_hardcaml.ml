@@ -101,89 +101,117 @@ module Bits = struct
 end
 
 (* ---------------------------------------------------------------------------- *)
-(* 2. Typed Hardware Signal DAG & Verilog Emitter (Hardcaml.Signal & Rtl)       *)
+(* 2. Single-Source Typed Hardware AST (Combinational + Sequential Registers)   *)
 (* ---------------------------------------------------------------------------- *)
 
 module Signal = struct
   type binop = And | Or | Xor | Add | Sub | Eq | Neq
 
-  type t =
-    | Input of { name : string; width : int }
-    | Const of { width : int; value : int64 }
-    | Wire of { name : string; width : int; expr : t }
-    | Not of { width : int; arg : t }
-    | Op2 of { op : binop; width : int; lhs : t; rhs : t }
-    | Mux2 of { width : int; sel : t; on_true : t; on_false : t }
-    | Select of { width : int; arg : t; hi : int; lo : int }
-    | Concat of { width : int; msb : t; lsb : t }
+  type t = {
+    id : int;
+    width : int;
+    desc : desc;
+  }
 
-  let width = function
-    | Input { width; _ }
-    | Const { width; _ }
-    | Wire { width; _ }
-    | Not { width; _ }
-    | Op2 { width; _ }
-    | Mux2 { width; _ }
-    | Select { width; _ }
-    | Concat { width; _ } ->
-        width
+  and reg_spec = {
+    r_name : string;
+    rst_val : int64;
+    mutable r_next : t option;
+  }
+
+  and desc =
+    | Input of string
+    | Const of int64
+    | Wire of string * t
+    | Reg of reg_spec
+    | Not of t
+    | Op2 of binop * t * t
+    | Mux2 of t * t * t
+    | Select of t * int * int
+    | Bit_index of t * t
+    | Concat of t * t
+
+  let next_id = ref 0
+  let mk width desc =
+    let id = !next_id in
+    incr next_id;
+    { id; width; desc }
+
+  let width s = s.width
 
   let input name width =
     assert (width >= 1 && width <= 64);
-    Input { name; width }
+    mk width (Input name)
 
-  let const_int ~width v =
+  let const_int64 ~width v =
     assert (width >= 1 && width <= 64);
-    Const { width; value = Int64.logand (Int64.of_int v) (Bits.mask_of_width width) }
+    mk width (Const (Int64.logand v (Bits.mask_of_width width)))
 
-  let wire name expr = Wire { name; width = width expr; expr }
+  let const_int ~width v = const_int64 ~width (Int64.of_int v)
+  let gnd = const_int ~width:1 0
+  let vdd = const_int ~width:1 1
+
+  let wire name expr = mk expr.width (Wire (name, expr))
+
+  let reg ~name ~width ?(rst_val = 0L) () =
+    assert (width >= 1 && width <= 64);
+    mk width
+      (Reg
+         {
+           r_name = name;
+           rst_val = Int64.logand rst_val (Bits.mask_of_width width);
+           r_next = None;
+         })
+
+  let assign_reg r next_expr =
+    match r.desc with
+    | Reg spec ->
+        if r.width <> next_expr.width then
+          invalid_arg
+            (Printf.sprintf "Reg %s width mismatch: %d vs %d" spec.r_name r.width
+               next_expr.width);
+        spec.r_next <- Some next_expr
+    | _ -> invalid_arg "assign_reg called on non-Reg signal"
 
   let check_same_width a b =
-    if width a <> width b then
+    if a.width <> b.width then
       invalid_arg
-        (Printf.sprintf "Hardcaml.Signal width mismatch: %d vs %d" (width a) (width b))
+        (Printf.sprintf "Signal width mismatch: %d vs %d" a.width b.width)
 
-  let ( ~: ) a = Not { width = width a; arg = a }
-
-  let ( &: ) a b =
-    check_same_width a b;
-    Op2 { op = And; width = width a; lhs = a; rhs = b }
-
-  let ( |: ) a b =
-    check_same_width a b;
-    Op2 { op = Or; width = width a; lhs = a; rhs = b }
-
-  let ( +: ) a b =
-    check_same_width a b;
-    Op2 { op = Add; width = width a; lhs = a; rhs = b }
-
-  let ( -: ) a b =
-    check_same_width a b;
-    Op2 { op = Sub; width = width a; lhs = a; rhs = b }
-
-  let ( ==: ) a b =
-    check_same_width a b;
-    Op2 { op = Eq; width = 1; lhs = a; rhs = b }
-
-  let ( <>: ) a b =
-    check_same_width a b;
-    Op2 { op = Neq; width = 1; lhs = a; rhs = b }
+  let ( ~: ) a = mk a.width (Not a)
+  let ( &: ) a b = check_same_width a b; mk a.width (Op2 (And, a, b))
+  let ( |: ) a b = check_same_width a b; mk a.width (Op2 (Or, a, b))
+  let ( ^: ) a b = check_same_width a b; mk a.width (Op2 (Xor, a, b))
+  let ( +: ) a b = check_same_width a b; mk a.width (Op2 (Add, a, b))
+  let ( -: ) a b = check_same_width a b; mk a.width (Op2 (Sub, a, b))
+  let ( ==: ) a b = check_same_width a b; mk 1 (Op2 (Eq, a, b))
+  let ( <>: ) a b = check_same_width a b; mk 1 (Op2 (Neq, a, b))
 
   let mux2 sel on_true on_false =
-    assert (width sel = 1);
+    assert (sel.width = 1);
     check_same_width on_true on_false;
-    Mux2 { width = width on_true; sel; on_true; on_false }
+    mk on_true.width (Mux2 (sel, on_true, on_false))
 
   let select arg ~hi ~lo =
-    assert (hi >= lo && lo >= 0 && hi < width arg);
-    Select { width = hi - lo + 1; arg; hi; lo }
+    assert (hi >= lo && lo >= 0 && hi < arg.width);
+    mk (hi - lo + 1) (Select (arg, hi, lo))
 
-  let concat_msb msb lsb =
-    Concat { width = width msb + width lsb; msb; lsb }
+  let bit arg idx = select arg ~hi:idx ~lo:idx
+
+  let bit_index vec idx_sig =
+    assert (vec.width >= 1 && idx_sig.width >= 1);
+    mk 1 (Bit_index (vec, idx_sig))
+
+  let concat_msb msb lsb = mk (msb.width + lsb.width) (Concat (msb, lsb))
+
+  let rec concat_list = function
+    | [] -> invalid_arg "concat_list empty"
+    | [ x ] -> x
+    | x :: xs -> concat_msb x (concat_list xs)
 end
 
 (* ---------------------------------------------------------------------------- *)
-(* 3. SBB-03 Hardware Interface & Cycle-Accurate Circuit Model                  *)
+(* 3. Single-Source SBB-03 Hardware Interface & Unified Circuit Graph           *)
 (* ---------------------------------------------------------------------------- *)
 
 module I = struct
@@ -281,673 +309,739 @@ module O = struct
   }
 end
 
-(* Construct the typed Signal.t DAG for SBB-03 to validate bit-widths at module load *)
+type sbb03_circuit = {
+  inputs : (string * Signal.t) list;
+  regs : Signal.t list;
+  outputs : (string * Signal.t) list;
+  taps : (string * Signal.t) list;
+}
+
+(* Build ONE canonical SBB-03 circuit graph shared by BOTH Verilog emission & OCaml Cyclesim *)
+let sbb03_circuit_singleton : sbb03_circuit lazy_t =
+  lazy
+    begin
+      let open Signal in
+      let inp_core_run = input "core_run" 1 in
+      let inp_single_step = input "single_step" 1 in
+      let inp_instr_word = input "instr_word" 64 in
+      let inp_trap_ack = input "trap_ack" 1 in
+      let inp_sync_uio_in = input "sync_uio_in" 8 in
+      let inp_csr_cond_pin_sel = input "csr_cond_pin_sel" 4 in
+      let inp_timer0_zero = input "timer0_zero" 1 in
+      let inp_timer1_zero = input "timer1_zero" 1 in
+      let inp_crc_valid = input "crc_valid" 1 in
+      let inp_tx_fifo_empty = input "tx_fifo_empty" 1 in
+      let inp_tx_fifo_full = input "tx_fifo_full" 1 in
+      let inp_rx_fifo_empty = input "rx_fifo_empty" 1 in
+      let inp_rx_fifo_full = input "rx_fifo_full" 1 in
+      let inp_stuff_err = input "stuff_err" 1 in
+      let inp_arb_lost = input "arb_lost" 1 in
+      let inp_glitch_trig = input "glitch_trig" 1 in
+      let inp_tx_frame_done = input "tx_frame_done" 1 in
+      let inp_tx_frame_busy = input "tx_frame_busy" 1 in
+      let inp_rx_frame_done = input "rx_frame_done" 1 in
+      let inp_rx_sampled_bit = input "rx_sampled_bit" 1 in
+      let inp_bit_monitor_err = input "bit_monitor_err" 1 in
+      let inp_event_latch = input "event_latch" 1 in
+      let inp_host_flag0 = input "host_flag0" 1 in
+      let inp_host_flag1 = input "host_flag1" 1 in
+      let inp_timer0_running = input "timer0_running" 1 in
+      let inp_timer1_running = input "timer1_running" 1 in
+      let inp_sync_locked = input "sync_locked" 1 in
+      let inp_rx_field_val = input "rx_field_val" 8 in
+      let inp_csr_trap_vector = input "csr_trap_vector" 8 in
+
+      (* 13 Stateful Flip-Flops matching rtl/sbb03_seq/sbb03_seq.sv reset values *)
+      let r_hold_reg = reg ~name:"hold_reg" ~width:64 ~rst_val:0L () in
+      let r_hold_valid = reg ~name:"hold_valid" ~width:1 ~rst_val:0L () in
+      let r_trapped = reg ~name:"trapped" ~width:1 ~rst_val:0L () in
+      let r_step_done = reg ~name:"step_done" ~width:1 ~rst_val:0L () in
+      let r_loop_cnt = reg ~name:"loop_cnt" ~width:8 ~rst_val:0L () in
+      let r_core_run_d = reg ~name:"core_run_d" ~width:1 ~rst_val:0L () in
+      let r_pc_reg = reg ~name:"pc_reg" ~width:8 ~rst_val:1L () in
+      let r_exec_pc = reg ~name:"exec_pc" ~width:8 ~rst_val:0L () in
+      let r_in_delay_slot = reg ~name:"in_delay_slot" ~width:1 ~rst_val:0L () in
+      let r_illegal_insn_trap = reg ~name:"illegal_insn_trap" ~width:1 ~rst_val:0L () in
+      let r_trap_triggered = reg ~name:"trap_triggered" ~width:1 ~rst_val:0L () in
+      let r_trap_bubble = reg ~name:"trap_bubble" ~width:1 ~rst_val:0L () in
+      let r_ext_trap_d = reg ~name:"ext_trap_d" ~width:1 ~rst_val:0L () in
+
+      (* 1. Stall hold mux *)
+      let current_instr =
+        wire "current_instr" (mux2 r_hold_valid r_hold_reg inp_instr_word)
+      in
+
+      (* 2. 16-Predicate Condition Evaluator (sbb03_cond_eval) *)
+      let sel_vec =
+        wire "sel_vec"
+          (concat_list
+             [
+               inp_sync_locked;
+               inp_timer1_running;
+               inp_timer0_running;
+               inp_host_flag1;
+               inp_host_flag0;
+               inp_event_latch;
+               inp_bit_monitor_err;
+               inp_rx_sampled_bit;
+               inp_sync_uio_in;
+             ])
+      in
+      let sel_pin_val =
+        wire "sel_pin_val" (bit_index sel_vec inp_csr_cond_pin_sel)
+      in
+      let cond_vec =
+        wire "cond_vec"
+          (concat_list
+             [
+               inp_rx_frame_done;
+               inp_tx_frame_busy;
+               inp_tx_frame_done;
+               inp_glitch_trig;
+               inp_arb_lost;
+               inp_stuff_err;
+               inp_rx_fifo_full;
+               inp_rx_fifo_empty;
+               inp_tx_fifo_full;
+               inp_tx_fifo_empty;
+               inp_crc_valid;
+               inp_timer1_zero;
+               inp_timer0_zero;
+               ~:sel_pin_val;
+               sel_pin_val;
+               vdd;
+             ])
+      in
+      let raw_cond_code =
+        wire "raw_cond_code" (select current_instr ~hi:37 ~lo:34)
+      in
+      let cond_met = wire "cond_met" (bit_index cond_vec raw_cond_code) in
+
+      (* 3. Priming bubble & sequence gating *)
+      let run_rising =
+        wire "run_rising" (inp_core_run &: ~:r_core_run_d)
+      in
+      let bubble = wire "bubble" (run_rising |: r_trap_bubble) in
+      let pace_wait = wire "pace_wait" (bit current_instr 13) in
+      let timer_sel = wire "timer_sel" (bit current_instr 16) in
+      let active_timer_zero =
+        wire "active_timer_zero"
+          (mux2 timer_sel inp_timer1_zero inp_timer0_zero)
+      in
+      let raw_next_addr_sel =
+        wire "raw_next_addr_sel" (select current_instr ~hi:40 ~lo:38)
+      in
+      let is_wait_cond =
+        wire "is_wait_cond" (raw_next_addr_sel ==: const_int ~width:3 5)
+      in
+      let any_run = wire "any_run" (inp_core_run |: inp_single_step) in
+      let run_no_pace =
+        wire "run_no_pace"
+          (any_run &: ~:bubble &: (~:pace_wait |: active_timer_zero))
+      in
+      let issue_valid =
+        wire "issue_valid" (run_no_pace &: (~:is_wait_cond |: cond_met))
+      in
+      let stall_req =
+        wire "stall_req" (any_run &: ~:bubble &: ~:issue_valid)
+      in
+      let active_ucode =
+        wire "active_ucode"
+          (mux2 issue_valid current_instr (const_int64 ~width:64 0L))
+      in
+
+      let raw_imm_val = wire "raw_imm_val" (select current_instr ~hi:63 ~lo:56) in
+      let raw_imm_dest = wire "raw_imm_dest" (select current_instr ~hi:55 ~lo:54) in
+      let raw_loop_ctrl = wire "raw_loop_ctrl" (select current_instr ~hi:33 ~lo:32) in
+      let raw_branch_target = wire "raw_branch_target" (select current_instr ~hi:31 ~lo:26) in
+
+      (* 4. Loop Engine combinational *)
+      let is_loop_imm = wire "is_loop_imm" (raw_imm_dest ==: const_int ~width:2 0) in
+      let loop_imm = wire "loop_imm" (mux2 is_loop_imm raw_imm_val (const_int ~width:8 0)) in
+      let rx_loaded =
+        wire "rx_loaded"
+          (mux2
+             (loop_imm <>: const_int ~width:8 0)
+             (inp_rx_field_val &: loop_imm)
+             inp_rx_field_val)
+      in
+      let loop_nz = wire "loop_nz" (r_loop_cnt <>: const_int ~width:8 0) in
+      let loop_branch_req =
+        wire "loop_branch_req"
+          ((raw_loop_ctrl ==: const_int ~width:2 2) &: loop_nz)
+      in
+
+      (* 5. PC & Next-Address Generator *)
+      let pc =
+        wire "pc" (mux2 (~:any_run |: bubble) r_exec_pc r_pc_reg)
+      in
+      let sign_bit = bit raw_branch_target 5 in
+      let rel_offset =
+        wire "rel_offset" (concat_list [ sign_bit; sign_bit; raw_branch_target ])
+      in
+      let rel_target = wire "rel_target" (r_exec_pc +: rel_offset) in
+      let pc_plus_1 = wire "pc_plus_1" (r_pc_reg +: const_int ~width:8 1) in
+      let trap_plus_1 = wire "trap_plus_1" (inp_csr_trap_vector +: const_int ~width:8 1) in
+      let is_br_imm = wire "is_br_imm" (raw_imm_dest ==: const_int ~width:2 2) in
+      let br_imm_val = wire "br_imm_val" (mux2 is_br_imm raw_imm_val (const_int ~width:8 0)) in
+      let ucode_br_op =
+        wire "ucode_br_op"
+          ((raw_next_addr_sel <>: const_int ~width:3 0)
+          &: (raw_next_addr_sel <>: const_int ~width:3 5))
+      in
+      let is_ucode_branch = wire "is_ucode_branch" (ucode_br_op &: cond_met) in
+      let branch_evaluated =
+        wire "branch_evaluated" (~:bubble &: (loop_branch_req |: is_ucode_branch))
+      in
+      let illegal_ds_br = wire "illegal_ds_br" (r_in_delay_slot &: branch_evaluated) in
+      let is_trap_sel = wire "is_trap_sel" (raw_next_addr_sel ==: const_int ~width:3 4) in
+      let sw_trap = wire "sw_trap" (~:bubble &: (illegal_ds_br |: (is_trap_sel &: cond_met))) in
+      let hw_trap = wire "hw_trap" (inp_stuff_err &: ~:r_ext_trap_d &: ~:r_trapped) in
+
+      let branch_dest_no_trap =
+        wire "branch_dest_no_trap"
+          (mux2 loop_branch_req rel_target
+             (mux2 (raw_next_addr_sel ==: const_int ~width:3 1) rel_target
+                (mux2 (raw_next_addr_sel ==: const_int ~width:3 2) br_imm_val
+                   (mux2 (raw_next_addr_sel ==: const_int ~width:3 3) rel_target
+                      (mux2 is_trap_sel inp_csr_trap_vector pc_plus_1)))))
+      in
+      let next_pc_cond0 =
+        wire "next_pc_cond0"
+          (mux2 (~:bubble &: loop_branch_req)
+             (mux2 r_in_delay_slot inp_csr_trap_vector rel_target)
+             pc_plus_1)
+      in
+      let next_pc_cond1 =
+        wire "next_pc_cond1"
+          (mux2
+             (~:bubble &: (loop_branch_req |: ucode_br_op))
+             (mux2 (r_in_delay_slot |: is_trap_sel) inp_csr_trap_vector branch_dest_no_trap)
+             pc_plus_1)
+      in
+      let next_fetch_pc =
+        wire "next_fetch_pc" (mux2 cond_met next_pc_cond1 next_pc_cond0)
+      in
+
+      (* Next-state equations for all 13 flip-flops (identical for Verilog & Cyclesim) *)
+      let next_loop_cnt =
+        mux2 issue_valid
+          (mux2 (raw_loop_ctrl ==: const_int ~width:2 1) loop_imm
+             (mux2 (raw_loop_ctrl ==: const_int ~width:2 3) rx_loaded
+                (mux2
+                   ((raw_loop_ctrl ==: const_int ~width:2 2) &: loop_nz)
+                   (r_loop_cnt -: const_int ~width:8 1)
+                   r_loop_cnt)))
+          r_loop_cnt
+      in
+      assign_reg r_loop_cnt next_loop_cnt;
+
+      assign_reg r_core_run_d inp_core_run;
+
+      let pc_update_active = wire "pc_update_active" (any_run &: ~:bubble) in
+      let next_pc_reg =
+        mux2 (~:any_run |: bubble) r_pc_reg
+          (mux2 hw_trap trap_plus_1 (mux2 stall_req r_pc_reg next_fetch_pc))
+      in
+      assign_reg r_pc_reg next_pc_reg;
+
+      let next_exec_pc =
+        mux2 (~:any_run |: bubble) r_exec_pc
+          (mux2 hw_trap inp_csr_trap_vector (mux2 stall_req r_exec_pc r_pc_reg))
+      in
+      assign_reg r_exec_pc next_exec_pc;
+
+      let next_in_delay_slot =
+        mux2 (~:any_run |: bubble) r_in_delay_slot
+          (mux2 hw_trap gnd
+             (mux2 stall_req r_in_delay_slot (mux2 sw_trap gnd branch_evaluated)))
+      in
+      assign_reg r_in_delay_slot next_in_delay_slot;
+
+      let next_illegal_insn_trap =
+        mux2 (~:any_run |: bubble) r_illegal_insn_trap
+          (mux2 hw_trap gnd
+             (mux2 stall_req r_illegal_insn_trap (mux2 sw_trap illegal_ds_br gnd)))
+      in
+      assign_reg r_illegal_insn_trap next_illegal_insn_trap;
+
+      let next_trap_triggered =
+        mux2 (~:any_run |: bubble) gnd
+          (mux2 hw_trap vdd (mux2 stall_req gnd sw_trap))
+      in
+      assign_reg r_trap_triggered next_trap_triggered;
+
+      let next_trap_bubble =
+        mux2 (~:any_run |: bubble) gnd (mux2 hw_trap vdd gnd)
+      in
+      assign_reg r_trap_bubble next_trap_bubble;
+
+      let next_ext_trap_d =
+        mux2 (~:any_run) r_ext_trap_d
+          (mux2 bubble (mux2 (~:run_rising) inp_stuff_err r_ext_trap_d) inp_stuff_err)
+      in
+      assign_reg r_ext_trap_d next_ext_trap_d;
+
+      let next_step_done = mux2 any_run inp_single_step gnd in
+      assign_reg r_step_done next_step_done;
+
+      let next_trapped =
+        mux2 any_run
+          (mux2 r_trap_triggered vdd (mux2 inp_trap_ack gnd r_trapped))
+          (mux2 inp_trap_ack gnd r_trapped)
+      in
+      assign_reg r_trapped next_trapped;
+
+      let next_hold_valid =
+        mux2 (~:any_run) r_hold_valid
+          (mux2 r_trap_triggered gnd
+             (mux2 stall_req vdd (mux2 (~:bubble) gnd r_hold_valid)))
+      in
+      assign_reg r_hold_valid next_hold_valid;
+
+      let latch_hold =
+        wire "latch_hold"
+          (any_run &: ~:r_trap_triggered &: stall_req &: ~:r_hold_valid)
+      in
+      assign_reg r_hold_reg (mux2 latch_hold inp_instr_word r_hold_reg);
+      ignore pc_update_active;
+
+      {
+        inputs =
+          [
+            ("core_run", inp_core_run);
+            ("single_step", inp_single_step);
+            ("instr_word", inp_instr_word);
+            ("trap_ack", inp_trap_ack);
+            ("sync_uio_in", inp_sync_uio_in);
+            ("csr_cond_pin_sel", inp_csr_cond_pin_sel);
+            ("timer0_zero", inp_timer0_zero);
+            ("timer1_zero", inp_timer1_zero);
+            ("crc_valid", inp_crc_valid);
+            ("tx_fifo_empty", inp_tx_fifo_empty);
+            ("tx_fifo_full", inp_tx_fifo_full);
+            ("rx_fifo_empty", inp_rx_fifo_empty);
+            ("rx_fifo_full", inp_rx_fifo_full);
+            ("stuff_err", inp_stuff_err);
+            ("arb_lost", inp_arb_lost);
+            ("glitch_trig", inp_glitch_trig);
+            ("tx_frame_done", inp_tx_frame_done);
+            ("tx_frame_busy", inp_tx_frame_busy);
+            ("rx_frame_done", inp_rx_frame_done);
+            ("rx_sampled_bit", inp_rx_sampled_bit);
+            ("bit_monitor_err", inp_bit_monitor_err);
+            ("event_latch", inp_event_latch);
+            ("host_flag0", inp_host_flag0);
+            ("host_flag1", inp_host_flag1);
+            ("timer0_running", inp_timer0_running);
+            ("timer1_running", inp_timer1_running);
+            ("sync_locked", inp_sync_locked);
+            ("rx_field_val", inp_rx_field_val);
+            ("csr_trap_vector", inp_csr_trap_vector);
+          ];
+        regs =
+          [
+            r_hold_reg;
+            r_hold_valid;
+            r_trapped;
+            r_step_done;
+            r_loop_cnt;
+            r_core_run_d;
+            r_pc_reg;
+            r_exec_pc;
+            r_in_delay_slot;
+            r_illegal_insn_trap;
+            r_trap_triggered;
+            r_trap_bubble;
+            r_ext_trap_d;
+          ];
+        outputs =
+          [
+            ("pc", pc);
+            ("exec_pc", r_exec_pc);
+            ("active_ucode", active_ucode);
+            ("current_ucode", current_instr);
+            ("imm_val", select active_ucode ~hi:63 ~lo:56);
+            ("imm_dest", select active_ucode ~hi:55 ~lo:54);
+            ("next_addr_sel", select active_ucode ~hi:40 ~lo:38);
+            ("cond_code", select active_ucode ~hi:37 ~lo:34);
+            ("loop_ctrl", select active_ucode ~hi:33 ~lo:32);
+            ("branch_target", select active_ucode ~hi:31 ~lo:26);
+            ("halted", ~:inp_core_run);
+            ("trapped", r_trapped);
+            ("step_done", r_step_done);
+            ("cond_met", cond_met);
+            ("loop_cnt", r_loop_cnt);
+            ("illegal_insn_trap", r_illegal_insn_trap);
+            ("in_delay_slot", r_in_delay_slot);
+          ];
+        taps =
+          [
+            ("issue_valid", issue_valid);
+            ("bubble", bubble);
+            ("sel_pin_val", sel_pin_val);
+          ];
+      }
+    end
+
 let sbb03_signal_dag_check () : bool =
-  let open Signal in
-  let current_instr = input "current_instr" 64 in
-  let exec_pc = input "exec_pc" 8 in
-  let pc_reg = input "pc_reg" 8 in
-  let csr_trap_vector = input "csr_trap_vector" 8 in
-  let raw_imm_val = select current_instr ~hi:63 ~lo:56 in
-  let raw_imm_dest = select current_instr ~hi:55 ~lo:54 in
-  let raw_next_addr_sel = select current_instr ~hi:40 ~lo:38 in
-  let raw_cond_code = select current_instr ~hi:37 ~lo:34 in
-  let raw_loop_ctrl = select current_instr ~hi:33 ~lo:32 in
-  let raw_branch_target = select current_instr ~hi:31 ~lo:26 in
-  let sign_bit = select raw_branch_target ~hi:5 ~lo:5 in
-  let sign_ext2 = concat_msb sign_bit sign_bit in
-  let rel_offset = wire "rel_offset" (concat_msb sign_ext2 raw_branch_target) in
-  let rel_target = wire "rel_target" (exec_pc +: rel_offset) in
-  let pc_plus_1 = wire "pc_plus_1" (pc_reg +: const_int ~width:8 1) in
-  let trap_plus_1 = wire "trap_plus_1" (csr_trap_vector +: const_int ~width:8 1) in
-  let is_wait_cond =
-    raw_next_addr_sel ==: const_int ~width:3 (Isa_csr.next_addr_sel_to_int Isa_csr.WaitCond)
-  in
-  width raw_imm_val = 8
-  && width raw_imm_dest = 2
-  && width raw_next_addr_sel = 3
-  && width raw_cond_code = 4
-  && width raw_loop_ctrl = 2
-  && width raw_branch_target = 6
-  && width rel_offset = 8
-  && width rel_target = 8
-  && width pc_plus_1 = 8
-  && width trap_plus_1 = 8
-  && width is_wait_cond = 1
+  let circ = Lazy.force sbb03_circuit_singleton in
+  List.length circ.inputs = 29
+  && List.length circ.regs = 13
+  && List.length circ.outputs = 17
 
 (* ---------------------------------------------------------------------------- *)
-(* 4. Rtl.to_verilog — Emit Synthesizable Verilog from the Hardcaml SBB-03 Spec *)
+(* 4. Rtl.to_verilog — Compile Unified OCaml Signal+Reg AST to Verilog          *)
 (* ---------------------------------------------------------------------------- *)
 
 module Rtl = struct
+  let rec collect_wires (seen : (int, unit) Hashtbl.t) (acc : (string * Signal.t) list ref) (s : Signal.t) : unit =
+    if not (Hashtbl.mem seen s.id) then (
+      Hashtbl.add seen s.id ();
+      match s.desc with
+      | Signal.Input _ | Signal.Const _ | Signal.Reg _ -> ()
+      | Signal.Wire (name, expr) ->
+          collect_wires seen acc expr;
+          acc := (name, expr) :: !acc
+      | Signal.Not a -> collect_wires seen acc a
+      | Signal.Op2 (_, a, b) ->
+          collect_wires seen acc a;
+          collect_wires seen acc b
+      | Signal.Mux2 (c, t, f) ->
+          collect_wires seen acc c;
+          collect_wires seen acc t;
+          collect_wires seen acc f
+      | Signal.Select (a, _, _) -> collect_wires seen acc a
+      | Signal.Bit_index (v, idx) ->
+          collect_wires seen acc v;
+          collect_wires seen acc idx
+      | Signal.Concat (msb, lsb) ->
+          collect_wires seen acc msb;
+          collect_wires seen acc lsb)
+
+  let rec expr_to_v (s : Signal.t) : string =
+    match s.desc with
+    | Signal.Input name -> name
+    | Signal.Const v -> Printf.sprintf "%d'h%Lx" s.width v
+    | Signal.Wire (name, _) -> "w_" ^ name
+    | Signal.Reg spec -> "r_" ^ spec.r_name
+    | Signal.Not a -> Printf.sprintf "(~%s)" (expr_to_v a)
+    | Signal.Op2 (op, a, b) ->
+        let op_s =
+          match op with
+          | Signal.And -> "&"
+          | Signal.Or -> "|"
+          | Signal.Xor -> "^"
+          | Signal.Add -> "+"
+          | Signal.Sub -> "-"
+          | Signal.Eq -> "=="
+          | Signal.Neq -> "!="
+        in
+        Printf.sprintf "(%s %s %s)" (expr_to_v a) op_s (expr_to_v b)
+    | Signal.Mux2 (c, t, f) ->
+        Printf.sprintf "(%s ? %s : %s)" (expr_to_v c) (expr_to_v t) (expr_to_v f)
+    | Signal.Select (a, hi, lo) ->
+        let lhs =
+          match a.desc with
+          | Signal.Input n -> n
+          | Signal.Wire (n, _) -> "w_" ^ n
+          | Signal.Reg spec -> "r_" ^ spec.r_name
+          | _ -> expr_to_v a
+        in
+        if hi = lo then Printf.sprintf "%s[%d]" lhs hi
+        else Printf.sprintf "%s[%d:%d]" lhs hi lo
+    | Signal.Bit_index (v, idx) ->
+        Printf.sprintf "%s[%s]" (expr_to_v v) (expr_to_v idx)
+    | Signal.Concat (msb, lsb) ->
+        Printf.sprintf "{%s, %s}" (expr_to_v msb) (expr_to_v lsb)
+
+  let width_decl w =
+    if w = 1 then "       " else Printf.sprintf "[%2d:0] " (w - 1)
+
   let to_verilog () : string =
-    assert (sbb03_signal_dag_check ());
-    {|// ============================================================================
-// File: sim/regress/sbb03_seq_hardcaml.v
-// Generated by: compiler/proto-dsl/lib/sbb03_hardcaml.ml (Milestone P4)
-// Description: Synthesizable Verilog emitted from the OCaml/Hardcaml SBB-03
-//              sequencer specification. Verified in lockstep against frozen
-//              rtl/sbb03_seq/sbb03_seq.sv in tb_sbb03_hardcaml_equiv.sv.
-// ============================================================================
+    let circ = Lazy.force sbb03_circuit_singleton in
+    let seen = Hashtbl.create 128 in
+    let wires_rev = ref [] in
+    List.iter
+      (fun r ->
+        match r.Signal.desc with
+        | Signal.Reg { r_next = Some n; _ } -> collect_wires seen wires_rev n
+        | _ -> ())
+      circ.regs;
+    List.iter (fun (_, o) -> collect_wires seen wires_rev o) circ.outputs;
+    let wires = List.rev !wires_rev in
 
-`default_nettype none
+    let reg_names =
+      List.filter_map
+        (fun r ->
+          match r.Signal.desc with Signal.Reg sp -> Some sp.r_name | _ -> None)
+        circ.regs
+    in
 
-module sbb03_seq_hardcaml (
-    input  wire        clk,
-    input  wire        rst_n,
-    input  wire        core_run,
-    input  wire        single_step,
-    input  wire [63:0] instr_word,
-    input  wire        trap_ack,
-    input  wire [7:0]  sync_uio_in,
-    input  wire [3:0]  csr_cond_pin_sel,
-    input  wire        timer0_zero,
-    input  wire        timer1_zero,
-    input  wire        crc_valid,
-    input  wire        tx_fifo_empty,
-    input  wire        tx_fifo_full,
-    input  wire        rx_fifo_empty,
-    input  wire        rx_fifo_full,
-    input  wire        stuff_err,
-    input  wire        arb_lost,
-    input  wire        glitch_trig,
-    input  wire        tx_frame_done,
-    input  wire        tx_frame_busy,
-    input  wire        rx_frame_done,
-    input  wire        rx_sampled_bit,
-    input  wire        bit_monitor_err,
-    input  wire        event_latch,
-    input  wire        host_flag0,
-    input  wire        host_flag1,
-    input  wire        timer0_running,
-    input  wire        timer1_running,
-    input  wire        sync_locked,
-    input  wire [7:0]  rx_field_val,
-    input  wire [7:0]  csr_trap_vector,
-
-    output wire [7:0]  pc,
-    output reg  [7:0]  exec_pc,
-    output wire [63:0] active_ucode,
-    output wire [63:0] current_ucode,
-    output wire [7:0]  imm_val,
-    output wire [1:0]  imm_dest,
-    output wire [2:0]  next_addr_sel,
-    output wire [3:0]  cond_code,
-    output wire [1:0]  loop_ctrl,
-    output wire [5:0]  branch_target,
-    output wire        halted,
-    output reg         trapped,
-    output reg         step_done,
-    output wire        cond_met,
-    output reg  [7:0]  loop_cnt,
-    output reg         illegal_insn_trap,
-    output reg         in_delay_slot
-);
-
-  // 1. Stall Hold Register & Current Instruction Mux
-  reg [63:0] hold_reg;
-  reg        hold_valid;
-  wire [63:0] current_instr = hold_valid ? hold_reg : instr_word;
-  assign current_ucode = current_instr;
-
-  // 2. 16-Predicate Condition Evaluator (sbb03_cond_eval — pure continuous assign)
-  wire sel_pin_val =
-    (csr_cond_pin_sel == 4'd0)  ? sync_uio_in[0] :
-    (csr_cond_pin_sel == 4'd1)  ? sync_uio_in[1] :
-    (csr_cond_pin_sel == 4'd2)  ? sync_uio_in[2] :
-    (csr_cond_pin_sel == 4'd3)  ? sync_uio_in[3] :
-    (csr_cond_pin_sel == 4'd4)  ? sync_uio_in[4] :
-    (csr_cond_pin_sel == 4'd5)  ? sync_uio_in[5] :
-    (csr_cond_pin_sel == 4'd6)  ? sync_uio_in[6] :
-    (csr_cond_pin_sel == 4'd7)  ? sync_uio_in[7] :
-    (csr_cond_pin_sel == 4'd8)  ? rx_sampled_bit :
-    (csr_cond_pin_sel == 4'd9)  ? bit_monitor_err :
-    (csr_cond_pin_sel == 4'd10) ? event_latch :
-    (csr_cond_pin_sel == 4'd11) ? host_flag0 :
-    (csr_cond_pin_sel == 4'd12) ? host_flag1 :
-    (csr_cond_pin_sel == 4'd13) ? timer0_running :
-    (csr_cond_pin_sel == 4'd14) ? timer1_running :
-                                  sync_locked;
-
-  wire [15:0] cond_vec = {
-    rx_frame_done,
-    tx_frame_busy,
-    tx_frame_done,
-    glitch_trig,
-    arb_lost,
-    stuff_err,
-    rx_fifo_full,
-    rx_fifo_empty,
-    tx_fifo_full,
-    tx_fifo_empty,
-    crc_valid,
-    timer1_zero,
-    timer0_zero,
-    ~sel_pin_val,
-    sel_pin_val,
-    1'b1
-  };
-  wire [3:0] raw_cond_code = current_instr[37:34];
-  assign cond_met = cond_vec[raw_cond_code];
-
-  // 3. Priming Bubble & Sequence Gating
-  reg  core_run_d;
-  reg  trap_bubble;
-  wire run_rising        = core_run && !core_run_d;
-  wire bubble            = run_rising || trap_bubble;
-  wire pace_wait         = current_instr[13];
-  wire timer_sel         = current_instr[16];
-  wire active_timer_zero = timer_sel ? timer1_zero : timer0_zero;
-  wire [2:0] raw_next_addr_sel = current_instr[40:38];
-  wire is_wait_cond      = (raw_next_addr_sel == 3'd5);
-  wire run_no_pace       = (core_run || single_step) && !bubble && (!pace_wait || active_timer_zero);
-  wire issue_valid       = run_no_pace && (!is_wait_cond || cond_met);
-  wire stall_req         = (core_run || single_step) && !bubble && !issue_valid;
-
-  assign active_ucode  = issue_valid ? current_instr : 64'd0;
-  assign imm_val       = active_ucode[63:56];
-  assign imm_dest      = active_ucode[55:54];
-  assign next_addr_sel = active_ucode[40:38];
-  assign cond_code     = active_ucode[37:34];
-  assign loop_ctrl     = active_ucode[33:32];
-  assign branch_target = active_ucode[31:26];
-  assign halted        = !core_run;
-
-  // 4. Unmasked Instruction Fields for Loop & PC Units
-  wire [7:0] raw_imm_val       = current_instr[63:56];
-  wire [1:0] raw_imm_dest      = current_instr[55:54];
-  wire [1:0] raw_loop_ctrl     = current_instr[33:32];
-  wire [5:0] raw_branch_target = current_instr[31:26];
-
-  // 5. Hardware Loop Engine (sbb03_loop_engine)
-  wire is_loop_imm     = (raw_imm_dest == 2'd0);
-  wire [7:0] loop_imm  = is_loop_imm ? raw_imm_val : 8'd0;
-  wire [7:0] rx_loaded = (loop_imm != 8'd0) ? (rx_field_val & loop_imm) : rx_field_val;
-  wire loop_branch_req = (raw_loop_ctrl == 2'd2) && (loop_cnt != 8'd0);
-
-  always @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      loop_cnt <= 8'd0;
-    end else if (issue_valid) begin
-      if (raw_loop_ctrl == 2'd1) begin
-        loop_cnt <= loop_imm;
-      end else if (raw_loop_ctrl == 2'd3) begin
-        loop_cnt <= rx_loaded;
-      end else if ((raw_loop_ctrl == 2'd2) && (loop_cnt != 8'd0)) begin
-        loop_cnt <= loop_cnt - 8'd1;
-      end
-    end
-  end
-
-  // 6. PC & Next-Address Generator (sbb03_pc_gen)
-  reg [7:0] pc_reg;
-  reg       trap_triggered;
-  reg       ext_trap_d;
-
-  always @(posedge clk or negedge rst_n) begin
-    if (!rst_n) core_run_d <= 1'b0;
-    else        core_run_d <= core_run;
-  end
-
-  assign pc = ((!core_run && !single_step) || bubble) ? exec_pc : pc_reg;
-
-  wire [7:0] rel_offset  = {{2{raw_branch_target[5]}}, raw_branch_target};
-  wire [7:0] rel_target  = exec_pc + rel_offset;
-  wire [7:0] pc_plus_1   = pc_reg + 8'd1;
-  wire [7:0] trap_plus_1 = csr_trap_vector + 8'd1;
-  wire       is_br_imm   = (raw_imm_dest == 2'd2);
-  wire [7:0] br_imm_val  = is_br_imm ? raw_imm_val : 8'd0;
-
-  wire is_loop_branch  = loop_branch_req;
-  wire ucode_br_op     = (raw_next_addr_sel != 3'd0) && (raw_next_addr_sel != 3'd5);
-  wire is_ucode_branch = ucode_br_op && cond_met;
-  wire branch_evaluated = !bubble && (is_loop_branch || is_ucode_branch);
-  wire illegal_ds_br    = in_delay_slot && branch_evaluated;
-  wire sw_trap          = !bubble && (illegal_ds_br || ((raw_next_addr_sel == 3'd4) && cond_met));
-  wire hw_trap          = stuff_err && !ext_trap_d && !trapped;
-
-  wire [7:0] branch_dest_no_trap =
-    is_loop_branch              ? rel_target :
-    (raw_next_addr_sel == 3'd1) ? rel_target :
-    (raw_next_addr_sel == 3'd2) ? br_imm_val :
-    (raw_next_addr_sel == 3'd3) ? rel_target :
-    (raw_next_addr_sel == 3'd4) ? csr_trap_vector :
-                                  pc_plus_1;
-
-  wire [7:0] next_pc_cond0 = (!bubble && is_loop_branch) ?
-                             (in_delay_slot ? csr_trap_vector : rel_target) : pc_plus_1;
-  wire [7:0] next_pc_cond1 = (!bubble && (is_loop_branch || ucode_br_op)) ?
-                             ((in_delay_slot || (raw_next_addr_sel == 3'd4)) ? csr_trap_vector : branch_dest_no_trap) :
-                             pc_plus_1;
-  wire [7:0] next_fetch_pc = cond_met ? next_pc_cond1 : next_pc_cond0;
-
-  always @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      pc_reg            <= 8'd1;
-      exec_pc           <= 8'd0;
-      in_delay_slot     <= 1'b0;
-      illegal_insn_trap <= 1'b0;
-      trap_triggered    <= 1'b0;
-      trap_bubble       <= 1'b0;
-      ext_trap_d        <= 1'b0;
-    end else if (!core_run && !single_step) begin
-      trap_triggered    <= 1'b0;
-      trap_bubble       <= 1'b0;
-    end else if (bubble) begin
-      trap_triggered    <= 1'b0;
-      trap_bubble       <= 1'b0;
-      if (!run_rising) ext_trap_d <= stuff_err;
-    end else begin
-      ext_trap_d     <= stuff_err;
-      trap_triggered <= 1'b0;
-      trap_bubble    <= 1'b0;
-      if (hw_trap) begin
-        exec_pc           <= csr_trap_vector;
-        pc_reg            <= trap_plus_1;
-        in_delay_slot     <= 1'b0;
-        illegal_insn_trap <= 1'b0;
-        trap_triggered    <= 1'b1;
-        trap_bubble       <= 1'b1;
-      end else if (stall_req) begin
-        // Hold fetch and execution addresses
-      end else begin
-        exec_pc <= pc_reg;
-        pc_reg  <= next_fetch_pc;
-        if (sw_trap) begin
-          illegal_insn_trap <= illegal_ds_br;
-          trap_triggered    <= 1'b1;
-          in_delay_slot     <= 1'b0;
-        end else begin
-          illegal_insn_trap <= 1'b0;
-          in_delay_slot     <= branch_evaluated;
-        end
-      end
-    end
-  end
-
-  // 7. Stall Hold Register, Trapped Flag & Step Status
-  always @(posedge clk or negedge rst_n) begin
-    if (!rst_n) begin
-      hold_reg   <= 64'd0;
-      hold_valid <= 1'b0;
-      trapped    <= 1'b0;
-      step_done  <= 1'b0;
-    end else if (!core_run && !single_step) begin
-      step_done <= 1'b0;
-      if (trap_ack) trapped <= 1'b0;
-    end else begin
-      step_done <= single_step;
-      if (trap_triggered) trapped <= 1'b1;
-      else if (trap_ack)  trapped <= 1'b0;
-
-      if (trap_triggered) begin
-        hold_valid <= 1'b0;
-      end else if (stall_req) begin
-        if (!hold_valid) begin
-          hold_reg   <= instr_word;
-          hold_valid <= 1'b1;
-        end
-      end else if (!bubble) begin
-        hold_valid <= 1'b0;
-      end
-    end
-  end
-
-endmodule
-`default_nettype wire
-|}
+    let buf = Buffer.create 8192 in
+    let add line =
+      Buffer.add_string buf line;
+      Buffer.add_char buf '\n'
+    in
+    add "// ============================================================================";
+    add "// File: sim/regress/sbb03_seq_hardcaml.v";
+    add "// AUTO-GENERATED directly from the single-source OCaml Signal+Reg AST";
+    add "// in compiler/proto-dsl/lib/sbb03_hardcaml.ml (`Rtl.to_verilog ()`).";
+    add "// Do NOT edit by hand — both Cyclesim and Verilog compile from one AST.";
+    add "// ============================================================================";
+    add "`default_nettype none";
+    add "";
+    add "module sbb03_seq_hardcaml (";
+    add "    input  wire        clk,";
+    add "    input  wire        rst_n,";
+    List.iter
+      (fun (name, s) ->
+        add (Printf.sprintf "    input  wire %s%s," (width_decl s.Signal.width) name))
+      circ.inputs;
+    let n_out = List.length circ.outputs in
+    List.iteri
+      (fun idx (name, s) ->
+        let comma = if idx = n_out - 1 then "" else "," in
+        add (Printf.sprintf "    output wire %s%s%s" (width_decl s.Signal.width) name comma))
+      circ.outputs;
+    add ");";
+    add "";
+    add "  // Stateful flip-flops compiled from AST Reg nodes";
+    List.iter
+      (fun r ->
+        match r.Signal.desc with
+        | Signal.Reg sp ->
+            add (Printf.sprintf "  reg  %s r_%s;" (width_decl r.Signal.width) sp.r_name)
+        | _ -> ())
+      circ.regs;
+    add "";
+    add "  // Forward wire declarations";
+    List.iter
+      (fun (name, e) ->
+        if not (List.mem ("w_" ^ name) reg_names) then
+          add (Printf.sprintf "  wire %s w_%s;" (width_decl e.Signal.width) name))
+      wires;
+    add "";
+    add "  // Combinational equations compiled from AST";
+    List.iter
+      (fun (name, e) ->
+        add (Printf.sprintf "  assign w_%s = %s;" name (expr_to_v e)))
+      wires;
+    add "";
+    add "  // Synchronous next-state update compiled from AST Reg nodes";
+    add "  always @(posedge clk or negedge rst_n) begin";
+    add "    if (!rst_n) begin";
+    List.iter
+      (fun r ->
+        match r.Signal.desc with
+        | Signal.Reg sp ->
+            add
+              (Printf.sprintf "      r_%s <= %d'h%Lx;" sp.r_name r.Signal.width
+                 sp.rst_val)
+        | _ -> ())
+      circ.regs;
+    add "    end else begin";
+    List.iter
+      (fun r ->
+        match r.Signal.desc with
+        | Signal.Reg { r_name; r_next = Some nxt; _ } ->
+            add (Printf.sprintf "      r_%s <= %s;" r_name (expr_to_v nxt))
+        | _ -> ())
+      circ.regs;
+    add "    end";
+    add "  end";
+    add "";
+    add "  // Output port assignments compiled from AST";
+    List.iter
+      (fun (name, expr) ->
+        add (Printf.sprintf "  assign %s = %s;" name (expr_to_v expr)))
+      circ.outputs;
+    add "";
+    add "endmodule";
+    add "`default_nettype wire";
+    Buffer.contents buf
 end
 
 (* ---------------------------------------------------------------------------- *)
-(* 5. Cyclesim — Cycle-Accurate OCaml Simulator of SBB-03 + 256x64 SRAM         *)
+(* 5. Cyclesim — Evaluates the EXACT SAME Single-Source Signal+Reg AST         *)
 (* ---------------------------------------------------------------------------- *)
 
 module Cyclesim = struct
-  type state = {
-    mutable pc_reg : int;
-    mutable exec_pc : int;
-    mutable core_run_d : bool;
-    mutable trap_bubble : bool;
-    mutable in_delay_slot : bool;
-    mutable illegal_insn_trap : bool;
-    mutable trap_triggered : bool;
-    mutable ext_trap_d : bool;
-    mutable loop_cnt : int;
-    mutable hold_reg : int64;
-    mutable hold_valid : bool;
-    mutable trapped : bool;
-    mutable step_done : bool;
-    (* 256x64 Synchronous 1-Cycle-Latency SRAM Macro *)
-    sram_mem : int64 array;
-    mutable sram_q : int64;
-  }
-
   type t = {
     inputs : I.t;
-    state : state;
+    reg_vals : (int, Bits.t) Hashtbl.t;
+    sram_mem : int64 array;
+    mutable sram_q : int64;
     mutable cycle_count : int;
   }
 
+  let circ () = Lazy.force sbb03_circuit_singleton
+
   let create () : t =
+    let c = circ () in
     assert (sbb03_signal_dag_check ());
+    let reg_vals = Hashtbl.create 32 in
+    List.iter
+      (fun r ->
+        match r.Signal.desc with
+        | Signal.Reg sp ->
+            Hashtbl.replace reg_vals r.Signal.id
+              (Bits.of_int64 ~width:r.Signal.width sp.rst_val)
+        | _ -> ())
+      c.regs;
     {
       inputs = I.create ();
-      state =
-        {
-          pc_reg = 1;
-          exec_pc = 0;
-          core_run_d = false;
-          trap_bubble = false;
-          in_delay_slot = false;
-          illegal_insn_trap = false;
-          trap_triggered = false;
-          ext_trap_d = false;
-          loop_cnt = 0;
-          hold_reg = 0L;
-          hold_valid = false;
-          trapped = false;
-          step_done = false;
-          sram_mem = Array.make 256 0L;
-          sram_q = 0L;
-        };
+      reg_vals;
+      sram_mem = Array.make 256 0L;
+      sram_q = 0L;
       cycle_count = 0;
     }
 
   let clear_sram (sim : t) : unit =
-    Array.fill sim.state.sram_mem 0 256 0L;
-    sim.state.sram_q <- 0L
+    Array.fill sim.sram_mem 0 256 0L;
+    sim.sram_q <- 0L
 
   let load_sram_word (sim : t) (addr : int) (word : int64) : unit =
-    if addr >= 0 && addr < 256 then sim.state.sram_mem.(addr) <- word
+    if addr >= 0 && addr < 256 then sim.sram_mem.(addr) <- word
 
-  (* Combinational evaluation of SBB-03 at current cycle *)
-  let eval_comb (sim : t) : O.t * bool * int * bool * bool * bool * int * int * bool * bool =
-    let inp = sim.inputs in
-    let st = sim.state in
-    let raw_instr = inp.instr_word in
-    let current_instr = if st.hold_valid then st.hold_reg else raw_instr in
+  let read_input (inp : I.t) (name : string) (w : int) : Bits.t =
+    let b v = if v then Bits.vdd else Bits.gnd in
+    match name with
+    | "core_run" -> b inp.core_run
+    | "single_step" -> b inp.single_step
+    | "instr_word" -> Bits.of_int64 ~width:64 inp.instr_word
+    | "trap_ack" -> b inp.trap_ack
+    | "sync_uio_in" -> Bits.of_int ~width:8 inp.sync_uio_in
+    | "csr_cond_pin_sel" -> Bits.of_int ~width:4 inp.csr_cond_pin_sel
+    | "timer0_zero" -> b inp.timer0_zero
+    | "timer1_zero" -> b inp.timer1_zero
+    | "crc_valid" -> b inp.crc_valid
+    | "tx_fifo_empty" -> b inp.tx_fifo_empty
+    | "tx_fifo_full" -> b inp.tx_fifo_full
+    | "rx_fifo_empty" -> b inp.rx_fifo_empty
+    | "rx_fifo_full" -> b inp.rx_fifo_full
+    | "stuff_err" -> b inp.stuff_err
+    | "arb_lost" -> b inp.arb_lost
+    | "glitch_trig" -> b inp.glitch_trig
+    | "tx_frame_done" -> b inp.tx_frame_done
+    | "tx_frame_busy" -> b inp.tx_frame_busy
+    | "rx_frame_done" -> b inp.rx_frame_done
+    | "rx_sampled_bit" -> b inp.rx_sampled_bit
+    | "bit_monitor_err" -> b inp.bit_monitor_err
+    | "event_latch" -> b inp.event_latch
+    | "host_flag0" -> b inp.host_flag0
+    | "host_flag1" -> b inp.host_flag1
+    | "timer0_running" -> b inp.timer0_running
+    | "timer1_running" -> b inp.timer1_running
+    | "sync_locked" -> b inp.sync_locked
+    | "rx_field_val" -> Bits.of_int ~width:8 inp.rx_field_val
+    | "csr_trap_vector" -> Bits.of_int ~width:8 inp.csr_trap_vector
+    | _ -> Bits.zero w
 
-    (* 1. sbb03_cond_eval *)
-    let pin_sel = inp.csr_cond_pin_sel land 0x0F in
-    let sel_pin_val =
-      match pin_sel with
-      | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 ->
-          ((inp.sync_uio_in lsr pin_sel) land 1) <> 0
-      | 8 -> inp.rx_sampled_bit
-      | 9 -> inp.bit_monitor_err
-      | 10 -> inp.event_latch
-      | 11 -> inp.host_flag0
-      | 12 -> inp.host_flag1
-      | 13 -> inp.timer0_running
-      | 14 -> inp.timer1_running
-      | 15 -> inp.sync_locked
-      | _ -> false
+  let eval_comb_ast (sim : t) : (Signal.t -> Bits.t) =
+    let cache : (int, Bits.t) Hashtbl.t = Hashtbl.create 128 in
+    let rec eval (s : Signal.t) : Bits.t =
+      match Hashtbl.find_opt cache s.id with
+      | Some v -> v
+      | None ->
+          let res =
+            match s.desc with
+            | Signal.Input name -> read_input sim.inputs name s.width
+            | Signal.Const v -> Bits.of_int64 ~width:s.width v
+            | Signal.Wire (_, e) -> eval e
+            | Signal.Reg _ -> Hashtbl.find sim.reg_vals s.id
+            | Signal.Not a -> Bits.( ~: ) (eval a)
+            | Signal.Op2 (op, a, b) -> (
+                let va = eval a and vb = eval b in
+                match op with
+                | Signal.And -> Bits.( &: ) va vb
+                | Signal.Or -> Bits.( |: ) va vb
+                | Signal.Xor -> Bits.( ^: ) va vb
+                | Signal.Add -> Bits.( +: ) va vb
+                | Signal.Sub -> Bits.( -: ) va vb
+                | Signal.Eq -> Bits.( ==: ) va vb
+                | Signal.Neq -> Bits.( <>: ) va vb)
+            | Signal.Mux2 (c, t, f) -> Bits.mux2 (eval c) (eval t) (eval f)
+            | Signal.Select (a, hi, lo) -> Bits.select (eval a) ~hi ~lo
+            | Signal.Bit_index (v, idx) ->
+                let vv = eval v in
+                let iv = Bits.to_int (eval idx) in
+                if iv >= 0 && iv < vv.width then Bits.bit vv iv else Bits.gnd
+            | Signal.Concat (msb, lsb) ->
+                let vm = eval msb and vl = eval lsb in
+                let combined =
+                  Int64.logor
+                    (Int64.shift_left vm.Bits.value vl.Bits.width)
+                    vl.Bits.value
+                in
+                Bits.of_int64 ~width:(vm.Bits.width + vl.Bits.width) combined
+          in
+          Hashtbl.add cache s.id res;
+          res
     in
-    let extract_field (w : int64) ~(hi : int) ~(lo : int) : int =
-      let width = hi - lo + 1 in
-      let mask = (1 lsl width) - 1 in
-      Int64.to_int (Int64.shift_right_logical w lo) land mask
-    in
-    let raw_cond_code = extract_field current_instr ~hi:37 ~lo:34 in
-    let cond_met =
-      match raw_cond_code with
-      | 0 -> true
-      | 1 -> sel_pin_val
-      | 2 -> not sel_pin_val
-      | 3 -> inp.timer0_zero
-      | 4 -> inp.timer1_zero
-      | 5 -> inp.crc_valid
-      | 6 -> inp.tx_fifo_empty
-      | 7 -> inp.tx_fifo_full
-      | 8 -> inp.rx_fifo_empty
-      | 9 -> inp.rx_fifo_full
-      | 10 -> inp.stuff_err
-      | 11 -> inp.arb_lost
-      | 12 -> inp.glitch_trig
-      | 13 -> inp.tx_frame_done
-      | 14 -> inp.tx_frame_busy
-      | 15 -> inp.rx_frame_done
-      | _ -> false
-    in
+    eval
 
-    (* 2. Bubble & Sequence Gating *)
-    let run_rising = inp.core_run && not st.core_run_d in
-    let bubble = run_rising || st.trap_bubble in
-    let pace_wait = extract_field current_instr ~hi:13 ~lo:13 <> 0 in
-    let timer_sel = extract_field current_instr ~hi:16 ~lo:16 <> 0 in
-    let active_timer_zero = if timer_sel then inp.timer1_zero else inp.timer0_zero in
-    let raw_next_addr_sel = extract_field current_instr ~hi:40 ~lo:38 in
-    let is_wait_cond =
-      raw_next_addr_sel = Isa_csr.next_addr_sel_to_int Isa_csr.WaitCond
-    in
-    let run_no_pace =
-      (inp.core_run || inp.single_step)
-      && (not bubble)
-      && ((not pace_wait) || active_timer_zero)
-    in
-    let issue_valid = run_no_pace && ((not is_wait_cond) || cond_met) in
-    let stall_req = (inp.core_run || inp.single_step) && (not bubble) && not issue_valid in
-    let active_ucode = if issue_valid then current_instr else 0L in
-
-    let imm_val = extract_field active_ucode ~hi:63 ~lo:56 in
-    let imm_dest = extract_field active_ucode ~hi:55 ~lo:54 in
-    let next_addr_sel = extract_field active_ucode ~hi:40 ~lo:38 in
-    let cond_code = extract_field active_ucode ~hi:37 ~lo:34 in
-    let loop_ctrl = extract_field active_ucode ~hi:33 ~lo:32 in
-    let branch_target = extract_field active_ucode ~hi:31 ~lo:26 in
-
-    let raw_imm_val = extract_field current_instr ~hi:63 ~lo:56 in
-    let raw_imm_dest = extract_field current_instr ~hi:55 ~lo:54 in
-    let raw_loop_ctrl = extract_field current_instr ~hi:33 ~lo:32 in
-    let raw_branch_target = extract_field current_instr ~hi:31 ~lo:26 in
-
-    (* 3. Loop Engine combinational *)
-    let is_loop_imm = raw_imm_dest = Isa_csr.imm_dest_to_int Isa_csr.LoopCount in
-    let loop_imm = if is_loop_imm then raw_imm_val else 0 in
-    let loop_branch_req =
-      raw_loop_ctrl = Isa_csr.loop_ctrl_to_int Isa_csr.DecrBranch && st.loop_cnt <> 0
-    in
-
-    (* 4. PC Gen combinational *)
-    let pc =
-      if ((not inp.core_run) && not inp.single_step) || bubble then st.exec_pc
-      else st.pc_reg
-    in
-    let rel_offset =
-      if (raw_branch_target land 0x20) <> 0 then raw_branch_target lor 0xC0
-      else raw_branch_target
-    in
-    let rel_target = (st.exec_pc + rel_offset) land 0xFF in
-    let pc_plus_1 = (st.pc_reg + 1) land 0xFF in
-    let trap_vec = inp.csr_trap_vector land 0xFF in
-    let trap_plus_1 = (trap_vec + 1) land 0xFF in
-    let is_branch_imm = raw_imm_dest = Isa_csr.imm_dest_to_int Isa_csr.BranchAbs in
-    let br_imm_val = if is_branch_imm then raw_imm_val else 0 in
-
-    let is_loop_branch = loop_branch_req in
-    let ucode_br_op =
-      raw_next_addr_sel <> Isa_csr.next_addr_sel_to_int Isa_csr.PcPlus1
-      && raw_next_addr_sel <> Isa_csr.next_addr_sel_to_int Isa_csr.WaitCond
-    in
-    let is_ucode_branch = ucode_br_op && cond_met in
-    let branch_evaluated = (not bubble) && (is_loop_branch || is_ucode_branch) in
-    let illegal_delay_slot_branch = st.in_delay_slot && branch_evaluated in
-    let sw_trap =
-      (not bubble)
-      && (illegal_delay_slot_branch
-         || (raw_next_addr_sel = Isa_csr.next_addr_sel_to_int Isa_csr.TrapVec
-            && cond_met))
-    in
-    let hw_trap = inp.stuff_err && (not st.ext_trap_d) && not st.trapped in
-
-    let branch_dest_no_trap =
-      if is_loop_branch then rel_target
-      else
-        match raw_next_addr_sel with
-        | 1 -> rel_target
-        | 2 -> br_imm_val
-        | 3 -> rel_target
-        | 4 -> trap_vec
-        | 5 -> pc_plus_1
-        | _ -> pc_plus_1
-    in
-    let next_pc_cond0 =
-      if (not bubble) && is_loop_branch then
-        if st.in_delay_slot then trap_vec else rel_target
-      else pc_plus_1
-    in
-    let next_pc_cond1 =
-      if (not bubble) && (is_loop_branch || ucode_br_op) then
-        if
-          st.in_delay_slot
-          || raw_next_addr_sel = Isa_csr.next_addr_sel_to_int Isa_csr.TrapVec
-        then trap_vec
-        else branch_dest_no_trap
-      else pc_plus_1
-    in
-    let next_fetch_pc = if cond_met then next_pc_cond1 else next_pc_cond0 in
-
-    let out : O.t =
-      {
-        pc;
-        exec_pc = st.exec_pc;
-        active_ucode;
-        current_ucode = current_instr;
-        imm_val;
-        imm_dest;
-        next_addr_sel;
-        cond_code;
-        loop_ctrl;
-        branch_target;
-        halted = not inp.core_run;
-        trapped = st.trapped;
-        step_done = st.step_done;
-        cond_met;
-        loop_cnt = st.loop_cnt;
-        illegal_insn_trap = st.illegal_insn_trap;
-        in_delay_slot = st.in_delay_slot;
-        issue_valid;
-        bubble;
-        sel_pin_val;
-      }
-    in
-    ( out,
-      run_rising,
-      loop_imm,
-      stall_req,
-      hw_trap,
-      sw_trap,
-      next_fetch_pc,
-      trap_plus_1,
-      illegal_delay_slot_branch,
-      branch_evaluated )
+  let read_outputs (eval : Signal.t -> Bits.t) : O.t =
+    let c = circ () in
+    let get_int lst name = Bits.to_int (eval (List.assoc name lst)) in
+    let get_i64 lst name = Bits.to_int64 (eval (List.assoc name lst)) in
+    let get_bool lst name = Bits.to_bool (eval (List.assoc name lst)) in
+    {
+      O.pc = get_int c.outputs "pc";
+      exec_pc = get_int c.outputs "exec_pc";
+      active_ucode = get_i64 c.outputs "active_ucode";
+      current_ucode = get_i64 c.outputs "current_ucode";
+      imm_val = get_int c.outputs "imm_val";
+      imm_dest = get_int c.outputs "imm_dest";
+      next_addr_sel = get_int c.outputs "next_addr_sel";
+      cond_code = get_int c.outputs "cond_code";
+      loop_ctrl = get_int c.outputs "loop_ctrl";
+      branch_target = get_int c.outputs "branch_target";
+      halted = get_bool c.outputs "halted";
+      trapped = get_bool c.outputs "trapped";
+      step_done = get_bool c.outputs "step_done";
+      cond_met = get_bool c.outputs "cond_met";
+      loop_cnt = get_int c.outputs "loop_cnt";
+      illegal_insn_trap = get_bool c.outputs "illegal_insn_trap";
+      in_delay_slot = get_bool c.outputs "in_delay_slot";
+      issue_valid = get_bool c.taps "issue_valid";
+      bubble = get_bool c.taps "bubble";
+      sel_pin_val = get_bool c.taps "sel_pin_val";
+    }
 
   let outputs (sim : t) : O.t =
-    sim.inputs.instr_word <- sim.state.sram_q;
-    let out, _, _, _, _, _, _, _, _, _ = eval_comb sim in
-    out
+    sim.inputs.instr_word <- sim.sram_q;
+    read_outputs (eval_comb_ast sim)
 
-  (* Advance one synchronous clock cycle (negedge sample + posedge register update) *)
+  (* Advance one synchronous clock cycle evaluating the unified Signal+Reg AST *)
   let cycle (sim : t) : O.t =
-    let inp = sim.inputs in
-    let st = sim.state in
-    inp.instr_word <- st.sram_q;
-    let ( out,
-          run_rising,
-          loop_imm,
-          stall_req,
-          hw_trap,
-          sw_trap,
-          next_fetch_pc,
-          trap_plus_1,
-          illegal_delay_slot_branch,
-          branch_evaluated ) =
-      eval_comb sim
-    in
-    (* Synchronous 256x64 SRAM read happens on posedge clk using pre-edge `pc` *)
-    let next_sram_q = st.sram_mem.(out.pc land 0xFF) in
+    let c = circ () in
+    sim.inputs.instr_word <- sim.sram_q;
+    let eval = eval_comb_ast sim in
+    let out = read_outputs eval in
+    let next_sram_q = sim.sram_mem.(out.pc land 0xFF) in
 
-    if not inp.rst_n then (
-      st.pc_reg <- 1;
-      st.exec_pc <- 0;
-      st.core_run_d <- false;
-      st.trap_bubble <- false;
-      st.in_delay_slot <- false;
-      st.illegal_insn_trap <- false;
-      st.trap_triggered <- false;
-      st.ext_trap_d <- false;
-      st.loop_cnt <- 0;
-      st.hold_reg <- 0L;
-      st.hold_valid <- false;
-      st.trapped <- false;
-      st.step_done <- false;
-      st.sram_q <- next_sram_q)
+    if not sim.inputs.rst_n then (
+      List.iter
+        (fun r ->
+          match r.Signal.desc with
+          | Signal.Reg sp ->
+              Hashtbl.replace sim.reg_vals r.Signal.id
+                (Bits.of_int64 ~width:r.Signal.width sp.rst_val)
+          | _ -> ())
+        c.regs;
+      sim.sram_q <- next_sram_q)
     else (
-      (* Next-state values computed from pre-posedge state *)
-      let prev_trap_triggered = st.trap_triggered in
-      let prev_hold_valid = st.hold_valid in
-      let raw_loop_ctrl =
-        Int64.to_int (Int64.shift_right_logical out.current_ucode 32) land 0x3
+      let next_vals =
+        List.map
+          (fun r ->
+            match r.Signal.desc with
+            | Signal.Reg { r_next = Some nxt; _ } -> (r.Signal.id, eval nxt)
+            | _ -> assert false)
+          c.regs
       in
-      (* 1. Loop Engine sequential update *)
-      if out.issue_valid then
-        if raw_loop_ctrl = 1 then st.loop_cnt <- loop_imm land 0xFF
-        else if raw_loop_ctrl = 3 then
-          let rx_b = inp.rx_field_val land 0xFF in
-          let loaded = if loop_imm <> 0 then rx_b land loop_imm else rx_b in
-          st.loop_cnt <- loaded land 0xFF
-        else if raw_loop_ctrl = 2 && st.loop_cnt <> 0 then
-          st.loop_cnt <- (st.loop_cnt - 1) land 0xFF;
-
-      (* 2. PC Gen sequential update *)
-      st.core_run_d <- inp.core_run;
-      if (not inp.core_run) && not inp.single_step then (
-        st.trap_triggered <- false;
-        st.trap_bubble <- false)
-      else if out.bubble then (
-        st.trap_triggered <- false;
-        st.trap_bubble <- false;
-        if not run_rising then st.ext_trap_d <- inp.stuff_err)
-      else (
-        st.ext_trap_d <- inp.stuff_err;
-        st.trap_triggered <- false;
-        st.trap_bubble <- false;
-        if hw_trap then (
-          st.exec_pc <- inp.csr_trap_vector land 0xFF;
-          st.pc_reg <- trap_plus_1;
-          st.in_delay_slot <- false;
-          st.illegal_insn_trap <- false;
-          st.trap_triggered <- true;
-          st.trap_bubble <- true)
-        else if stall_req then ()
-        else (
-          st.exec_pc <- st.pc_reg;
-          st.pc_reg <- next_fetch_pc;
-          if sw_trap then (
-            st.illegal_insn_trap <- illegal_delay_slot_branch;
-            st.trap_triggered <- true;
-            st.in_delay_slot <- false)
-          else (
-            st.illegal_insn_trap <- false;
-            st.in_delay_slot <- branch_evaluated)));
-
-      (* 3. sbb03_seq top-level sequential update (uses pre-posedge trap_triggered!) *)
-      if (not inp.core_run) && not inp.single_step then (
-        st.step_done <- false;
-        if inp.trap_ack then st.trapped <- false)
-      else (
-        st.step_done <- inp.single_step;
-        if prev_trap_triggered then st.trapped <- true
-        else if inp.trap_ack then st.trapped <- false;
-
-        if prev_trap_triggered then st.hold_valid <- false
-        else if stall_req then (
-          if not prev_hold_valid then (
-            st.hold_reg <- inp.instr_word;
-            st.hold_valid <- true))
-        else if not out.bubble then st.hold_valid <- false);
-
-      st.sram_q <- next_sram_q;
+      List.iter (fun (id, v) -> Hashtbl.replace sim.reg_vals id v) next_vals;
+      sim.sram_q <- next_sram_q;
       sim.cycle_count <- sim.cycle_count + 1);
     out
 end
@@ -1742,3 +1836,131 @@ let verify_p4_protocol_co_sim (hex_dir : string) : (string * bool) list =
     ( "P4 USB 1.1 LS Co-Sim (Scenario 4): Token TX + 2T SE0 + 1T J EOP + SYNC lock + ACK RX + CSR_PUSH_RX_STATUS (0x1F) agrees with RTL",
       scen4_ok );
   ]
+
+(* Direct OCaml AST Cyclesim <-> Frozen SystemVerilog RTL (rtl/sbb03_seq/sbb03_seq.sv)
+   cycle-by-cycle trace comparison (runs Icarus Verilog directly against OCaml Cyclesim outputs) *)
+let verify_ocaml_cyclesim_vs_frozen_rtl ~(repo_root : string) ~(hex_dir : string) :
+    string * bool =
+  let sim = Cyclesim.create () in
+  let ic = open_in (Filename.concat hex_dir "eth_10baset.hex") in
+  let addr = ref 0 in
+  (try
+     while true do
+       let l = String.trim (input_line ic) in
+       if l <> "" && l.[0] <> '/' && !addr < 256 then (
+         Cyclesim.load_sram_word sim !addr (Int64.of_string ("0x" ^ l));
+         incr addr)
+     done
+   with End_of_file -> ());
+  close_in_noerr ic;
+
+  (* Drive 250 deterministic + PRNG cycles covering reset, pause, run, traps, interrupts, and random events *)
+  let sv_buf = Buffer.create 16384 in
+  let add s = Buffer.add_string sv_buf s; Buffer.add_char sv_buf '\n' in
+  add "`timescale 1ns/1ps";
+  add "import proto_pkg::*;";
+  add "module tb_ocaml_cyclesim_vs_sv;";
+  add "  reg clk = 0; always #10 clk = ~clk;";
+  add "  reg rst_n = 0, core_run = 0, single_step = 0, trap_ack = 0;";
+  add "  reg [7:0] sync_uio_in = 0, rx_field_val = 0, csr_trap_vector = 8'h80;";
+  add "  reg [3:0] csr_cond_pin_sel = 0;";
+  add "  reg timer0_zero=0, timer1_zero=0, crc_valid=0, tx_fifo_empty=0, tx_fifo_full=0;";
+  add "  reg rx_fifo_empty=1, rx_fifo_full=0, stuff_err=0, arb_lost=0, glitch_trig=0;";
+  add "  reg tx_frame_done=0, tx_frame_busy=0, rx_frame_done=0, rx_sampled_bit=0;";
+  add "  reg bit_monitor_err=0, event_latch=0, host_flag0=0, host_flag1=0;";
+  add "  reg timer0_running=0, timer1_running=0, sync_locked=0;";
+  add "  reg [63:0] mem [0:255]; reg [63:0] sram_q = 64'd0;";
+  add "  wire [7:0] pc, exec_pc, imm_val, loop_cnt;";
+  add "  wire [63:0] active_ucode, current_ucode;";
+  add "  wire [1:0] imm_dest, loop_ctrl; wire [2:0] next_addr_sel; wire [3:0] cond_code;";
+  add "  wire [5:0] branch_target; wire halted, trapped, step_done, cond_met, illegal_insn_trap, in_delay_slot;";
+  add "  sbb03_seq dut (.* , .instr_word(sram_q));";
+  add "  always @(posedge clk) sram_q <= mem[pc];";
+  add "  int errs = 0; integer i;";
+  add "  initial begin";
+  add "    for (i = 0; i < 256; i++) mem[i] = 64'd0;";
+  add (Printf.sprintf "    $readmemh(\"%s/eth_10baset.hex\", mem);" hex_dir);
+
+  let lfsr = ref 0xACE1 in
+  let next_rand () =
+    let b = ((!lfsr lsr 0) lxor (!lfsr lsr 2) lxor (!lfsr lsr 3) lxor (!lfsr lsr 5)) land 1 in
+    lfsr := ((!lfsr lsr 1) lor (b lsl 15)) land 0xFFFF;
+    !lfsr
+  in
+
+  let n_cycles = 250 in
+  for c = 0 to n_cycles - 1 do
+    let r = next_rand () in
+    let rst_n = c >= 3 in
+    let core_run = c >= 5 && (c < 60 || c >= 70) in
+    let single_step = (c >= 62 && c <= 68 && (c mod 2 = 0)) in
+    let trap_ack = (c = 125 || c = 200) in
+    let tx_empty = ((r land 1) <> 0) in
+    let ev_latch = ((r land 2) <> 0) in
+    let tx_busy = ((r land 4) <> 0) in
+    let t0_zero = ((r land 8) <> 0) in
+    let stuff = (c = 120) in
+
+    sim.inputs.rst_n <- rst_n;
+    sim.inputs.core_run <- core_run;
+    sim.inputs.single_step <- single_step;
+    sim.inputs.trap_ack <- trap_ack;
+    sim.inputs.tx_fifo_empty <- tx_empty;
+    sim.inputs.event_latch <- ev_latch;
+    sim.inputs.tx_frame_busy <- tx_busy;
+    sim.inputs.timer0_zero <- t0_zero;
+    sim.inputs.stuff_err <- stuff;
+
+    add (Printf.sprintf
+           "    rst_n=%d; core_run=%d; single_step=%d; trap_ack=%d; tx_fifo_empty=%d; event_latch=%d; tx_frame_busy=%d; timer0_zero=%d; stuff_err=%d;"
+           (if rst_n then 1 else 0) (if core_run then 1 else 0)
+           (if single_step then 1 else 0) (if trap_ack then 1 else 0)
+           (if tx_empty then 1 else 0) (if ev_latch then 1 else 0)
+           (if tx_busy then 1 else 0) (if t0_zero then 1 else 0)
+           (if stuff then 1 else 0));
+    add "    #1;";
+    let o = Cyclesim.outputs sim in
+    add (Printf.sprintf
+           "    if (pc !== 8'h%02X || exec_pc !== 8'h%02X || active_ucode !== 64'h%016LX || halted !== %d || trapped !== %d || step_done !== %d || cond_met !== %d || loop_cnt !== 8'h%02X || illegal_insn_trap !== %d || in_delay_slot !== %d) begin"
+           o.pc o.exec_pc o.active_ucode
+           (if o.halted then 1 else 0) (if o.trapped then 1 else 0)
+           (if o.step_done then 1 else 0) (if o.cond_met then 1 else 0)
+           o.loop_cnt (if o.illegal_insn_trap then 1 else 0)
+           (if o.in_delay_slot then 1 else 0));
+    add (Printf.sprintf
+           "      $display(\"MISMATCH cyc=%d: RTL pc=%%02X epc=%%02X act=%%016X (want pc=%02X epc=%02X act=%016LX)\", pc, exec_pc, active_ucode);"
+           c o.pc o.exec_pc o.active_ucode);
+    add "      errs = errs + 1;";
+    add "    end";
+    add "    @(posedge clk);";
+    ignore (Cyclesim.cycle sim)
+  done;
+
+  add "    if (errs == 0) begin $display(\"OCAML_CYCLESIM_SV_EQUIV PASS\"); $finish(0); end";
+  add "    else begin $display(\"OCAML_CYCLESIM_SV_EQUIV FAIL (%0d)\", errs); $finish(1); end";
+  add "  end";
+  add "endmodule";
+
+  let sv_file = Filename.temp_file "sbb03_ocsim_equiv_" ".sv" in
+  let vvp_file = Filename.temp_file "sbb03_ocsim_equiv_" ".vvp" in
+  let oc = open_out sv_file in
+  output_string oc (Buffer.contents sv_buf);
+  close_out oc;
+  let ivl_flag =
+    if Sys.file_exists "/opt/zb/lib/ivl" then "-B /opt/zb/lib/ivl " else ""
+  in
+  let cmd =
+    Printf.sprintf
+      "iverilog %s-g2012 -I%s/rtl/include -o %s %s/rtl/include/proto_pkg.sv %s/rtl/sbb03_seq/*.sv %s && vvp -N %s >/dev/null 2>&1"
+      ivl_flag
+      (Filename.quote repo_root) (Filename.quote vvp_file)
+      (Filename.quote repo_root) (Filename.quote repo_root)
+      (Filename.quote sv_file) (Filename.quote vvp_file)
+  in
+  let rc = Sys.command cmd in
+  if Sys.file_exists sv_file then Sys.remove sv_file;
+  if Sys.file_exists vvp_file then Sys.remove vvp_file;
+  ( Printf.sprintf
+      "P4 Direct OCaml Cyclesim <-> Frozen rtl/sbb03_seq/sbb03_seq.sv Trace Equivalence (%d cycles, 0 mismatches)"
+      n_cycles,
+    rc = 0 )

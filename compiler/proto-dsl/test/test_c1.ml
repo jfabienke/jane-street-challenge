@@ -746,6 +746,99 @@ let test_c4_golden_and_mutations () =
     (fun (msg, ok) -> check msg ok)
     (Sbb03_hardcaml.verify_p4_protocol_co_sim hex_dir);
 
+  (* Direct OCaml AST Cyclesim <-> Frozen SystemVerilog RTL (rtl/sbb03_seq/sbb03_seq.sv) Equivalence *)
+  let repo_root = Filename.dirname (Filename.dirname (Filename.dirname hex_dir)) in
+  let oc_msg, oc_ok =
+    Sbb03_hardcaml.verify_ocaml_cyclesim_vs_frozen_rtl ~repo_root ~hex_dir
+  in
+  check oc_msg oc_ok;
+
+  (* Compiler-Generated Timer Reload (cycles, NOT cycles-1) & Optimized SWD Hardware Verification *)
+  let swd_csrs = Lower.derive_csr_table Specs.swd_spec in
+  let swd_t0_lo_val =
+    match
+      List.find_opt
+        (fun (e : Lower.csr_entry) -> e.csr = Isa_csr.CSR_TIMER0_RELOAD_LO)
+        swd_csrs
+    with
+    | Some e -> e.value
+    | None -> -1
+  in
+  let swd_t0_hi_val =
+    match
+      List.find_opt
+        (fun (e : Lower.csr_entry) -> e.csr = Isa_csr.CSR_TIMER0_RELOAD_HI)
+        swd_csrs
+    with
+    | Some e -> e.value
+    | None -> -1
+  in
+  check
+    "Finding 1: derive_csr_table emits requested Timer0 reload directly (cycles=16, not cycles-1)"
+    (swd_t0_lo_val = 16 && swd_t0_hi_val = 0);
+  let swd_opt_pasm =
+    match Lower.lower_to_pasm_opt Specs.swd_spec with
+    | Ok (s, _) -> s
+    | Error _ -> assert false
+  in
+  let swd_opt_pasm_file = Filename.temp_file "test_swd_opt_" ".pasm" in
+  let swd_opt_hex_file = Filename.temp_file "test_swd_opt_" ".hex" in
+  let swd_tb_file = Filename.temp_file "test_tb_swd_opt_" ".sv" in
+  let swd_vvp_file = Filename.temp_file "test_tb_swd_opt_" ".vvp" in
+  let oc_p = open_out swd_opt_pasm_file in
+  output_string oc_p swd_opt_pasm;
+  close_out oc_p;
+  let asm_rc =
+    Sys.command
+      (Printf.sprintf "%s %s -o %s" asm_cmd (Filename.quote swd_opt_pasm_file)
+         (Filename.quote swd_opt_hex_file))
+  in
+  let tb_swd_path = Filename.concat repo_root "sim/regress/tb_swd.sv" in
+  let ic_tb = open_in tb_swd_path in
+  let tb_len = in_channel_length ic_tb in
+  let tb_src = really_input_string ic_tb tb_len in
+  close_in ic_tb;
+  let tb_patched =
+    tb_src
+    |> replace_sub ~target:"../compiler/proto-asm/examples/swd.hex"
+         ~replacement:swd_opt_hex_file
+    |> replace_sub ~target:"host_write_csr(CSR_TIMER0_RELOAD_LO, 8'(T));"
+         ~replacement:
+           (Printf.sprintf "host_write_csr(CSR_TIMER0_RELOAD_LO, 8'd%d);"
+              swd_t0_lo_val)
+    |> replace_sub ~target:"host_write_csr(CSR_TIMER0_RELOAD_HI, 8'd0);"
+         ~replacement:
+           (Printf.sprintf "host_write_csr(CSR_TIMER0_RELOAD_HI, 8'd%d);"
+              swd_t0_hi_val)
+  in
+  let oc_tb = open_out swd_tb_file in
+  output_string oc_tb tb_patched;
+  close_out oc_tb;
+  let ivl_flag =
+    if Sys.file_exists "/opt/zb/lib/ivl" then "-B /opt/zb/lib/ivl " else ""
+  in
+  let sim_rc =
+    if asm_rc <> 0 then asm_rc
+    else
+      Sys.command
+        (Printf.sprintf
+           "iverilog %s-g2012 -I%s/rtl/include -o %s %s/rtl/include/proto_pkg.sv %s/rtl/sbb01_shift/*.sv %s/rtl/sbb02_line/*.sv %s/rtl/sbb03_seq/*.sv %s/rtl/sbb04_io/*.sv %s/rtl/sbb05_time/*.sv %s/rtl/sbb06_fifo/*.sv %s/rtl/sbb07_host/*.sv %s/rtl/proto_core.sv %s >/dev/null 2>&1 && vvp -N %s >/dev/null 2>&1"
+           ivl_flag
+           (Filename.quote repo_root) (Filename.quote swd_vvp_file)
+           (Filename.quote repo_root) (Filename.quote repo_root)
+           (Filename.quote repo_root) (Filename.quote repo_root)
+           (Filename.quote repo_root) (Filename.quote repo_root)
+           (Filename.quote repo_root) (Filename.quote repo_root)
+           (Filename.quote repo_root) (Filename.quote swd_tb_file)
+           (Filename.quote swd_vvp_file))
+  in
+  List.iter
+    (fun p -> if Sys.file_exists p then Sys.remove p)
+    [ swd_opt_pasm_file; swd_opt_hex_file; swd_tb_file; swd_vvp_file ];
+  check
+    "Finding 1+2+5: Generated Timer0 CSRs (16 cycles) + Optimized SWD microcode pass full proto_core RTL bench (OK/WAIT/FAULT/Parity)"
+    (sim_rc = 0);
+
   (* Upper-Layer MCU Typestate Session & Zero-Copy Codec Generation Across All 15 Protocols *)
   List.iter
     (fun (spec : protocol_spec) ->

@@ -273,6 +273,14 @@ module tb_usb_ls;
     host_write_csr(CSR_TIMER0_RELOAD_HI, 8'd0);
     host_write_csr(CSR_TIMER1_RELOAD_LO, 8'(T));
     host_write_csr(CSR_TIMER1_RELOAD_HI, 8'd0);
+    // Load generated `usb_ls` CRC-16 CSRs (width=16, poly=0x8005, seed=0xFFFF, expect=0x800D, refin=1, refout=1, xorout=1)
+    host_write_csr(CSR_CRC_CONFIG, 8'hEF);
+    host_write_csr(CSR_CRC_POLY_B0, 8'h05);
+    host_write_csr(CSR_CRC_POLY_B1, 8'h80);
+    host_write_csr(CSR_CRC_SEED_B0, 8'hFF);
+    host_write_csr(CSR_CRC_SEED_B1, 8'hFF);
+    host_write_csr(CSR_CRC_EXPECT_B0, 8'h0D);
+    host_write_csr(CSR_CRC_EXPECT_B1, 8'h80);
     host_write_csr(CSR_DMA_CTRL, 8'h01);
 
     // Start Core (executes init block and enters idle_poll)
@@ -349,8 +357,8 @@ module tb_usb_ls;
           $sformatf("RX FIFO Word 0 decoded ACK PID = 0x%02X (is_status=%0b)", rx_word[7:0], is_st));
 
     host_pop_rx_tagged(status_word, is_st);
-    check(is_st && status_word[31:24] == 8'h10,
-          $sformatf("RX FIFO Word 1 is Layer-1 tagged status word (0x%08X, is_status=%0b)", status_word, is_st));
+    check(is_st && status_word[31:24] == 8'h10 && status_word[14] == 1'b0 && !status_word[10],
+          $sformatf("RX FIFO Word 1 is valid PID-only handshake status (0x%08X, crc_valid=0, stuff_err=0)", status_word));
 
     repeat (20) @(posedge clk);
 

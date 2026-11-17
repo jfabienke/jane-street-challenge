@@ -100,8 +100,8 @@ Rather than treating RTL, microcode, and host firmware as three separate codebas
                               + Embedded Kani Bounded Model Checking Harnesses (#[cfg(kani)])
 ```
 
-* **Zero-Cost Compile-Time Protocol Invariants (`firmware/host-bus/src/generated_host.rs`):** Zero-sized typestate markers (`EthIdle` → `EthInFlight` → `EthBackoffRequired`, `SwdIdle` → `SwdWaitRetry`, `CanActive` → `CanBusOff` → `CanRecovering`, `UsbIdle` → `UsbSetupSent` → `UsbDataPhase`, etc.) make illegal host/ASIC bus transitions (such as forgetting IEEE 802.3 collision backoff or transmitting in CAN `BusOff`) **compile errors** with zero SRAM/cycle overhead on Cortex-M0+ (`thumbv6m-none-eabi`).
-* **OCaml/Hardcaml `SBB-03` Model & Lockstep Equivalence ([`compiler/proto-dsl/lib/sbb03_hardcaml.ml`](compiler/proto-dsl/lib/sbb03_hardcaml.ml)):** Implements the VLIW sequencer in typed signal-DAG combinators (`Hardcaml.Bits`, `Signal`, `Cyclesim`, `Waveterm` ASCII waveforms, Verilog RTL emitter) and verifies **1,657/1,657 cycles** of zero-mismatch lockstep equivalence against [`rtl/sbb03_seq/sbb03_seq.sv`](rtl/sbb03_seq/sbb03_seq.sv) inside [`sim/regress/tb_sbb03_hardcaml_equiv.sv`](sim/regress/tb_sbb03_hardcaml_equiv.sv), including 10BASE-T and USB LS microcode co-simulation.
+* **Zero-Cost Compile-Time Protocol Invariants (`firmware/host-bus/src/generated_host.rs`):** Typestate markers (`EthIdle` → `EthInFlight` → `EthBackoffRequired` tracking attempt count up to 16, `SwdIdle` → `SwdRequestSent`, `CanErrorActive` → `CanBusOff` requiring `permit_recovery()` + 128 observed idle runs, `UsbIdle` → `UsbTokenSent` → `UsbData0Sent`, etc.) enforce host/ASIC bus contracts at compile time on Cortex-M0+ (`thumbv6m-none-eabi`).
+* **Self-Contained OCaml Typed RTL Model & Dual Equivalence ([`compiler/proto-dsl/lib/sbb03_hardcaml.ml`](compiler/proto-dsl/lib/sbb03_hardcaml.ml)):** Implements the VLIW sequencer in a self-contained typed OCaml `Signal`/`Reg` AST (Hardcaml-inspired API with `Bits`, `Signal`, `Cyclesim`, `Waveterm` ASCII waveforms, and programmatic Verilog emission — zero external Hardcaml OPAM dependency). Both OCaml `Cyclesim` and [`sim/regress/sbb03_seq_hardcaml.v`](sim/regress/sbb03_seq_hardcaml.v) compile from **one circuit representation**, verified directly **250/250 cycles** OCaml-to-SV against frozen [`rtl/sbb03_seq/sbb03_seq.sv`](rtl/sbb03_seq/sbb03_seq.sv) plus **1,657/1,657 cycles** SV-to-SV in [`tb_sbb03_hardcaml_equiv.sv`](sim/regress/tb_sbb03_hardcaml_equiv.sv).
 
 ---
 
@@ -114,14 +114,14 @@ Every layer from asynchronous multi-clock host-bus handshakes down to Rust bit-p
 | **Async Bus & FIFO Formal Model** | **TLA+ / TLC** ([`formal/tla/`](formal/tla/README.md): `SBB07Irq`, `SBB07TxStream`, `SBB07RxStream`) | **68/68** RTL trace replay pass | Uncovered hazards `F1–F6` (IRQ W1C races, `HOST_DREQ` pacing, 33rd-bit frame demarcation) prior to freeze; abstracts packet payloads via Wolper data-independence |
 | **Rust Codec & Invariant Proofs** | **Kani `0.68.0`** / CBMC (`#[cfg(kani)]` in `generated_host.rs`) | **5/5** harnesses (**307/307** CBMC checks) | Exhaustively verifies all `2^32`/`2^64` bit-vectors; **caught a real clamping bug** in `RxStatus::from_raw` for `last_word_bits > 32` |
 | **Datapath Bounded Proofs** | **Yosys `sat`** ([`formal/sbb02/`](formal/sbb02/), [`formal/sbb06/`](formal/sbb06/)) | **Pass** | Covers `sbb02` stuffer/destuffer & sync-word hunter + `sbb06` Gray/FIFO pointers; per-block formal does not yet span `sbb01`/`sbb04`/`sbb05` |
-| **Hardcaml ↔ SV Lockstep Equiv** | **OCaml `Cyclesim` ↔ Icarus** (`tb_sbb03_hardcaml_equiv.sv`) | **1,657 / 1,657 cycles** (`0` mismatches) | Cycle-accurate RTL equivalence on `SBB-03` sequencer state (`pc`, stack, loops, stall/trap, SRAM addr) |
+| **OCaml AST ↔ SV Lockstep Equiv** | **OCaml `Cyclesim` + Compiled Verilog ↔ Icarus** (`sbb03_hardcaml.ml`, `tb_sbb03_hardcaml_equiv.sv`) | **250/250 OCaml cycles + 1,657/1,657 SV cycles** (`0` mismatches) | Single-source `Signal+Reg` AST drives both OCaml `Cyclesim` and generated Verilog; directly verified against frozen `sbb03_seq.sv` |
 | **RTL & Microcode Regression** | **Icarus / Verilator** ([`sim/run_regress.sh`](sim/run_regress.sh)) | **33 / 33 benches PASS** | Directed + golden-vector protocol benches (`tests/golden_vectors/`); no constrained-random fuzzer/functional coverage metric implemented yet |
-| **OCaml EDSL & Assembler** | **Dune + `proto-asm`** ([`compiler/proto-dsl/`](compiler/proto-dsl/)) | **159 / 159 checks PASS** | Verifies all 15 protocol DSL specs assemble bit-for-bit identically to hand-written golden `.hex` microcode |
+| **OCaml EDSL & Assembler** | **Dune + `proto-asm` + RTL** ([`compiler/proto-dsl/`](compiler/proto-dsl/)) | **162 / 162 checks PASS** | Bit-exact microcode vs golden `.hex`, compiler-generated Timer0 reload (`cycles`) + VLIW-optimized SWD tested directly on `proto_core` RTL |
 | **Host Firmware & 10BASE-T TLS** | **Cargo test + `thumbv6m` check** ([`firmware/host-bus/`](firmware/host-bus/)) | **37 unit + 1 CI e2e PASS** (+ live TLS 1.3 PASS) | Zero warnings on `thumbv6m-none-eabi --no-default-features` |
 | **Gate-Level & Physical Signoff** | **LibreLane 3.1 + KLayout + Cocotb** ([`tinytapeout/`](tinytapeout/README.md)) | **6/6 GL cocotb + 9/9 TT prechecks PASS** | Tested against extracted post-PnR Verilog netlist with vendored IHP SRAM behavioral model |
 | **FPGA Prototyping** | **Yosys + `nextpnr-himbaechel`** ([`fpga/`](fpga/)) | **50.143 MHz** Tang Nano 20K | Runs UART/SPI/I2C/CAN wire demos with external hardware via the BL616 SPI shim |
 
-> **AI-Assisted Engineering Disclosure (per Competition FAQ §5.3):** AI coding agents (Claude and Antigravity/Gemini) were heavily used across RTL iteration, OCaml EDSL authoring, documentation, and testbench expansion. Every AI-generated change was gated behind deterministic mechanical verification: TLA+ trace replay, `yosys sat`, Kani CBMC harnesses, Hardcaml cycle-accurate equivalence, self-checking SV benches (`33/33`), and Tiny Tapeout post-PnR gate-level cocotb (`6/6`), with human architectural oversight logged in [`TIMELOG.md`](docs/project/TIMELOG.md) and critically audited in [`DESIGN_ASSESSMENT.md`](docs/claude/DESIGN_ASSESSMENT.md).
+> **AI-Assisted Engineering Disclosure (per Competition FAQ §5.3):** AI coding agents (Claude and Antigravity/Gemini) were heavily used across RTL iteration, OCaml EDSL authoring, documentation, and testbench expansion. Every AI-generated change was gated behind deterministic mechanical verification: TLA+ trace replay, `yosys sat`, Kani CBMC harnesses, direct OCaml-to-RTL & SV equivalence, self-checking SV benches (`33/33`), and Tiny Tapeout post-PnR gate-level cocotb (`6/6`), with human architectural oversight logged in [`TIMELOG.md`](docs/project/TIMELOG.md) and critically audited in [`DESIGN_ASSESSMENT.md`](docs/claude/DESIGN_ASSESSMENT.md).
 
 ---
 
@@ -141,7 +141,7 @@ Every layer from asynchronous multi-clock host-bus handshakes down to Rust bit-p
 # 1. All 33 self-checking SystemVerilog RTL & protocol regression benches (~10s)
 ./sim/run_regress.sh
 
-# 2. OCaml EDSL compiler + Hardcaml SBB-03 equivalence + bit-exact microcode check (159 checks)
+# 2. OCaml EDSL compiler + single-source AST Cyclesim<->RTL equivalence + optimized SWD RTL check (162 checks)
 (cd compiler/proto-dsl && dune test)
 
 # 3. Host-bus Rust unit tests + deterministic offline TLS 1.3 + smoltcp + 10BASE-T e2e test

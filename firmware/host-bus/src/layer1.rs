@@ -252,11 +252,13 @@ impl<B: HostBus> Layer1Driver<B> {
 
     /// Read a received frame into a caller-supplied buffer, returning the word count and `RxStatus`.
     ///
-    /// Reads tagged words until a status word (`is_status = 1`) is encountered.
+    /// Automatically ensures RX flow control (`CSR_DMA_CTRL = DMA_EN | DIR_RX`) is active before
+    /// reading, then reads tagged words until a status word (`is_status = 1`) is encountered.
     pub async fn read_frame_buf(
         &mut self,
         buf: &mut [u32],
     ) -> Result<(usize, RxStatus), Layer1Error<B::Error>> {
+        self.bus.enable_rx_flow_control().await?;
         let mut count = 0;
         loop {
             let tagged = self.bus.read_rx_tagged().await?;
@@ -274,6 +276,7 @@ impl<B: HostBus> Layer1Driver<B> {
     /// Read a complete received frame, allocating payload into a `Vec<u32>`.
     #[cfg(feature = "std")]
     pub async fn read_frame(&mut self) -> Result<RxFrame, Layer1Error<B::Error>> {
+        self.bus.enable_rx_flow_control().await?;
         let mut data = std::vec::Vec::new();
         loop {
             let tagged = self.bus.read_rx_tagged().await?;
@@ -291,6 +294,7 @@ impl<B: HostBus> Layer1Driver<B> {
     /// Returns `Ok(None)` if no words are available.
     #[cfg(feature = "std")]
     pub async fn try_read_frame(&mut self) -> Result<Option<RxFrame>, Layer1Error<B::Error>> {
+        self.bus.enable_rx_flow_control().await?;
         let st = self.bus.query_status().await?;
         if !st.dreq || st.busy {
             return Ok(None);

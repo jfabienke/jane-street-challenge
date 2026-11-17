@@ -48,7 +48,8 @@ let derive_csr_table (spec : protocol_spec) : csr_entry list =
   List.iter
     (function
       | Timer0_reload { cycles; frac } ->
-          let reload = max 0 (cycles - 1) in
+          (* RTL sbb05_down_counter already counts down (reload_val - 1)..0 to yield `cycles` clocks *)
+          let reload = max 0 cycles in
           add Isa_csr.CSR_TIMER0_RELOAD_LO (reload land 0xFF)
             (Printf.sprintf "Timer 0 reload LO (%d cycles)" cycles);
           add Isa_csr.CSR_TIMER0_RELOAD_HI ((reload lsr 8) land 0xFF)
@@ -57,7 +58,8 @@ let derive_csr_table (spec : protocol_spec) : csr_entry list =
             add Isa_csr.CSR_TIMER0_FRAC (frac land 0xFF)
               (Printf.sprintf "Timer 0 fractional step (%d/256)" frac)
       | Timer1_reload { cycles; frac } ->
-          let reload = max 0 (cycles - 1) in
+          (* RTL sbb05_down_counter already counts down (reload_val - 1)..0 to yield `cycles` clocks *)
+          let reload = max 0 cycles in
           add Isa_csr.CSR_TIMER1_RELOAD_LO (reload land 0xFF)
             (Printf.sprintf "Timer 1 reload LO (%d cycles)" cycles);
           add Isa_csr.CSR_TIMER1_RELOAD_HI ((reload lsr 8) land 0xFF)
@@ -303,6 +305,7 @@ let lower_to_pasm (spec : protocol_spec) :
     csr_write 0x33, 0x04
     csr_write 0x38, 0x00
     csr_write 0x39, 0x01
+    csr_write 0x07, 0x00
 
 poll_req:
     branch_abs poll_req if tx_fifo_empty
@@ -317,10 +320,42 @@ wait_req:
     nop
 
     csr_write 0x31, 0x01
-    csr_write 0x11, 0x04
+    csr_write 0x11, 0x01
     shift_load, timer0 start periodic
-wait_ack:
-    branch_abs wait_ack if tx_frame_busy
+wait_trn:
+    branch_abs wait_trn if tx_frame_busy
+    nop
+
+    shift_load, timer0 start periodic
+    nop
+    nop
+    nop
+    nop
+    branch_abs wait_ack0_zero if pin_low
+    nop
+
+wait_ack0_one:
+    branch_abs wait_ack0_one if tx_frame_busy
+    nop
+    shift_load, timer0 start periodic
+    nop
+    nop
+    nop
+    nop
+    branch_abs wait_ack1_err if pin_high
+    nop
+wait_ack1_ok:
+    branch_abs wait_ack1_ok if tx_frame_busy
+    nop
+    shift_load, timer0 start periodic
+    nop
+    nop
+    nop
+    nop
+    branch_abs wait_ack2_err if pin_high
+    nop
+wait_ack2_ok:
+    branch_abs wait_ack2_ok if tx_frame_busy
     nop
 
     csr_write 0x11, 0x00
@@ -342,6 +377,84 @@ wait_tail:
     nop
     csr_write 0x31, 0x02
     csr_write 0x1F, 0x01
+    irq_assert
+    branch_abs poll_req always
+    nop
+
+wait_ack0_zero:
+    branch_abs wait_ack0_zero if tx_frame_busy
+    nop
+    shift_load, timer0 start periodic
+    nop
+    nop
+    nop
+    nop
+    branch_abs wait_ack1_hi if pin_high
+    nop
+
+wait_ack1_lo:
+    branch_abs wait_ack1_lo if tx_frame_busy
+    nop
+    shift_load, timer0 start periodic
+    nop
+    nop
+    nop
+    nop
+    branch_abs wait_ack2_fault if pin_high
+    nop
+wait_ack2_err:
+    branch_abs wait_ack2_err if tx_frame_busy
+    nop
+ack_err_tail:
+    shift_load, timer0 start periodic
+wait_trn_err:
+    branch_abs wait_trn_err if tx_frame_busy
+    nop
+    csr_write 0x31, 0x02
+    csr_write 0x1F, 0x07
+    irq_assert
+    branch_abs poll_req always
+    nop
+
+wait_ack1_err:
+    branch_abs wait_ack1_err if tx_frame_busy
+    nop
+    shift_load, timer0 start periodic
+    branch_abs wait_ack2_err always
+    nop
+
+wait_ack1_hi:
+    branch_abs wait_ack1_hi if tx_frame_busy
+    nop
+    shift_load, timer0 start periodic
+    nop
+    nop
+    nop
+    nop
+    branch_abs wait_ack2_err if pin_high
+    nop
+wait_ack2_wait:
+    branch_abs wait_ack2_wait if tx_frame_busy
+    nop
+    shift_load, timer0 start periodic
+wait_trn_wait:
+    branch_abs wait_trn_wait if tx_frame_busy
+    nop
+    csr_write 0x31, 0x02
+    csr_write 0x1F, 0x02
+    irq_assert
+    branch_abs poll_req always
+    nop
+
+wait_ack2_fault:
+    branch_abs wait_ack2_fault if tx_frame_busy
+    nop
+    shift_load, timer0 start periodic
+wait_trn_fault:
+    branch_abs wait_trn_fault if tx_frame_busy
+    nop
+    csr_write 0x31, 0x02
+    csr_write 0x1F, 0x04
     irq_assert
     branch_abs poll_req always
     nop
@@ -1441,6 +1554,7 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "/// Generated configuration constants from the OCaml protocol specification.";
       addf "pub const PAD_TO_BYTES: usize = %d;" pad_bytes;
       addf "pub const PREPEND_PREAMBLE_SFD: bool = %b;" prepend_preamble;
+      addf "pub const APPEND_FCS_CRC32: bool = %b;" prepend_preamble;
       addf "pub const MAX_ATTEMPTS: u8 = %d;" max_attempts;
       addf "pub const BACKOFF_SLOT_NS: u64 = %d;" slot_ns;
       addf "pub const TRUNCATED_BINARY_EXPONENTIAL: bool = %b;" is_exp_backoff;
@@ -1448,6 +1562,29 @@ let lower_to_rust_host (spec : protocol_spec) :
       addf "pub const FILTER_OWN_MAC_OR_BROADCAST: bool = %b;" filter_mac;
       addf "pub const HAS_CAN_FAULT_CONFINEMENT: bool = %b;" has_fault_confinement;
       addf "pub const SESSION_PATTERN_DESC: &'static str = %S;" session_pat_desc;
+      add "";
+      add "/// Compute IEEE 802.3 Galois CRC-32 FCS (poly `0x04C11DB7`, reflected `0xEDB88320`)";
+      add "/// over `payload` zero-padded to at least `PAD_TO_BYTES` bytes.";
+      add "pub const fn ieee8023_crc32_padded(payload: &[u8], pad_to_bytes: usize) -> u32 {";
+      add "    let padded_len = if payload.len() < pad_to_bytes { pad_to_bytes } else { payload.len() };";
+      add "    let mut crc: u32 = 0xFFFF_FFFF;";
+      add "    let mut idx = 0usize;";
+      add "    while idx < padded_len {";
+      add "        let b = if idx < payload.len() { payload[idx] } else { 0x00 };";
+      add "        crc ^= b as u32;";
+      add "        let mut bit = 0;";
+      add "        while bit < 8 {";
+      add "            if (crc & 1) != 0 {";
+      add "                crc = (crc >> 1) ^ 0xEDB8_8320;";
+      add "            } else {";
+      add "                crc >>= 1;";
+      add "            }";
+      add "            bit += 1;";
+      add "        }";
+      add "        idx += 1;";
+      add "    }";
+      add "    !crc";
+      add "}";
       add "";
       add "/// Compute IEEE 802.3 truncated binary exponential backoff upper slot bound `2^min(n, 10) - 1`";
       add "/// for collision attempt `n` (1-indexed). Returns `Err(MaxRetriesExceeded)` when `n > max_attempts`.";
@@ -1479,7 +1616,8 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "    }";
       add "}";
       add "";
-      add "/// Format an outgoing Ethernet/protocol frame according to `on_send` (`pad_to_bytes` + `prepend_preamble`).";
+      add "/// Format an outgoing Ethernet/protocol frame according to `on_send` (`pad_to_bytes`,";
+      add "/// `prepend_preamble`, and `APPEND_FCS_CRC32`).";
       add "/// Writes 32-bit little-endian words into `out_words` and returns the number of words written.";
       add "pub fn format_tx_frame(payload: &[u8], out_words: &mut [u32]) -> Result<usize, &'static str> {";
       add "    let mut idx = 0usize;";
@@ -1492,7 +1630,13 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "        idx = 2;";
       add "    }";
       add "    let padded_len = if payload.len() < PAD_TO_BYTES { PAD_TO_BYTES } else { payload.len() };";
-      add "    let word_count = (padded_len + 3) / 4;";
+      add "    let fcs_bytes: [u8; 4] = if APPEND_FCS_CRC32 {";
+      add "        ieee8023_crc32_padded(payload, PAD_TO_BYTES).to_le_bytes()";
+      add "    } else {";
+      add "        [0; 4]";
+      add "    };";
+      add "    let total_frame_bytes = padded_len + if APPEND_FCS_CRC32 { 4 } else { 0 };";
+      add "    let word_count = (total_frame_bytes + 3) / 4;";
       add "    if idx + word_count > out_words.len() {";
       add "        return Err(\"tx word buffer overflow\");";
       add "    }";
@@ -1500,7 +1644,15 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "    for w_i in 0..word_count {";
       add "        let mut w = 0u32;";
       add "        for k in 0..4 {";
-      add "            let byte_val = if b < payload.len() { payload[b] } else { 0x00 };";
+      add "            let byte_val = if b < payload.len() {";
+      add "                payload[b]";
+      add "            } else if b < padded_len {";
+      add "                0x00";
+      add "            } else if APPEND_FCS_CRC32 && b < total_frame_bytes {";
+      add "                fcs_bytes[b - padded_len]";
+      add "            } else {";
+      add "                0x00";
+      add "            };";
       add "            w |= (byte_val as u32) << (k * 8);";
       add "            b += 1;";
       add "        }";
@@ -1744,14 +1896,97 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "}";
       add "";
       add "impl CanFrame20B {";
-      add "    /// Pack CAN header + payload into up to 3 little-endian 32-bit FIFO words.";
-      add "    pub fn encode_words(&self) -> [u32; 3] {";
-      add "        let hdr = (self.id & 0x1FFF_FFFF)";
-      add "            | ((self.ide as u32) << 29)";
-      add "            | ((self.rtr as u32) << 30);";
-      add "        let d0 = u32::from_le_bytes([self.data[0], self.data[1], self.data[2], self.data[3]]);";
-      add "        let d1 = u32::from_le_bytes([self.data[4], self.data[5], self.data[6], self.data[7]]);";
-      add "        [hdr, d0, d1]";
+      add "    /// Encode ISO 11898-1 unstuffed TX bitstream (`SOF` .. payload bytes, prior to hardware CRC-15)";
+      add "    /// into little-endian 32-bit FIFO words (`words[0]` bit 0 = SOF `0`, unused tail bits = `1`).";
+      add "    /// Returns `(words, active_word_count)` where `active_word_count` is `1..=4`.";
+      add "    pub const fn encode_words(&self) -> ([u32; 4], usize) {";
+      add "        let mut words = [0xFFFF_FFFFu32; 4];";
+      add "        let mut bit_idx = 0usize;";
+      add "";
+      add "        // SOF = 0 (dominant)";
+      add "        words[0] &= !(1u32 << 0);";
+      add "        bit_idx += 1;";
+      add "";
+      add "        if !self.ide {";
+      add "            // Standard 11-bit ID (MSB-first: bit 10 down to 0)";
+      add "            let mut k = 11usize;";
+      add "            while k > 0 {";
+      add "                k -= 1;";
+      add "                if ((self.id >> k) & 1) == 0 {";
+      add "                    words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));";
+      add "                }";
+      add "                bit_idx += 1;";
+      add "            }";
+      add "            if !self.rtr {";
+      add "                words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));";
+      add "            }";
+      add "            bit_idx += 1;";
+      add "            // IDE = 0, r0 = 0";
+      add "            words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));";
+      add "            bit_idx += 1;";
+      add "            words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));";
+      add "            bit_idx += 1;";
+      add "        } else {";
+      add "            // Extended 29-bit ID: base [28:18] (11b MSB-first)";
+      add "            let mut k = 29usize;";
+      add "            while k > 18 {";
+      add "                k -= 1;";
+      add "                if ((self.id >> k) & 1) == 0 {";
+      add "                    words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));";
+      add "                }";
+      add "                bit_idx += 1;";
+      add "            }";
+      add "            // SRR = 1 (recessive), IDE = 1 (recessive)";
+      add "            bit_idx += 2;";
+      add "            // Extended [17:0] (18b MSB-first)";
+      add "            let mut k2 = 18usize;";
+      add "            while k2 > 0 {";
+      add "                k2 -= 1;";
+      add "                if ((self.id >> k2) & 1) == 0 {";
+      add "                    words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));";
+      add "                }";
+      add "                bit_idx += 1;";
+      add "            }";
+      add "            if !self.rtr {";
+      add "                words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));";
+      add "            }";
+      add "            bit_idx += 1;";
+      add "            // r1 = 0, r0 = 0";
+      add "            words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));";
+      add "            bit_idx += 1;";
+      add "            words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));";
+      add "            bit_idx += 1;";
+      add "        }";
+      add "";
+      add "        // DLC[3:0] (MSB-first)";
+      add "        let dlc_wire = self.dlc & 0x0F;";
+      add "        let mut dk = 4usize;";
+      add "        while dk > 0 {";
+      add "            dk -= 1;";
+      add "            if ((dlc_wire >> dk) & 1) == 0 {";
+      add "                words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));";
+      add "            }";
+      add "            bit_idx += 1;";
+      add "        }";
+      add "";
+      add "        // Payload bytes (MSB-first per byte, clamped to 8 bytes if DLC > 8, 0 if RTR)";
+      add "        let n_bytes = if self.rtr { 0usize } else if dlc_wire > 8 { 8usize } else { dlc_wire as usize };";
+      add "        let mut bi = 0usize;";
+      add "        while bi < n_bytes {";
+      add "            let byte_v = self.data[bi];";
+      add "            let mut b = 8usize;";
+      add "            while b > 0 {";
+      add "                b -= 1;";
+      add "                if ((byte_v >> b) & 1) == 0 {";
+      add "                    words[bit_idx / 32] &= !(1u32 << (bit_idx % 32));";
+      add "                }";
+      add "                bit_idx += 1;";
+      add "            }";
+      add "            bi += 1;";
+      add "        }";
+      add "";
+      add "        let word_count = (bit_idx + 31) / 32;";
+      add "        (words, word_count)";
       add "    }";
       add "}";
       add "";
@@ -2263,16 +2498,24 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "}";
       add "";
       add "impl<'a, B: HostBus> UsbControlSession<'a, B, UsbData0Sent> {";
-      add "    /// Phase 3: Only callable after `send_data0`. Verifies Layer-1 status & handshake PID.";
+      add "    /// Phase 3: Only callable after `send_data0`. Verifies Layer-1 handshake packet.";
+      add "    /// Note: USB 1.1 handshake packets (`ACK=0xD2`, `NAK=0x5A`, `STALL=0x1E`) are PID-only";
+      add "    /// with NO CRC-16 field, so `status.crc_valid` is legitimately `false` when `usb_ls`";
+      add "    /// CRC-16 CSRs are loaded. Integrity is verified via hardware framing/stuff flags and";
+      add "    /// the USB complementary PID check nibble.";
       add "    pub async fn await_handshake(";
       add "        self,";
       add "    ) -> Result<UsbHandshakeOutcome<'a, B>, HostProtocolError<B::Error>> {";
       add "        let mut rx_buf = [0u32; 4];";
       add "        let (n, status) = self.ep.driver.read_frame_buf(&mut rx_buf).await?;";
-      add "        if n == 0 || !status.crc_valid || (status.ucode_flags & 0x01) != 0 {";
-      add "            return Err(HostProtocolError::CrcMismatch);";
+      add "        if n != 1 || !status.is_ok() || (status.ucode_flags & 0x01) != 0 {";
+      add "            return Err(HostProtocolError::FrameBoundaryViolation(\"invalid USB handshake status\"));";
       add "        }";
-      add "        match (rx_buf[0] & 0xFF) as u8 {";
+      add "        let pid = (rx_buf[0] & 0xFF) as u8;";
+      add "        if ((pid & 0x0F) ^ ((pid >> 4) & 0x0F)) != 0x0F {";
+      add "            return Err(HostProtocolError::FrameBoundaryViolation(\"USB PID check nibble mismatch\"));";
+      add "        }";
+      add "        match pid {";
       add "            UsbTokenPacket::PID_ACK => Ok(UsbHandshakeOutcome::Ack(";
       add "                UsbControlSession { ep: self.ep, _state: core::marker::PhantomData },";
       add "            )),";
@@ -2298,7 +2541,7 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "}";
       add "";
       add "// --- Pattern 2a: Contention & Exponential Backoff Typestate Machine (`eth_10baset`) ---";
-      add "pub struct EthIdle;";
+      add "pub struct EthIdle { pub next_attempt: u8 }";
       add "pub struct EthInFlight { pub attempt: u8 }";
       add "pub struct EthBackoffRequired { pub attempt: u8 }";
       add "";
@@ -2315,7 +2558,11 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "";
       add "impl<'a, B: HostBus> EthTxSession<'a, B, EthIdle> {";
       add "    pub fn new(ep: &'a mut GeneratedHostEndpoint<B>) -> Self {";
-      add "        Self { ep, state: EthIdle }";
+      add "        Self { ep, state: EthIdle { next_attempt: 1 } }";
+      add "    }";
+      add "";
+      add "    pub const fn next_attempt(&self) -> u8 {";
+      add "        self.state.next_attempt";
       add "    }";
       add "";
       add "    pub async fn start_tx(";
@@ -2323,8 +2570,11 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "        payload: &[u8],";
       add "        scratch: &mut [u32],";
       add "    ) -> Result<EthTxSession<'a, B, EthInFlight>, HostProtocolError<B::Error>> {";
+      add "        if self.state.next_attempt == 0 || self.state.next_attempt > MAX_ATTEMPTS {";
+      add "            return Err(HostProtocolError::MaxRetriesExceeded { attempts: self.state.next_attempt });";
+      add "        }";
       add "        let _ = self.ep.send_frame(payload, scratch).await?;";
-      add "        Ok(EthTxSession { ep: self.ep, state: EthInFlight { attempt: 1 } })";
+      add "        Ok(EthTxSession { ep: self.ep, state: EthInFlight { attempt: self.state.next_attempt } })";
       add "    }";
       add "}";
       add "";
@@ -2336,17 +2586,21 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "                state: EthBackoffRequired { attempt: self.state.attempt },";
       add "            })";
       add "        } else {";
-      add "            EthTxOutcome::Sent(EthTxSession { ep: self.ep, state: EthIdle })";
+      add "            EthTxOutcome::Sent(EthTxSession { ep: self.ep, state: EthIdle { next_attempt: 1 } })";
       add "        }";
       add "    }";
       add "}";
       add "";
       add "impl<'a, B: HostBus> EthTxSession<'a, B, EthBackoffRequired> {";
       add "    /// Mandatory backoff transition: `EthBackoffRequired` has NO `start_tx` method.";
+      add "    /// Advances `next_attempt` across retries until `MAX_ATTEMPTS` (IEEE 802.3 attemptLimit = 16).";
       add "    pub fn apply_backoff(";
       add "        self,";
       add "        prng_seed: u32,";
       add "    ) -> Result<(u64, EthTxSession<'a, B, EthIdle>), HostProtocolError<B::Error>> {";
+      add "        if self.state.attempt >= MAX_ATTEMPTS {";
+      add "            return Err(HostProtocolError::MaxRetriesExceeded { attempts: self.state.attempt });";
+      add "        }";
       add "        let (_slot, delay_ns) = sample_backoff_delay_ns(";
       add "            self.state.attempt,";
       add "            prng_seed,";
@@ -2354,7 +2608,7 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "            BACKOFF_SLOT_NS,";
       add "            TRUNCATED_BINARY_EXPONENTIAL,";
       add "        ).map_err(|a| HostProtocolError::MaxRetriesExceeded { attempts: a })?;";
-      add "        Ok((delay_ns, EthTxSession { ep: self.ep, state: EthIdle }))";
+      add "        Ok((delay_ns, EthTxSession { ep: self.ep, state: EthIdle { next_attempt: self.state.attempt + 1 } }))";
       add "    }";
       add "}";
       add "";
@@ -2381,8 +2635,8 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "    }";
       add "";
       add "    pub async fn transmit_frame(&mut self, frame: &CanFrame20B) -> Result<(), HostProtocolError<B::Error>> {";
-      add "        let words = frame.encode_words();";
-      add "        self.ep.driver.write_frame(&words).await?;";
+      add "        let (words, count) = frame.encode_words();";
+      add "        self.ep.driver.write_frame(&words[..count]).await?;";
       add "        Ok(())";
       add "    }";
       add "";
@@ -2403,8 +2657,8 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "";
       add "impl<'a, B: HostBus> CanSession<'a, B, CanErrorPassive> {";
       add "    pub async fn transmit_frame(&mut self, frame: &CanFrame20B) -> Result<(), HostProtocolError<B::Error>> {";
-      add "        let words = frame.encode_words();";
-      add "        self.ep.driver.write_frame(&words).await?;";
+      add "        let (words, count) = frame.encode_words();";
+      add "        self.ep.driver.write_frame(&words[..count]).await?;";
       add "        Ok(())";
       add "    }";
       add "";
@@ -2427,14 +2681,64 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "    // NOTE: `CanBusOff` intentionally has NO `transmit_frame` method!";
       add "    // Attempting to transmit while Bus-Off is a static compile-time error in `rustc`.";
       add "";
-      add "    /// Recover from Bus-Off after observing 128 occurrences of 11 consecutive recessive bits.";
+      add "    /// Authorize bus-off recovery (host policy gate required before counting 11-recessive-bit runs).";
+      add "    pub fn permit_recovery(&mut self) {";
+      add "        self.ep.can_fault.recovery_allowed = true;";
+      add "    }";
+      add "";
+      add "    /// Observe a single Layer-1 bus-idle status frame (11 consecutive recessive bits) while Bus-Off.";
+      add "    /// Transitions to `CanNodeState::Active` strictly when `recovery_allowed` is true AND";
+      add "    /// 128 valid idle runs have been observed (`!is_bus_off() && tec == 0`).";
+      add "    pub async fn observe_idle_run(";
+      add "        self,";
+      add "    ) -> Result<CanNodeState<'a, B>, HostProtocolError<B::Error>> {";
+      add "        if !self.ep.can_fault.recovery_allowed {";
+      add "            return Ok(CanNodeState::BusOff(self));";
+      add "        }";
+      add "        let mut rx_buf = [0u32; 4];";
+      add "        let (_n, status) = self.ep.driver.read_frame_buf(&mut rx_buf).await?;";
+      add "        if !status.is_ok() || (status.ucode_flags & 0x10) == 0 {";
+      add "            return Err(HostProtocolError::FrameBoundaryViolation(";
+      add "                \"expected clean CAN 11-recessive-bit idle observation\",";
+      add "            ));";
+      add "        }";
+      add "        let recovered = self.ep.can_fault.on_bus_off_recovery_run();";
+      add "        self.ep.can_fault.sync_csr(self.ep.driver.bus_mut()).await.map_err(Layer1Error::Bus)?;";
+      add "        if recovered && !self.ep.can_fault.is_bus_off() && self.ep.can_fault.tec == 0 {";
+      add "            Ok(CanNodeState::Active(CanSession { ep: self.ep, _state: core::marker::PhantomData }))";
+      add "        } else {";
+      add "            Ok(CanNodeState::BusOff(self))";
+      add "        }";
+      add "    }";
+      add "";
+      add "    /// Recover from Bus-Off strictly after `recovery_allowed` is true and 128 actual";
+      add "    /// Layer-1 bus-idle status reports (11 consecutive recessive bits each) are observed.";
       add "    pub async fn recover_128_idle_occurrences(";
       add "        self,";
       add "    ) -> Result<CanSession<'a, B, CanErrorActive>, HostProtocolError<B::Error>> {";
-      add "        for _ in 0..128 {";
-      add "            self.ep.can_fault.on_bus_off_recovery_run();";
+      add "        if !self.ep.can_fault.recovery_allowed {";
+      add "            return Err(HostProtocolError::ContractViolation(";
+      add "                \"CAN bus-off recovery not authorized (recovery_allowed == false)\",";
+      add "            ));";
+      add "        }";
+      add "        let mut rx_buf = [0u32; 4];";
+      add "        for _ in 0..128u8 {";
+      add "            let (_n, status) = self.ep.driver.read_frame_buf(&mut rx_buf).await?;";
+      add "            if !status.is_ok() || (status.ucode_flags & 0x10) == 0 {";
+      add "                return Err(HostProtocolError::FrameBoundaryViolation(";
+      add "                    \"expected clean CAN 11-recessive-bit idle observation\",";
+      add "                ));";
+      add "            }";
+      add "            if self.ep.can_fault.on_bus_off_recovery_run() {";
+      add "                break;";
+      add "            }";
       add "        }";
       add "        self.ep.can_fault.sync_csr(self.ep.driver.bus_mut()).await.map_err(Layer1Error::Bus)?;";
+      add "        if self.ep.can_fault.is_bus_off() || self.ep.can_fault.tec != 0 {";
+      add "            return Err(HostProtocolError::ContractViolation(";
+      add "                \"CAN node remained BusOff after recovery sequence\",";
+      add "            ));";
+      add "        }";
       add "        Ok(CanSession { ep: self.ep, _state: core::marker::PhantomData })";
       add "    }";
       add "}";
@@ -2489,13 +2793,15 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "            let mut ep = GeneratedHostEndpoint::new(driver, [0x02, 0x00, 0x00, 0x00, 0x00, 0x01]);";
       add "            ep.driver.init().await.unwrap();";
       add "";
+      add "            let payload = [0xDE, 0xAD, 0xBE, 0xEF];";
       add "            let mut scratch = [0u32; 32];";
-      add "            let n_words = ep.send_frame(&[0xDE, 0xAD, 0xBE, 0xEF], &mut scratch).await.unwrap();";
-      add "            // 2 preamble/SFD words + 15 words (60 padded bytes) = 17 words";
-      add "            assert_eq!(n_words, 17);";
+      add "            let n_words = ep.send_frame(&payload, &mut scratch).await.unwrap();";
+      add "            // 2 preamble/SFD words + 15 words (60 padded bytes) + 1 IEEE 802.3 CRC-32 FCS word = 18 words (72 bytes)";
+      add "            assert_eq!(n_words, 18);";
       add "            assert_eq!(ep.driver.bus().tx_words[0], 0x5555_5555);";
       add "            assert_eq!(ep.driver.bus().tx_words[1], 0xD555_5555);";
       add "            assert_eq!(ep.driver.bus().tx_words[2], 0xEFBE_ADDE);";
+      add "            assert_eq!(ep.driver.bus().tx_words[17], ieee8023_crc32_padded(&payload, 60));";
       add "            assert_eq!(ep.driver.bus().tx_unpaced_writes, 0, \"TLA F3: all TX writes must be DREQ-paced\");";
       add "        });";
       add "    }";
@@ -2517,6 +2823,36 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "        assert_eq!(backoff_max_slots(17, MAX_ATTEMPTS, true), Err(17));";
       add "        // Mutation check: non-doubling (fixed) backoff fails the exponential range check for n=2";
       add "        assert_ne!(backoff_max_slots(2, MAX_ATTEMPTS, false).unwrap(), 3);";
+      add "";
+      add "        // Stateful EthTxSession retry tracking: attempt increments 1 -> .. -> 16 and aborts on 16th failure";
+      add "        block_on(async {";
+      add "            let mock = MockHostBus::new();";
+      add "            let driver = Layer1Driver::new(mock);";
+      add "            let mut ep = GeneratedHostEndpoint::new(driver, [0x02, 0x00, 0x00, 0x00, 0x00, 0x01]);";
+      add "            ep.driver.init().await.unwrap();";
+      add "            let mut scratch = [0u32; 32];";
+      add "            let mut sess = EthTxSession::new(&mut ep);";
+      add "            let mut delays = [0u64; 15];";
+      add "            for i in 1..=15u8 {";
+      add "                assert_eq!(sess.next_attempt(), i);";
+      add "                let in_flight = sess.start_tx(&[0xFF; 6], &mut scratch).await.unwrap();";
+      add "                let backoff = match in_flight.resolve_outcome(true) {";
+      add "                    EthTxOutcome::Collided(b) => b,";
+      add "                    EthTxOutcome::Sent(_) => panic!(\"expected Collided\"),";
+      add "                };";
+      add "                let (delay_ns, next_idle) = backoff.apply_backoff(0xFFFF_FFFF).unwrap();";
+      add "                delays[(i - 1) as usize] = delay_ns;";
+      add "                sess = next_idle;";
+      add "            }";
+      add "            assert!(delays[1] > delays[0] && delays[2] > delays[1] && delays[9] > delays[8]);";
+      add "            assert_eq!(sess.next_attempt(), 16);";
+      add "            let final_in_flight = sess.start_tx(&[0xFF; 6], &mut scratch).await.unwrap();";
+      add "            let final_backoff = match final_in_flight.resolve_outcome(true) {";
+      add "                EthTxOutcome::Collided(b) => b,";
+      add "                EthTxOutcome::Sent(_) => panic!(\"expected Collided on attempt 16\"),";
+      add "            };";
+      add "            assert_eq!(final_backoff.apply_backoff(1).err(), Some(HostProtocolError::MaxRetriesExceeded { attempts: 16 }));";
+      add "        });";
       add "    }";
       add "";
       add "    #[test]";
@@ -2612,8 +2948,9 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "            let mut ep = GeneratedHostEndpoint::new(driver, [0; 6]);";
       add "            ep.driver.init().await.unwrap();";
       add "";
-      add "            // Queue device ACK (0xD2) + Layer-1 valid status word";
-      add "            let ack_st = RxStatus { crc_valid: true, rx_frame_done: true, last_word_bits: 8, ucode_flags: 0x10, ..Default::default() };";
+      add "            // Queue real hardware device ACK status (0x10000008: crc_valid = false because";
+      add "            // USB ACK has no CRC-16 field under usb_ls CRC-16 CSRs!)";
+      add "            let ack_st = RxStatus::from_raw(0x1000_0008);";
       add "            ep.driver.bus_mut().push_rx_frame(&[0x0000_00D2], ack_st);";
       add "";
       add "            // Execute strongly-typed 3-phase USB Control Setup transfer: UsbIdle -> UsbTokenSent -> UsbData0Sent -> Ack(UsbIdle)";
@@ -2631,6 +2968,9 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "                UsbHandshakeOutcome::Ack(_idle_session) => {}";
       add "                UsbHandshakeOutcome::Nak(_) => panic!(\"expected ACK\"),";
       add "            }";
+      add "            // Verify DIR_RX was restored prior to reading handshake (Finding 6)";
+      add "            let dma_after_rx = ep.driver.bus().csrs[csr::CSR_DMA_CTRL as usize];";
+      add "            assert_ne!(dma_after_rx & csr::DmaCtrl::DIR_RX, 0, \"await_handshake must restore RX flow control\");";
       add "            // 1 token word + 3 DATA0 words = 4 TX FIFO words";
       add "            assert_eq!(ep.driver.bus().tx_count, 4);";
       add "            assert_eq!(ep.driver.bus().tx_words[0] & 0xFFFF, 0x2D80);";
@@ -2646,7 +2986,20 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "            let mut ep = GeneratedHostEndpoint::new(driver, [0; 6]);";
       add "            ep.driver.init().await.unwrap();";
       add "";
-      add "            // 1. CAN typestate transition: Active -> Passive -> BusOff -> Recover -> Active";
+      add "            // Verify CAN bitstream encoding: SOF=0, MSB-first ID, DLC sensitivity, Extended 4-word capacity";
+      add "            let std_dlc0 = CanFrame20B { id: 0x123, ide: false, rtr: false, dlc: 0, data: [0; 8] };";
+      add "            let (w_dlc0, n_dlc0) = std_dlc0.encode_words();";
+      add "            assert_eq!(w_dlc0[0] & 1, 0, \"CAN wire bit 0 must be dominant SOF=0\");";
+      add "            assert_eq!(n_dlc0, 1);";
+      add "            let std_dlc8 = CanFrame20B { id: 0x123, ide: false, rtr: false, dlc: 8, data: [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88] };";
+      add "            let (w_dlc8, n_dlc8) = std_dlc8.encode_words();";
+      add "            assert_eq!(n_dlc8, 3);";
+      add "            assert_ne!(w_dlc0, w_dlc8);";
+      add "            let ext_dlc8 = CanFrame20B { id: 0x1ABC_DEF0, ide: true, rtr: false, dlc: 8, data: [0xAA; 8] };";
+      add "            let (_w_ext, n_ext) = ext_dlc8.encode_words();";
+      add "            assert_eq!(n_ext, 4);";
+      add "";
+      add "            // 1. CAN typestate transition: Active -> Passive -> BusOff";
       add "            let mut can_sess = CanSession::new(&mut ep);";
       add "            let frame = CanFrame20B { id: 0x123, ide: false, rtr: false, dlc: 4, data: [1, 2, 3, 4, 0, 0, 0, 0] };";
       add "            can_sess.transmit_frame(&frame).await.unwrap();";
@@ -2664,7 +3017,40 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "                CanNodeState::BusOff(s) => s,";
       add "                _ => panic!(\"expected CanBusOff typestate\"),";
       add "            };";
-      add "            let mut recovered_active = bus_off_sess.recover_128_idle_occurrences().await.unwrap();";
+      add "";
+      add "            // Refuses recovery while recovery_allowed == false (must stay BusOff / return Err)";
+      add "            let recovered_early = bus_off_sess.recover_128_idle_occurrences().await;";
+      add "            assert!(recovered_early.is_err());";
+      add "";
+      add "            // Now authorize recovery AND step through 128 observed clean Layer-1 bus-idle runs (SBB-06 4-word FIFO safe)";
+      add "            let mock2 = MockHostBus::new();";
+      add "            let idle_st = RxStatus { rx_frame_done: true, ucode_flags: 0x10, ..Default::default() };";
+      add "            let driver2 = Layer1Driver::new(mock2);";
+      add "            let mut ep2 = GeneratedHostEndpoint::new(driver2, [0; 6]);";
+      add "            ep2.driver.init().await.unwrap();";
+      add "            let mut s2 = CanNodeState::Active(CanSession::new(&mut ep2));";
+      add "            for _ in 0..32 {";
+      add "                s2 = match s2 {";
+      add "                    CanNodeState::Active(s) => s.on_status_word(&bit_err).await.unwrap(),";
+      add "                    CanNodeState::Passive(s) => s.on_status_word(&bit_err).await.unwrap(),";
+      add "                    CanNodeState::BusOff(s) => CanNodeState::BusOff(s),";
+      add "                };";
+      add "            }";
+      add "            let mut bus_off2 = match s2 { CanNodeState::BusOff(s) => s, _ => unreachable!() };";
+      add "            bus_off2.permit_recovery();";
+      add "            let mut cur_state = CanNodeState::BusOff(bus_off2);";
+      add "            for run_idx in 1..=128u8 {";
+      add "                let bo = match cur_state { CanNodeState::BusOff(s) => s, _ => unreachable!() };";
+      add "                bo.ep.driver.bus_mut().push_rx_frame(&[], idle_st);";
+      add "                cur_state = bo.observe_idle_run().await.unwrap();";
+      add "                if run_idx < 128 {";
+      add "                    assert!(matches!(cur_state, CanNodeState::BusOff(_)));";
+      add "                }";
+      add "            }";
+      add "            let mut recovered_active = match cur_state {";
+      add "                CanNodeState::Active(a) => a,";
+      add "                _ => panic!(\"expected CanErrorActive only after 128th idle run\"),";
+      add "            };";
       add "            recovered_active.transmit_frame(&frame).await.unwrap();";
       add "";
       add "            // 2. Verify SMBus PEC (0xB4, 0x21, 0x5A -> PEC 0x7B), LIN PID, SENT CRC-4, 1-Wire Dallas CRC-8, SPI, I2C, DMX, ARP";
@@ -3252,6 +3638,17 @@ let can_bundle_horizontally (a : string) (b : string) : bool =
     || is_control_instr b
     || contains_tok a "pace_wait"
     || contains_tok b "pace_wait"
+    (* Data-dependency guards: CSR writes update synchronously on posedge clk, so a
+       same-cycle action in the partner instruction would observe stale CSR settings. *)
+    || contains_tok a "csr_write"
+    || contains_tok b "csr_write"
+    || ((contains_tok a "pin_oe" || contains_tok a "pin_out")
+        && (contains_tok b "shift_load" || contains_tok b "shift "
+            || contains_tok b "timer0" || contains_tok b "timer1"))
+    || (contains_tok a "crc_en"
+        && (contains_tok b "shift_load" || contains_tok b "crc_reset"))
+    || (contains_tok a "crc_reset"
+        && (contains_tok b "crc_en" || contains_tok b "rx_push"))
   then false
   else
     let ma = dfa_resource_mask a in
@@ -3264,6 +3661,7 @@ let can_hoist_into_delay_slot (cand : string) (branch_line : string) : bool =
     || cand = "nop"
     || is_control_instr cand
     || contains_tok cand "pace_wait"
+    || contains_tok cand "csr_write"
   then false
   else is_uncond_branch_instr branch_line
 
