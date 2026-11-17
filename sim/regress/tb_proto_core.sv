@@ -2268,19 +2268,63 @@ module tb_proto_core;
       end
       $display("      C: forced bit errors -> bit error status, TEC + 8 each, bus-off above 255; a bus-off node stays silent.");
 
-      // ---- D: recovery ------------------------------------------------------
-      repeat (16 * 1500) @(posedge clk);
-      st18 = {is_busoff18, is_passive18, 6'b0};
-      if (st18[7] !== 1'b1 || t18_pad_low != 0) begin $display("FAIL tb_proto_core: left bus-off before recovery"); $finish(1); end
-      repeat (16 * 1385) @(posedge clk);
-      st18 = {is_busoff18, is_passive18, 6'b0};
-      if (st18[7] !== 1'b1 || t18_pad_low != 0) begin $display("FAIL tb_proto_core: left bus-off before 128 x 11 recessive bits"); $finish(1); end
-      repeat (16 * 40) @(posedge clk);
+      // ---- D: recovery (128 hardware-verified 11-recessive-bit observations) --
+      // Drain any 0x04 observations already accumulated during Step C's silent check,
+      // synchronize with 1 dominant bit, then verify a dominant bit at bit 6 resets the 11-bit run!
+      tb_can = 1'b0; repeat (16 * 2) @(posedge clk);
+      while (dut.rx_fifo_empty === 1'b0) begin
+        int pre_cnt;
+        rx_read_words(1, pre_cnt);
+      end
+      tb_can = 1'b1;
+      repeat (16 * 6) @(posedge clk);
+      tb_can = 1'b0; repeat (16 * 2) @(posedge clk); tb_can = 1'b1;
+      repeat (16 * 8) @(posedge clk);
+      if (dut.rx_fifo_empty !== 1'b1) begin
+        $display("FAIL tb_proto_core: emitted bus-off idle observation across dominant bit!");
+        $finish(1);
+      end
+      // 2. Count 128 genuine 0x04 Layer-1 11-recessive-bit reports from can.hex within 25,000 clocks
+      begin
+        int rec_clks, r_cnt, got_idle, w_idle;
+        rec_clks = 0;
+        for (r_cnt = 1; r_cnt <= 128; r_cnt = r_cnt + 1) begin
+          w_idle = 0;
+          while (dut.rx_fifo_empty === 1'b1 && w_idle < 500) begin
+            @(posedge clk);
+            w_idle = w_idle + 1;
+            rec_clks = rec_clks + 1;
+          end
+          if (dut.rx_fifo_empty === 1'b1) begin
+            $display("FAIL tb_proto_core: bus-off idle observation %0d timed out after %0d clocks", r_cnt, rec_clks);
+            $finish(1);
+          end
+          rx_read_words(1, got_idle);
+          if (!rx_status_valid || got_idle != 0 || rx_status_word[31:24] !== 8'h04) begin
+            $display("FAIL tb_proto_core: bus-off idle observation %0d bad status 0x%08X (valid=%b words=%0d)",
+                     r_cnt, rx_status_word, rx_status_valid, got_idle);
+            $finish(1);
+          end
+          if (t18_pad_low != 0) begin
+            $display("FAIL tb_proto_core: node drove dominant on bus while bus-off during observation %0d", r_cnt);
+            $finish(1);
+          end
+        end
+        if (rec_clks > 25000) begin
+          $display("FAIL tb_proto_core: 128 bus-off idle observations took %0d wait clocks (> 25000)", rec_clks);
+          $finish(1);
+        end
+        $display("      D1: observed 128 hardware 0x04 11-recessive-bit reports from can.hex (wait_clks=%0d, pad silent).", rec_clks);
+      end
       is_busoff18 = 0;
       is_passive18 = 0;
       tec18_val = 0;
       tb_auto_ack = 1'b1;                              // Peer node acknowledges queued frame upon recovery
       host_write_csr(CSR_COND_PIN_SEL, 8'h20);         // Clear host_flag1 (bus-off) and host_flag0 (error-passive)
+      while (dut.rx_fifo_empty === 1'b0) begin
+        int d_cnt;
+        rx_read_words(1, d_cnt);
+      end
       st18 = {is_busoff18, is_passive18, 6'b0};
       tec18 = 8'd0;
       rec18 = 8'd0;

@@ -817,12 +817,13 @@ let test_c4_golden_and_mutations () =
   let ivl_flag =
     if Sys.file_exists "/opt/zb/lib/ivl" then "-B /opt/zb/lib/ivl " else ""
   in
+  let swd_log_file = Filename.temp_file "test_tb_swd_opt_" ".log" in
   let sim_rc =
     if asm_rc <> 0 then asm_rc
     else
       Sys.command
         (Printf.sprintf
-           "iverilog %s-g2012 -I%s/rtl/include -o %s %s/rtl/include/proto_pkg.sv %s/rtl/sbb01_shift/*.sv %s/rtl/sbb02_line/*.sv %s/rtl/sbb03_seq/*.sv %s/rtl/sbb04_io/*.sv %s/rtl/sbb05_time/*.sv %s/rtl/sbb06_fifo/*.sv %s/rtl/sbb07_host/*.sv %s/rtl/proto_core.sv %s >/dev/null 2>&1 && vvp -N %s >/dev/null 2>&1"
+           "iverilog %s-g2012 -I%s/rtl/include -o %s %s/rtl/include/proto_pkg.sv %s/rtl/sbb01_shift/*.sv %s/rtl/sbb02_line/*.sv %s/rtl/sbb03_seq/*.sv %s/rtl/sbb04_io/*.sv %s/rtl/sbb05_time/*.sv %s/rtl/sbb06_fifo/*.sv %s/rtl/sbb07_host/*.sv %s/rtl/proto_core.sv %s >%s 2>&1 && vvp -N %s >>%s 2>&1"
            ivl_flag
            (Filename.quote repo_root) (Filename.quote swd_vvp_file)
            (Filename.quote repo_root) (Filename.quote repo_root)
@@ -830,14 +831,148 @@ let test_c4_golden_and_mutations () =
            (Filename.quote repo_root) (Filename.quote repo_root)
            (Filename.quote repo_root) (Filename.quote repo_root)
            (Filename.quote repo_root) (Filename.quote swd_tb_file)
-           (Filename.quote swd_vvp_file))
+           (Filename.quote swd_log_file)
+           (Filename.quote swd_vvp_file) (Filename.quote swd_log_file))
+  in
+  let swd_log =
+    if Sys.file_exists swd_log_file then (
+      let ic = open_in swd_log_file in
+      let s = really_input_string ic (in_channel_length ic) in
+      close_in_noerr ic;
+      s)
+    else ""
   in
   List.iter
     (fun p -> if Sys.file_exists p then Sys.remove p)
-    [ swd_opt_pasm_file; swd_opt_hex_file; swd_tb_file; swd_vvp_file ];
+    [ swd_opt_pasm_file; swd_opt_hex_file; swd_tb_file; swd_vvp_file; swd_log_file ];
   check
     "Finding 1+2+5: Generated Timer0 CSRs (16 cycles) + Optimized SWD microcode pass full proto_core RTL bench (OK/WAIT/FAULT/Parity)"
-    (sim_rc = 0);
+    (sim_rc = 0
+    && Golden.contains_sub swd_log "REGRESS PASS: tb_swd"
+    && not (Golden.contains_sub swd_log "FAIL"));
+
+  (* Finding 4: Verify CAN Bus-Off microcode on proto_core emits >=128 0x04 idle observations in 25,000 idle clocks *)
+  let can_bo_tb_file = Filename.temp_file "test_tb_can_bo_" ".sv" in
+  let can_bo_vvp_file = Filename.temp_file "test_tb_can_bo_" ".vvp" in
+  let can_bo_log_file = Filename.temp_file "test_tb_can_bo_" ".log" in
+  let can_hex_abs = Filename.concat repo_root "compiler/proto-asm/examples/can.hex" in
+  let can_bo_sv =
+    Printf.sprintf
+      {|`timescale 1ns/1ps
+import proto_pkg::*;
+module tb_can_busoff_25k;
+  reg clk = 0; always #10 clk = ~clk;
+  reg rst_n = 0; reg [7:0] ui_in = 8'h00; wire [7:0] uo_out;
+  reg [7:0] uio_in = 8'hFF; wire [7:0] uio_out, uio_oe;
+  wire mem_en, mem_we; wire [7:0] mem_addr; wire [63:0] mem_wdata;
+  reg [63:0] mem_rdata = 64'd0; reg [63:0] sram [0:255];
+  wire core_run, trapped, halted, tx_serial_out, tx_frame_busy, tx_frame_done; wire [7:0] exec_pc;
+  always @(posedge clk) begin
+    if (mem_en && mem_we) sram[mem_addr] <= mem_wdata;
+    if (mem_en) mem_rdata <= sram[mem_addr];
+  end
+  proto_core dut (.*);
+  task automatic host_beat(input logic cmd_data_n, input logic [5:0] payload, output logic [5:0] resp);
+    begin
+      ui_in = {1'b1, cmd_data_n, payload}; repeat (4) @(posedge clk); #1;
+      resp = uo_out[5:0]; ui_in[7] = 1'b0; repeat (4) @(posedge clk); #1;
+    end
+  endtask
+  task automatic host_write_csr(input logic [6:0] addr, input logic [7:0] data);
+    logic [5:0] d;
+    begin
+      host_beat(1'b1, 6'b000000, d);
+      host_beat(1'b1, {2'b00, addr[3:0]}, d);
+      host_beat(1'b1, {2'b01, 1'b0, addr[6:4]}, d);
+      host_beat(1'b0, {2'b00, data[3:0]}, d);
+      host_beat(1'b0, {2'b01, data[7:4]}, d);
+    end
+  endtask
+  task automatic host_pop_rx(output logic [31:0] word, output logic is_status);
+    logic [5:0] r; int b;
+    begin
+      host_beat(1'b1, 6'b100010, r);
+      is_status = 1'b0;
+      for (b = 0; b < 8; b++) begin
+        host_beat(1'b0, {b[0] ? 2'b01 : 2'b00, 4'b0}, r);
+        word[b*4 +: 4] = r[3:0];
+        if (b == 7) is_status = r[5];
+      end
+    end
+  endtask
+  int pushes = 0; int popped = 0; integer u, cyc;
+  always @(posedge clk) if (dut.status_rx_push && dut.status_rx_wdata[31:24] == 8'h04) pushes = pushes + 1;
+  initial begin
+    for (u = 0; u < 256; u++) sram[u] = 64'd0;
+    $readmemh("%s", sram);
+    repeat (5) @(posedge clk); rst_n = 1; repeat (5) @(posedge clk); #1;
+    host_write_csr(CSR_TIMER0_RELOAD_LO, 8'd16);
+    host_write_csr(CSR_TIMER0_RELOAD_HI, 8'd0);
+    host_write_csr(CSR_TIMER1_RELOAD_LO, 8'd16);
+    host_write_csr(CSR_TIMER1_RELOAD_HI, 8'd0);
+    host_write_csr(CSR_DMA_CTRL, 8'h03);
+    host_write_csr(CSR_COND_PIN_SEL, 8'hA0); // HOST_FLAGS_ONLY | HOST_BUS_OFF (bit 7 = 1)
+    host_write_csr(CSR_CORE_CTRL, 8'h01);
+    cyc = 0;
+    while (cyc < 25000 && popped < 128) begin
+      @(posedge clk); #1; cyc = cyc + 1;
+      if (!dut.rx_fifo_empty) begin
+        logic [31:0] w; logic st;
+        // CMD_RX_FIFO = 6'b000011: 9 beats * 8 clocks = 72 clocks (< 176 clocks per 11-bit run!)
+        ui_in = {1'b1, 1'b1, 6'b000011}; repeat (4) @(posedge clk); #1; cyc += 4; ui_in[7] = 0; repeat (4) @(posedge clk); #1; cyc += 4;
+        for (int b = 0; b < 8; b++) begin
+          ui_in = {1'b1, 1'b0, 6'b000000}; repeat (4) @(posedge clk); #1; cyc += 4;
+          w[b*4 +: 4] = uo_out[3:0]; if (b == 0) st = uo_out[5];
+          ui_in[7] = 0; repeat (4) @(posedge clk); #1; cyc += 4;
+        end
+        if (st && w[31:24] == 8'h04) popped = popped + 1;
+      end
+    end
+    if (pushes >= 128 && popped == 128) begin
+      $display("CAN_BUSOFF_25K PASS (pushes=%%0d popped=%%0d cyc=%%0d)", pushes, popped, cyc);
+      $finish(0);
+    end else begin
+      $display("CAN_BUSOFF_25K FAIL (pushes=%%0d popped=%%0d cyc=%%0d)", pushes, popped, cyc);
+      $fatal(1, "CAN_BUSOFF_25K FAIL");
+    end
+  end
+endmodule
+|}
+      can_hex_abs
+  in
+  let oc_cbo = open_out can_bo_tb_file in
+  output_string oc_cbo can_bo_sv;
+  close_out oc_cbo;
+  let cbo_rc =
+    Sys.command
+      (Printf.sprintf
+         "iverilog %s-g2012 -I%s/rtl/include -o %s %s/rtl/include/proto_pkg.sv %s/rtl/sbb01_shift/*.sv %s/rtl/sbb02_line/*.sv %s/rtl/sbb03_seq/*.sv %s/rtl/sbb04_io/*.sv %s/rtl/sbb05_time/*.sv %s/rtl/sbb06_fifo/*.sv %s/rtl/sbb07_host/*.sv %s/rtl/proto_core.sv %s >%s 2>&1 && vvp -N %s >>%s 2>&1"
+         ivl_flag
+         (Filename.quote repo_root) (Filename.quote can_bo_vvp_file)
+         (Filename.quote repo_root) (Filename.quote repo_root)
+         (Filename.quote repo_root) (Filename.quote repo_root)
+         (Filename.quote repo_root) (Filename.quote repo_root)
+         (Filename.quote repo_root) (Filename.quote repo_root)
+         (Filename.quote repo_root) (Filename.quote can_bo_tb_file)
+         (Filename.quote can_bo_log_file)
+         (Filename.quote can_bo_vvp_file) (Filename.quote can_bo_log_file))
+  in
+  let cbo_log =
+    if Sys.file_exists can_bo_log_file then (
+      let ic = open_in can_bo_log_file in
+      let s = really_input_string ic (in_channel_length ic) in
+      close_in_noerr ic;
+      s)
+    else ""
+  in
+  List.iter
+    (fun p -> if Sys.file_exists p then Sys.remove p)
+    [ can_bo_tb_file; can_bo_vvp_file; can_bo_log_file ];
+  check
+    "Finding 4: CAN Bus-Off microcode on proto_core emits 128 verified 0x04 11-recessive-bit reports within 25,000 idle clocks"
+    (cbo_rc = 0
+    && Golden.contains_sub cbo_log "CAN_BUSOFF_25K PASS"
+    && not (Golden.contains_sub cbo_log "FAIL"));
 
   (* Upper-Layer MCU Typestate Session & Zero-Copy Codec Generation Across All 15 Protocols *)
   List.iter

@@ -53,7 +53,7 @@ Rather than placing fixed-function UART, SPI, I2C, CAN, or USB controllers on di
 ### Proof of Post-Fabrication Flexibility
 
 To test whether the architecture truly generalizes beyond its initial targets rather than hiding protocol-specific logic:
-1. **Removed fixed-function CAN hardware:** During hardening (`F7`), the ~680-cell fixed-function CAN frame/fault-confinement controller previously inside `SBB-02` was **deleted** and replaced by generic microcode (`can.pasm`, 245 words) over the parameterized stuffer, edge-resync timer, bit monitor (`CSR_IO_ARB_CTRL`), and host-side `TecRecState` ([`firmware/host-bus/src/can.rs`](firmware/host-bus/src/can.rs)).
+1. **Removed fixed-function CAN hardware:** During hardening (`F7`), the ~680-cell fixed-function CAN frame/fault-confinement controller previously inside `SBB-02` was **deleted** and replaced by generic microcode (`can.pasm`, 254 words) over the parameterized stuffer, edge-resync timer, bit monitor (`CSR_IO_ARB_CTRL`), and host-side `TecRecState` ([`firmware/host-bus/src/can.rs`](firmware/host-bus/src/can.rs)).
 2. **Zero-RTL protocol additions after Gate `G1` silicon freeze:** With `rtl/` completely frozen and verified unmodified via `make -C tinytapeout check-sync`, four substantial protocols were implemented in `.pasm` / OCaml EDSL / Rust alone: **USB 1.1 Low-Speed** (packet-level NRZI + 6-ones stuffing + CRC-5/16 + SE0 EOP), **ARM SWD** (turnaround + header/data odd parity + `ACK` retry), **IEEE 1149.1 JTAG** (4-wire TAP FSM + 32-bit `IDCODE` DR scan), and **PS/2** (open-drain bidir + external falling-edge `PS2_CLK` + 1-bit odd parity via `SBB-01` Galois CRC).
 
 ---
@@ -116,8 +116,8 @@ Every layer from asynchronous multi-clock host-bus handshakes down to Rust bit-p
 | **Datapath Bounded Proofs** | **Yosys `sat`** ([`formal/sbb02/`](formal/sbb02/), [`formal/sbb06/`](formal/sbb06/)) | **Pass** | Covers `sbb02` stuffer/destuffer & sync-word hunter + `sbb06` Gray/FIFO pointers; per-block formal does not yet span `sbb01`/`sbb04`/`sbb05` |
 | **OCaml AST ↔ SV Lockstep Equiv** | **OCaml `Cyclesim` + Compiled Verilog ↔ Icarus** (`sbb03_hardcaml.ml`, `tb_sbb03_hardcaml_equiv.sv`) | **250/250 OCaml cycles + 1,657/1,657 SV cycles** (`0` mismatches) | Single-source `Signal+Reg` AST drives both OCaml `Cyclesim` and generated Verilog; directly verified against frozen `sbb03_seq.sv` |
 | **RTL & Microcode Regression** | **Icarus / Verilator** ([`sim/run_regress.sh`](sim/run_regress.sh)) | **33 / 33 benches PASS** | Directed + golden-vector protocol benches (`tests/golden_vectors/`); no constrained-random fuzzer/functional coverage metric implemented yet |
-| **OCaml EDSL & Assembler** | **Dune + `proto-asm` + RTL** ([`compiler/proto-dsl/`](compiler/proto-dsl/)) | **162 / 162 checks PASS** | Bit-exact microcode vs golden `.hex`, compiler-generated Timer0 reload (`cycles`) + VLIW-optimized SWD tested directly on `proto_core` RTL |
-| **Host Firmware & 10BASE-T TLS** | **Cargo test + `thumbv6m` check** ([`firmware/host-bus/`](firmware/host-bus/)) | **37 unit + 1 CI e2e PASS** (+ live TLS 1.3 PASS) | Zero warnings on `thumbv6m-none-eabi --no-default-features` |
+| **OCaml EDSL & Assembler** | **Dune + `proto-asm` + RTL** ([`compiler/proto-dsl/`](compiler/proto-dsl/)) | **163 / 163 checks PASS** | Bit-exact microcode vs golden `.hex`, compiler-generated Timer0 reload (`cycles`), CAN Bus-Off 11-bit idle reports, and VLIW-optimized SWD tested directly on `proto_core` RTL |
+| **Host Firmware & 10BASE-T TLS** | **Cargo test + `thumbv6m` check** ([`firmware/host-bus/`](firmware/host-bus/)) | **37 unit + 2 CI e2e PASS** (+ live TLS 1.3 PASS) | Zero warnings on `thumbv6m-none-eabi --no-default-features` |
 | **Gate-Level & Physical Signoff** | **LibreLane 3.1 + KLayout + Cocotb** ([`tinytapeout/`](tinytapeout/README.md)) | **6/6 GL cocotb + 9/9 TT prechecks PASS** | Tested against extracted post-PnR Verilog netlist with vendored IHP SRAM behavioral model |
 | **FPGA Prototyping** | **Yosys + `nextpnr-himbaechel`** ([`fpga/`](fpga/)) | **50.143 MHz** Tang Nano 20K | Runs UART/SPI/I2C/CAN wire demos with external hardware via the BL616 SPI shim |
 
@@ -141,7 +141,7 @@ Every layer from asynchronous multi-clock host-bus handshakes down to Rust bit-p
 # 1. All 33 self-checking SystemVerilog RTL & protocol regression benches (~10s)
 ./sim/run_regress.sh
 
-# 2. OCaml EDSL compiler + single-source AST Cyclesim<->RTL equivalence + optimized SWD RTL check (162 checks)
+# 2. OCaml EDSL compiler + single-source AST Cyclesim<->RTL equivalence + CAN/SWD RTL checks (163 checks)
 (cd compiler/proto-dsl && dune test)
 
 # 3. Host-bus Rust unit tests + deterministic offline TLS 1.3 + smoltcp + 10BASE-T e2e test

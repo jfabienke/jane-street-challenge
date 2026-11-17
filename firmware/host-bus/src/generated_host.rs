@@ -90,7 +90,9 @@ pub const fn sample_backoff_delay_ns(
 
 /// Format an outgoing Ethernet/protocol frame according to `on_send` (`pad_to_bytes`,
 /// `prepend_preamble`, and `APPEND_FCS_CRC32`).
-/// Writes 32-bit little-endian words into `out_words` and returns the number of words written.
+/// When `APPEND_FCS_CRC32` is active, aligns the MAC frame to a 32-bit word boundary
+/// (within the 1514-byte IEEE 802.3 untagged payload+header limit) BEFORE computing and
+/// appending the 4-byte FCS, so the 32-bit TX FIFO never emits trailing zero bytes after FCS.
 pub fn format_tx_frame(payload: &[u8], out_words: &mut [u32]) -> Result<usize, &'static str> {
     let mut idx = 0usize;
     if PREPEND_PREAMBLE_SFD {
@@ -101,9 +103,21 @@ pub fn format_tx_frame(payload: &[u8], out_words: &mut [u32]) -> Result<usize, &
         out_words[1] = 0xD555_5555;
         idx = 2;
     }
-    let padded_len = if payload.len() < PAD_TO_BYTES { PAD_TO_BYTES } else { payload.len() };
+    let min_padded = if payload.len() < PAD_TO_BYTES { PAD_TO_BYTES } else { payload.len() };
+    let padded_len = if APPEND_FCS_CRC32 {
+        if payload.len() > 1514 {
+            return Err("Ethernet payload exceeds 1514-byte IEEE 802.3 maximum");
+        }
+        let aligned = (min_padded + 3) & !3;
+        if aligned > 1514 {
+            return Err("unaligned >1512-byte Ethernet payload cannot be 32-bit padded within 1514-byte IEEE 802.3 limit");
+        }
+        aligned
+    } else {
+        min_padded
+    };
     let fcs_bytes: [u8; 4] = if APPEND_FCS_CRC32 {
-        ieee8023_crc32_padded(payload, PAD_TO_BYTES).to_le_bytes()
+        ieee8023_crc32_padded(payload, padded_len).to_le_bytes()
     } else {
         [0; 4]
     };
@@ -368,6 +382,10 @@ pub struct CanFrame20B {
 }
 
 impl CanFrame20B {
+    /// Layer-1 `ucode_flags` report emitted by `can.pasm` after observing 11 consecutive
+    /// recessive bus bits on `uio[5]` while in ISO 11898-1 Bus-Off state.
+    pub const STATUS_BUS_OFF_IDLE_11BIT: u8 = 0x04;
+
     /// Encode ISO 11898-1 unstuffed TX bitstream (`SOF` .. payload bytes, prior to hardware CRC-15)
     /// into little-endian 32-bit FIFO words (`words[0]` bit 0 = SOF `0`, unused tail bits = `1`).
     /// Returns `(words, active_word_count)` where `active_word_count` is `1..=4`.
@@ -862,19 +880,39 @@ impl<'a, B: HostBus> SwdDebugSession<'a, B, SwdRequestSent> {
     ) -> Result<SwdResponseOutcome<'a, B>, HostProtocolError<B::Error>> {
         let mut rx_buf = [0u32; 4];
         let (n, status) = self.ep.driver.read_frame_buf(&mut rx_buf).await?;
-        if !status.crc_valid {
-            return Err(HostProtocolError::CrcMismatch);
+        if !status.is_ok() {
+            return Err(HostProtocolError::FrameBoundaryViolation("SWD hardware RX framing/overrun error"));
         }
         match status.ucode_flags & 0x07 {
-            SwdRequestPacket::ACK_OK if n >= 1 => Ok(SwdResponseOutcome::Ok {
-                rdata: rx_buf[0],
-                session: SwdDebugSession { ep: self.ep, _state: core::marker::PhantomData },
-            }),
+            SwdRequestPacket::ACK_OK => {
+                if n < 1 {
+                    return Err(HostProtocolError::FrameBoundaryViolation("SWD ACK_OK missing 32-bit RDATA word"));
+                }
+                if !status.crc_valid {
+                    return Err(HostProtocolError::CrcMismatch);
+                }
+                Ok(SwdResponseOutcome::Ok {
+                    rdata: rx_buf[0],
+                    session: SwdDebugSession { ep: self.ep, _state: core::marker::PhantomData },
+                })
+            }
             SwdRequestPacket::ACK_WAIT => Ok(SwdResponseOutcome::Wait(
                 SwdDebugSession { ep: self.ep, _state: core::marker::PhantomData },
             )),
             _ => Err(HostProtocolError::FrameBoundaryViolation("SWD FAULT or unexpected ACK")),
         }
+    }
+}
+
+impl<'a, B: HostBus> SwdDebugSession<'a, B, SwdRetryRequired> {
+    /// Retry a stalled SWD request after receiving `ACK_WAIT`.
+    pub async fn retry_request(
+        self,
+        req: SwdRequestPacket,
+    ) -> Result<SwdDebugSession<'a, B, SwdRequestSent>, HostProtocolError<B::Error>> {
+        let w = req.encode_byte() as u32;
+        self.ep.driver.write_frame(&[w]).await?;
+        Ok(SwdDebugSession { ep: self.ep, _state: core::marker::PhantomData })
     }
 }
 
@@ -1158,7 +1196,7 @@ impl<'a, B: HostBus> CanSession<'a, B, CanBusOff> {
         self.ep.can_fault.recovery_allowed = true;
     }
 
-    /// Observe a single Layer-1 bus-idle status frame (11 consecutive recessive bits) while Bus-Off.
+    /// Observe a single Layer-1 bus-idle status frame (`0x04` = 11 consecutive recessive bits) while Bus-Off.
     /// Transitions to `CanNodeState::Active` strictly when `recovery_allowed` is true AND
     /// 128 valid idle runs have been observed (`!is_bus_off() && tec == 0`).
     pub async fn observe_idle_run(
@@ -1168,10 +1206,10 @@ impl<'a, B: HostBus> CanSession<'a, B, CanBusOff> {
             return Ok(CanNodeState::BusOff(self));
         }
         let mut rx_buf = [0u32; 4];
-        let (_n, status) = self.ep.driver.read_frame_buf(&mut rx_buf).await?;
-        if !status.is_ok() || (status.ucode_flags & 0x10) == 0 {
+        let (n, status) = self.ep.driver.read_frame_buf(&mut rx_buf).await?;
+        if n != 0 || !status.is_ok() || status.ucode_flags != CanFrame20B::STATUS_BUS_OFF_IDLE_11BIT {
             return Err(HostProtocolError::FrameBoundaryViolation(
-                "expected clean CAN 11-recessive-bit idle observation",
+                "expected clean CAN 11-recessive-bit idle observation (0x04)",
             ));
         }
         let recovered = self.ep.can_fault.on_bus_off_recovery_run();
@@ -1184,7 +1222,7 @@ impl<'a, B: HostBus> CanSession<'a, B, CanBusOff> {
     }
 
     /// Recover from Bus-Off strictly after `recovery_allowed` is true and 128 actual
-    /// Layer-1 bus-idle status reports (11 consecutive recessive bits each) are observed.
+    /// Layer-1 `0x04` bus-idle status reports (11 consecutive recessive bits each) are observed.
     pub async fn recover_128_idle_occurrences(
         self,
     ) -> Result<CanSession<'a, B, CanErrorActive>, HostProtocolError<B::Error>> {
@@ -1195,10 +1233,10 @@ impl<'a, B: HostBus> CanSession<'a, B, CanBusOff> {
         }
         let mut rx_buf = [0u32; 4];
         for _ in 0..128u8 {
-            let (_n, status) = self.ep.driver.read_frame_buf(&mut rx_buf).await?;
-            if !status.is_ok() || (status.ucode_flags & 0x10) == 0 {
+            let (n, status) = self.ep.driver.read_frame_buf(&mut rx_buf).await?;
+            if n != 0 || !status.is_ok() || status.ucode_flags != CanFrame20B::STATUS_BUS_OFF_IDLE_11BIT {
                 return Err(HostProtocolError::FrameBoundaryViolation(
-                    "expected clean CAN 11-recessive-bit idle observation",
+                    "expected clean CAN 11-recessive-bit idle observation (0x04)",
                 ));
             }
             if self.ep.can_fault.on_bus_off_recovery_run() {
@@ -1275,6 +1313,19 @@ mod tests {
             assert_eq!(ep.driver.bus().tx_words[2], 0xEFBE_ADDE);
             assert_eq!(ep.driver.bus().tx_words[17], ieee8023_crc32_padded(&payload, 60));
             assert_eq!(ep.driver.bus().tx_unpaced_writes, 0, "TLA F3: all TX writes must be DREQ-paced");
+
+            // Unaligned >60-byte frames (61, 62, 63 bytes) must pad BEFORE FCS so the final 4 FIFO bytes ARE the valid FCS
+            for len in [61usize, 62, 63, 64] {
+                let mut p = [0u8; 64];
+                for k in 0..len { p[k] = (k as u8).wrapping_mul(7).wrapping_add(1); }
+                let mut words = [0u32; 32];
+                let nw = format_tx_frame(&p[..len], &mut words).unwrap();
+                assert_eq!(nw, 19, "61..64 byte frames must occupy 2 preamble + 16 frame/pad + 1 FCS = 19 words (76 bytes)");
+                assert_eq!(words[18], ieee8023_crc32_padded(&p[..len], 64));
+            }
+            let mut huge_words = [0u32; 400];
+            assert!(format_tx_frame(&[0xAA; 1513], &mut huge_words).is_err());
+            assert!(format_tx_frame(&[0xAA; 1515], &mut huge_words).is_err());
         });
     }
 
@@ -1494,9 +1545,9 @@ mod tests {
             let recovered_early = bus_off_sess.recover_128_idle_occurrences().await;
             assert!(recovered_early.is_err());
 
-            // Now authorize recovery AND step through 128 observed clean Layer-1 bus-idle runs (SBB-06 4-word FIFO safe)
+            // Now authorize recovery AND step through 128 observed 0x04 Layer-1 bus-idle runs (SBB-06 4-word FIFO safe)
             let mock2 = MockHostBus::new();
-            let idle_st = RxStatus { rx_frame_done: true, ucode_flags: 0x10, ..Default::default() };
+            let idle_st = RxStatus { rx_frame_done: true, ucode_flags: CanFrame20B::STATUS_BUS_OFF_IDLE_11BIT, ..Default::default() };
             let driver2 = Layer1Driver::new(mock2);
             let mut ep2 = GeneratedHostEndpoint::new(driver2, [0; 6]);
             ep2.driver.init().await.unwrap();
@@ -1524,6 +1575,49 @@ mod tests {
                 _ => panic!("expected CanErrorActive only after 128th idle run"),
             };
             recovered_active.transmit_frame(&frame).await.unwrap();
+
+            // Also test `recover_128_idle_occurrences()` directly against a bus producing 0x04 while HOST_BUS_OFF is set
+            struct CanBusOffSimBus { inner: MockHostBus, produced: u16 }
+            impl HostBus for CanBusOffSimBus {
+                type Error = core::convert::Infallible;
+                fn read_csr(&mut self, a: u8) -> impl core::future::Future<Output = Result<u8, Self::Error>> { self.inner.read_csr(a) }
+                fn write_csr(&mut self, a: u8, v: u8) -> impl core::future::Future<Output = Result<(), Self::Error>> { self.inner.write_csr(a, v) }
+                fn query_status(&mut self) -> impl core::future::Future<Output = Result<crate::HostStatus, Self::Error>> {
+                    if self.inner.rx_count == 0 && (self.inner.csrs[csr::CSR_COND_PIN_SEL as usize] & csr::CondPinInternal::HOST_BUS_OFF) != 0 {
+                        let st = RxStatus { ucode_flags: CanFrame20B::STATUS_BUS_OFF_IDLE_11BIT, ..Default::default() };
+                        self.inner.push_rx_frame(&[], st);
+                        self.produced += 1;
+                    }
+                    self.inner.query_status()
+                }
+                fn write_microcode_word(&mut self, a: u8, w: u64) -> impl core::future::Future<Output = Result<(), Self::Error>> { self.inner.write_microcode_word(a, w) }
+                fn write_tx_fifo(&mut self, w: u32) -> impl core::future::Future<Output = Result<(), Self::Error>> { self.inner.write_tx_fifo(w) }
+                fn read_rx_fifo(&mut self) -> impl core::future::Future<Output = Result<u32, Self::Error>> { self.inner.read_rx_fifo() }
+                fn read_rx_tagged(&mut self) -> impl core::future::Future<Output = Result<TaggedWord, Self::Error>> {
+                    if self.inner.rx_count == 0 && (self.inner.csrs[csr::CSR_COND_PIN_SEL as usize] & csr::CondPinInternal::HOST_BUS_OFF) != 0 {
+                        let st = RxStatus { ucode_flags: CanFrame20B::STATUS_BUS_OFF_IDLE_11BIT, ..Default::default() };
+                        self.inner.push_rx_frame(&[], st);
+                        self.produced += 1;
+                    }
+                    self.inner.read_rx_tagged()
+                }
+            }
+            let mut ep3 = GeneratedHostEndpoint::new(Layer1Driver::new(CanBusOffSimBus { inner: MockHostBus::new(), produced: 0 }), [0; 6]);
+            ep3.driver.init().await.unwrap();
+            let mut s3 = CanNodeState::Active(CanSession::new(&mut ep3));
+            for _ in 0..32 {
+                s3 = match s3 {
+                    CanNodeState::Active(s) => s.on_status_word(&bit_err).await.unwrap(),
+                    CanNodeState::Passive(s) => s.on_status_word(&bit_err).await.unwrap(),
+                    CanNodeState::BusOff(s) => CanNodeState::BusOff(s),
+                };
+            }
+            let mut bo3 = match s3 { CanNodeState::BusOff(s) => s, _ => unreachable!() };
+            bo3.permit_recovery();
+            let mut act3 = bo3.recover_128_idle_occurrences().await.unwrap();
+            assert_eq!(act3.ep.driver.bus().produced, 128);
+            assert_eq!(act3.ep.driver.bus().inner.csrs[csr::CSR_COND_PIN_SEL as usize] & csr::CondPinInternal::HOST_BUS_OFF, 0);
+            act3.transmit_frame(&frame).await.unwrap();
 
             // 2. Verify SMBus PEC (0xB4, 0x21, 0x5A -> PEC 0x7B), LIN PID, SENT CRC-4, 1-Wire Dallas CRC-8, SPI, I2C, DMX, ARP
             let smbus_pkt = SmbusWriteBytePec { addr7: 0x5A, command: 0x21, data: 0x5A };
@@ -1563,12 +1657,34 @@ mod tests {
 
             let swd_sess = SwdDebugSession::new(&mut ep);
             let req_sent = swd_sess.send_request(swd_req).await.unwrap();
-            match req_sent.read_response().await.unwrap() {
-                SwdResponseOutcome::Ok { rdata, session: _idle } => {
+            let swd_idle = match req_sent.read_response().await.unwrap() {
+                SwdResponseOutcome::Ok { rdata, session: idle } => {
                     assert_eq!(rdata, 0x0BC1_2477);
+                    idle
                 }
                 SwdResponseOutcome::Wait(_) => panic!("expected SWD ACK_OK"),
-            }
+            };
+
+            // 1b. ACK_OK with bad parity (0x0100_0020) -> Err(CrcMismatch), followed immediately by
+            //     ACK_WAIT with sticky crc_valid=false from tb_swd.sv (0x0200_0020) -> Ok(Wait),
+            //     and ACK_FAULT (0x0400_0020) -> Err(FrameBoundaryViolation)!
+            swd_idle.ep.driver.bus_mut().push_rx_frame(&[0x0BC1_2477], RxStatus::from_raw(0x0100_0020));
+            let req_bad_par = swd_idle.send_request(swd_req).await.unwrap();
+            assert_eq!(req_bad_par.read_response().await.err(), Some(HostProtocolError::CrcMismatch));
+
+            ep.driver.bus_mut().push_rx_frame(&[], RxStatus::from_raw(0x0200_0020));
+            let swd_wait_sess = SwdDebugSession::new(&mut ep).send_request(swd_req).await.unwrap();
+            let swd_after_wait = match swd_wait_sess.read_response().await.unwrap() {
+                SwdResponseOutcome::Wait(retry_req) => retry_req,
+                SwdResponseOutcome::Ok { .. } => panic!("expected SwdResponseOutcome::Wait on 0x0200_0020"),
+            };
+
+            swd_after_wait.ep.driver.bus_mut().push_rx_frame(&[], RxStatus::from_raw(0x0400_0020));
+            let swd_fault_sess = swd_after_wait.retry_request(swd_req).await.unwrap();
+            assert_eq!(
+                swd_fault_sess.read_response().await.err(),
+                Some(HostProtocolError::FrameBoundaryViolation("SWD FAULT or unexpected ACK")),
+            );
 
             // 2. IEEE 1149.1 JTAG: JtagTestLogicReset -> JtagShiftDr -> JtagRunTestIdle (0x1000563D)
             let jtag_st = RxStatus { crc_valid: true, rx_frame_done: true, last_word_bits: 32, ucode_flags: 0x10, ..Default::default() };

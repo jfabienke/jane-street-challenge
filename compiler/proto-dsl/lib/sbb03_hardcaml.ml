@@ -1009,19 +1009,9 @@ module Cyclesim = struct
       sel_pin_val = get_bool c.taps "sel_pin_val";
     }
 
-  let outputs (sim : t) : O.t =
-    sim.inputs.instr_word <- sim.sram_q;
-    read_outputs (eval_comb_ast sim)
-
-  (* Advance one synchronous clock cycle evaluating the unified Signal+Reg AST *)
-  let cycle (sim : t) : O.t =
-    let c = circ () in
-    sim.inputs.instr_word <- sim.sram_q;
-    let eval = eval_comb_ast sim in
-    let out = read_outputs eval in
-    let next_sram_q = sim.sram_mem.(out.pc land 0xFF) in
-
-    if not sim.inputs.rst_n then (
+  let apply_async_reset_if_low (sim : t) : unit =
+    if not sim.inputs.rst_n then
+      let c = circ () in
       List.iter
         (fun r ->
           match r.Signal.desc with
@@ -1029,7 +1019,23 @@ module Cyclesim = struct
               Hashtbl.replace sim.reg_vals r.Signal.id
                 (Bits.of_int64 ~width:r.Signal.width sp.rst_val)
           | _ -> ())
-        c.regs;
+        c.regs
+
+  let outputs (sim : t) : O.t =
+    apply_async_reset_if_low sim;
+    sim.inputs.instr_word <- sim.sram_q;
+    read_outputs (eval_comb_ast sim)
+
+  (* Advance one synchronous clock cycle evaluating the unified Signal+Reg AST *)
+  let cycle (sim : t) : O.t =
+    let c = circ () in
+    apply_async_reset_if_low sim;
+    sim.inputs.instr_word <- sim.sram_q;
+    let eval = eval_comb_ast sim in
+    let out = read_outputs eval in
+    let next_sram_q = sim.sram_mem.(out.pc land 0xFF) in
+
+    if not sim.inputs.rst_n then (
       sim.sram_q <- next_sram_q)
     else (
       let next_vals =
@@ -1841,6 +1847,15 @@ let verify_p4_protocol_co_sim (hex_dir : string) : (string * bool) list =
    cycle-by-cycle trace comparison (runs Icarus Verilog directly against OCaml Cyclesim outputs) *)
 let verify_ocaml_cyclesim_vs_frozen_rtl ~(repo_root : string) ~(hex_dir : string) :
     string * bool =
+  let contains_sub (hay : string) (needle : string) : bool =
+    let hl = String.length hay and nl = String.length needle in
+    let rec loop i =
+      if i + nl > hl then false
+      else if String.sub hay i nl = needle then true
+      else loop (i + 1)
+    in
+    if nl = 0 then true else loop 0
+  in
   let sim = Cyclesim.create () in
   let ic = open_in (Filename.concat hex_dir "eth_10baset.hex") in
   let addr = ref 0 in
@@ -1854,16 +1869,17 @@ let verify_ocaml_cyclesim_vs_frozen_rtl ~(repo_root : string) ~(hex_dir : string
    with End_of_file -> ());
   close_in_noerr ic;
 
-  (* Drive 250 deterministic + PRNG cycles covering reset, pause, run, traps, interrupts, and random events *)
-  let sv_buf = Buffer.create 16384 in
+  (* Drive 250 deterministic + PRNG cycles covering reset, pause, single-step, run,
+     hardware traps, delay slots, internal condition mux (0..15), and random events *)
+  let sv_buf = Buffer.create 32768 in
   let add s = Buffer.add_string sv_buf s; Buffer.add_char sv_buf '\n' in
   add "`timescale 1ns/1ps";
   add "import proto_pkg::*;";
   add "module tb_ocaml_cyclesim_vs_sv;";
   add "  reg clk = 0; always #10 clk = ~clk;";
   add "  reg rst_n = 0, core_run = 0, single_step = 0, trap_ack = 0;";
-  add "  reg [7:0] sync_uio_in = 0, rx_field_val = 0, csr_trap_vector = 8'h80;";
-  add "  reg [3:0] csr_cond_pin_sel = 0;";
+  add "  reg [7:0] sync_uio_in = 8'h00, rx_field_val = 8'h00, csr_trap_vector = 8'h80;";
+  add "  reg [3:0] csr_cond_pin_sel = 4'd0;";
   add "  reg timer0_zero=0, timer1_zero=0, crc_valid=0, tx_fifo_empty=0, tx_fifo_full=0;";
   add "  reg rx_fifo_empty=1, rx_fifo_full=0, stuff_err=0, arb_lost=0, glitch_trig=0;";
   add "  reg tx_frame_done=0, tx_frame_busy=0, rx_frame_done=0, rx_sampled_bit=0;";
@@ -1876,10 +1892,20 @@ let verify_ocaml_cyclesim_vs_frozen_rtl ~(repo_root : string) ~(hex_dir : string
   add "  wire [5:0] branch_target; wire halted, trapped, step_done, cond_met, illegal_insn_trap, in_delay_slot;";
   add "  sbb03_seq dut (.* , .instr_word(sram_q));";
   add "  always @(posedge clk) sram_q <= mem[pc];";
-  add "  int errs = 0; integer i;";
+  add "  int errs = 0; int checked = 0; integer i;";
   add "  initial begin";
   add "    for (i = 0; i < 256; i++) mem[i] = 64'd0;";
   add (Printf.sprintf "    $readmemh(\"%s/eth_10baset.hex\", mem);" hex_dir);
+  (* Synchronize both SV DUT + synchronous SRAM and OCaml Cyclesim across 2 clean reset posedges
+     settling at posedge + #1 so inputs never race always @(posedge clk) NBAs *)
+  add "    rst_n = 0; core_run = 0; single_step = 0; trap_ack = 0;";
+  add "    repeat (2) begin @(posedge clk); #1; end";
+  sim.inputs.rst_n <- false;
+  sim.inputs.core_run <- false;
+  sim.inputs.single_step <- false;
+  sim.inputs.trap_ack <- false;
+  ignore (Cyclesim.cycle sim);
+  ignore (Cyclesim.cycle sim);
 
   let lfsr = ref 0xACE1 in
   let next_rand () =
@@ -1891,15 +1917,21 @@ let verify_ocaml_cyclesim_vs_frozen_rtl ~(repo_root : string) ~(hex_dir : string
   let n_cycles = 250 in
   for c = 0 to n_cycles - 1 do
     let r = next_rand () in
-    let rst_n = c >= 3 in
-    let core_run = c >= 5 && (c < 60 || c >= 70) in
+    let rst_n = c >= 2 && c <> 180 in
+    let core_run = c >= 4 && (c < 60 || c >= 70) in
     let single_step = (c >= 62 && c <= 68 && (c mod 2 = 0)) in
     let trap_ack = (c = 125 || c = 200) in
     let tx_empty = ((r land 1) <> 0) in
     let ev_latch = ((r land 2) <> 0) in
     let tx_busy = ((r land 4) <> 0) in
     let t0_zero = ((r land 8) <> 0) in
-    let stuff = (c = 120) in
+    let t1_zero = ((r land 16) <> 0) in
+    let crc_ok = ((r land 32) <> 0) in
+    let hf0 = ((r land 64) <> 0) in
+    let hf1 = ((r land 128) <> 0) in
+    let uio_in = (r lsr 8) land 0xFF in
+    let cond_sel = (c + (r land 0xF)) land 0xF in
+    let stuff = (c = 120 || c = 195) in
 
     sim.inputs.rst_n <- rst_n;
     sim.inputs.core_run <- core_run;
@@ -1909,40 +1941,55 @@ let verify_ocaml_cyclesim_vs_frozen_rtl ~(repo_root : string) ~(hex_dir : string
     sim.inputs.event_latch <- ev_latch;
     sim.inputs.tx_frame_busy <- tx_busy;
     sim.inputs.timer0_zero <- t0_zero;
+    sim.inputs.timer1_zero <- t1_zero;
+    sim.inputs.crc_valid <- crc_ok;
+    sim.inputs.host_flag0 <- hf0;
+    sim.inputs.host_flag1 <- hf1;
+    sim.inputs.sync_uio_in <- uio_in;
+    sim.inputs.csr_cond_pin_sel <- cond_sel;
     sim.inputs.stuff_err <- stuff;
 
     add (Printf.sprintf
-           "    rst_n=%d; core_run=%d; single_step=%d; trap_ack=%d; tx_fifo_empty=%d; event_latch=%d; tx_frame_busy=%d; timer0_zero=%d; stuff_err=%d;"
+           "    rst_n=%d; core_run=%d; single_step=%d; trap_ack=%d; tx_fifo_empty=%d; event_latch=%d; tx_frame_busy=%d; timer0_zero=%d; timer1_zero=%d; crc_valid=%d; host_flag0=%d; host_flag1=%d; sync_uio_in=8'h%02X; csr_cond_pin_sel=4'h%X; stuff_err=%d;"
            (if rst_n then 1 else 0) (if core_run then 1 else 0)
            (if single_step then 1 else 0) (if trap_ack then 1 else 0)
            (if tx_empty then 1 else 0) (if ev_latch then 1 else 0)
            (if tx_busy then 1 else 0) (if t0_zero then 1 else 0)
-           (if stuff then 1 else 0));
-    add "    #1;";
+           (if t1_zero then 1 else 0) (if crc_ok then 1 else 0)
+           (if hf0 then 1 else 0) (if hf1 then 1 else 0)
+           uio_in cond_sel (if stuff then 1 else 0));
+    add "    @(negedge clk);";
+    add "    checked = checked + 1;";
     let o = Cyclesim.outputs sim in
     add (Printf.sprintf
-           "    if (pc !== 8'h%02X || exec_pc !== 8'h%02X || active_ucode !== 64'h%016LX || halted !== %d || trapped !== %d || step_done !== %d || cond_met !== %d || loop_cnt !== 8'h%02X || illegal_insn_trap !== %d || in_delay_slot !== %d) begin"
-           o.pc o.exec_pc o.active_ucode
+           "    if (pc !== 8'h%02X || exec_pc !== 8'h%02X || active_ucode !== 64'h%016LX || current_ucode !== 64'h%016LX || imm_val !== 8'h%02X || imm_dest !== 2'd%d || next_addr_sel !== 3'd%d || cond_code !== 4'h%X || loop_ctrl !== 2'd%d || branch_target !== 6'h%02X || halted !== 1'b%d || trapped !== 1'b%d || step_done !== 1'b%d || cond_met !== 1'b%d || loop_cnt !== 8'h%02X || illegal_insn_trap !== 1'b%d || in_delay_slot !== 1'b%d) begin"
+           o.pc o.exec_pc o.active_ucode o.current_ucode o.imm_val o.imm_dest
+           o.next_addr_sel o.cond_code o.loop_ctrl o.branch_target
            (if o.halted then 1 else 0) (if o.trapped then 1 else 0)
            (if o.step_done then 1 else 0) (if o.cond_met then 1 else 0)
            o.loop_cnt (if o.illegal_insn_trap then 1 else 0)
            (if o.in_delay_slot then 1 else 0));
     add (Printf.sprintf
-           "      $display(\"MISMATCH cyc=%d: RTL pc=%%02X epc=%%02X act=%%016X (want pc=%02X epc=%02X act=%016LX)\", pc, exec_pc, active_ucode);"
-           c o.pc o.exec_pc o.active_ucode);
+           "      $display(\"MISMATCH cyc=%d: RTL(pc=%%02X epc=%%02X act=%%016X cur=%%016X cm=%%b trp=%%b ds=%%b) != OCAML(pc=%02X epc=%02X act=%016LX cur=%016LX cm=%d trp=%d ds=%d)\", pc, exec_pc, active_ucode, current_ucode, cond_met, trapped, in_delay_slot);"
+           c o.pc o.exec_pc o.active_ucode o.current_ucode
+           (if o.cond_met then 1 else 0) (if o.trapped then 1 else 0)
+           (if o.in_delay_slot then 1 else 0));
     add "      errs = errs + 1;";
     add "    end";
-    add "    @(posedge clk);";
+    add "    @(posedge clk); #1;";
     ignore (Cyclesim.cycle sim)
   done;
 
-  add "    if (errs == 0) begin $display(\"OCAML_CYCLESIM_SV_EQUIV PASS\"); $finish(0); end";
-  add "    else begin $display(\"OCAML_CYCLESIM_SV_EQUIV FAIL (%0d)\", errs); $finish(1); end";
+  add (Printf.sprintf
+         "    if (errs == 0 && checked == %d) begin $display(\"OCAML_CYCLESIM_SV_EQUIV PASS (%%0d/%d, 0 mismatches)\", checked); $finish(0); end"
+         n_cycles n_cycles);
+  add "    else begin $display(\"OCAML_CYCLESIM_SV_EQUIV FAIL (%0d mismatches, checked=%0d)\", errs, checked); $fatal(1, \"OCAML_CYCLESIM_SV_EQUIV FAIL\"); end";
   add "  end";
   add "endmodule";
 
   let sv_file = Filename.temp_file "sbb03_ocsim_equiv_" ".sv" in
   let vvp_file = Filename.temp_file "sbb03_ocsim_equiv_" ".vvp" in
+  let log_file = Filename.temp_file "sbb03_ocsim_equiv_" ".log" in
   let oc = open_out sv_file in
   output_string oc (Buffer.contents sv_buf);
   close_out oc;
@@ -1951,16 +1998,38 @@ let verify_ocaml_cyclesim_vs_frozen_rtl ~(repo_root : string) ~(hex_dir : string
   in
   let cmd =
     Printf.sprintf
-      "iverilog %s-g2012 -I%s/rtl/include -o %s %s/rtl/include/proto_pkg.sv %s/rtl/sbb03_seq/*.sv %s && vvp -N %s >/dev/null 2>&1"
+      "iverilog %s-g2012 -I%s/rtl/include -o %s %s/rtl/include/proto_pkg.sv %s/rtl/sbb03_seq/*.sv %s >%s 2>&1 && vvp -N %s >>%s 2>&1"
       ivl_flag
       (Filename.quote repo_root) (Filename.quote vvp_file)
       (Filename.quote repo_root) (Filename.quote repo_root)
-      (Filename.quote sv_file) (Filename.quote vvp_file)
+      (Filename.quote sv_file) (Filename.quote log_file)
+      (Filename.quote vvp_file) (Filename.quote log_file)
   in
   let rc = Sys.command cmd in
+  let log_txt =
+    if Sys.file_exists log_file then (
+      let lic = open_in log_file in
+      let len = in_channel_length lic in
+      let s = really_input_string lic len in
+      close_in_noerr lic;
+      s)
+    else ""
+  in
   if Sys.file_exists sv_file then Sys.remove sv_file;
   if Sys.file_exists vvp_file then Sys.remove vvp_file;
+  if Sys.file_exists log_file then Sys.remove log_file;
+  let expected_banner =
+    Printf.sprintf "OCAML_CYCLESIM_SV_EQUIV PASS (%d/%d, 0 mismatches)" n_cycles n_cycles
+  in
+  let ok =
+    rc = 0
+    && contains_sub log_txt expected_banner
+    && not (contains_sub log_txt "MISMATCH")
+    && not (contains_sub log_txt "OCAML_CYCLESIM_SV_EQUIV FAIL")
+  in
+  if not ok then
+    Printf.eprintf "[verify_ocaml_cyclesim_vs_frozen_rtl FAILED rc=%d]\n%s\n%!" rc log_txt;
   ( Printf.sprintf
       "P4 Direct OCaml Cyclesim <-> Frozen rtl/sbb03_seq/sbb03_seq.sv Trace Equivalence (%d cycles, 0 mismatches)"
       n_cycles,
-    rc = 0 )
+    ok )

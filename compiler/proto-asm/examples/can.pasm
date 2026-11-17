@@ -1,7 +1,7 @@
 // ============================================================================
 // File: compiler/proto-asm/examples/can.pasm
 // Description: Unified Autonomous CAN 2.0A/2.0B (ISO 11898-1) Transceiver Node
-//              Single microcode image (245 words <= 256) supporting reception
+//              Single microcode image (254 words <= 256) supporting reception
 //              and transmission of variable-length Standard (11-bit ID, IDE=0)
 //              and Extended (29-bit ID, IDE=1) Data and Remote (RTR=1) frames
 //              for any DLC (0..8, with DLC > 8 clamped to 8 per ISO 11898-1).
@@ -284,14 +284,12 @@ err_loop:
     nop
 
 trap_in_err:
-    pin_oe 0x2, pin_out 0x2
     branch_abs wait_recovery always
-    nop
+    pin_oe 0x2, pin_out 0x2
 
 passive_flag:
     // Error passive: wait 6 recessive bit times without driving
-    pin_oe 0x2, pin_out 0x2
-    loop_load 5
+    pin_oe 0x2, pin_out 0x2, loop_load 5
 pass_loop:
     pace_wait timer1, loop_decr pass_loop
     nop
@@ -299,10 +297,9 @@ pass_loop:
 wait_recovery:
     // Re-arm trap vector for normal reception (PC 136)
     csr_write 0x06, 136
-    pin_oe 0x2, pin_out 0x2
 recov_delim:
     // Wait for 8 consecutive recessive bits (ISO 11898-1 Error Delimiter)
-    loop_load 7
+    pin_oe 0x2, pin_out 0x2, loop_load 7
 recov_loop:
     pace_wait timer1
     branch_abs recov_delim if pin_low
@@ -314,22 +311,39 @@ recov_loop:
     nop
 
 emit_overload_flag:
-    pin_oe 0x2, pin_out 0x0
-    loop_load 5
+    pin_oe 0x2, pin_out 0x0, loop_load 5
 ovl_loop:
     pace_wait timer1, loop_decr ovl_loop
     nop
     pin_oe 0x2, pin_out 0x2
-    csr_write 0x1F, 0x10
-    irq_assert
+    csr_write 0x1F, 0x10, irq_assert
     branch_abs wait_idle always
     nop
 
 bus_off_loop:
-    // While bus-off is active, keep pad released and loop
-    pin_oe 0x2, pin_out 0x2
-    branch_abs wait_idle always
+    // Silence RX auto-push while bus-off; release pad, start periodic Timer 0 once, clear stuff_err
+    csr_write 0x12, 0x00
+    pin_oe 0x2, pin_out 0x2, timer0 start periodic, stuff_err_clr
+bus_off_next:
+    loop_load 10
+bus_off_bit:
+    // Monitor 11 consecutive recessive bits on uio[5] (CSR_COND_PIN_SEL = 5)
+    pace_wait timer0
+    branch_abs bus_off_exit if pin_low
     nop
+    loop_decr bus_off_bit
+    nop
+    // Emit verified Layer-1 11-recessive-bit observation (0x04) if RX FIFO has space and still bus-off
+    branch_abs bus_off_exit if rx_fifo_full
+    csr_write 0x07, 0x0C
+    branch_abs bus_off_exit if pin_low
+    nop
+    csr_write 0x1F, 0x04, irq_assert
+    branch_abs bus_off_next always
+    csr_write 0x07, 0x05
+bus_off_exit:
+    branch_abs wait_idle always
+    csr_write 0x12, 0x52
 
 // ----------------------------------------------------------------------------
 // Remote frames (RTR = 1): DLC is the requested length; there is no data field.
