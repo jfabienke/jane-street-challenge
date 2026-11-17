@@ -9,16 +9,42 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
-A microcoded protocol emulator. A 64-bit VLIW sequencer (SBB-03) fetches one instruction per cycle from a 256 x 64 on-chip SRAM (the IHP `RM_IHPSG13_1P_256x64_c2_bm_bist` macro) and drives, in the same word, a shift/CRC/pattern-match datapath (SBB-01), two fractional-N timers with a glitch generator and timestamp counter (SBB-05), and a host bridge with a 128-byte CSR map (SBB-07). Protocol behaviour (UART, SPI, CAN-style CRC framing, and so on) is defined by the microcode, not by fixed logic.
+A microcoded, software-defined serial protocol emulator implemented in `6x4` tiles ($1289.28\,\mu\text{m} \times 710.64\,\mu\text{m}$) on IHP 130nm SG13CMOS5L. Instead of hardwiring individual peripheral controllers, a **64-bit horizontal VLIW sequencer (`SBB-03`)** fetches one instruction per clock cycle at 50 MHz from an on-chip **`256 x 64` single-port SRAM macro** (`RM_IHPSG13_1P_256x64_c2_bm_bist`) and orchestrates six composable datapath engines in lockstep:
 
-The host talks to the chip over an 8-bit strobed bus on the dedicated pins: `ui_in[7]` is the strobe, `ui_in[6]` selects command/address versus data, and `ui_in[5:0]` carries a tagged 4-bit nibble. Commands read and write CSRs, load microcode into the SRAM (16 nibbles per 64-bit word, with read-back), and move data through the TX/RX FIFOs. The chip answers on `uo_out[5:0]` (tagged nibble), with `uo_out[6]` as a DMA request and `uo_out[7]` as an interrupt line. All host inputs pass through 2-flop synchronizers, so the host may run from its own clock (SBB-07 §2 gives the minimum strobe high/low times; the reference shim and the test use 4 to 6 clocks each).
+- **`SBB-01` (Shift, Galois CRC & Symbol Filter):** 32-bit TX serializer (with auto-chaining and in-flight CRC/tail append), 32-bit RX deserializer, programmable 1-to-32-bit Galois LFSR CRC/parity engine, and 16-bit symbol match filter.
+- **`SBB-02` (Line Coding, Bit-Stuffing & Sync Hunter):** Hardware NRZ, NRZI, Manchester (IEEE 802.3), and IrDA SIR (3/16 pulse) encoder/decoder, programmable run-length bit stuffer/destuffer (CAN 5-identical and USB 6-ones rules), and 16-bit sync-word hunter.
+- **`SBB-03` (64-Bit VLIW Sequencer):** Single-cycle branch/jump unit with 1-cycle productive delay slot, zero-overhead hardware loop engine, programmable condition evaluator (16 external/internal conditions), and hardware exception trap vectoring.
+- **`SBB-04` (I/O Conditioning & 4-Channel Crossbar):** 2/3-stage input synchronizers, integrating glitch filters, 4 logical output/OE channels routed to `uio[7:0]` (supporting push-pull, open-drain `OE = ~data`, SPI clock generation, and cycle-accurate CAN bitwise arbitration / bit-error monitoring).
+- **`SBB-05` (Fractional-N Timing, Glitch & Timestamp Engine):** Dual 16-bit down-counters with `16.8` fractional-N baud accumulation, edge-resynchronized CDR bit timer, link-pulse generator, event latch, and 32-bit free-running timestamp capture.
+- **`SBB-06` (Split Staging FIFOs):** Depth-4 32-bit TX FIFO and depth-4 33-bit RX FIFO (32-bit payload + 33rd-bit Layer-1 status tag demarcating frame boundaries, CRC validity, bit counts, and microcode flags).
+- **`SBB-07` (Asynchronous Host Bridge & 128-Byte CSR Bank):** 8-bit strobed host bus on `ui_in[7:0]` / `uo_out[7:0]` with `HOST_DREQ` (`uo_out[6]`) hardware flow control and `IRQ_LINE` (`uo_out[7]`) interrupt signaling.
 
-The protocol channels are on the bidirectional pins: `uio[0]` is the TX serializer output, `uio[7:1]` are inputs selectable by CSR as RX data, external shift clock or branch condition.
+### 15 Verified Protocols on Unmodified Silicon
+
+All 15 protocols below are provisioned from a single **OCaml EDSL compiler (`compiler/proto-dsl`)** that lowers each specification across three layers: (1) 64-bit `SBB-03` VLIW microcode (`.pasm` / `.hex`) + CSR tables, (2) RP2040/RP2350 PIO host-bus transport (`ParallelHostBus`), and (3) `#![no_std]` Rust **Zero-Sized Typestate Session Machines** + **Zero-Copy `u32` Frame Codecs** (`firmware/host-bus`), verified by TLA+ (`SBB07Irq`, `SBB07TxStream`, `SBB07RxStream`), Hardcaml `Cyclesim` co-simulation, Kani `0.68.0` bounded model checking (`5/5` formal harnesses, `307/307` CBMC checks), and `33/33` SystemVerilog regression benches:
+
+| # | Protocol | Rate (@ 50 MHz) | Key Hardware Datapath Blocks Exercised |
+| :---: | :--- | :---: | :--- |
+| 1 | **UART 8N1** (`uart_tx`) | `115.2 kbaud` | `SBB-05` fractional-N baud ($N=434, F=7$) + `SBB-01` 10-bit TX/RX shifters |
+| 2 | **4-Wire SPI NOR Flash** (`spi_flash`) | `3.125 MHz` | `SBB-04` hardware `spi_sck` (`CPOL=0, CPHA=0`) + full-duplex 8-bit shift |
+| 3 | **I2C EEPROM Write (Unrolled)** (`i2c_eeprom`) | `400 kHz` | `SBB-04` open-drain `SCL`/`SDA` (`OE_SRC=3`) + 9th-clock slave `ACK` check |
+| 4 | **I2C EEPROM Write (Looped)** (`i2c_eeprom_looped`) | `400 kHz` | `SBB-01` TX serializer + `SBB-03` hardware loop (83% microcode reduction) |
+| 5 | **SMBus Write Byte + PEC** (`smbus_pec_write`) | `100 kHz` | `SBB-01` Galois `CRC-8` (`poly=0x07`) + `trap` on `NACK` or bad PEC |
+| 6 | **Dallas 1-Wire Master** (`onewire_master`) | `16.6 kbit/s` | Open-drain reset/presence + time-slot read + reflected Dallas `CRC-8` (`0x31`) |
+| 7 | **SAE J2716 SENT** (`sent_frame`) | `333 kHz` tick | Pulse-period nibble encoding (`12..27` ticks) + `CRC-4` (`poly=0x1D`) |
+| 8 | **ANSI E1.11 DMX512** (`dmx512`) | `250 kbaud` | `88 us` break + `8 us` mark-after-break + 11-bit `8N2` slot streaming |
+| 9 | **ISO 17987 LIN 2.2A** (`lin_2_2`) | `19.2 kbaud` | 13-bit dominant synch break + Protected ID ($P_0, P_1$) + enhanced checksum |
+| 10 | **CAN 2.0A / 2.0B** (`can_2_0b`) | `1 Mbit/s` | 5-bit symmetric stuffer/destuffer, `CRC-15` (`0x4599`), bitwise arbitration, ISO 11898-1 fault confinement |
+| 11 | **10BASE-T Ethernet** (`eth_10baset`) | `10 Mbit/s` | IEEE 802.3 Manchester coder/CDR, 16 ms NLP link pulses, CSMA/CD collision jam + exponential backoff |
+| 12 | **USB 1.1 Low-Speed** (`usb_ls`) | `1.5 Mbit/s` | NRZI + 6-ones bit stuffing, 8-bit `SYNC` hunter, edge-resync CDR, `2T` `SE0` + `1T` `J` EOP, `CRC-5`/`CRC-16` |
+| 13 | **ARM SWD (ADIv5.2)** (`swd`) | `3.125 MHz` | Bidirectional `SWDIO` 1-cycle turnaround (`Trn`), 3-bit `ACK`, 32-bit `IDCODE` + 1-bit Galois even parity |
+| 14 | **IEEE 1149.1 JTAG** (`jtag`) | `3.125 MHz` | 4-wire `TCK`/`TMS`/`TDI`/`TDO` 43-clock TAP state trajectory + 32-bit `IDCODE` DR scan |
+| 15 | **PS/2 Keyboard/Mouse** (`ps2`) | `12.5 kHz` | Open-drain host clock-inhibit + `RTS`, falling-edge `ExtPin` sampling (`CSR_SHIFT_CLK_PIN=0x08`), 1-bit odd parity |
 
 ## How to test
 
-Hold `rst_n` low for at least 2 clocks with a 50 MHz clock running. Over the host bus, read CSR `0x7F`; it returns `0x53`. Load a program with the SRAM command (header, PC low/high nibbles, 16 data nibbles per word), verify it with a read-back, then write `CSR_CORE_CTRL` (`0x00`) = `0x01` to start the sequencer. `test/test.py` does exactly this at pin level and is the reference for the bus timing.
+Hold `rst_n` low for at least 2 clocks with a 50 MHz clock running. Over the 8-bit strobed host bus (`ui_in[7]` = `HOST_STROBE`, `ui_in[6]` = `HOST_CMD_DATA_N`, `ui_in[5:0]` = tagged nibble), read `CSR_CHIP_ID_REV` (`0x7F`); it returns `0x53` (`'S'`). Load any `.hex` microcode image with the `CMD_SRAM` command (header, PC low/high nibbles, 16 data nibbles per 64-bit word), apply the protocol's `.csr.json` initialization table via `CMD_CSR`, and write `CSR_CORE_CTRL` (`0x00`) = `0x01` to start execution. Stream outbound frames via `CMD_TX_FIFO` paced by `HOST_DREQ` (`uo_out[6]`), and read received frames and 33rd-bit-tagged `RxStatus` words via `CMD_RX_FIFO`. `test/test.py` and `sim/run_regress.sh` exercise the full pin-level protocol suite.
 
 ## External hardware
 
-A host that can drive the strobed bus: the RP2350 on the Tiny Tapeout demo board, or any MCU with 8 spare GPIOs out and 8 in. For protocol work, a PMOD or jumper wires on `uio[7:0]` to the device under test (or a USB-UART adapter on `uio[0]` to watch TX).
+The RP2350 on the Tiny Tapeout demo board (driving the 8-bit strobed host bus via the verified 15-instruction `ParallelHostBus` PIO program), plus the optional **TT-Proto-Wing** PMOD/carrier board (providing RJ45 + magnetics for 10BASE-T, MCP2562FD transceiver for CAN 2.0B, USB Type-A/B series termination for USB 1.1 Low-Speed, and header breakouts for UART, SPI, I2C, SMBus, 1-Wire, SENT, DMX512, LIN, SWD, JTAG, and PS/2 on `uio[7:0]`).

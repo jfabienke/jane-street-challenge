@@ -3,7 +3,7 @@
 > **Target Submission Date:** January 18, 2027 (~9 weeks remaining as of Nov 16, 2026)  
 > **Target Process:** IHP 130nm SG13CMOS5L via Tiny Tapeout (6×4 tile grid with 256×64 SRAM macro)  
 > **Hardware Status:** **Frozen at Eleventh Harden (`F7`)** (+1.204 ns slow, +5.446 ns typ, +5.880 ns fast @ 50 MHz; 18,029 stdcells, 37.29% utilization, 0 DRC/LVS/Antenna, 9/9 prechecks, 6/6 gate-level cocotb PASS); Tang Nano 20K FPGA upgraded to **50.143 MHz `rPLL`** (3-seed $F_{\max} = 93.96\text{–}114.44\text{ MHz}$, avg $103.90\text{ MHz}$).  
-> **Compiler & Protocol Status:** OCaml EDSL compiler (`compiler/proto-dsl/`, Milestones `C1–C6`, `81/81` checks) and all headline stretch goals (**CAN 2.0A/2.0B**, **10BASE-T Ethernet**, and **USB 1.1 Low-Speed `1.5 Mbit/s`**) complete and verified (`29/29` SV regression benches PASS).
+> **Compiler & Protocol Status:** OCaml EDSL 3-layer compiler (`compiler/proto-dsl/`, Milestones `C1–C7` + `P4` Hardcaml `SBB-03`, `159/159` checks), `#![no_std]` Rust Typestate & Zero-Copy Codec generator + Kani `0.68.0` formal proofs (`5/5` harnesses, `307/307` CBMC checks, `37/37` unit tests), and **all 15/15 protocols** (**UART**, **SPI**, **I2C**, **SMBus PEC**, **1-Wire**, **SENT**, **DMX512**, **LIN 2.2A**, **CAN 2.0A/2.0B**, **10BASE-T Ethernet**, **USB 1.1 Low-Speed**, **ARM SWD**, **IEEE 1149.1 JTAG**, and **PS/2**) complete and verified (`33/33` SV regression benches PASS).
 
 ---
 
@@ -116,9 +116,10 @@ flowchart TD
 
 ---
 
-### Workstream 7: Remaining Brief Candidate Protocols (`ARM SWD`, `IEEE 1149.1 JTAG`, `PS/2`) & Hardware Sufficiency Analysis
+### Workstream 7: Remaining Brief Candidate Protocols (`ARM SWD`, `IEEE 1149.1 JTAG`, `PS/2`) & Upper-Layer Typestate Stack — **COMPLETED**
 * **Owner:** Antigravity
-* **Objective:** Implement the final three candidate protocols listed in [`JANE_STREET_CHALLENGE.md` §2.3](JANE_STREET_CHALLENGE.md) (**ARM SWD**, **IEEE 1149.1 JTAG**, and **PS/2**) in VLIW microcode (`.pasm`), the OCaml EDSL ([`compiler/proto-dsl/lib/specs.ml`](compiler/proto-dsl/lib/specs.ml)), and self-checking SystemVerilog regression testbenches against [`tests/golden_vectors/swd_jtag_golden.json`](tests/golden_vectors/swd_jtag_golden.json).
+* **Status:** **Done & Verified (`15/15` protocols in `Specs.all_specs`, `159/159` OCaml checks PASS, `37/37` Rust tests PASS, `5/5` Kani formal proofs PASS, `33/33` SV regression benches PASS).**
+* **Objective:** Implement the final three candidate protocols listed in [`JANE_STREET_CHALLENGE.md` §2.3](../challenge/JANE_STREET_CHALLENGE.md) (**ARM SWD**, **IEEE 1149.1 JTAG**, and **PS/2**) in VLIW microcode (`.pasm`), the OCaml EDSL ([`compiler/proto-dsl/lib/specs.ml`](../../compiler/proto-dsl/lib/specs.ml)), `#![no_std]` Rust typestate & zero-copy codecs ([`firmware/host-bus/src/generated_host.rs`](../../firmware/host-bus/src/generated_host.rs)), and self-checking SystemVerilog regression testbenches against [`tests/golden_vectors/swd_jtag_golden.json`](../../tests/golden_vectors/swd_jtag_golden.json).
 
 #### 7.1 Hardware Sufficiency Analysis (Conclusion: **Zero New Hardware Functions Required**)
 
@@ -159,7 +160,20 @@ A detailed audit of [`rtl/sbb01_shift/`](rtl/sbb01_shift/sbb01_shift.sv), [`rtl/
 
 ### Workstream 8: Pre-Submission Signoff
 * **Scope:**
-  1. Execute Milestone `C7` documentation update: apply [`docs/plans/OCAML-DSL-AMENDMENTS.md`](docs/plans/OCAML-DSL-AMENDMENTS.md) to `ARS.md`, `ADD.md`, `SBB-08.md`, and `SBB-09.md`.
-  2. Rename top module to `tt_um_<handle>_proto_emu` in `info.yaml`, `src/tt_um_proto_emu.sv`, and `test/tb.v` if a custom handle is desired.
-  3. Complete Tiny Tapeout user documentation and datasheet (`tinytapeout/docs/info.md`).
+  1. **COMPLETED:** Execute Milestone `C7` documentation update: applied [`docs/plans/OCAML-DSL-AMENDMENTS.md`](../plans/OCAML-DSL-AMENDMENTS.md) (`A1–A10`, `B1–B5`, `C1`, `D1–D4`, `E`) to `ARS.md`, `ADD.md`, `SBB-08.md`, and `SBB-09.md`.
+  2. **COMPLETED:** Complete Tiny Tapeout user documentation and datasheet ([`tinytapeout/docs/info.md`](../../tinytapeout/docs/info.md)) covering all 15 verified protocols, CSR/FIFO/boot protocol, and the 3-layer OCaml $\to$ Silicon/PIO/Rust toolchain.
+  3. Rename top module to `tt_um_<handle>_proto_emu` in `info.yaml`, `src/tt_um_proto_emu.sv`, and `test/tb.v` if a custom handle is desired before final shuttle upload.
   4. Register on the official Jane Street competition submission form before January 18, 2027.
+
+---
+
+## 3. `6x4` vs. `8x4` Tile Budget Evaluation (November 9, 2026 Competition Update)
+
+Following Jane Street's November 9, 2026 confirmation that the maximum competition footprint is **`8x4` (`32` tiles, $1724.16\,\mu\text{m} \times 710.64\,\mu\text{m}$)** on IHP SG13CMOS5L, we evaluated keeping our hardened **`6x4` (`24` tiles, $1289.28\,\mu\text{m} \times 710.64\,\mu\text{m}$)** layout versus expanding to `8x4`:
+
+| Metric | Current `6x4` (`24` Tiles — Eleventh Harden `F7`) | Optional `8x4` (`32` Tiles) | Engineering Verdict |
+| :--- | :---: | :---: | :--- |
+| **Die Dimensions** | $1289.28\,\mu\text{m} \times 710.64\,\mu\text{m}$ ($0.916\text{ mm}^2$) | $1724.16\,\mu\text{m} \times 710.64\,\mu\text{m}$ ($1.225\text{ mm}^2$) | **`6x4` uses 25% less silicon area** (leaves 8 tiles unused) |
+| **Standard-Cell Utilization** | `37.29%` (`18,029` cells + `256×64` SRAM macro) | `~26.5%` | `6x4` is already comfortably uncongested (`PL_TARGET_DENSITY_PCT = 60`) |
+| **Timing Slack @ 50 MHz (`20 ns`)** | `+1.204 ns` (slow `1.08V 125°C`), `+5.446 ns` (typ), `+5.880 ns` (fast) | Slightly longer horizontal wireloads across $1724\,\mu\text{m}$ span | **`6x4` keeps critical SRAM-to-sequencer nets shorter and faster** |
+| **Physical Signoff (`DRC`/`LVS`/`Antenna`)** | `0` DRC, `0` LVS, `0` Antenna, `9/9` TT prechecks, `6/6` GL cocotb PASS | Requires re-running full LibreLane PnR + signoff | **Recommendation: Retain `6x4` (`F7`)** unless future optional hardware features are added (`src/config.json` and `librelane_plugin_proto_emu.py` place `u_sram` at `(3.36, 3.78)` flush left, so `8x4` remains a 1-line drop-in in `tinytapeout/info.yaml` if ever needed) |
