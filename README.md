@@ -1,103 +1,192 @@
-# Protocol Emulator ASIC
+# Protocol Emulator ASIC (`tt_um_jfabienke_proto_emu`)
 
-An open-source, microcoded serial-protocol emulator for the
-[Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/),
-targeting the IHP 130 nm CMOS5L Tiny Tapeout shuttle (6x4 tiles, 50 MHz).
-Submission deadline: January 18, 2027.
+An open-source, SRAM-microcoded **general-purpose serial protocol emulator ASIC** built on IHP 130 nm SG13CMOS5L (`6x4` Tiny Tapeout tiles, 50 MHz) for the [Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/).
 
-Instead of fixed UART, SPI and I2C blocks, the chip runs protocols as
-microcode: a 64-bit VLIW sequencer with branch delay slots drives a
-shift/CRC datapath, line coders, fractional-N timers and an I/O crossbar,
-with programs stored in a 256x64 SRAM macro. A companion RP2040/RP2350
-running Embassy async Rust handles framing and sessions over a parallel
-nibble host bus.
+- **Hardened Top Module:** `tt_um_jfabienke_proto_emu` ([`tinytapeout/info.yaml`](tinytapeout/info.yaml))
+- **Silicon Signoff (Eleventh Harden / Gate `G1`):** `18,029` stdcells + `256×64` single-port SRAM macro, `+1.204 ns` slow-corner setup slack (`1.08 V, 125 °C` @ `50 MHz`), `0` DRC / `0` LVS / `0` Antenna, **`9/9` Tiny Tapeout prechecks**, **`6/6` post-PnR gate-level cocotb tests**
+- **Verified Protocol Matrix:** **15/15 protocols** compiled from a single OCaml EDSL across silicon microcode, RP2040/RP2350 PIO transport, and `#![no_std]` Rust zero-sized typestates + zero-copy codecs
+- **License:** MIT ([`LICENSE`](LICENSE), [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md))
 
+---
+
+## 1. Architectural Thesis: Partition by Deadline
+
+Rather than placing fixed-function UART, SPI, I2C, CAN, or USB controllers on die—or trying to bit-bang Mbit/s links purely in a tiny scalar ALU—this design **splits protocol work cleanly by real-time deadline**:
+
+| Time Horizon | Execution Tier | What Runs There | Examples |
+| :--- | :--- | :--- | :--- |
+| **Within 1 bit / edge** (`20 ns` resolution) | **Composable ASIC Datapath (`SBB-01`..`06`)** | Line coding (NRZ, NRZI, Manchester, IrDA 3/16), 5/6-bit stuffing, SYNC/SFD hunt, Galois CRC-1/4/5/8/15/16/32, edge-resync fractional-N timers, clock-domain synchronizers | 10BASE-T Manchester CDR, USB NRZI + CRC5/16, CAN bit stuffing, PS/2 odd parity |
+| **Within a frame / field** | **`SBB-03` 64-bit VLIW Sequencer** | Deterministic 1-cycle-per-instruction control from a **`256×64` SRAM macro**, branch delay slots, hardware loop counter, `wait until <cond>`, autonomous TX/RX FIFO chaining | I2C ACK/START/STOP, SWD turnaround + `ACK` wait, JTAG TAP walk, CAN field walk |
+| **Per frame / session** | **RP2040/RP2350 Host MCU (`#![no_std]` Rust)** | Protocol session state machines, CSMA/CD exponential backoff, CAN fault confinement (`TEC`/`REC`/bus-off), ARP/TCP/IPv4/TLS 1.3 (`smoltcp` + `rustls`) | Frame assembly/parsing, error recovery, network stacks |
+
+```text
+  RP2040 / RP2350 (Embassy / #![no_std] Rust: Typestate Sessions + Zero-Copy Codecs + PIO DMA)
+             │  ui_in[7:0] (6-bit tagged cmd/data + strobe), uo_out[7:0] (6-bit data + DREQ + IRQ)
+             ▼
+  ┌────────────────────────────────────────────────────────────────────────────────────────┐
+  │ tt_um_jfabienke_proto_emu (IHP 130nm SG13CMOS5L, 6x4 tiles, 50 MHz)                    │
+  │                                                                                        │
+  │  ┌──────────────────────┐   33-bit TaggedWord    ┌──────────────────────────────────┐  │
+  │  │ SBB-07 Host Bus      │◄──────────────────────►│ SBB-06 TX & RX Async-Safe FIFOs  │  │
+  │  │ • 128-reg CSR bank   │                        │ (4×33b TX, 4×33b RX + RxStatus)  │  │
+  │  │ • SRAM bootloader    │                        └────────────────┬─────────────────┘  │
+  │  └──────────┬───────────┘                                         │                    │
+  │             ▼                                                     ▼                    │
+  │  ┌──────────────────────┐   64-bit VLIW / clk    ┌──────────────────────────────────┐  │
+  │  │ 256×64 SRAM Macro    ├───────────────────────►│ SBB-03 VLIW Sequencer            │  │
+  │  │ (RM_IHPSG13_1P_256x64│                        │ • 1-cycle fetch, delay slots     │  │
+  │  └──────────────────────┘                        │ • loop_load_rx, wait_until, trap │  │
+  │                                                  └──────┬──────────┬──────────┬─────┘  │
+  │                                                         ▼          ▼          ▼        │
+  │  ┌───────────────────────┐   ┌──────────────────┐   ┌──────────────────┐   ┌────────┐  │
+  │  │ SBB-01 Shift & CRC    │◄─►│ SBB-02 Line Coder│◄─►│ SBB-04 I/O Xbar  │◄─►│ SBB-05 │  │
+  │  │ • 32b TX/RX + chain   │   │ • NRZ/NRZI/Manch │   │ • 8 sync inputs  │   │ Timers │  │
+  │  │ • Galois CRC 1..32b   │   │ • 5/6-bit stuffer│   │ • Open-drain/tri │   │ Frac-N │  │
+  │  │ • HFT 32b hash filter │   │ • SYNC/SFD hunt  │   │ • Arb/bit monitor│   │ Glitch │  │
+  │  └───────────────────────┘   └──────────────────┘   └────────┬─────────┘   └────────┘  │
+  └──────────────────────────────────────────────────────────────┼─────────────────────────┘
+                                                                 │  uio[7:0] (3.3 V pads)
+                                                                 ▼
+         UART · SPI · I2C · SMBus · CAN 2.0B · 10BASE-T · USB 1.1 LS · SWD · JTAG · PS/2 · 1-Wire · LIN · SENT · DMX512
 ```
- RP2040 / RP2350 (Embassy Rust, PIO + DMA)
-            │  ui_in / uo_out host bus, IRQ, DREQ
-            ▼
- ┌───────────────────────────────────────────────┐
- │ SBB-07 host bus + CSRs   SBB-06 TX/RX FIFOs   │
- │ SBB-03 VLIW sequencer    SBB-05 timers, frac-N│
- │ SBB-01 shift + CRC       SBB-02 line coding   │
- │ SBB-04 I/O crossbar      256x64 SRAM microcode│
- └───────────────────────────────────────────────┘
-            │  uio[7:0]
-            ▼
- UART · SPI · I2C · SMBus · CAN 2.0B · 10BASE-T · LIN · 1-Wire · DMX512 · SENT
+
+### Proof of Post-Fabrication Flexibility
+
+To test whether the architecture truly generalizes beyond its initial targets rather than hiding protocol-specific logic:
+1. **Removed fixed-function CAN hardware:** During hardening (`F7`), the ~680-cell fixed-function CAN frame/fault-confinement controller previously inside `SBB-02` was **deleted** and replaced by generic microcode (`can.pasm`, 245 words) over the parameterized stuffer, edge-resync timer, bit monitor (`CSR_IO_ARB_CTRL`), and host-side `TecRecState` ([`firmware/host-bus/src/can.rs`](firmware/host-bus/src/can.rs)).
+2. **Zero-RTL protocol additions after Gate `G1` silicon freeze:** With `rtl/` completely frozen and verified unmodified via `make -C tinytapeout check-sync`, four substantial protocols were implemented in `.pasm` / OCaml EDSL / Rust alone: **USB 1.1 Low-Speed** (packet-level NRZI + 6-ones stuffing + CRC-5/16 + SE0 EOP), **ARM SWD** (turnaround + header/data odd parity + `ACK` retry), **IEEE 1149.1 JTAG** (4-wire TAP FSM + 32-bit `IDCODE` DR scan), and **PS/2** (open-drain bidir + external falling-edge `PS2_CLK` + 1-bit odd parity via `SBB-01` Galois CRC).
+
+---
+
+## 2. All 15 Verified Protocols & Unique Capabilities
+
+Every protocol below compiles cleanly from [`compiler/proto-dsl/lib/specs.ml`](compiler/proto-dsl/lib/specs.ml) to bit-exact `.hex` microcode, RP2040 PIO transport, and `#![no_std]` Rust codecs/typestates, and passes self-checking SystemVerilog simulation in [`sim/regress/`](sim/regress/):
+
+| # | Protocol | Rate (@ 50 MHz) | Core Hardware Primitives Exercised | SV Bench |
+|---:|---|---|---|---:|
+| 1 | **UART TX / RX** | Frac-N up to 3.125 Mbaud | `SBB-05` frac-N baud, `SBB-01` LSB-first shift, RX start/stop check | `tb_sbb01_uart` |
+| 2 | **SPI Flash (Modes 0–3)** | Up to 12.5 MHz | Full-duplex `SBB-01` shift + manual/auto CS via `SBB-04` | `tb_spi_flash` |
+| 3 | **I2C Master (Standard)** | 100 / 400 kHz | Open-drain `SBB-04` + SCL clock stretching (`COND_PIN`) | `tb_i2c_eeprom` |
+| 4 | **I2C Master (Looped Burst)** | 100 / 400 kHz | `SBB-03` hardware loop counters (`loop_begin`/`loop_end`) | `tb_i2c_eeprom` |
+| 5 | **SMBus 2.0 + PEC** | 100 kHz | Hardware Galois CRC-8 (`0x07`) + ACK/NACK bit branching | `tb_smbus` |
+| 6 | **Dallas / Maxim 1-Wire** | Standard & Overdrive | Asymmetric µs slot timing (`SBB-05`) + open-drain presence pulse | `tb_onewire` |
+| 7 | **SAE J2716 SENT** | 3 µs tick (`12 MHz` div) | Pulse-width nibble encoding + `CRC-4` (`0x1D`) | `tb_sent` |
+| 8 | **DMX512-A** | 250 kbaud | 88 µs BREAK / 8 µs MAB + back-to-back zero-bubble TX stream | `tb_dmx512` |
+| 9 | **LIN 2.2A** | 19.2 kbaud | 13-bit synch break + PID parity + enhanced checksum | `tb_lin` |
+| 10 | **CAN 2.0A / 2.0B** | Up to 1 Mbit/s | 5-bit stuffing (`SBB-02`), CRC-15, edge resync, arb/bit monitor | `tb_proto_core` |
+| 11 | **10BASE-T Ethernet** | **10 Mbit/s** | IEEE 802.3 Manchester (`SBB-02`), SFD lock, CRC-32 (`SBB-01`), CSMA/CD | `tb_eth_10baset` |
+| 12 | **USB 1.1 Low-Speed** | **1.5 Mbit/s** | NRZI, 6-ones stuffing, SE0 EOP, SYNC hunt, CRC-5 & CRC-16 | `tb_usb_ls` |
+| 13 | **ARM SWD (ADIv5)** | Up to 5 MHz | Bidirectional Z-turnaround, `WAIT`/`FAULT` ACK retry, 1-bit parity | `tb_swd` |
+| 14 | **IEEE 1149.1 JTAG** | Up to 10 MHz | 4-wire TMS/TCK/TDI/TDO TAP walk + 32-bit `IDCODE` DR scan | `tb_jtag` |
+| 15 | **PS/2 Keyboard / Mouse** | 10–16.7 kHz ext clk | Open-drain `SBB-04`, ext falling-edge capture, 1-bit odd parity | `tb_ps2` |
+
+### Unique Silicon & Full-Stack Capabilities
+* **Line-Rate HFT Binary Symbol Hash Filter (`sbb01_hft_filter.sv`):** Hardware FNV-1a / streaming 32-bit symbol hash matcher inside `SBB-01` enabling deterministic sub-microsecond accept/drop filtering on wire streams.
+* **20 ns Hardware Fault-Injection Glitcher (`sbb05_glitch_gen.sv`):** Cycle-accurate single-shot pulse/crowbar glitch injector triggered off protocol events for hardware security & fault-tolerance testing.
+* **7-Layer Live TLS 1.3 + `smoltcp` over 10BASE-T ([`firmware/host-bus/tests/e2e_tls13_10baset.rs`](firmware/host-bus/tests/e2e_tls13_10baset.rs)):** Exercises the compiled `EthTxSession` CSMA/CD collision/backoff typestate, `EthernetArpFrame` codec, `GeneratedHostEndpoint`, `Layer1Driver` (`HOST_DREQ` pacing + 33-bit `TaggedWord`), IEEE 802.3 CRC-32 FCS, and 10BASE-T differential Manchester wire encoding under `smoltcp` TCP/IPv4/ARP and `rustls` TLS 1.3 (`TLS13_AES_256_GCM_SHA384`). Runs offline against a deterministic loopback TLS 1.3 server on every `cargo test`, and can target live `blog.janestreet.com:443` (`--ignored`) — negotiating TLS 1.3 and decrypting all `45,987` HTTP bytes of the competition post over emulated 10BASE-T frames.
+
+---
+
+## 3. OCaml EDSL (`proto-dsl`), Hardcaml `SBB-03`, and `#![no_std]` Rust Typestates
+
+Rather than treating RTL, microcode, and host firmware as three separate codebases that drift out of sync, [`compiler/proto-dsl/`](compiler/proto-dsl/) compiles one typed OCaml protocol definition across all three layers:
+
+```text
+   OCaml Protocol Spec (compiler/proto-dsl/lib/specs.ml)
+        │
+        ├──► Layer 1 (ASIC): 64-bit VLIW .pasm / .hex + .csr.json (checked bit-for-bit vs proto-asm)
+        ├──► Layer 2 (PIO):  RP2040/RP2350 ParallelHostBus timing & DMA config
+        └──► Layer 3 (MCU):  #![no_std] Rust ZST Typestate Sessions + Zero-Copy u32 Codecs
+                              + Embedded Kani Bounded Model Checking Harnesses (#[cfg(kani)])
 ```
 
-## Status
+* **Zero-Cost Compile-Time Protocol Invariants (`firmware/host-bus/src/generated_host.rs`):** Zero-sized typestate markers (`EthIdle` → `EthInFlight` → `EthBackoffRequired`, `SwdIdle` → `SwdWaitRetry`, `CanActive` → `CanBusOff` → `CanRecovering`, `UsbIdle` → `UsbSetupSent` → `UsbDataPhase`, etc.) make illegal host/ASIC bus transitions (such as forgetting IEEE 802.3 collision backoff or transmitting in CAN `BusOff`) **compile errors** with zero SRAM/cycle overhead on Cortex-M0+ (`thumbv6m-none-eabi`).
+* **OCaml/Hardcaml `SBB-03` Model & Lockstep Equivalence ([`compiler/proto-dsl/lib/sbb03_hardcaml.ml`](compiler/proto-dsl/lib/sbb03_hardcaml.ml)):** Implements the VLIW sequencer in typed signal-DAG combinators (`Hardcaml.Bits`, `Signal`, `Cyclesim`, `Waveterm` ASCII waveforms, Verilog RTL emitter) and verifies **1,657/1,657 cycles** of zero-mismatch lockstep equivalence against [`rtl/sbb03_seq/sbb03_seq.sv`](rtl/sbb03_seq/sbb03_seq.sv) inside [`sim/regress/tb_sbb03_hardcaml_equiv.sv`](sim/regress/tb_sbb03_hardcaml_equiv.sv), including 10BASE-T and USB LS microcode co-simulation.
 
-- **RTL** is frozen at Gate G1 (2026-10-25). The eleventh harden passes the
-  TT precheck with 18,029 standard cells, +1.20 ns setup slack at the slow
-  corner, clean DRC/LVS, and 6/6 gate-level tests
-  ([tinytapeout/README.md](tinytapeout/README.md)).
-- **Simulation**: 28 self-checking regression benches in `sim/regress/`.
-- **FPGA**: runs on a Tang Nano 20K at 50.143 MHz, with hardware demos in
-  `scripts/`.
-- **Formal**: TLA+ models of the host bus with RTL replay (`formal/tla/`), plus
-  SymbiYosys proofs for SBB-02 and SBB-06.
-- **Toolchain**: the Rust microcode assembler `proto-asm`, and the OCaml
-  protocol-spec compiler `proto-dsl`. Its milestone status is in
-  [docs/plans/OCAML-DSL.md](docs/plans/OCAML-DSL.md) §11.
+---
 
-## Repository layout
+## 4. Verification Methodology & Honest Audit
+
+Every layer from asynchronous multi-clock host-bus handshakes down to Rust bit-packing and post-P&R gates is verified mechanically:
+
+| Verification Layer | Tooling & Artifacts | Result | Scope & Honest Caveat |
+|---|---|---|---|
+| **Async Bus & FIFO Formal Model** | **TLA+ / TLC** ([`formal/tla/`](formal/tla/README.md): `SBB07Irq`, `SBB07TxStream`, `SBB07RxStream`) | **68/68** RTL trace replay pass | Uncovered hazards `F1–F6` (IRQ W1C races, `HOST_DREQ` pacing, 33rd-bit frame demarcation) prior to freeze; abstracts packet payloads via Wolper data-independence |
+| **Rust Codec & Invariant Proofs** | **Kani `0.68.0`** / CBMC (`#[cfg(kani)]` in `generated_host.rs`) | **5/5** harnesses (**307/307** CBMC checks) | Exhaustively verifies all `2^32`/`2^64` bit-vectors; **caught a real clamping bug** in `RxStatus::from_raw` for `last_word_bits > 32` |
+| **Datapath Bounded Proofs** | **Yosys `sat`** ([`formal/sbb02/`](formal/sbb02/), [`formal/sbb06/`](formal/sbb06/)) | **Pass** | Covers `sbb02` stuffer/destuffer & sync-word hunter + `sbb06` Gray/FIFO pointers; per-block formal does not yet span `sbb01`/`sbb04`/`sbb05` |
+| **Hardcaml ↔ SV Lockstep Equiv** | **OCaml `Cyclesim` ↔ Icarus** (`tb_sbb03_hardcaml_equiv.sv`) | **1,657 / 1,657 cycles** (`0` mismatches) | Cycle-accurate RTL equivalence on `SBB-03` sequencer state (`pc`, stack, loops, stall/trap, SRAM addr) |
+| **RTL & Microcode Regression** | **Icarus / Verilator** ([`sim/run_regress.sh`](sim/run_regress.sh)) | **33 / 33 benches PASS** | Directed + golden-vector protocol benches (`tests/golden_vectors/`); no constrained-random fuzzer/functional coverage metric implemented yet |
+| **OCaml EDSL & Assembler** | **Dune + `proto-asm`** ([`compiler/proto-dsl/`](compiler/proto-dsl/)) | **159 / 159 checks PASS** | Verifies all 15 protocol DSL specs assemble bit-for-bit identically to hand-written golden `.hex` microcode |
+| **Host Firmware & 10BASE-T TLS** | **Cargo test + `thumbv6m` check** ([`firmware/host-bus/`](firmware/host-bus/)) | **37 unit + 1 CI e2e PASS** (+ live TLS 1.3 PASS) | Zero warnings on `thumbv6m-none-eabi --no-default-features` |
+| **Gate-Level & Physical Signoff** | **LibreLane 3.1 + KLayout + Cocotb** ([`tinytapeout/`](tinytapeout/README.md)) | **6/6 GL cocotb + 9/9 TT prechecks PASS** | Tested against extracted post-PnR Verilog netlist with vendored IHP SRAM behavioral model |
+| **FPGA Prototyping** | **Yosys + `nextpnr-himbaechel`** ([`fpga/`](fpga/)) | **50.143 MHz** Tang Nano 20K | Runs UART/SPI/I2C/CAN wire demos with external hardware via the BL616 SPI shim |
+
+> **AI-Assisted Engineering Disclosure (per Competition FAQ §5.3):** AI coding agents (Claude and Antigravity/Gemini) were heavily used across RTL iteration, OCaml EDSL authoring, documentation, and testbench expansion. Every AI-generated change was gated behind deterministic mechanical verification: TLA+ trace replay, `yosys sat`, Kani CBMC harnesses, Hardcaml cycle-accurate equivalence, self-checking SV benches (`33/33`), and Tiny Tapeout post-PnR gate-level cocotb (`6/6`), with human architectural oversight logged in [`TIMELOG.md`](docs/project/TIMELOG.md) and critically audited in [`DESIGN_ASSESSMENT.md`](docs/claude/DESIGN_ASSESSMENT.md).
+
+---
+
+## 5. Physical Implementation & Competition Tile Evaluation (`IHP SG13CMOS5L`)
+
+* **Footprint Choice (`6x4` vs `8x4`):** When Jane Street confirmed the `8x4` (`32`-tile) cap on November 9, 2026, we evaluated expanding from our `6x4` (`24`-tile, `1289.28 × 710.64 µm`) harden vs keeping `6x4`:
+  * **`18,029` stdcells (`1,580` flops)** + `RM_IHPSG13_1P_256x64_c2_bm_bist` occupy **`37.29%`** of `6x4`, leaving ample routing headroom while keeping critical SRAM-to-sequencer paths short (`908.38 mm` total wirelength).
+  * **Timing Closure (`50 MHz`, `20 ns` period with TT-mux IO SDC):** **`+1.204 ns` slow-corner setup slack** (`Fmax = 53.20 MHz` at `1.08 V, 125 °C`), `+5.45 ns` typ, `+5.88 ns` fast, `0` hold violations (`+0.106 ns` fast min).
+  * **SRAM Integration:** Custom LibreLane plugin ([`tinytapeout/librelane_plugin_proto_emu.py`](tinytapeout/librelane_plugin_proto_emu.py)) aligns `Metal4` PDN stripes across the `6x4` macro (`Project.ExtendPowerStripes`) and inserts 43 antenna diodes directly on SRAM inputs (`Project.DiodesOnSramPins`), achieving **`0` DRC, `0` LVS, `0` Antenna** and **9/9 TT prechecks**.
+* **Companion PMOD PHY Board ([`hardware/tt-proto-wing/`](hardware/tt-proto-wing/README.md)):** Schematics, netlist, and BOM for a 2×6 PMOD transceiver wing (`SN65HVD230` CAN PHY, 10BASE-T differential driver/comparator, USB 1.1 LS `27 Ω` series + `1.5 kΩ` `D-` pull-up, I2C/1-Wire pull-ups, SPI flash, and I2C EEPROM).
+
+---
+
+## 6. Reproduce Everything Locally
+
+```sh
+# 1. All 33 self-checking SystemVerilog RTL & protocol regression benches (~10s)
+./sim/run_regress.sh
+
+# 2. OCaml EDSL compiler + Hardcaml SBB-03 equivalence + bit-exact microcode check (159 checks)
+(cd compiler/proto-dsl && dune test)
+
+# 3. Host-bus Rust unit tests + deterministic offline TLS 1.3 + smoltcp + 10BASE-T e2e test
+cargo test --manifest-path firmware/host-bus/Cargo.toml
+
+# 4. Bare-metal RP2040/RP2350 #![no_std] build verification
+cargo check --manifest-path firmware/host-bus/Cargo.toml --no-default-features --target thumbv6m-none-eabi
+
+# 5. Kani Bounded Model Checking formal proofs (requires kani-verifier 0.68+)
+cargo kani --manifest-path firmware/host-bus/Cargo.toml
+
+# 6. Optional live internet TLS 1.3 test over emulated 10BASE-T PHY to blog.janestreet.com:443
+cargo test --manifest-path firmware/host-bus/Cargo.toml --test e2e_tls13_10baset -- --ignored --nocapture
+
+# 7. Tiny Tapeout RTL sync check & cocotb tests (6/6 RTL and 6/6 post-PnR gate-level)
+make -C tinytapeout check-sync
+uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test
+uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test GATES=yes PDK_ROOT="${PDK_ROOT:-$HOME/.pdk}"
+```
+
+---
+
+## 7. Judge's 5-Minute Code Reading Tour
+
+1. **Architecture & Microcode ISA:** [`docs/architecture/ADD.md`](docs/architecture/ADD.md) and [`spec/isa_csr.toml`](spec/isa_csr.toml) (single source of truth generating `.svh`, `.ml`, and `.rs` definitions)
+2. **Core Silicon:** [`rtl/proto_core.sv`](rtl/proto_core.sv) → [`rtl/sbb03_seq/sbb03_seq.sv`](rtl/sbb03_seq/sbb03_seq.sv) (VLIW engine) → [`rtl/sbb01_shift/`](rtl/sbb01_shift/) & [`rtl/sbb02_line/`](rtl/sbb02_line/)
+3. **OCaml 3-Layer Compiler & Hardcaml Model:** [`compiler/proto-dsl/lib/specs.ml`](compiler/proto-dsl/lib/specs.ml), [`lower.ml`](compiler/proto-dsl/lib/lower.ml), and [`sbb03_hardcaml.ml`](compiler/proto-dsl/lib/sbb03_hardcaml.ml)
+4. **Generated Typestates & Kani Proofs:** [`firmware/host-bus/src/generated_host.rs`](firmware/host-bus/src/generated_host.rs) & [`firmware/host-bus/tests/e2e_tls13_10baset.rs`](firmware/host-bus/tests/e2e_tls13_10baset.rs)
+5. **Formal TLA+ & Physical Hardening Reports:** [`docs/claude/TLA_VALIDATION.md`](docs/claude/TLA_VALIDATION.md) & [`tinytapeout/README.md`](tinytapeout/README.md)
+
+<details>
+<summary>Full Repository Layout</summary>
 
 | Path | Contents |
 |---|---|
-| [`rtl/`](rtl/) | SystemVerilog source: `proto_core.sv` and the building blocks `sbb01`–`sbb07` |
-| [`tinytapeout/`](tinytapeout/) | Tiny Tapeout submission tree: top module, LibreLane config, cocotb tests, harden reports |
-| [`fpga/`](fpga/) | Tang Nano 20K wrapper, constraints and open-source Gowin flow |
-| [`sim/`](sim/) | Regression benches and runner |
-| [`formal/`](formal/) | TLA+ models and SymbiYosys harnesses |
-| [`compiler/proto-asm/`](compiler/proto-asm/) | Rust microcode assembler and disassembler, with `.pasm` protocol programs in `examples/` |
-| [`compiler/proto-dsl/`](compiler/proto-dsl/) | OCaml protocol-spec front end that generates `.pasm`, CSR tables and Layer-1 host code |
-| [`firmware/host-bus/`](firmware/host-bus/) | `no_std` Rust host-bus driver, PIO program, Layer-1 frame stream, CAN fault confinement |
-| [`spec/isa_csr.toml`](spec/isa_csr.toml) | Single source for the ISA and CSR map; `scripts/gen_isa_csr.py` generates the per-language copies |
-| [`tests/`](tests/) | Golden vectors and Python reference oracles |
-| [`scripts/`](scripts/) | Code generators and FPGA hardware demos |
-| [`synth/`](synth/), [`tech/`](tech/) | Per-block Yosys scripts and IHP SG13G2 technology files |
-| [`docs/`](docs/) | Requirements (ARS), architecture (ADD), block specs SBB-01–09, plans, reviews, roadmap and time log ([index](docs/README.md)) |
+| [`rtl/`](rtl/) | Frozen Gate `G1` SystemVerilog: `proto_core.sv` and `sbb01`–`sbb07` |
+| [`tinytapeout/`](tinytapeout/) | Top module `tt_um_jfabienke_proto_emu`, LibreLane SRAM plugin, GDS/LEF/GL netlist, cocotb tests |
+| [`compiler/proto-dsl/`](compiler/proto-dsl/) | OCaml 5 EDSL compiling 15 specs to VLIW `.pasm`/`.hex`, PIO, Rust typestates, Kani proofs + Hardcaml `SBB-03` |
+| [`compiler/proto-asm/`](compiler/proto-asm/) | Rust 64-bit VLIW assembler/disassembler with branch-delay checking & 15 protocol `.pasm` sources |
+| [`firmware/host-bus/`](firmware/host-bus/) | `#![no_std]` RP2040/RP2350 PIO bus driver, `Layer1Driver`, CAN fault confinement, generated typestates, TLS 1.3 e2e test |
+| [`formal/`](formal/) | TLA+ host-bus/FIFO/IRQ models + RTL trace replay (`formal/tla/`), `yosys sat` formal scripts (`sbb02/`, `sbb06/`) |
+| [`sim/`](sim/) | 33 self-checking SystemVerilog regression benches + `run_regress.sh` |
+| [`fpga/`](fpga/) | Tang Nano 20K (`50.143 MHz`) wrapper, Gowin constraints, SPI oracle BIST |
+| [`hardware/tt-proto-wing/`](hardware/tt-proto-wing/) | 2×6 PMOD transceiver & target wing schematics, netlist, and BOM |
+| [`spec/`](spec/) & [`tests/`](tests/) | Single-source `isa_csr.toml` spec & golden protocol vector suites |
+| [`docs/`](docs/) | `ARS.md`, `ADD.md`, `SBB-01..09`, TLA+ validation, hardening notes, `ROADMAP.md`, `TIMELOG.md` |
 
-## Getting started
-
-Simulation (Icarus Verilog 12+ or Verilator):
-
-```sh
-sim/run_regress.sh
-```
-
-Microcode assembler and host-bus driver (Rust stable):
-
-```sh
-cd compiler/proto-asm && cargo test
-cargo run --release -- examples/uart_tx.pasm
-cd ../../firmware/host-bus && cargo test
-```
-
-Protocol-spec compiler (OCaml 5 and dune 3.16):
-
-```sh
-cd compiler/proto-dsl && dune test   # also assembles the generated .pasm with proto-asm
-dune exec -- proto-dsl --spec uart_tx --out-pasm uart_tx.pasm
-```
-
-FPGA bitstream (Yosys, nextpnr-himbaechel, apicula): `make -C fpga`.
-ASIC flow: `make -C tinytapeout test` for cocotb, and `make -C tinytapeout harden`,
-which needs Docker. The hardware demos in `scripts/` currently depend on a
-separate `tang-nano` BL616 bridge repository.
-
-## Documentation
-
-Start with the [competition brief](docs/project/JANE_STREET_CHALLENGE.md), then
-the [requirements (ARS)](docs/architecture/ARS.md) and
-[architecture (ADD)](docs/architecture/ADD.md). Each hardware block has its own
-spec, from [SBB-01](docs/architecture/SBB-01.md) to
-[SBB-09](docs/architecture/SBB-09.md). Progress is tracked in the
-[roadmap](docs/project/ROADMAP.md) and [time log](docs/project/TIMELOG.md).
-
-## License
-
-MIT, see [LICENSE](LICENSE). Third-party components are listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+</details>
