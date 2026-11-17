@@ -1,4 +1,4 @@
-# Tiny Tapeout submission tree: `tt_um_proto_emu`
+# Tiny Tapeout submission tree: `tt_um_jfabienke_proto_emu`
 
 This directory is laid out as the root of a repository generated from
 [TinyTapeout/ttihp-verilog-template](https://github.com/TinyTapeout/ttihp-verilog-template/tree/cmos5l)
@@ -8,8 +8,8 @@ with `make export DEST=<checkout>` and push; the template's GitHub Actions
 
 | Path | What it is |
 |------|------------|
-| `info.yaml` | 6x4 tiles, 50 MHz, top `tt_um_proto_emu`, source list, pinout |
-| `src/tt_um_proto_emu.sv` | TT top: reset synchronizer, `proto_core`, IHP 256x64 SRAM instance `u_sram` |
+| `info.yaml` | 6x4 tiles, 50 MHz, top `tt_um_jfabienke_proto_emu`, source list, pinout |
+| `src/tt_um_proto_emu.sv` | TT top (`module tt_um_jfabienke_proto_emu`): reset synchronizer, `proto_core`, IHP 256x64 SRAM instance `u_sram` |
 | `src/sram_256x64_bb.v` | SRAM black box for synthesis, lint and the TT port check (empty under `SIM`) |
 | `src/*.sv`, `src/proto_defs.svh` | Copies of `../rtl` made by `make sync`; do not edit here |
 | `src/config.json` | LibreLane config: macro placement, halo, PDN, signoff switches |
@@ -422,9 +422,7 @@ Built from the frozen Gate G1 RTL (Milestone F7): Layer 1 33-bit tagged RX statu
 
 ## Before submission
 
-- Rename the top module to include your GitHub handle
-  (`tt_um_<handle>_proto_emu`) in `info.yaml`, `src/tt_um_proto_emu.sv`
-  and `test/tb.v`.
+- **COMPLETED:** Top module renamed to `tt_um_jfabienke_proto_emu` in `info.yaml`, `src/tt_um_proto_emu.sv`, and `test/tb.v`.
 - If the TT GDS action moves to another LibreLane version, re-derive
   `src/pdn_cfg.tcl` from that version's `scripts/openroad/common/pdn_cfg.tcl`
   (delete the `define_pdn_grid -macro` block and its `add_pdn_connect`).

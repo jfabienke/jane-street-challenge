@@ -95,7 +95,7 @@ submission:
 
 # Run Tiny Tapeout precheck (full KLayout SG13CMOS5L DRC deck)
 precheck:
-	(cd tt/precheck && PATH="$(CURDIR)/.venv/bin:$$PATH" DYLD_FALLBACK_LIBRARY_PATH=/opt/zb/lib:/opt/homebrew/lib PDK_ROOT="$(PDK_ROOT)" PDK=ihp-sg13cmos5l python3 precheck.py --tech ihp-sg13cmos5l --gds "$$PWD/../../tt_submission/tt_um_proto_emu.gds")
+	(cd tt/precheck && PATH="$(CURDIR)/.venv/bin:$$PATH" DYLD_FALLBACK_LIBRARY_PATH=/opt/zb/lib:/opt/homebrew/lib PDK_ROOT="$(PDK_ROOT)" PDK=ihp-sg13cmos5l python3 precheck.py --tech ihp-sg13cmos5l --gds "$$PWD/../../tt_submission/tt_um_jfabienke_proto_emu.gds")
 
 # Export to clean Tiny Tapeout template checkout
 export:

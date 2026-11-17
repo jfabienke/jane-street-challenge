@@ -18,7 +18,7 @@
 
 `default_nettype none
 
-module tt_um_proto_emu (
+module tt_um_jfabienke_proto_emu (
     input  wire [7:0] ui_in,    // Host bus: [7] STROBE, [6] CMD/DATA_N, [5:0] payload
     output wire [7:0] uo_out,   // Host bus: [7] IRQ, [6] DREQ, [5:0] egress nibble + tag
     input  wire [7:0] uio_in,   // Protocol channels (inputs)

@@ -162,7 +162,7 @@ A detailed audit of [`rtl/sbb01_shift/`](rtl/sbb01_shift/sbb01_shift.sv), [`rtl/
 * **Scope:**
   1. **COMPLETED:** Execute Milestone `C7` documentation update: applied [`docs/plans/OCAML-DSL-AMENDMENTS.md`](../plans/OCAML-DSL-AMENDMENTS.md) (`A1–A10`, `B1–B5`, `C1`, `D1–D4`, `E`) to `ARS.md`, `ADD.md`, `SBB-08.md`, and `SBB-09.md`.
   2. **COMPLETED:** Complete Tiny Tapeout user documentation and datasheet ([`tinytapeout/docs/info.md`](../../tinytapeout/docs/info.md)) covering all 15 verified protocols, CSR/FIFO/boot protocol, and the 3-layer OCaml $\to$ Silicon/PIO/Rust toolchain.
-  3. Rename top module to `tt_um_<handle>_proto_emu` in `info.yaml`, `src/tt_um_proto_emu.sv`, and `test/tb.v` if a custom handle is desired before final shuttle upload.
+  3. **COMPLETED:** Renamed top module to `tt_um_jfabienke_proto_emu` in [`tinytapeout/info.yaml`](../../tinytapeout/info.yaml), [`tinytapeout/src/tt_um_proto_emu.sv`](../../tinytapeout/src/tt_um_proto_emu.sv), and [`tinytapeout/test/tb.v`](../../tinytapeout/test/tb.v).
   4. Register on the official Jane Street competition submission form before January 18, 2027.
 
 ---
