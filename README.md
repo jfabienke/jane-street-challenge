@@ -2,6 +2,8 @@
 
 This open-source ASIC lets the same eight pins speak different serial protocols. A host microcontroller loads a short program into the chip’s SRAM to tell it when to drive a pin, when to sample it, and how to interpret the reply. During an I²C transfer, for example, the chip sends eight bits and releases the data line so the peripheral can acknowledge the byte. Load the Ethernet program and the same hardware can send a 10BASE-T frame using Manchester encoding.
 
+Inside the chip, small hardware blocks called **engine-lets** shift bits, encode signals, calculate CRCs, and time pin transitions. A **very long instruction word (VLIW) sequencer** coordinates them. Each 64-bit instruction has separate control fields, so several engine-lets can act on the same clock edge. In the SPI flash program, one instruction loads the transmit shifter from the head of the FIFO, pops that entry, and starts the timer that paces the transfer. The shifter then sends the byte while the sequencer waits for it to finish. [SPI flash microcode](compiler/proto-asm/examples/spi_flash.pasm) · [VLIW instruction format](docs/architecture/SBB-08.md)
+
 Designed for the Jane Street Protocol Emulator ASIC Competition, the chip fits in a 6 × 4 Tiny Tapeout tile allocation on IHP’s 130 nm SG13CMOS5L process and targets 50 MHz. An OCaml compiler turns protocol descriptions into microcode for the chip and Rust code for the host. After the hardware design was frozen, we added SWD, JTAG, and PS/2 and tested all three against the same RTL. [Competition brief](https://blog.janestreet.com/protocol-emulator-asic-competition/)
 
 - **Hardened Top Module:** `tt_um_jfabienke_proto_emu` ([`tinytapeout/info.yaml`](tinytapeout/info.yaml))
