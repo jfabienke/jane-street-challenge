@@ -95,6 +95,8 @@ Rows 1–15 are named OCaml protocol specs with generated microcode and host cod
 
 ### An HTTPS request over emulated 10BASE-T
 
+[![Animated sequence of the offline HTTPS test, from ARP and a one-slot collision retry through Manchester encoding to a decrypted HTTP 200 response.](docs/architecture/https-over-10base-t.svg)](docs/architecture/https-over-10base-t.svg)
+
 The default test starts a TLS server on localhost and requests `/protocol-emulator-asic-competition/`. On the client, `smoltcp` resolves the gateway’s Ethernet address with ARP and opens a TCP connection. The test injects a collision on the first outbound IPv4 frame and checks that the generated Ethernet driver calculates a one-slot backoff (51.2 µs at 10 Mbit/s) and advances to its second attempt.
 
 The host driver writes each frame to a modeled transmit FIFO. A Rust model encodes every FIFO word as Manchester half-bits, then decodes the waveform and verifies the Ethernet CRC-32. A virtual gateway forwards the TCP payload over a host socket and turns the reply into incoming Ethernet frames. To pass, the client must negotiate TLS 1.3, decrypt an HTTP 200 response, and find the expected page text. The RTL bench separately exercises the Ethernet microcode against the core. [Rust integration test](firmware/host-bus/tests/e2e_tls13_10baset.rs) · [RTL testbench](sim/regress/tb_eth_10baset.sv)

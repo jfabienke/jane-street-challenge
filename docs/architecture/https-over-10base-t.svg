@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="786" viewBox="0 0 1040 786" role="img" aria-labelledby="title desc">
+  <title id="title">An HTTPS request over emulated 10BASE-T</title>
+  <desc id="desc">Read down the exchange. ARP resolves the virtual gateway. The first IPv4 transmission collides; the driver checks a 51.2-microsecond backoff and retries. The gateway bridges TCP to localhost. After a TLS 1.3 handshake, the encrypted GET and reply cross the modeled link. The client decrypts HTTP 200 and checks the page text. An inset shows the Manchester-encoded Ethernet start-frame delimiter.</desc>
+  <defs>
+    <marker id="out" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#88dcb5"/></marker>
+    <marker id="in" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#84bdfa"/></marker>
+    <style>
+      text {font-family: Inter, Arial, sans-serif; fill:#edf4ee}
+      .title {font-size:30px;font-weight:700}
+      .stage {font-size:20px;font-weight:700}
+      .actor {font-size:19px;font-weight:700}
+      .label {font-size:16px;fill:#d2e0d7}
+      .small {font-size:14px;fill:#afc4b7}
+      .mono {font:15px Menlo,Consolas,monospace}
+      .green {fill:#9ce6b9} .blue {fill:#a8cffa} .amber {fill:#f4c484}
+      .card {fill:#20312c;stroke:#526d5e}
+      .rail {stroke:#40594e;stroke-dasharray:3 6}
+      .tx,.rx,.abort {stroke-width:1.8;fill:none}
+      .tx {stroke:#88dcb5;marker-end:url(#out)}
+      .rx {stroke:#84bdfa;marker-end:url(#in)}
+      .abort {stroke:#edb474;stroke-dasharray:6 4}
+      .packet {fill:none;stroke:#ecfff0;stroke-width:5;stroke-linecap:round;stroke-dasharray:.055 1.2;opacity:0}
+      .focus {fill:#223b31;opacity:0}
+      @media (prefers-reduced-motion: no-preference) {
+        .packet {animation:travel 18s linear infinite;animation-delay:var(--at)}
+        .focus {animation:light 18s linear infinite;animation-delay:var(--at)}
+      }
+      @keyframes travel {0%{opacity:0;stroke-dashoffset:.07} 1%{opacity:1} 14%{opacity:1;stroke-dashoffset:-.98} 15%,100%{opacity:0;stroke-dashoffset:-1}}
+      @keyframes light {0%,15%{opacity:.82} 16.6%,100%{opacity:0}}
+    </style>
+  </defs>
+  <rect width="1040" height="786" rx="14" fill="#14221e"/>
+  <text class="title" x="26" y="47">An HTTPS request over emulated 10BASE-T</text>
+  <text class="small" x="28" y="75">Rust integration test · offline loopback</text>
+
+  <!-- Endpoint columns. Each row is an exchange; time runs down the page. -->
+  <g text-anchor="middle">
+    <rect class="card" x="200" y="94" width="168" height="62" rx="8"/>
+    <text class="actor" x="284" y="120">Client</text><text class="small" x="284" y="143">smoltcp + rustls</text>
+    <rect class="card" x="391" y="94" width="202" height="62" rx="8"/>
+    <text class="actor" x="492" y="120">Host driver</text><text class="small" x="492" y="143">Modeled TX / RX FIFOs</text>
+    <rect class="card" x="627" y="94" width="178" height="62" rx="8"/>
+    <text class="actor" x="716" y="120">Virtual gateway</text><text class="small" x="716" y="143">Ethernet ↔ TCP socket</text>
+    <rect class="card" x="833" y="94" width="182" height="62" rx="8"/>
+    <text class="actor" x="924" y="120">TLS server</text><text class="small" x="924" y="143">localhost</text>
+  </g>
+  <g>
+    <rect class="focus" style="--at:0s" x="16" y="167" width="1008" height="64" rx="6"/>
+    <rect class="focus" style="--at:3s" x="16" y="236" width="1008" height="64" rx="6"/>
+    <rect class="focus" style="--at:6s" x="16" y="305" width="1008" height="64" rx="6"/>
+    <rect class="focus" style="--at:9s" x="16" y="374" width="1008" height="64" rx="6"/>
+    <rect class="focus" style="--at:12s" x="16" y="443" width="1008" height="64" rx="6"/>
+    <rect class="focus" style="--at:15s" x="16" y="512" width="1008" height="64" rx="6"/>
+  </g>
+  <path class="rail" d="M284 157v417m208-417v417m224-417v417m208-417v417" fill="none"/>
+  <g>
+    <text class="stage" x="29" y="197">Resolve the gateway</text>
+    <text class="small" x="30" y="219">ARP request and reply</text>
+    <text class="label" x="311" y="188">Who has the gateway IP?</text>
+    <path class="tx" d="M284 198H716"/><path class="rx" d="M716 218H284"/>
+    <text class="small blue" x="733" y="221">Gateway replies with its MAC</text>
+    <path class="packet" style="--at:0s" pathLength="1" d="M284 198H716V218H284"/>
+
+    <text class="stage" x="29" y="267">Inject a collision</text>
+    <text class="small" x="30" y="289">First outbound IPv4 frame</text>
+    <text class="label" x="310" y="259">TCP SYN · attempt 1</text>
+    <path class="abort" d="M284 279H490"/>
+    <path class="packet" style="--at:3s;stroke:#f4c484" pathLength="1" d="M284 279H487"/>
+    <path d="m485 272 14 14m0-14-14 14" fill="none" stroke="#f4c484" stroke-width="3"/>
+    <text class="label amber" x="514" y="282">Driver calculates one backoff slot · 51.2 µs at 10 Mbit/s</text>
+
+    <text class="stage" x="29" y="335">Retry and connect</text>
+    <text class="small" x="30" y="357">TCP opens</text>
+    <text class="label" x="307" y="328">Attempt 2</text>
+    <text class="small" x="516" y="328">Decode frame · check FCS</text>
+    <text class="small" x="747" y="328">Open host socket</text>
+    <path class="tx" d="M284 351H716"/><path class="tx" d="M722 351H924"/>
+    <path class="packet" style="--at:6s" pathLength="1" d="M284 351H924"/>
+
+    <text class="stage" x="29" y="404">Negotiate TLS</text>
+    <text class="small" x="30" y="426">Client and server</text>
+    <text class="label" x="309" y="396">TLS 1.3 handshake over TCP</text>
+    <path class="tx" d="M284 407H924"/><path class="rx" d="M924 427H284"/>
+    <path class="packet" style="--at:9s" pathLength="1" d="M284 407H924V427H284"/>
+
+    <text class="stage" x="29" y="473">Request the page</text>
+    <text class="small" x="30" y="495">Encrypted TLS records</text>
+    <text class="mono green" x="309" y="467">GET /protocol-emulator-asic-competition/</text>
+    <path class="tx" d="M284 491H924"/>
+    <path class="packet" style="--at:12s" pathLength="1" d="M284 491H924"/>
+
+    <text class="stage" x="29" y="542">Read the reply</text>
+    <text class="small" x="30" y="564">Decrypt and check the body</text>
+    <text class="mono blue" x="309" y="537">HTTP/1.1 200 OK</text>
+    <text class="label" x="528" y="537">Gateway wraps the reply in Ethernet frames</text>
+    <path class="rx" d="M924 559H284"/>
+    <path class="packet" style="--at:15s" pathLength="1" d="M924 559H284"/>
+  </g>
+
+  <!-- One actual wire byte, using encode_raw_bytes_to_10baset_manchester:
+       0xD5, LSB first; 1 = low/high, 0 = high/low. -->
+  <rect x="22" y="597" width="996" height="165" rx="10" fill="#0e1c18" stroke="#486253"/>
+  <text class="actor" x="39" y="627">Inside the emulated Ethernet link</text>
+  <text class="label" x="40" y="655">The driver writes 32-bit FIFO words. The model</text>
+  <text class="label" x="40" y="678">encodes every bit, decodes the frame and checks</text>
+  <text class="label" x="40" y="701">its Ethernet CRC-32 before delivery.</text>
+  <text class="small green" x="40" y="739">Client checks the page for “Jane Street” and “protocol emulator”.</text>
+  <text class="small" x="582" y="627">Manchester · start-frame delimiter 0xD5 · LSB first</text>
+  <g class="mono" text-anchor="middle">
+    <text x="607" y="657">1</text><text x="657" y="657">0</text><text x="707" y="657">1</text><text x="757" y="657">0</text>
+    <text x="807" y="657">1</text><text x="857" y="657">0</text><text x="907" y="657">1</text><text x="957" y="657">1</text>
+  </g>
+  <path d="M582 665v46m50-46v46m50-46v46m50-46v46m50-46v46m50-46v46m50-46v46m50-46v46m50-46v46" stroke="#395346" fill="none"/>
+  <path id="sfd" d="M582 700h25v-28h50v28h50v-28h50v28h50v-28h50v28h50v-28h25v28h25v-28h25" fill="none" stroke="#99e6b3" stroke-width="3"/>
+  <text class="small" x="582" y="739">One bit = 100 ns · each half-bit = 50 ns</text>
+</svg>
