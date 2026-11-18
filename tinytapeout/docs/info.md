@@ -47,4 +47,4 @@ Hold `rst_n` low for at least 2 clocks with a 50 MHz clock running. Over the 8-b
 
 ## External hardware
 
-The RP2350 on the Tiny Tapeout demo board (driving the 8-bit strobed host bus via the verified 15-instruction `ParallelHostBus` PIO program), plus the optional **TT-Proto-Wing** PMOD/carrier board (providing RJ45 + magnetics for 10BASE-T, MCP2562FD transceiver for CAN 2.0B, USB Type-A/B series termination for USB 1.1 Low-Speed, and header breakouts for UART, SPI, I2C, SMBus, 1-Wire, SENT, DMX512, LIN, SWD, JTAG, and PS/2 on `uio[7:0]`).
+The RP2350 on the Tiny Tapeout demo board (driving the 8-bit strobed host bus via the verified 15-instruction `ParallelHostBus` PIO program), plus the optional **TT-Proto-Wing** PMOD/carrier board (providing a prototype 10BASE-T MagJack front end, SN65HVD230 CAN transceiver, transmit-only RS-485, externally powered USB low-speed Type-A host port, on-board targets, and logic-level headers).

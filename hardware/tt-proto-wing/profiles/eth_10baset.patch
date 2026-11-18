@@ -1,0 +1,29 @@
+--- a/compiler/proto-asm/examples/eth_10baset.pasm
++++ b/compiler/proto-asm/examples/eth_10baset.pasm
+@@ -44,6 +44,10 @@
+ .org 0
+ 
+ init:
++    // Rev A: UIO7 is high during serializer data and pulled low at rest.
++    csr_write 0x36, 0x00 // CH3 data = reset-high pin latch
++    csr_write 0x37, 0x02 // CH3 output enable = TX_FRAME_BUSY
++    csr_write 0x3B, 0x07 // route CH3 to UIO7
+     csr_write 0x40, 0x04 // CSR_GLITCH_WIDTH = 4 clock cycles (100 ns)
+     csr_write 0x41, 0x03 // CSR_GLITCH_TRIGGER = 3 (timer1_zero)
+     csr_write 0x07, 0x0A // CSR_COND_PIN_SEL = 10 (event_latch on RD / uio[2])
+@@ -190,6 +194,7 @@
+     csr_write 0x30, 0x00
+ 
+     // 3. Emit 32 bits of Jam: 16 iterations of (1 then 0) paced by Timer 0
++    csr_write 0x37, 0x04 // Hold TX_ACTIVE high for the software-generated jam
+     loop_load 15
+ jam_loop:
+     pin_oe 0x1, pin_out 0x1, pace_wait timer0  // 1 bit high (100 ns)
+@@ -197,6 +202,7 @@
+     loop_decr_branch jam_loop
+     nop
+ 
++    csr_write 0x37, 0x02 // Return to serializer pacing before idle
+     // 4. Drive TD+ low
+     pin_oe 0x1
+ 

@@ -1,0 +1,2 @@
+(fp_lib_table (version 7)
+  (lib (name "TT_Pmod")(type "KiCad")(uri "${KIPRJMOD}/TT_Pmod.pretty")(options "")(descr "Tiny Tapeout peripheral footprint")))

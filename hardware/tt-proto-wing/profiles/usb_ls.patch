@@ -1,0 +1,22 @@
+--- a/compiler/proto-asm/examples/usb_ls.pasm
++++ b/compiler/proto-asm/examples/usb_ls.pasm
+@@ -13,6 +13,10 @@
+ .org 0
+ 
+ init:
++    // Rev A: UIO7 is high during serializer data and pulled low at rest.
++    csr_write 0x36, 0x00 // CH3 data = reset-high pin latch
++    csr_write 0x37, 0x02 // CH3 output enable = TX_FRAME_BUSY
++    csr_write 0x3B, 0x07 // route CH3 to UIO7
+     csr_write 0x18, 0x01 // CSR_LINE_MOD_CONFIG = 0x01 (NRZI)
+     csr_write 0x19, 0xB6 // CSR_STUFFER_CONFIG = 0xB6 (stream=1, USB 6-ones rule, N=6, en=1)
+     csr_write 0x10, 0xC1 // CSR_TX_SHIFTER_CTRL = 0xC1 (auto-chain, chain, Timer0, LSB-first)
+@@ -53,7 +57,7 @@
+     branch_abs wait_tx_done if tx_frame_busy
+     nop
+     // Hold SE0 (D- = 0, D+ = 0) for exact 2 bit times (2*T = 32 clocks), then switch to J
+-    csr_write 0x08, 15
++    csr_write 0x08, 16 // Include the registered pad handoff in the wire EOP
+     pace_wait timer0, csr_write 0x08, 16
+     pace_wait timer0, pin_oe 0x6, pin_out 0x2
+     // Hold J for exact 1 bit time (T = 16 clocks), then release bus and re-arm RX

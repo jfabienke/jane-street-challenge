@@ -7,6 +7,18 @@ An open-source, SRAM-microcoded **general-purpose serial protocol emulator ASIC*
 - **Verified Protocol Matrix:** **15/15 protocols** compiled from a single OCaml EDSL across silicon microcode, RP2040/RP2350 PIO transport, and `#![no_std]` Rust zero-sized typestates + zero-copy codecs
 - **License:** MIT ([`LICENSE`](LICENSE), [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md))
 
+## TT-Proto-Wing Rev A
+
+[![3D view of the TT-Proto-Wing showing its RJ45 jack, USB-A socket, four-position CAN/DMX terminal and eight-position DIP switch](hardware/tt-proto-wing/TT-Proto-Wing.png)](hardware/tt-proto-wing/TT-Proto-Wing.png)
+
+The 65 × 55 mm, four-layer Wing plugs into the Tiny Tapeout demo board’s bidirectional Pmod. Load a protocol into the ASIC, then use the DIP switch and jumpers to connect its eight pins to the matching interface. The board also carries a temperature sensor, EEPROM, SPI flash and a 1-Wire serial ID for experiments without an external device. These are CAD renders of Rev A. Physical bring-up is pending.
+
+| Component side | Pmod and switch bank | Underside and pin labels |
+| :---: | :---: | :---: |
+| [![Top view of the components](hardware/tt-proto-wing/renders/component-side.png)](hardware/tt-proto-wing/renders/component-side.png) | [![Oblique view from the Pmod header](hardware/tt-proto-wing/renders/pmod-side.png)](hardware/tt-proto-wing/renders/pmod-side.png) | [![Underside showing connector and switch legends](hardware/tt-proto-wing/renders/underside.png)](hardware/tt-proto-wing/renders/underside.png) |
+
+[Board guide and switch settings](hardware/tt-proto-wing/README.md) · [KiCad project](hardware/tt-proto-wing/TT-Proto-Wing.kicad_pro) · [Schematic PDF](hardware/tt-proto-wing/TT-Proto-Wing.pdf) · [BOM](hardware/tt-proto-wing/bom.csv) · [Fabrication and assembly ZIP](hardware/tt-proto-wing/TT-Proto-Wing-Rev-A.zip)
+
 ---
 
 ## 1. Architectural Thesis: Partition by Deadline
@@ -131,7 +143,7 @@ Every layer from asynchronous multi-clock host-bus handshakes down to Rust bit-p
   * **`18,029` stdcells (`1,580` flops)** + `RM_IHPSG13_1P_256x64_c2_bm_bist` occupy **`37.29%`** of `6x4`, leaving ample routing headroom while keeping critical SRAM-to-sequencer paths short (`908.38 mm` total wirelength).
   * **Timing Closure (`50 MHz`, `20 ns` period with TT-mux IO SDC):** **`+1.204 ns` slow-corner setup slack** (`Fmax = 53.20 MHz` at `1.08 V, 125 °C`), `+5.45 ns` typ, `+5.88 ns` fast, `0` hold violations (`+0.106 ns` fast min).
   * **SRAM Integration:** Custom LibreLane plugin ([`tinytapeout/librelane_plugin_proto_emu.py`](tinytapeout/librelane_plugin_proto_emu.py)) aligns `Metal4` PDN stripes across the `6x4` macro (`Project.ExtendPowerStripes`) and inserts 43 antenna diodes directly on SRAM inputs (`Project.DiodesOnSramPins`), achieving **`0` DRC, `0` LVS, `0` Antenna** and **9/9 TT prechecks**.
-* **Companion PMOD PHY Board ([`hardware/tt-proto-wing/`](hardware/tt-proto-wing/README.md)):** Schematics, netlist, and BOM for a 2×6 PMOD transceiver wing (`SN65HVD230` CAN PHY, 10BASE-T differential driver/comparator, USB 1.1 LS `27 Ω` series + `1.5 kΩ` `D-` pull-up, I2C/1-Wire pull-ups, SPI flash, and I2C EEPROM).
+* **Companion PMOD PHY Board ([`hardware/tt-proto-wing/`](hardware/tt-proto-wing/README.md)):** Editable KiCad schematic, routed four-layer PCB, fabrication files, netlist, and BOM for a 2×6 PMOD transceiver wing (`SN65HVD230` CAN PHY, 10BASE-T differential driver/comparator, USB low-speed host with switched 5 V VBUS and 15 kΩ data pulldowns, I2C/1-Wire pull-ups, SPI flash, and I2C EEPROM).
 
 ---
 

@@ -18,6 +18,7 @@ import proto_pkg::*;
 
 module tb_eth_10baset;
 
+  bit wing_mode;
   reg clk;
   reg rst_n;
   reg [7:0] ui_in;
@@ -128,6 +129,7 @@ module tb_eth_10baset;
   endtask
 
   // Wire definitions
+  wire wing_active = uio_oe[7] && uio_out[7];
   wire td_plus = uio_out[0]; // Channel 0 -> uio[0] (TD+)
   // uio[2] = RD input (conditioned comparator input)
 
@@ -216,7 +218,11 @@ module tb_eth_10baset;
     // Load compiled eth_10baset.hex microcode into SRAM
     $display("[Step 2] Loading eth_10baset.hex microcode into SRAM...");
     for (u = 0; u < 256; u = u + 1) ucode_rom[u] = 64'd0;
-    $readmemh("../compiler/proto-asm/examples/eth_10baset.hex", ucode_rom);
+    wing_mode = $test$plusargs("TT_PROTO_WING");
+    if (wing_mode)
+      $readmemh("../hardware/tt-proto-wing/profiles/eth_10baset.hex", ucode_rom);
+    else
+      $readmemh("../compiler/proto-asm/examples/eth_10baset.hex", ucode_rom);
     for (u = 0; u < 128; u = u + 1) begin
       host_write_sram(8'(u), ucode_rom[u]);
     end
@@ -335,6 +341,10 @@ module tb_eth_10baset;
     $display("  [PASS] Non-blocking transmit start verified (< 750 ns including 2-bit-time deferral check).");
 
     // Wait until transmission completes
+    if (wing_mode) begin
+      repeat (4) @(negedge clk);
+      if (wing_active !== 1'b1) $fatal(1, "Wing TX_ACTIVE missing during Manchester data");
+    end
     wait (!dut.tx_frame_busy);
 
     // Wait for the TP_IDL high level on TD+
@@ -342,6 +352,7 @@ module tb_eth_10baset;
     pulse_start = $time;
     @(negedge td_plus);
     pulse_end = $time;
+    if (wing_mode && wing_active !== 1'b0) $fatal(1, "Wing driver active after TP_IDL");
     pulse_width_ns = (pulse_end - pulse_start);
     $display("  [TP_IDL] Measured TP_IDL delimiter duration = %0.1f ns (%0d clocks)",
              pulse_width_ns, (pulse_end - pulse_start) / 25);
@@ -480,6 +491,7 @@ module tb_eth_10baset;
           begin
             @(posedge td_plus);
             @(negedge td_plus);
+            if (wing_mode && wing_active !== 1'b1) $fatal(1, "Wing jam negative leg disabled");
             jam_end_time = $time;
           end
           begin

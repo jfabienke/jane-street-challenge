@@ -1,0 +1,4 @@
+# Preserve exact STEP files, including the supplier checksum.
+models/*.step binary
+# Unified patches prefix blank context lines with a space.
+profiles/*.patch whitespace=-blank-at-eol,-blank-at-eof

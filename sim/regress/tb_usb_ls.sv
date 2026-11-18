@@ -18,6 +18,7 @@
 import proto_pkg::*;
 
 module tb_usb_ls;
+  bit wing_mode;
 
   localparam int T = 16; // 16 clocks per bit (1.5 Mbit/s @ 24 MHz)
 
@@ -76,7 +77,9 @@ module tb_usb_ls;
   reg dev_dp    = 1'b0;
 
   wire bus_dm = uio_oe[0] ? uio_out[0] : (dev_drive ? dev_dm : 1'b1);
-  wire bus_dp = uio_oe[1] ? uio_out[1] : (dev_drive ? dev_dp : 1'b0);
+  // U12 selects the inverted data leg only while the physical TX_ACTIVE pad is high.
+  wire wing_active = uio_oe[7] && uio_out[7];
+  wire bus_dp = (wing_mode && wing_active) ? !bus_dm : uio_oe[1] ? uio_out[1] : (dev_drive ? dev_dp : 1'b0);
 
   assign uio_in = {6'h3F, bus_dp, bus_dm};
 
@@ -192,12 +195,15 @@ module tb_usb_ls;
       // Sample in the middle of each bit period
       repeat (T / 2) @(posedge clk);
       for (b = 0; b < expected_wire_bits; b = b + 1) begin
+        if (wing_mode && (!wing_active || bus_dp !== !bus_dm))
+          $fatal(1, "Wing USB data polarity failed at bit %0d", b);
         cap_wire[b] = bus_dm;
         if (b < expected_wire_bits - 1) repeat (T) @(posedge clk);
       end
 
       // Wait for SE0 start (D- driven low after tx_frame_busy drops)
-      while (!(uio_oe[0] == 1'b1 && bus_dm == 1'b0 && !tx_frame_busy)) @(posedge clk);
+      while (!(uio_oe[0] == 1'b1 && bus_dm == 1'b0 && !tx_frame_busy &&
+               (!wing_mode || (!wing_active && bus_dp == 1'b0)))) @(posedge clk);
       se0_clocks = 0;
       while (uio_oe[0] == 1'b1 && bus_dm == 1'b0 && bus_dp == 1'b0) begin
         se0_clocks = se0_clocks + 1;
@@ -261,7 +267,11 @@ module tb_usb_ls;
     $display("==================================================================");
 
     for (i = 0; i < 256; i = i + 1) sram[i] = 64'h0;
-    $readmemh("../compiler/proto-asm/examples/usb_ls.hex", sram);
+    wing_mode = $test$plusargs("TT_PROTO_WING");
+    if (wing_mode)
+      $readmemh("../hardware/tt-proto-wing/profiles/usb_ls.hex", sram);
+    else
+      $readmemh("../compiler/proto-asm/examples/usb_ls.hex", sram);
 
     rst_n = 1'b0;
     repeat (10) @(posedge clk);

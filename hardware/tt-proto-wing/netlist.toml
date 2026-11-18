@@ -1,108 +1,537 @@
-# ==============================================================================
-# File: hardware/tt-proto-wing/netlist.toml
-# Description: Machine-readable schematic netlist for the TT-Proto-Wing
-#              Companion PMOD PCB (plugs into Tiny Tapeout UIO PMOD or Tang Nano 20K).
-# ==============================================================================
+# Rev A connectivity, cross-checked against the KiCad schematic XML export.
+# The native schematic is the design source. NC means intentionally open.
 
 [board]
 name = "TT-Proto-Wing"
-revision = "1.0"
+revision = "A"
 dimensions_mm = [65.0, 55.0]
 layers = 4
 supply_voltage_v = 3.3
 
-[connectors.J_PMOD]
-description = "2x6 Right-Angle Digilent/TinyTapeout UIO PMOD Plug"
-pin_1  = "UIO_0"   # Primary TX / Bidirectional Data (MOSI, CAN_TX, TD+, USB_DM, 1W, SENT, DMX, LIN, UART_TX)
-pin_2  = "UIO_1"   # USB_DP / SE0_CTRL / SMBUS_SCL / UART_RX / LIN_RX
-pin_3  = "UIO_2"   # I2C_SCL / SMBUS_SDA / ETH_RD
-pin_4  = "UIO_3"   # I2C_SDA
-pin_5  = "GND"
-pin_6  = "VCC_3V3"
-pin_7  = "UIO_4"   # SPI_SCK
-pin_8  = "UIO_5"   # SPI_MISO / CAN_RX
-pin_9  = "UIO_6"   # SPI_CS_N
-pin_10 = "UIO_7"   # SCOPE_TRIG
-pin_11 = "GND"
-pin_12 = "VCC_3V3"
+[parts.J1]
+value = "TSW-106-08-G-D-RA"
+footprint = "TT_Pmod:PinHeader_2x06_P2.54mm_PMODPeriph2B"
+pad_1 = "UIO0" # P1
+pad_2 = "UIO1" # P2
+pad_3 = "UIO2" # P3
+pad_4 = "UIO3" # P4
+pad_5 = "GND" # P5
+pad_6 = "VCC_3V3" # P6
+pad_7 = "UIO4" # P7
+pad_8 = "UIO5" # P8
+pad_9 = "UIO6" # P9
+pad_10 = "UIO7" # P10
+pad_11 = "GND" # P11
+pad_12 = "VCC_3V3" # P12
 
-[ics.U1_W25Q32JV]
-description = "32-Mbit SPI NOR Flash (SOIC-8)"
-pin_1_CS_N = "SPI_CS_N_GATED" # UIO_6 via SW1[5] + 10k R3 pull-up to VCC_3V3
-pin_2_DO   = "UIO_5"          # High-Z when CS_N is high
-pin_3_WP_N = "VCC_3V3"
-pin_4_GND  = "GND"
-pin_5_DI   = "UIO_0"
-pin_6_CLK  = "UIO_4"
-pin_7_HOLD = "VCC_3V3"
-pin_8_VCC  = "VCC_3V3"
+[parts.SW1]
+value = "210-8LPST"
+footprint = "Button_Switch_THT:SW_DIP_SPSTx08_Slide_6.7x21.88mm_W7.62mm_P2.54mm_LowProfile"
+pad_1 = "ETH_OFF" # ETH
+pad_2 = "USB_ON" # USB
+pad_3 = "CAN_OFF" # CAN
+pad_4 = "DMX_ON" # DMX
+pad_5 = "FLASH_CS" # SPI
+pad_6 = "I2C_PU" # I2CPU
+pad_7 = "OW_DQ" # ONEW
+pad_8 = "TERM_CAN" # CAN120
+pad_9 = "CANL" # B8
+pad_10 = "UIO0" # B7
+pad_11 = "VCC_3V3" # B6
+pad_12 = "UIO6" # B5
+pad_13 = "VCC_3V3" # B4
+pad_14 = "GND" # B3
+pad_15 = "VCC_3V3" # B2
+pad_16 = "GND" # B1
 
-[ics.U2_24LC64]
-description = "64-Kbit I2C EEPROM (Address 0x50, SOIC-8)"
-pin_1_A0  = "GND"
-pin_2_A1  = "GND"
-pin_3_A2  = "GND"
-pin_4_VSS = "GND"
-pin_5_SDA = "UIO_3"           # 4.7k R2 pull-up via SW1[6]
-pin_6_SCL = "UIO_2"           # 4.7k R1 pull-up via SW1[6]
-pin_7_WP  = "GND"
-pin_8_VCC = "VCC_3V3"
+[parts.J6]
+value = "Logic header"
+footprint = "Connector_PinHeader_2.54mm:PinHeader_1x06_P2.54mm_Vertical"
+pad_1 = "UIO0" # TX
+pad_2 = "UIO1" # RX
+pad_3 = "UIO0" # SENT
+pad_4 = "UIO1" # LIN_LOGIC
+pad_5 = "OW_DQ" # DQ
+pad_6 = "GND" # GND
 
-[ics.U3_TMP1075]
-description = "SMBus PEC Digital Temperature Sensor (Address 0x5A / 0x48, SOIC-8)"
-pin_1_SDA   = "UIO_2"
-pin_2_SCL   = "UIO_1"
-pin_3_ALERT = "NC"
-pin_4_GND   = "GND"
-pin_5_A2    = "GND"
-pin_6_A1    = "VCC_3V3"
-pin_7_A0    = "GND"
-pin_8_VCC   = "VCC_3V3"
+[parts.TP1]
+value = "UIO7"
+footprint = "TestPoint:TestPoint_THTPad_D2.0mm_Drill1.0mm"
+pad_1 = "UIO7" # TP
 
-[ics.U4_74LVC2G240]
-description = "Dual Tri-State Inverting Buffer for 10BASE-T TD- and USB D+"
-pin_1_1OE_N = "ETH_EN_N"      # Controlled by SW1[1]
-pin_2_1A    = "UIO_0"
-pin_3_2Y    = "USB_DP_PRE"
-pin_4_GND   = "GND"
-pin_5_2A    = "UIO_0"
-pin_6_1Y    = "ETH_TD_N_PRE"
-pin_7_2OE_N = "USB_EN_N"      # Controlled by SW1[2]
-pin_8_VCC   = "VCC_3V3"
+[parts.TP2]
+value = "GND"
+footprint = "TestPoint:TestPoint_THTPad_D2.0mm_Drill1.0mm"
+pad_1 = "GND" # TP
 
-[ics.U5_TLV3501]
-description = "4.5ns High-Speed Comparator for 10BASE-T RD+/RD- Slicing"
-pin_1_OUT  = "ETH_RD_COMP"    # Routed to UIO_2 via SW1[1]
-pin_2_VEE  = "GND"
-pin_3_IN_P = "ETH_RD_P"
-pin_4_IN_N = "ETH_RD_N"
-pin_5_SHDN = "ETH_EN_N"
-pin_6_VCC  = "VCC_3V3"
+[parts.C1]
+value = "10u"
+footprint = "Capacitor_SMD:C_0805_2012Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
 
-[ics.U6_SN65HVD230]
-description = "3.3V CAN 2.0A/2.0B Transceiver (SOIC-8)"
-pin_1_D    = "UIO_0"
-pin_2_GND  = "GND"
-pin_3_VCC  = "VCC_3V3"
-pin_4_R    = "CAN_RX_OUT"     # Routed to UIO_5 via SW1[3]
-pin_5_VREF = "NC"
-pin_6_CANL = "CANL"
-pin_7_CANH = "CANH"
-pin_8_RS   = "GND"            # High-speed mode
+[parts.R1]
+value = "1k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "UIO7" # 1
+pad_2 = "GND" # 2
 
-[ics.U7_THVD1450]
-description = "3.3V RS-485 / DMX512 Transceiver (SOIC-8)"
-pin_1_R    = "NC"
-pin_2_RE_N = "VCC_3V3"
-pin_3_DE   = "DMX_EN"         # Controlled by SW1[4]
-pin_4_D    = "UIO_0"
-pin_5_GND  = "GND"
-pin_6_A    = "DMX_A"
-pin_7_B    = "DMX_B"
-pin_8_VCC  = "VCC_3V3"
+[parts.U1]
+value = "W25Q32JVSSIQ"
+footprint = "Package_SO:SOIC-8_5.3x5.3mm_P1.27mm"
+pad_1 = "FLASH_CS" # CS#
+pad_2 = "UIO5" # DO
+pad_3 = "VCC_3V3" # WP#
+pad_4 = "GND" # GND
+pad_5 = "UIO0" # DI
+pad_6 = "UIO4" # CLK
+pad_7 = "VCC_3V3" # HOLD#
+pad_8 = "VCC_3V3" # VCC
 
-[ics.U8_DS2401]
-description = "1-Wire 64-Bit Silicon Serial Number ROM (SOT-23-3)"
-pin_1_DQ  = "UIO_0"           # 4.7k R4 pull-up via SW1[7]
-pin_2_GND = "GND"
-pin_3_NC  = "NC"
+[parts.R2]
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "FLASH_CS" # 1
+pad_2 = "VCC_3V3" # 2
+
+[parts.C2]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
+
+[parts.U2]
+value = "24LC64-I/SN"
+footprint = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
+pad_1 = "GND" # A0
+pad_2 = "GND" # A1
+pad_3 = "GND" # A2
+pad_4 = "GND" # VSS
+pad_5 = "UIO3" # SDA
+pad_6 = "UIO2" # SCL
+pad_7 = "GND" # WP
+pad_8 = "VCC_3V3" # VCC
+
+[parts.C3]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
+
+[parts.U3]
+value = "TMP1075DR"
+footprint = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
+pad_1 = "UIO3" # SDA
+pad_2 = "UIO2" # SCL
+pad_3 = "NC" # ALERT
+pad_4 = "GND" # GND
+pad_5 = "GND" # A2
+pad_6 = "GND" # A1
+pad_7 = "GND" # A0
+pad_8 = "VCC_3V3" # V+
+
+[parts.C4]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
+
+[parts.R3]
+value = "4.7k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "I2C_PU" # 1
+pad_2 = "UIO2" # 2
+
+[parts.R4]
+value = "4.7k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "I2C_PU" # 1
+pad_2 = "UIO3" # 2
+
+[parts.J5]
+value = "SM04B-SRSS-TB"
+footprint = "Connector_JST:JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal"
+pad_1 = "GND" # GND
+pad_2 = "VCC_3V3" # 3V3
+pad_3 = "UIO3" # SDA
+pad_4 = "UIO2" # SCL
+pad_MP = "GND" # Mount
+
+[parts.U8]
+value = "DS2401+T&R"
+footprint = "Package_TO_SOT_THT:TO-92_Inline_Wide"
+pad_1 = "GND" # GND
+pad_2 = "OW_DQ" # DQ
+pad_3 = "NC" # NC
+
+[parts.R5]
+value = "4.7k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "OW_DQ" # 1
+pad_2 = "VCC_3V3" # 2
+
+[parts.U4]
+value = "SN74LVC2G125DCUR"
+footprint = "Package_SO:VSSOP-8_2.3x2mm_P0.5mm"
+pad_1 = "ETH_OFF" # 1OE#
+pad_2 = "UIO0" # 1A
+pad_3 = "TX_N_BUF" # 2Y
+pad_4 = "GND" # GND
+pad_5 = "TX_NEG" # 2A
+pad_6 = "TX_P_BUF" # 1Y
+pad_7 = "ETH_OFF" # 2OE#
+pad_8 = "VCC_3V3" # VCC
+
+[parts.C5]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
+
+[parts.R6]
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "ETH_OFF" # 1
+pad_2 = "VCC_3V3" # 2
+
+[parts.U5]
+value = "TLV3501AIDBVT"
+footprint = "Package_TO_SOT_SMD:SOT-23-6"
+pad_1 = "RX_REF" # IN-
+pad_2 = "GND" # V-
+pad_3 = "ETH_RX_P" # IN+
+pad_4 = "VCC_3V3" # V+
+pad_5 = "ETH_COMP" # OUT
+pad_6 = "ETH_OFF" # SHDN
+
+[parts.C6]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
+
+[parts.U9]
+value = "SN74LVC1G04DBVR"
+footprint = "Package_TO_SOT_SMD:SOT-23-5"
+pad_1 = "NC" # NC
+pad_2 = "UIO0" # A
+pad_3 = "GND" # GND
+pad_4 = "DATA_INV" # Y
+pad_5 = "VCC_3V3" # VCC
+
+[parts.C10]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
+
+[parts.U10]
+value = "SN74LVC1G08DBVR"
+footprint = "Package_TO_SOT_SMD:SOT-23-5"
+pad_1 = "UIO7" # A
+pad_2 = "DATA_INV" # B
+pad_3 = "GND" # GND
+pad_4 = "TX_NEG" # Y
+pad_5 = "VCC_3V3" # VCC
+
+[parts.C11]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
+
+[parts.J2]
+value = "HR911105A"
+footprint = "Connector_RJ:RJ45_Hanrun_HR911105A_Horizontal"
+pad_1 = "ETH_TX_P" # TD+
+pad_2 = "ETH_TX_N" # TD-
+pad_3 = "ETH_RX_P" # RD+
+pad_4 = "NC" # TCT
+pad_5 = "RX_MID" # RCT
+pad_6 = "ETH_RX_N" # RD-
+pad_7 = "NC" # NC
+pad_8 = "SHIELD" # CHASSIS
+pad_9 = "NC" # LED1A
+pad_10 = "NC" # LED1K
+pad_11 = "NC" # LED2K
+pad_12 = "NC" # LED2A
+pad_SH = "SHIELD" # Shield
+
+[parts.R7]
+value = "18"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "TX_P_BUF" # 1
+pad_2 = "ETH_TX_P" # 2
+
+[parts.R8]
+value = "18"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "TX_N_BUF" # 1
+pad_2 = "ETH_TX_N" # 2
+
+[parts.R9]
+value = "100"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "ETH_RX_P" # 1
+pad_2 = "ETH_RX_N" # 2
+
+[parts.R10]
+value = "1k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "ETH_RX_N" # 1
+pad_2 = "RX_REF" # 2
+
+[parts.R11]
+value = "47k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "RX_REF" # 2
+
+[parts.R12]
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "RX_MID" # 2
+
+[parts.R13]
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "RX_MID" # 1
+pad_2 = "GND" # 2
+
+[parts.C7]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "RX_MID" # 1
+pad_2 = "GND" # 2
+
+[parts.R14]
+value = "0"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "SHIELD" # 1
+pad_2 = "GND" # 2
+
+[parts.JP1]
+value = "Ethernet RX"
+footprint = "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+pad_1 = "ETH_COMP" # COMP
+pad_2 = "UIO2" # SCL
+
+[parts.J3]
+value = "67643-0910"
+footprint = "Connector_USB:USB_A_Molex_67643_Horizontal"
+pad_1 = "VBUS" # VBUS
+pad_2 = "USB_DM" # DM
+pad_3 = "USB_DP" # DP
+pad_4 = "GND" # GND
+pad_SH = "GND" # Shield
+
+[parts.J7]
+value = "5V input"
+footprint = "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+pad_1 = "EXT_5V" # 5V
+pad_2 = "GND" # GND
+
+[parts.U11]
+value = "TPS2051BDBVR"
+footprint = "Package_TO_SOT_SMD:SOT-23-5"
+pad_1 = "VBUS" # OUT
+pad_2 = "GND" # GND
+pad_3 = "NC" # OC#
+pad_4 = "USB_ON" # EN
+pad_5 = "EXT_5V" # IN
+
+[parts.C12]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "EXT_5V" # 1
+pad_2 = "GND" # 2
+
+[parts.C13]
+value = "1u"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "EXT_5V" # 1
+pad_2 = "GND" # 2
+
+[parts.C14]
+value = "150u 10V"
+footprint = "Capacitor_SMD:CP_Elec_6.3x7.7"
+pad_1 = "VBUS" # 1
+pad_2 = "GND" # 2
+
+[parts.R15]
+value = "100k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "USB_ON" # 1
+pad_2 = "GND" # 2
+
+[parts.U12]
+value = "SN74LVC1G3157DBVR"
+footprint = "Package_TO_SOT_SMD:SOT-23-6"
+pad_1 = "DATA_INV" # B2
+pad_2 = "GND" # GND
+pad_3 = "UIO1" # B1
+pad_4 = "DP_SOURCE" # A
+pad_5 = "VCC_3V3" # VCC
+pad_6 = "UIO7" # S
+
+[parts.C15]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
+
+[parts.JP2]
+value = "USB data pair"
+footprint = "Connector_PinHeader_2.54mm:PinHeader_2x02_P2.54mm_Vertical"
+pad_1 = "UIO0" # DM_IN
+pad_2 = "DM_SER" # DM_OUT
+pad_3 = "DP_SOURCE" # DP_IN
+pad_4 = "DP_SER" # DP_OUT
+
+[parts.R16]
+value = "27"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "DM_SER" # 1
+pad_2 = "USB_DM" # 2
+
+[parts.R17]
+value = "27"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "DP_SER" # 1
+pad_2 = "USB_DP" # 2
+
+[parts.R18]
+value = "15k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "USB_DM" # 1
+pad_2 = "GND" # 2
+
+[parts.R19]
+value = "15k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "USB_DP" # 1
+pad_2 = "GND" # 2
+
+[parts.U6]
+value = "SN65HVD230DR"
+footprint = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
+pad_1 = "CAN_D" # D
+pad_2 = "GND" # GND
+pad_3 = "VCC_3V3" # VCC
+pad_4 = "CAN_R" # R
+pad_5 = "NC" # VREF
+pad_6 = "CANL" # CANL
+pad_7 = "CANH" # CANH
+pad_8 = "CAN_OFF" # RS
+
+[parts.C8]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
+
+[parts.R20]
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "CAN_OFF" # 1
+pad_2 = "VCC_3V3" # 2
+
+[parts.U13]
+value = "SN74LVC2G125DCUR"
+footprint = "Package_SO:VSSOP-8_2.3x2mm_P0.5mm"
+pad_1 = "CAN_OFF" # 1OE#
+pad_2 = "UIO0" # 1A
+pad_3 = "UIO5" # 2Y
+pad_4 = "GND" # GND
+pad_5 = "CAN_R" # 2A
+pad_6 = "CAN_D" # 1Y
+pad_7 = "CAN_OFF" # 2OE#
+pad_8 = "VCC_3V3" # VCC
+
+[parts.C16]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
+
+[parts.R21]
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "CAN_D" # 1
+pad_2 = "VCC_3V3" # 2
+
+[parts.JP3]
+value = "CAN recessive bias"
+footprint = "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+pad_1 = "UIO0" # TX
+pad_2 = "CAN_BIAS" # BIAS
+
+[parts.R22]
+value = "4.7k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "CAN_BIAS" # 1
+pad_2 = "VCC_3V3" # 2
+
+[parts.U7]
+value = "THVD1450DR"
+footprint = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
+pad_1 = "NC" # R
+pad_2 = "VCC_3V3" # RE#
+pad_3 = "DMX_ON" # DE
+pad_4 = "UIO0" # D
+pad_5 = "GND" # GND
+pad_6 = "DMX_A" # A
+pad_7 = "DMX_B" # B
+pad_8 = "VCC_3V3" # VCC
+
+[parts.C9]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
+
+[parts.R23]
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "DMX_ON" # 1
+pad_2 = "GND" # 2
+
+[parts.J4]
+value = "RT06304HBWC"
+footprint = "TerminalBlock_MetzConnect:TerminalBlock_MetzConnect_Type059_RT06304HBWC_1x04_P3.50mm_Horizontal"
+pad_1 = "CANH" # CANH
+pad_2 = "CANL" # CANL
+pad_3 = "DMX_A" # DMXA
+pad_4 = "DMX_B" # DMXB
+
+[parts.R24]
+value = "120"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "CANH" # 1
+pad_2 = "TERM_CAN" # 2
+
+[parts.JP4]
+value = "DMX termination"
+footprint = "Connector_PinHeader_2.54mm:PinHeader_1x02_P2.54mm_Vertical"
+pad_1 = "DMX_A" # A
+pad_2 = "TERM_DMX" # TERM
+
+[parts.R25]
+value = "120"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "TERM_DMX" # 1
+pad_2 = "DMX_B" # 2
+
+[parts.TP3]
+value = "Field ground"
+footprint = "TestPoint:TestPoint_THTPad_D2.0mm_Drill1.0mm"
+pad_1 = "GND" # GND
+
+[parts.H1]
+value = "M3"
+footprint = "MountingHole:MountingHole_3.2mm_M3"
+
+[parts.H2]
+value = "M3"
+footprint = "MountingHole:MountingHole_3.2mm_M3"

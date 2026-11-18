@@ -1,136 +1,87 @@
-# TT-Proto-Wing: Multi-Protocol PHY & Target Companion PMOD PCB
+# TT-Proto-Wing Rev A
 
-**Target Carrier Boards:**
-1. **Tiny Tapeout Demo Board** (plugs directly into the 2×6 `UIO` bidirectional PMOD socket)
-2. **Sipeed Tang Nano 20K FPGA** (connects via 2×6 PMOD ribbon / jumper header using [`fpga/constraints/tangnano20k_pico.cst`](../../fpga/constraints/tangnano20k_pico.cst) or [`fpga/constraints/tangnano20k.cst`](../../fpga/constraints/tangnano20k.cst))
+The wing connects the eight 3.3 V Tiny Tapeout UIO signals to Ethernet, USB low-speed, CAN, DMX and on-board targets. J1 plugs into the demo board's bidirectional Pmod. On a Tang Nano 20K, use the [FPGA pin assignments](../../fpga/constraints/tangnano20k_pico.cst) and wire all eight signals, 3.3 V and a common ground.
 
-**Related Documents:**
-- [`SBB-04`: I/O Conditioning & Crossbar](../../SBB-04.md)
-- [`SBB-07`: Host Interface & Companion Bridge](../../SBB-07.md)
-- [`compiler/proto-dsl/lib/specs.ml`](../../compiler/proto-dsl/lib/specs.ml) (All 12 OCaml protocol specifications)
-- [`hardware/tt-proto-wing/bom.csv`](bom.csv) (Bill of Materials)
-- [`hardware/tt-proto-wing/netlist.toml`](netlist.toml) (Machine-readable netlist & pin mapping)
+Open [the KiCad project](TT-Proto-Wing.kicad_pro) for the editable schematic and routed 65 × 55 mm board. F.Cu and B.Cu carry signals. In1.Cu carries ground and In2.Cu carries 3.3 V. Both planes pull back under the MagJack. The two M3 holes are unplated. The board targets a 1.6 mm four-layer FR-4 prototype.
 
----
+[Board preview](TT-Proto-Wing.png) · [Schematic PDF](TT-Proto-Wing.pdf) · [Prototype fabrication and assembly files](TT-Proto-Wing-Rev-A.zip) · [BOM](bom.csv) · [Pad-to-net table](netlist.toml)
 
-## 1. Purpose & Design Rationale
+## 3D views
 
-The Programmable Protocol Emulator ASIC (`tt_um_proto_emu`) exposes its 4 configurable I/O channels across the 8 bidirectional `uio[7:0]` pads (`3.3 V` CMOS push-pull or open-drain via [`rtl/sbb04_io/sbb04_io.sv`](../../rtl/sbb04_io/sbb04_io.sv)). While protocols like UART, SPI, I2C, SMBus, 1-Wire, and SENT operate directly at `3.3 V` CMOS/open-drain levels, industrial and differential wire standards require external physical layer (PHY) conditioning or target devices:
+[Connector edge](TT-Proto-Wing.png) · [Component side](renders/component-side.png) · [Pmod and switch bank](renders/pmod-side.png) · [Underside and pin labels](renders/underside.png)
 
-- **10BASE-T Ethernet ([`eth_10baset.pasm`](../../compiler/proto-asm/examples/eth_10baset.pasm)):** Needs complementary `TD+/TD-` differential drive through `49.9 Ω` termination and `1:1` transformer magnetics (`RJ45` MagJack), plus a fast differential comparator (`TLV3501`, `4.5 ns`) to slice incoming Manchester `RD+/RD-` waveforms onto `uio[2]`.
-- **USB 1.1 Low-Speed `1.5 Mbit/s` ([`usb_ls.pasm`](../../compiler/proto-asm/examples/usb_ls.pasm)):** Needs `27 Ω` series damping resistors, a `1.5 kΩ` pull-up on `D-`, and complementary `D+`/`D-` signaling during `J`/`K` data bits while allowing `uio[1]` to force both `D- = 0` and `D+ = 0` during the 2-bit Single-Ended Zero (`SE0`) End-of-Packet delimiter.
-- **CAN 2.0A/2.0B `1 Mbit/s` ([`can.pasm`](../../compiler/proto-asm/examples/can.pasm)):** Needs a `3.3 V` ISO 11898-2 transceiver (`SN65HVD230`) converting `CAN_TX` (`uio[0]`) and `CAN_RX` (`uio[5]`) to differential `CANH`/`CANL` with switchable `120 Ω` termination.
-- **DMX512 (`250 kbaud`) & LIN 2.2A (`19.2 kbaud`):** Needs a `3.3 V` RS-485 transceiver (`THVD1450`) for DMX512 lighting buses and a 1-pin header for LIN/SENT/UART.
-- **Self-Contained On-Board Target ICs:** Includes an on-board **SPI NOR Flash (`W25Q32JV`)**, **I2C EEPROM (`24LC64`)**, **SMBus PEC Temperature Sensor (`TMP1075`)**, and **1-Wire 64-bit ROM ID (`DS2401`)** so all baseline protocols run end-to-end on real silicon without external wiring.
+Open the board in KiCad PCB Editor and select **View → 3D Viewer**. Both custom connector STEP files are included in [models](models/). Install KiCad 10’s standard footprint and 3D model libraries for the remaining components.
 
----
+To rebuild all four PNGs, run `./render-views.sh` from this directory with KiCad 10 installed. To export the seven-sheet drawing, run `kicad-cli sch export pdf -o TT-Proto-Wing.pdf TT-Proto-Wing.kicad_sch`. The checked-in PDF was exported with Backplane KiCad 10.99.0-bp.13.1.
 
-## 2. Top-Down Mechanical & Component Layout (`65 mm × 55 mm`)
+## Connectors
 
-```text
-                        [J_QWIIC] 4-Pin JST-SH (I2C / SMBus 3.3V)
-                              +-----------+   [TP_TRIG] uio[7] Scope Turret
-                              | o  o  o  o|      (O)    (O) GND
-      +-----------------------+-----------+-------+------+--------------------+
-      |  ( ) M3 Mount       R1 R2 (4.7k Pull-ups)        |                    |
-      |                                                  |                    |
-      |   +----------+     +----------+    +----------+  |    [J_ETH]         |
-      |   |  U1      |     |  U2      |    |  U3      |  |    RJ45 MagJack    |
-      |   | W25Q32JV |     |  24LC64  |    | TMP1075  |  |    10BASE-T        |
-      |   | SPI NOR  |     |I2C EEPROM|    |SMBus PEC |  |  (1:1 Magnetics)   |
-      |   | (SOIC-8) |     | (SOIC-8) |    | (SOIC-8) |  |  +--------------+  |
-      |   +----------+     +----------+    +----------+  |  | [LED]  [LED] |  |
-      |    uio[0,4,5,6]      uio[2,3]        uio[2,3]    |  |              |  |
-      |                                                  |  |  TD+/TD-     |==|==> Ethernet
-+-----+---+---+          +------------------------+      |  |  RD+/RD-     |==|==> Cat5e
-| uio[0] | 1  7 | uio[4] |      SW1 (8-Way DIP)   |      |  +--------------+  |
-| uio[1] | 2  8 | uio[5] |  [1] ETH_EN [5] SPI_CS |      +--------------------+
-| uio[2] | 3  9 | uio[6] |  [2] USB_EN [6] I2C_PU |      |  U4: 74LVC2G240    |
-| uio[3] | 4 10 | uio[7] |  [3] CAN_EN [7] 1W_PU  |      |  (TD- & D+ Inv)    |
-| GND    | 5 11 | GND    |  [4] DMX_EN [8] TERM   |      |  U5: TLV3501       |
-| +3V3   | 6 12 | +3V3   +------------------------+      |  (RD Comparator)   |
-+-----+---+---+                                          +--------------------+
-      |  J_PMOD          +----------+    +----------+    |    [J_USB]         |
-      |  (2x6 Right-     |  U6      |    |  U7      |    |  USB-A / USB-C     |
-      |   Angle Plug     |SN65HVD230|    | THVD1450 |    |  1.5 Mbps Low-Spd  |
-      |   to TT Board)   | CAN PHY  |    |RS485/DMX |    |  +--------------+  |
-      |                  | (SOIC-8) |    | (SOIC-8) |    |  | VBUS D- D+ G |==|==> USB Device
-      |   +--------+     +----------+    +----------+    |  +--------------+  |
-      |   |  U8    |      uio[0,5]         uio[0]        |   27R + 1.5k D- PU |
-      |   | DS2401 |                                     +--------------------+
-      |   | 1-Wire |     [JP_TERM] 120R  [JP_DMX] 120R   |  [J_CAN_DMX]       |
-      |   | (SOT23)|       [o-o]           [o-o]         |  4-Pin Phoenix TB  |
-      |   +--------+                                     |  +--------------+  |
-      |     uio[0]       [J_AUX] 1x6 2.54mm Header       |  |CANH|CANL|A |B|==|==> CAN / DMX
-      |  ( ) M3 Mount    [UART_TX|RX|SENT|LIN|1W|GND]    |  +--------------+  |
-      +------------------+---+---+---+----+--+---+-------+--------------------+
+| Ref | Connection | Mating contacts |
+|---|---|---|
+| J1 | Samtec 2×6 right-angle male Pmod | 1–4 = UIO0–3, 7–10 = UIO4–7, 5/11 = GND, 6/12 = 3.3 V |
+| J2 | HanRun HR911105A MagJack | Discrete 10BASE-T TX and RX. Jack LEDs are open. |
+| J3 | Molex USB Type-A host | 1 = switched 5 V, 2 = D−, 3 = D+, 4 = ground |
+| J4 | METZ CONNECT 4-position screw terminal | 1 = CANH, 2 = CANL, 3 = DMX A, 4 = DMX B. TP3 supplies a field ground reference. |
+| J5 | Qwiic, 1 mm JST-SH | 1 = GND, 2 = 3.3 V, 3 = SDA/UIO3, 4 = SCL/UIO2 |
+| J6 | 3.3 V logic header | 1 = UIO0/TX, 2 = UIO1/RX, 3 = UIO0/SENT, 4 = UIO1/LIN logic, 5 = 1-Wire DQ, 6 = GND |
+| J7 | External regulated USB supply | 1 = +5 V, 2 = GND. The Pmod supplies only the 3.3 V circuitry. |
+
+J1 uses Tiny Tapeout's peripheral numbering on both the schematic and copper. The square pad is mating contact 1. The terminal pin numbers and J7 polarity are also marked on the board underside. J6 exposes logic levels. An automotive LIN bus needs an external LIN transceiver.
+
+## Mode selection
+
+Start with all eight switches open and all shunts removed. Stop and reset the core before changing protocol. Enable only the switch and shunts for the selected row. Add termination only when this board is a bus endpoint.
+
+| Mode | Switches and shunts | Electrical behavior |
+|---|---|---|
+| Ethernet | SW1.1 on, JP1 fitted | U4 enables both TX legs. U5 slices the biased and terminated receive pair onto UIO2 through JP1. Remove JP1 for other modes. |
+| USB host | SW1.2 on, shunts across JP2 **1–2 and 3–4**, regulated 5 V at J7 | U11 switches and current-limits VBUS. Both data lines have 15 kΩ host pulldowns. Remove both data shunts when changing modes. |
+| CAN | SW1.3 on, JP3 fitted | U6 leaves standby and U13 connects TX/RX. JP3 supplies recessive TX bias. SW1.8 adds 120 Ω across CANH/CANL. With CAN off, other UIO0 activity cannot drive the bus. |
+| DMX transmit | SW1.4 on | U7 enables the RS-485 driver. JP4 adds 120 Ω if needed. |
+| SPI NOR | SW1.5 on | Connects UIO6 to flash CS#. The flash releases MISO when deselected. |
+| I²C | SW1.6 on | Supplies 4.7 kΩ pull-ups for the 24LC64 at 0x50 and TMP1075 at 0x48. Read the sensor's temperature register at 0x00. The PMBus PEC demo uses a different target transaction. |
+| 1-Wire | SW1.7 on | Connects UIO0 to the locally pulled-up DS2401 DQ. The TO-92 formed-lead device has ground on pad 1 and data on pad 2. |
+| UART / SENT / external logic | All off | Use J6 and TP2 ground. TP1 exposes UIO7. |
+
+## Board microcode
+
+Load the [USB](profiles/usb_ls.hex) or [Ethernet](profiles/eth_10baset.hex) Rev A image using the same host CSR setup as the corresponding core bench. Use a 24 MHz core clock for the 16-clock USB bit and 40 MHz for the 4-clock Ethernet bit. The other protocols use the existing images.
+
+Both Rev A images reserve channel 3 and UIO7 for TX_ACTIVE. Its reset-high output latch drives only while the serializer is busy. R1 pulls the pad low on release. USB U12 therefore selects inverted D− during packet data and UIO1 for SE0, J and receive. The USB profile compensates one clock for the registered handoff. Ethernet U10 enables the inverted leg during data and the software jam. Outside those intervals TD− sits low, allowing zero differential idle and positive link pulses.
+
+The two patches in [profiles](profiles) are relative to the protocol assembler examples. To rebuild either image from the repository root, substitute its name below.
+
+```sh
+name=usb_ls
+patch -s -o "/tmp/$name-wing.pasm" "compiler/proto-asm/examples/$name.pasm" "hardware/tt-proto-wing/profiles/$name.patch"
+cargo run -q --manifest-path compiler/proto-asm/Cargo.toml -- "/tmp/$name-wing.pasm" -o "/tmp/$name-wing.hex"
+cmp "/tmp/$name-wing.hex" "hardware/tt-proto-wing/profiles/$name.hex"
 ```
 
----
+## Checks and first article
 
-## 3. Unified `uio[7:0]` Pin Allocation Across All 12 Protocols
+The Backplane 0.16.0 local hub registered this project. The design was captured in native KiCad and routed locally with Freerouting. Backplane KiCad 10.99.0-bp.13.1 and stock KiCad 10.0.8 read the design. ERC, routed-board DRC and schematic parity were checked. To repeat the CAD checks from this directory:
 
-| PMOD Pin | ASIC Pad | Protocol Signal Assignments (`SBB-04` Crossbar) | Companion Wing Destination |
-| :---: | :---: | :--- | :--- |
-| **Pin 1** | `uio[0]` | `UART_TX`, `SPI_MOSI`, `CAN_TX`, `ETH_TD+`, `USB_D-`, `1-Wire DQ`, `SENT`, `DMX_TX`, `LIN_TX` | Shared primary TX / bidirectional line routed to `U1` (`DI`), `U4` (`TD+`/`D-`), `U6` (`CAN_D`), `U7` (`RS485_DI`), `U8` (`1-Wire DQ`), and `J_AUX[1]` |
-| **Pin 2** | `uio[1]` | `UART_RX`, `USB_D+` (`SE0` clamp), `SMBus_SCL`, `LIN_RX` | Routed to `J_USB` (`D+` / `SE0` gate), `U3` (`SMBus SCL`), and `J_AUX[2]` (`UART_RX` / `LIN_RX`) |
-| **Pin 3** | `uio[2]` | `I2C_SCL`, `SMBus_SDA`, `ETH_RD` | Routed to `U2` (`24LC64 SCL`), `U3` (`TMP1075 SDA`), `J_QWIIC[4]`, and `U5` (`TLV3501` Ethernet `RD` comparator output via `SW1[1]`) |
-| **Pin 4** | `uio[3]` | `I2C_SDA` | Routed to `U2` (`24LC64 SDA`) and `J_QWIIC[3]` |
-| **Pin 7** | `uio[4]` | `SPI_SCK` | Routed to `U1` (`W25Q32JV CLK`) |
-| **Pin 8** | `uio[5]` | `SPI_MISO`, `CAN_RX` | Shared RX input from `U1` (`W25Q32JV DO`, tri-stated when `CS#` high) and `U6` (`SN65HVD230 CAN_R` via `SW1[3]`) |
-| **Pin 9** | `uio[6]` | `SPI_CS#` | Routed to `U1` (`W25Q32JV CS#` with `10 kΩ` pull-up `R3` to `+3.3 V`) |
-| **Pin 10** | `uio[7]` | `SCOPE_TRIG` / `AUX` | Routed to `TP_TRIG` turret for oscilloscope / logic-analyzer frame trigger |
-| **Pins 5, 11** | `GND` | Ground Reference | Solid bottom ground plane |
-| **Pins 6, 12** | `+3V3` | `+3.3 V` Supply | Decoupled with `10 µF` bulk + `100 nF` ceramic per IC |
-
----
-
-## 4. Differential Front-End Schematics (`USB 1.1` & `10BASE-T`)
-
-```text
-  =============================================================================
-  A. USB 1.1 Low-Speed Differential Driver + Hardware SE0 Override
-  =============================================================================
-
-  ASIC Pad uio[0] (D- / NRZI) ----+-------------------------[27R]----> USB D-
-  (OE = tx_frame_busy | EOP)      |                                     |
-                                  |                                   [1.5k] (LS Pull-Up)
-                                  |    +-------------+                  |
-                                  +--->| 74LVC1G02   |                +3.3V
-                                       |   NOR Gate  |--[27R]--------> USB D+
-  ASIC Pad uio[1] (SE0 Force) -------->| ~(D- | SE0) |
-  (JP_USB Pos A: direct uio[1];        +-------------+
-   JP_USB Pos B: auto-diff NOR)
-
-  =============================================================================
-  B. 10BASE-T Ethernet Differential TX & Comparator RX Front-End
-  =============================================================================
-
-  ASIC Pad uio[0] (TD+) ------+-----------------------------[49.9R]---+
-                              |                                       |  1:1 Magnetics
-                              |   +--------------+                    |   (J_ETH RJ45)
-                              +-->| 74LVC1G04    |--[49.9R]---+       +---||---> TD+
-                                  | Inverter     |            +-----------||---> TD-
-                                  +--------------+
-
-                                  +--------------+
-  ASIC Pad uio[2] (RD) <----------| TLV3501      |<--[100R Term]----------||<--- RD+
-  (SBB-05 Event Latch)            | 4.5ns Comp   |<--[Bias 1.65V]---------||<--- RD-
-                                  +--------------+
+```sh
+kicad-cli sch erc --exit-code-violations -o /tmp/wing-erc.rpt TT-Proto-Wing.kicad_sch
+kicad-cli pcb drc --schematic-parity --exit-code-violations -o /tmp/wing-drc.rpt TT-Proto-Wing.kicad_pcb
 ```
 
----
+With Icarus installed, run `./sim/run_regress.sh` from the repository root. Then run both physical-pin models from `sim/` with `vvp -N obj_dir/regress/tb_usb_ls.vvp +TT_PROTO_WING` and `vvp -N obj_dir/regress/tb_eth_10baset.vvp +TT_PROTO_WING`.
 
-## 5. Protocol Selection Matrix (`SW1` 8-Way DIP Switch)
+Rev A awaits physical bring-up. Check continuity of both Pmod supply contacts and both grounds before mating. With all modes off, apply current-limited 3.3 V and check the rail and CAN standby. Verify J7 polarity and switched VBUS separately. On Ethernet, capture differential idle, link-pulse amplitude, Manchester eye and RX threshold with the actual cable and link partner. R7/R8 are 18 Ω prototype source resistors. Characterize their interaction with the driver output resistance and transformer. On USB, scope both lines during packet data, SE0 and device turnaround. CAD and digital simulation do not characterize driver slew, cable interoperability or emissions.
 
-| Protocol (`.hex` / OCaml Spec) | `SW1[1]` `ETH_EN` | `SW1[2]` `USB_EN` | `SW1[3]` `CAN_EN` | `SW1[4]` `DMX_EN` | `SW1[5]` `SPI_CS` | `SW1[6]` `I2C_PU` | `SW1[7]` `1W_PU` | `SW1[8]` `120R` |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **1. `uart_tx` / `lin_2_2` / `sent_frame`** | OFF | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
-| **2. `spi_flash` (`W25Q32JV`)** | OFF | OFF | OFF | OFF | **ON** | OFF | OFF | OFF |
-| **3. `i2c_eeprom` / `i2c_eeprom_looped` (`24LC64`)** | OFF | OFF | OFF | OFF | OFF | **ON** | OFF | OFF |
-| **4. `smbus_pec_write` (`TMP1075`)** | OFF | OFF | OFF | OFF | OFF | **ON** | OFF | OFF |
-| **5. `onewire_master` (`DS2401`)** | OFF | OFF | OFF | OFF | OFF | OFF | **ON** | OFF |
-| **6. `eth_10baset` (`J_ETH` RJ45)** | **ON** | OFF | OFF | OFF | OFF | OFF | OFF | OFF |
-| **7. `can_2_0b` (`SN65HVD230`)** | OFF | OFF | **ON** | OFF | OFF | OFF | OFF | **ON** |
-| **8. `usb_ls` (`J_USB` Type-A/C)** | OFF | **ON** | OFF | OFF | OFF | OFF | OFF | OFF |
-| **9. `dmx512` (`THVD1450` RS-485)** | OFF | OFF | OFF | **ON** | OFF | OFF | OFF | **ON** |
+## Component references
+
+- SW1 uses the full-pitch, through-hole CTS 210-8LPST. [CTS 210 series](https://www.ctscorp.com/Product-Series/210.htm)
+
+- The project-local Pmod footprint comes from Tiny Tapeout commit `9ee6345`, with board-edge silk trimmed and the STEP path updated. Its license is in `TT_Pmod.pretty/LICENSE`. [Tiny Tapeout peripheral footprint](https://github.com/TinyTapeout/kicad-tinytapeout-pmod-lib/tree/9ee6345a6153ca20004fca47eec910166af836d7)
+- J2 uses the exact HR911105A STEP model from the JLCEDA/EasyEDA Official Library (C12074). The footprint applies a (+4.445, −6.555, 0) mm offset. The twelve signal and LED lead centers agree with the pads within 0.015 mm. The STEP model reaches 13.84 mm above the board. HanRun's Rev A/6 drawing gives 13.30 mm for dimension C. Check a physical sample before freezing enclosure clearance. [EasyEDA component](https://easyeda.com/component/98f7ca62f47e0043e9aec7981d9b59d0) · [HanRun drawing](https://hrdzcn.oss-cn-beijing.aliyuncs.com/202601/26c2884b07a6bfa.pdf)
+- J4 uses a project-built STEP model of METZ CONNECT 31059104 (RT06304HBWC). Its black housing measures 14 × 6.5 × 8.2 mm. The four solder pins are on 3.5 mm centers. Screw recesses, wire entries and clamp details approximate the product illustration. METZ lists its own four-pole CAD download under **3D-Data (3D_RT06304HBWC)** and requires registration. [METZ product and CAD listing](https://www.metz-connect.com/home/products/device-connectivity/pc-board-terminal-blocks/screw-type-terminal-blocks.7f.en.html?id=310591) · [Dimension drawing](https://www.metz-connect.com/products/file/8a8a80eaa1b9885701a1c734811209be.de.0/871553.PNG)
+- The receive comparator, USB selector and power switch use their DBV package pin numbers. [TLV3501](https://www.ti.com/lit/ds/symlink/tlv3501.pdf) · [SN74LVC1G3157](https://www.ti.com/lit/ds/symlink/sn74lvc1g3157.pdf) · [TPS2051B](https://www.ti.com/lit/ds/symlink/tps2051b.pdf)
+
+### Connector model sources
+
+The original [HR911105A STEP](models/HR911105A.step) is included with its [library notice](models/HR911105A-notice.txt). Its SHA-256 is `a858aa00fec9bcfc9694e33d1f41fc26de2eb34ce7a6147155dd4546b28899ca`. [Upstream STEP download](https://modules.easyeda.com/qAxj6KHrDKw4blvCG8QJPs7Y/269ece015cf14129b359f9a66aa2dc0d)
+
+The [four-pole terminal STEP](models/RT06304HBWC.step) includes the housing, screws, clamps and pins. The [Open Cascade generator](models/generate_terminal.py) records the geometry in millimetres and can regenerate the assembly with `uv run --python 3.12 --with cadquery-ocp-novtk==8.0.1.1.0 models/generate_terminal.py models/RT06304HBWC.step`.
