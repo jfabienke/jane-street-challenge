@@ -1,4 +1,4 @@
-# Protocol Emulator ASIC (`tt_um_jfabienke_proto_emu`)
+# Protocol Emulator ASIC with Engine-Lets Driven by a 64-bit VLIW Sequencer
 
 ![Simulated pin traces for UART, SPI, I²C, low-speed USB, 10BASE-T and IrDA SIR. Both USB lines go low at packet end.](docs/architecture/oscilloscope-sweep.gif)
 
