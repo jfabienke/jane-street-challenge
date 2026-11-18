@@ -6,6 +6,8 @@ Inside the chip, small hardware blocks called **engine-lets** shift bits, encode
 
 Designed for the Jane Street Protocol Emulator ASIC Competition, the chip fits in a 6 × 4 Tiny Tapeout tile allocation on IHP’s 130 nm SG13CMOS5L process and targets 50 MHz. An OCaml compiler turns protocol descriptions into microcode for the chip and Rust code for the host. After the hardware design was frozen, we added SWD, JTAG, and PS/2 and tested all three against the same RTL. [Competition brief](https://blog.janestreet.com/protocol-emulator-asic-competition/)
 
+The Ethernet integration test follows one HTTPS request down to the Manchester signal on an emulated 10BASE-T link and back up to a decrypted web page. [How the end-to-end test works](#an-https-request-over-emulated-10base-t)
+
 <p align="center">
   <a href="docs/architecture/protocol-emulator-asic-overview.png">
     <img src="docs/architecture/protocol-emulator-asic-overview.png" width="540" alt="Conceptual view of the ASIC’s seven engine-lets, microcode SRAM, and RP2040 host, with the compiler and verification pipelines below.">
@@ -107,7 +109,20 @@ Every protocol below compiles cleanly from [`compiler/proto-dsl/lib/specs.ml`](c
 ### Unique Silicon & Full-Stack Capabilities
 * **Line-Rate HFT Binary Symbol Hash Filter (`sbb01_hft_filter.sv`):** Hardware FNV-1a / streaming 32-bit symbol hash matcher inside `SBB-01` enabling deterministic sub-microsecond accept/drop filtering on wire streams.
 * **20 ns Hardware Fault-Injection Glitcher (`sbb05_glitch_gen.sv`):** Cycle-accurate single-shot pulse/crowbar glitch injector triggered off protocol events for hardware security & fault-tolerance testing.
-* **7-Layer Live TLS 1.3 + `smoltcp` over 10BASE-T ([`firmware/host-bus/tests/e2e_tls13_10baset.rs`](firmware/host-bus/tests/e2e_tls13_10baset.rs)):** Exercises the compiled `EthTxSession` CSMA/CD collision/backoff typestate, `EthernetArpFrame` codec, `GeneratedHostEndpoint`, `Layer1Driver` (`HOST_DREQ` pacing + 33-bit `TaggedWord`), IEEE 802.3 CRC-32 FCS, and 10BASE-T differential Manchester wire encoding under `smoltcp` TCP/IPv4/ARP and `rustls` TLS 1.3 (`TLS13_AES_256_GCM_SHA384`). Runs offline against a deterministic loopback TLS 1.3 server on every `cargo test`, and can target live `blog.janestreet.com:443` (`--ignored`) — negotiating TLS 1.3 and decrypting all `45,987` HTTP bytes of the competition post over emulated 10BASE-T frames. Ethernet TX supports MAC frames up to 1512 bytes excluding preamble/SFD and FCS; 1513–1514-byte frames are rejected to preserve word alignment.
+
+### An HTTPS request over emulated 10BASE-T
+
+The default test starts a TLS server on localhost and requests `/protocol-emulator-asic-competition/`. On the client, `smoltcp` resolves the gateway’s Ethernet address with ARP and opens a TCP connection. The test injects a collision on the first outbound IPv4 frame and checks that the generated Ethernet driver calculates a one-slot backoff (51.2 µs at 10 Mbit/s) and advances to its second attempt.
+
+The host driver writes each frame to a modeled transmit FIFO. A Rust model encodes every FIFO word as Manchester half-bits, then decodes the waveform and verifies the Ethernet CRC-32. A virtual gateway forwards the TCP payload over a host socket and turns the reply into incoming Ethernet frames. To pass, the client must negotiate TLS 1.3, decrypt an HTTP 200 response, and find the expected page text. The RTL bench separately exercises the Ethernet microcode against the core. [Rust integration test](firmware/host-bus/tests/e2e_tls13_10baset.rs) · [RTL testbench](sim/regress/tb_eth_10baset.sv)
+
+Run the test target from the repository root. By default it runs the loopback exchange and a separate frame-padding check entirely offline.
+
+```sh
+cargo test --manifest-path firmware/host-bus/Cargo.toml --test e2e_tls13_10baset -- --nocapture
+```
+
+For the live variant, append `--ignored` to that command. The gateway connects to `blog.janestreet.com:443` and the client verifies the server certificate against Mozilla’s root certificates. If DNS or the initial TCP connection is unavailable, the test prints `[SKIP]` and returns.
 
 ---
 
