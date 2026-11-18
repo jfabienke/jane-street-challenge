@@ -1,8 +1,8 @@
 # Protocol Emulator ASIC (`tt_um_jfabienke_proto_emu`)
 
-![Animated oscilloscope sweep across UART, SPI, I²C, USB, and 10BASE-T traces](docs/architecture/oscilloscope-sweep.gif)
+![Simulated pin traces for UART, SPI, I²C, low-speed USB, 10BASE-T and IrDA SIR. Both USB lines go low at packet end.](docs/architecture/oscilloscope-sweep.gif)
 
-*Each trace uses its own time scale. Animation adapted from [Jane Street’s static oscilloscope illustration](https://blog.janestreet.com/protocol-emulator-asic-competition/oscilloscope-clean.png).*
+*These six traces come from the ASIC’s SystemVerilog benches. Each row has its own time scale. Watch USB D+ (green) and D− (amber) meet at the low rail for two bit times at the end of the packet. [Reproduce the animation](sim/scope/) · [Original oscilloscope inspiration](https://blog.janestreet.com/protocol-emulator-asic-competition/oscilloscope-clean.png).*
 
 This open-source ASIC lets the same eight pins speak different serial protocols. A host microcontroller loads a short program into the chip’s SRAM to tell it when to drive a pin, when to sample it, and how to interpret the reply. During an I²C transfer, for example, the chip sends eight bits and releases the data line so the peripheral can acknowledge the byte. Load the Ethernet program and the same hardware can send a 10BASE-T frame using Manchester encoding.
 
@@ -22,7 +22,7 @@ The Ethernet integration test follows one HTTPS request down to the Manchester s
 
 - **Hardened Top Module:** `tt_um_jfabienke_proto_emu` ([`tinytapeout/info.yaml`](tinytapeout/info.yaml))
 - **Silicon Signoff (Eleventh Harden / Gate `G1`):** `18,029` stdcells + `256×64` single-port SRAM macro, `+1.204 ns` slow-corner setup slack (`1.08 V, 125 °C` @ `50 MHz`), `0` DRC / `0` LVS / `0` Antenna, **`9/9` Tiny Tapeout prechecks**, **`6/6` post-PnR gate-level cocotb tests**
-- **Verified Protocol Matrix:** **15/15 protocols** compiled from a single OCaml EDSL across silicon microcode, RP2040/RP2350 PIO transport, and `#![no_std]` Rust zero-sized typestates + zero-copy codecs
+- **Verified protocol matrix** covers 15 compiler specs across ASIC microcode, RP2040/RP2350 PIO transport, and `#![no_std]` Rust host code. Full-core simulation also verifies IrDA SIR transmit and receive. [Protocol table](#2-verified-protocols-and-line-coding-modes)
 - **License:** MIT ([`LICENSE`](LICENSE), [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md))
 
 ## TT-Proto-Wing Rev A
@@ -88,13 +88,14 @@ To test whether the architecture truly generalizes beyond its initial targets ra
 
 ---
 
-## 2. All 15 Verified Protocols & Unique Capabilities
+## 2. Verified protocols and line-coding modes
 
-Every protocol below compiles cleanly from [`compiler/proto-dsl/lib/specs.ml`](compiler/proto-dsl/lib/specs.ml) to bit-exact `.hex` microcode, RP2040 PIO transport, and `#![no_std]` Rust codecs/typestates, and passes self-checking SystemVerilog simulation in [`sim/regress/`](sim/regress/):
+Rows 1–15 are named OCaml protocol specs with generated microcode and host code. IrDA SIR uses the UART framing hardware with a selectable infrared pulse encoder and decoder. [Compiler specs](compiler/proto-dsl/lib/specs.ml) · [RTL regression benches](sim/regress/)
 
 | # | Protocol | Rate (@ 50 MHz) | Core Hardware Primitives Exercised | SV Bench |
 |---:|---|---|---|---:|
 | 1 | **UART TX / RX** | Frac-N up to 3.125 Mbaud | `SBB-05` frac-N baud, `SBB-01` LSB-first shift, RX start/stop check | `tb_sbb01_uart` |
+| Mode | **IrDA SIR (3/16-bit pulses)** | 115.2 kbit/s tested | `SBB-02` emits a short pulse for each zero bit. RX decodes the pulses into 8N1 UART bytes. | [`tb_proto_core`, tests 14 and 14B](sim/regress/tb_proto_core.sv#L1527) |
 | 2 | **SPI Flash (Modes 0–3)** | Up to 12.5 MHz | Full-duplex `SBB-01` shift + manual/auto CS via `SBB-04` | `tb_spi_flash` |
 | 3 | **I2C Master (Standard)** | 100 / 400 kHz | Open-drain `SBB-04` + SCL clock stretching (`COND_PIN`) | `tb_i2c_eeprom` |
 | 4 | **I2C Master (Looped Burst)** | 100 / 400 kHz | `SBB-03` hardware loop counters (`loop_begin`/`loop_end`) | `tb_i2c_eeprom` |
