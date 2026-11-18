@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="696" viewBox="0 0 1000 696" role="img" aria-labelledby="title desc">
+  <title id="title">Protocol emulator ASIC architecture</title>
+  <desc id="desc">The RP2040 or RP2350 loads microcode through the host bus and exchanges frames through separate transmit and receive FIFOs. Instructions from SRAM control the engine-lets in parallel. Frame data passes through the shifter, line coder and I/O crossbar to eight protocol pins. Timers pace shifting and sampling.</desc>
+  <defs>
+    <marker id="data-tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 8 4 0 8Z" fill="#85dbb5"/></marker>
+    <marker id="ctl-tip" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 8 4 0 8Z" fill="#f2bd77"/></marker>
+    <style>
+      text { font-family: Inter, Arial, sans-serif; fill: #eef5f1 }
+      .heading { font-size: 22px; font-weight: 700 }
+      .body { font-size: 16px; fill: #d3dfd9 }
+      .id { font: 14px Menlo, Consolas, monospace; fill: #98e6c1 }
+      .wire-label { font-size: 15px; fill: #cad8d1 }
+      .block { fill: #1b322e; stroke: #537769; stroke-width: 1.5 }
+      .control-block { fill: #302c25; stroke: #92784f; stroke-width: 1.5 }
+      .control-id { fill: #f2c48b }
+      .data, .control { fill: none; stroke-width: 2.2; stroke-linejoin: round }
+      .data { stroke: #85dbb5; marker-end: url(#data-tip) }
+      .both { marker-start: url(#data-tip) }
+      .control { stroke: #f2bd77; stroke-dasharray: 6 4; marker-end: url(#ctl-tip) }
+    </style>
+  </defs>
+  <rect width="1000" height="696" rx="14" fill="#101b1b"/>
+  <rect x="16" y="151" width="968" height="467" rx="14" fill="#142322" stroke="#567268" stroke-width="1.5"/>
+
+  <!-- Host and package boundary -->
+  <rect class="block" x="42" y="18" width="432" height="72" rx="8"/>
+  <text class="heading" x="60" y="48">RP2040 / RP2350 host</text>
+  <text class="body" x="60" y="73">Rust firmware · Embassy · PIO and DMA</text>
+  <path class="data" d="M76 91V198"/>
+  <path class="data" d="M96 198V92"/>
+  <text class="wire-label" x="116" y="114">To chip · 6-bit payload, command/data, strobe</text>
+  <text class="wire-label" x="116" y="137">To host · 6-bit data, DREQ, IRQ</text>
+  <path class="data" d="M607 37h48"/>
+  <text class="body" x="672" y="42">Data or instruction word</text>
+  <path class="control" d="M607 64h48"/>
+  <text class="body" x="672" y="69">Control or timing</text>
+  <text class="id" x="955" y="178" text-anchor="end">tt_um_jfabienke_proto_emu · IHP 130 nm · 6 × 4 tiles · 50 MHz</text>
+
+  <!-- The host writes microcode; the sequencer reads the instruction word. -->
+  <rect class="block" x="42" y="200" width="244" height="92" rx="8"/>
+  <text class="id" x="58" y="223">SBB-07</text>
+  <text class="heading" x="58" y="250">Host bus</text>
+  <text class="body" x="58" y="276">CSR bank and SRAM loader</text>
+  <path class="data" d="M287 250h74"/>
+  <text class="wire-label" x="324" y="238" text-anchor="middle">load</text>
+  <rect class="block" x="364" y="200" width="232" height="92" rx="8"/>
+  <text class="id" x="380" y="223">SRAM</text>
+  <text class="heading" x="380" y="250">Microcode store</text>
+  <text class="body" x="380" y="276">256 × 64-bit instructions</text>
+  <path class="data" d="M597 250h75"/>
+  <text class="wire-label" x="635" y="238" text-anchor="middle">64 bits</text>
+  <rect class="control-block" x="675" y="200" width="283" height="92" rx="8"/>
+  <text class="id control-id" x="691" y="223">SBB-03</text>
+  <text class="heading" x="691" y="250">VLIW sequencer</text>
+  <text class="body" x="691" y="276">Branches, loops and waits</text>
+
+  <!-- Representative control paths. The frame stream stays in the data lane. -->
+  <path class="data both" d="M84 295V392"/>
+  <text class="wire-label" x="99" y="324">TX / RX words</text>
+  <path class="control" d="M823 293V362H177V392"/>
+  <path class="control" d="M381 362V392"/>
+  <path class="control" d="M618 362V392"/>
+  <path class="control" d="M823 362V392"/>
+  <text class="wire-label" x="517" y="345" text-anchor="middle">One instruction controls multiple engine-lets per clock</text>
+
+  <!-- Bidirectional serial datapath -->
+  <rect class="block" x="42" y="395" width="200" height="103" rx="8"/>
+  <text class="id" x="58" y="418">SBB-06</text>
+  <text class="heading" x="58" y="444">Frame FIFOs</text>
+  <text class="body" x="58" y="468">TX · 4 × 32 bits</text>
+  <text class="body" x="58" y="488">RX · 4 × 33, tagged</text>
+  <path class="data both" d="M245 449h31"/>
+  <rect class="block" x="279" y="395" width="200" height="103" rx="8"/>
+  <text class="id" x="295" y="418">SBB-01</text>
+  <text class="heading" x="295" y="444">Shift and CRC</text>
+  <text class="body" x="295" y="468">32-bit TX / RX shifters</text>
+  <text class="body" x="295" y="488">1–32-bit Galois CRC</text>
+  <path class="data both" d="M482 449h31"/>
+  <rect class="block" x="516" y="395" width="200" height="103" rx="8"/>
+  <text class="id" x="532" y="418">SBB-02</text>
+  <text class="heading" x="532" y="444">Line coder</text>
+  <text class="body" x="532" y="468">Encode / decode</text>
+  <text class="body" x="532" y="488">Bit stuffing, sync hunt</text>
+  <path class="data both" d="M719 449h31"/>
+  <rect class="block" x="753" y="395" width="205" height="103" rx="8"/>
+  <text class="id" x="769" y="418">SBB-04</text>
+  <text class="heading" x="769" y="444">I/O crossbar</text>
+  <text class="body" x="769" y="468">Pin routing, arbitration</text>
+  <text class="body" x="769" y="488">Open-drain or push-pull</text>
+
+  <rect class="control-block" x="42" y="526" width="233" height="71" rx="8"/>
+  <text class="id control-id" x="58" y="549">SBB-05</text>
+  <text class="heading" x="58" y="577">Fractional-N timers</text>
+  <path class="control" d="M277 563H380V501"/>
+  <text class="body" x="400" y="558">Timer strobes pace TX shifting</text>
+  <text class="body" x="400" y="581">and RX sampling.</text>
+  <path class="data both" d="M855 501V634"/>
+  <text class="heading" x="855" y="661" text-anchor="middle">8 protocol pins</text>
+  <text class="id" x="855" y="682" text-anchor="middle">uio[7:0]</text>
+</svg>

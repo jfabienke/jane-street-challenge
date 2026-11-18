@@ -56,36 +56,7 @@ Rather than placing fixed-function UART, SPI, I2C, CAN, or USB controllers on di
 | **Within a frame / field** | **`SBB-03` 64-bit VLIW Sequencer** | Deterministic 1-cycle-per-instruction control from a **`256×64` SRAM macro**, branch delay slots, hardware loop counter, `wait until <cond>`, autonomous TX/RX FIFO chaining | I2C ACK/START/STOP, SWD turnaround + `ACK` wait, JTAG TAP walk, CAN field walk |
 | **Per frame / session** | **RP2040/RP2350 Host MCU (`#![no_std]` Rust)** | Protocol session state machines, CSMA/CD exponential backoff, CAN fault confinement (`TEC`/`REC`/bus-off), ARP/TCP/IPv4/TLS 1.3 (`smoltcp` + `rustls`) | Frame assembly/parsing, error recovery, network stacks |
 
-```text
-  RP2040 / RP2350 (Embassy / #![no_std] Rust: Typestate Sessions + Zero-Copy Codecs + PIO DMA)
-             │  ui_in[7:0] (6-bit tagged cmd/data + strobe), uo_out[7:0] (6-bit data + DREQ + IRQ)
-             ▼
-  ┌────────────────────────────────────────────────────────────────────────────────────────┐
-  │ tt_um_jfabienke_proto_emu (IHP 130nm SG13CMOS5L, 6x4 tiles, 50 MHz)                    │
-  │                                                                                        │
-  │  ┌──────────────────────┐   33-bit TaggedWord    ┌──────────────────────────────────┐  │
-  │  │ SBB-07 Host Bus      │◄──────────────────────►│ SBB-06 TX & RX Async-Safe FIFOs  │  │
-  │  │ • 128-reg CSR bank   │                        │ (4×33b TX, 4×33b RX + RxStatus)  │  │
-  │  │ • SRAM bootloader    │                        └────────────────┬─────────────────┘  │
-  │  └──────────┬───────────┘                                         │                    │
-  │             ▼                                                     ▼                    │
-  │  ┌──────────────────────┐   64-bit VLIW / clk    ┌──────────────────────────────────┐  │
-  │  │ 256×64 SRAM Macro    ├───────────────────────►│ SBB-03 VLIW Sequencer            │  │
-  │  │ (RM_IHPSG13_1P_256x64│                        │ • 1-cycle fetch, delay slots     │  │
-  │  └──────────────────────┘                        │ • loop_load_rx, wait_until, trap │  │
-  │                                                  └──────┬──────────┬──────────┬─────┘  │
-  │                                                         ▼          ▼          ▼        │
-  │  ┌───────────────────────┐   ┌──────────────────┐   ┌──────────────────┐   ┌────────┐  │
-  │  │ SBB-01 Shift & CRC    │◄─►│ SBB-02 Line Coder│◄─►│ SBB-04 I/O Xbar  │◄─►│ SBB-05 │  │
-  │  │ • 32b TX/RX + chain   │   │ • NRZ/NRZI/Manch │   │ • 8 sync inputs  │   │ Timers │  │
-  │  │ • Galois CRC 1..32b   │   │ • 5/6-bit stuffer│   │ • Open-drain/tri │   │ Frac-N │  │
-  │  │ • HFT 32b hash filter │   │ • SYNC/SFD hunt  │   │ • Arb/bit monitor│   │ Glitch │  │
-  │  └───────────────────────┘   └──────────────────┘   └────────┬─────────┘   └────────┘  │
-  └──────────────────────────────────────────────────────────────┼─────────────────────────┘
-                                                                 │  uio[7:0] (3.3 V pads)
-                                                                 ▼
-         UART · SPI · I2C · SMBus · CAN 2.0B · 10BASE-T · USB 1.1 LS · SWD · JTAG · PS/2 · 1-Wire · LIN · SENT · DMX512
-```
+[![ASIC architecture showing the host loading microcode into SRAM, the VLIW sequencer controlling the engine-lets, and frames passing through the FIFOs, shifter, line coder and crossbar to eight protocol pins.](docs/architecture/asic-datapath.svg)](docs/architecture/asic-datapath.svg)
 
 ### Proof of Post-Fabrication Flexibility
 
