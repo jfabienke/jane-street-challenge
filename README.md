@@ -12,18 +12,25 @@ Designed for the Jane Street Protocol Emulator ASIC Competition, the chip fits i
 
 The Ethernet integration test follows one HTTPS request down to the Manchester signal on an emulated 10BASE-T link and back up to a decrypted web page. [How the end-to-end test works](#an-https-request-over-emulated-10base-t)
 
-<p align="center">
-  <a href="docs/architecture/protocol-emulator-asic-overview.png">
-    <img src="docs/architecture/protocol-emulator-asic-overview.png" width="540" alt="Conceptual view of the ASIC’s seven engine-lets, microcode SRAM, and RP2040 host, with the compiler and verification pipelines below.">
-  </a>
-</p>
-
-*Conceptual chip layout. The illustration shows 27 regression benches. The current RTL suite has 33. [Verification results](#4-verification-methodology--honest-audit)*
-
-- **Hardened Top Module:** `tt_um_jfabienke_proto_emu` ([`tinytapeout/info.yaml`](tinytapeout/info.yaml))
-- **Silicon Signoff (Eleventh Harden / Gate `G1`):** `18,029` stdcells + `256×64` single-port SRAM macro, `+1.204 ns` slow-corner setup slack (`1.08 V, 125 °C` @ `50 MHz`), `0` DRC / `0` LVS / `0` Antenna, **`9/9` Tiny Tapeout prechecks**, **`6/6` post-PnR gate-level cocotb tests**
-- **Verified protocol matrix** covers 15 compiler specs across ASIC microcode, RP2040/RP2350 PIO transport, and `#![no_std]` Rust host code. Full-core simulation also verifies IrDA SIR transmit and receive. [Protocol table](#2-verified-protocols-and-line-coding-modes)
-- **License:** MIT ([`LICENSE`](LICENSE), [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md))
+<table>
+  <tr>
+    <td width="44%" valign="middle">
+      <a href="docs/architecture/protocol-emulator-asic-overview.png">
+        <img src="docs/architecture/protocol-emulator-asic-overview.png" width="400" alt="Conceptual layout of the protocol emulator ASIC, showing the engine-lets, microcode SRAM and RP2040 host.">
+      </a>
+    </td>
+    <td valign="middle">
+      <h3>What the chip can do</h3>
+      <ul>
+        <li><strong>Switch protocols on the same eight pins.</strong> Load a new program to talk to an SPI flash, send a CAN frame or read a JTAG device ID. <a href="#2-verified-protocols-and-line-coding-modes">All 15 protocol specs</a></li>
+        <li><strong>Generate and decode signals in hardware.</strong> The line coder handles Manchester for Ethernet, NRZI for USB and short infrared pulses for IrDA SIR.</li>
+        <li><strong>Run several operations in parallel.</strong> A 64-bit instruction can load the shifter, pop the transmit FIFO and start a timer in the same 20 ns clock cycle.</li>
+        <li><strong>Stream frames to a microcontroller.</strong> The RP2040 or RP2350 uses PIO and DMA to move words across the host bus while Rust firmware handles retries and recovery.</li>
+      </ul>
+      <p><a href="#4-verification-methodology--honest-audit">Verification results for 33 RTL benches and 6 gate-level tests</a></p>
+    </td>
+  </tr>
+</table>
 
 ## TT-Proto-Wing Rev A
 
@@ -234,3 +241,5 @@ uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout
 | [`docs/`](docs/) | `ARS.md`, `ADD.md`, `SBB-01..09`, TLA+ validation, hardening notes, `ROADMAP.md`, `TIMELOG.md` |
 
 </details>
+
+[MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
