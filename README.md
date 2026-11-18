@@ -6,6 +6,14 @@ Inside the chip, small hardware blocks called **engine-lets** shift bits, encode
 
 Designed for the Jane Street Protocol Emulator ASIC Competition, the chip fits in a 6 × 4 Tiny Tapeout tile allocation on IHP’s 130 nm SG13CMOS5L process and targets 50 MHz. An OCaml compiler turns protocol descriptions into microcode for the chip and Rust code for the host. After the hardware design was frozen, we added SWD, JTAG, and PS/2 and tested all three against the same RTL. [Competition brief](https://blog.janestreet.com/protocol-emulator-asic-competition/)
 
+<p align="center">
+  <a href="docs/architecture/protocol-emulator-asic-overview.png">
+    <img src="docs/architecture/protocol-emulator-asic-overview.png" width="540" alt="Conceptual view of the ASIC’s seven engine-lets, microcode SRAM, and RP2040 host, with the compiler and verification pipelines below.">
+  </a>
+</p>
+
+*Conceptual chip layout. The illustration shows 27 regression benches. The current RTL suite has 33. [Verification results](#4-verification-methodology--honest-audit)*
+
 - **Hardened Top Module:** `tt_um_jfabienke_proto_emu` ([`tinytapeout/info.yaml`](tinytapeout/info.yaml))
 - **Silicon Signoff (Eleventh Harden / Gate `G1`):** `18,029` stdcells + `256×64` single-port SRAM macro, `+1.204 ns` slow-corner setup slack (`1.08 V, 125 °C` @ `50 MHz`), `0` DRC / `0` LVS / `0` Antenna, **`9/9` Tiny Tapeout prechecks**, **`6/6` post-PnR gate-level cocotb tests**
 - **Verified Protocol Matrix:** **15/15 protocols** compiled from a single OCaml EDSL across silicon microcode, RP2040/RP2350 PIO transport, and `#![no_std]` Rust zero-sized typestates + zero-copy codecs
