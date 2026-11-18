@@ -111,16 +111,9 @@ For the live variant, append `--ignored` to that command. The gateway connects t
 
 ## 3. OCaml EDSL (`proto-dsl`), Hardcaml `SBB-03`, and `#![no_std]` Rust Typestates
 
-Rather than treating RTL, microcode, and host firmware as three separate codebases that drift out of sync, [`compiler/proto-dsl/`](compiler/proto-dsl/) compiles one typed OCaml protocol definition across all three layers:
+One typed OCaml specification describes the wire protocol, host-bus timing and firmware contract. The compiler emits microcode and register settings for the ASIC, transport settings for the microcontroller’s PIO, and Rust code for the host. [Protocol definitions](compiler/proto-dsl/lib/specs.ml) · [Compiler](compiler/proto-dsl/)
 
-```text
-   OCaml Protocol Spec (compiler/proto-dsl/lib/specs.ml)
-        │
-        ├──► Layer 1 (ASIC): 64-bit VLIW .pasm / .hex + .csr.json (checked bit-for-bit vs proto-asm)
-        ├──► Layer 2 (PIO):  RP2040/RP2350 ParallelHostBus timing & DMA config
-        └──► Layer 3 (MCU):  #![no_std] Rust ZST Typestate Sessions + Zero-Copy u32 Codecs
-                              + Embedded Kani Bounded Model Checking Harnesses (#[cfg(kani)])
-```
+[![Three execution layers from one OCaml protocol specification, with Rust proofs, host-bus trace replay, ASIC regression tests and the HTTPS loopback example.](docs/architecture/protocol-toolchain.svg)](docs/architecture/protocol-toolchain.svg)
 
 * **Zero-Cost Compile-Time Protocol Invariants (`firmware/host-bus/src/generated_host.rs`):** Typestate markers (`EthIdle` → `EthInFlight` → `EthBackoffRequired` tracking attempt count up to 16, `SwdIdle` → `SwdRequestSent`, `CanErrorActive` → `CanBusOff` requiring `permit_recovery()` + 128 observed idle runs, `UsbIdle` → `UsbTokenSent` → `UsbData0Sent`, etc.) enforce host/ASIC bus contracts at compile time on Cortex-M0+ (`thumbv6m-none-eabi`).
 * **Self-Contained OCaml Typed RTL Model & Dual Equivalence ([`compiler/proto-dsl/lib/sbb03_hardcaml.ml`](compiler/proto-dsl/lib/sbb03_hardcaml.ml)):** Implements the VLIW sequencer in a self-contained typed OCaml `Signal`/`Reg` AST (Hardcaml-inspired API with `Bits`, `Signal`, `Cyclesim`, `Waveterm` ASCII waveforms, and programmatic Verilog emission — zero external Hardcaml OPAM dependency). Both OCaml `Cyclesim` and [`sim/regress/sbb03_seq_hardcaml.v`](sim/regress/sbb03_seq_hardcaml.v) compile from **one circuit representation**, verified directly **250/250 cycles** OCaml-to-SV against frozen [`rtl/sbb03_seq/sbb03_seq.sv`](rtl/sbb03_seq/sbb03_seq.sv) plus **1,657/1,657 cycles** SV-to-SV in [`tb_sbb03_hardcaml_equiv.sv`](sim/regress/tb_sbb03_hardcaml_equiv.sv).

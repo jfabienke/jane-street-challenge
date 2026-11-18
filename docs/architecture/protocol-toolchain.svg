@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="790" viewBox="0 0 1040 790" role="img" aria-labelledby="title desc">
+  <title id="title">One protocol specification, three execution layers</title>
+  <desc id="desc">The OCaml compiler generates Rust host code, PIO transport configuration, and ASIC microcode and register settings. Validation includes Rust unit tests and proofs, host-bus trace replay, golden microcode and RTL benches. Two sequencer models are compared with frozen SystemVerilog. A software loopback test carries HTTPS over emulated 10BASE-T.</desc>
+  <defs>
+    <marker id="blue" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0 7 3.5 0 7Z" fill="#80aff3"/></marker>
+    <marker id="gold" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto"><path d="M0 0 6 3 0 6Z" fill="#f1bd7e"/></marker>
+    <marker id="white" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto-start-reverse"><path d="M0 0 6 3 0 6Z" fill="#ecdec4"/></marker>
+    <style>
+      text {font-family: Inter, Arial, sans-serif; fill: #f3ebda}
+      .heading {font-size:32px; font-weight:700}
+      .name {font-size:21px; font-weight:700}
+      .body {font-size:17px}
+      .code {font: 16px Menlo, Consolas, monospace}
+      .caption {font-size:15px; fill:#c9c6bc}
+      .section {font-size:15px; font-weight:700; fill:#c5bcaa; letter-spacing:1px}
+      .panel {fill:#272d2e; stroke:#6e746e; stroke-width:1.4}
+      .device {fill:none; stroke:#b4ae9b; stroke-width:1.4}
+      .compile,.check,.bus {fill:none; stroke-linejoin:round}
+      .compile {stroke:#80aff3; stroke-width:2.7; marker-end:url(#blue)}
+      .check {stroke:#f1bd7e; stroke-width:2; stroke-dasharray:6 4; marker-end:url(#gold)}
+      .bus {stroke:#ecdec4; stroke-width:1.7; marker-end:url(#white)}
+      .value {fill:#f1c28a}
+    </style>
+  </defs>
+  <rect width="1040" height="790" rx="14" fill="#1b2022"/>
+  <text class="heading" x="28" y="52">One protocol specification, three execution layers</text>
+  <text class="section" x="28" y="105">COMPILER</text>
+  <text class="section" x="263" y="105">EXECUTION TARGETS</text>
+  <text class="section" x="739" y="105">HOW WE CHECK IT</text>
+
+  <!-- All three compiler branches originate at proto-dsl. -->
+  <rect class="panel" x="24" y="239" width="167" height="146" rx="9"/>
+  <text class="body" x="41" y="267">OCaml protocol</text>
+  <text class="body" x="41" y="288">specification</text>
+  <text class="code" x="41" y="315">specs.ml</text>
+  <path class="compile" d="M106 321v18"/>
+  <text class="name" x="41" y="368">proto-dsl</text>
+  <path class="compile" d="M147 361h71V212h43"/>
+  <path class="compile" d="M218 361h43"/>
+  <path class="compile" d="M218 361v185h43"/>
+
+  <!-- Both software layers run on the same MCU. -->
+  <rect class="device" x="249" y="120" width="452" height="280" rx="11"/>
+  <text class="section" x="269" y="146">RP2040 / RP2350</text>
+  <rect class="panel" x="263" y="158" width="424" height="127" rx="7"/>
+  <text class="name" x="279" y="185">Layer 3 · Rust host firmware</text>
+  <text class="body" x="279" y="211">no_std typestates and zero-copy u32 codecs</text>
+  <text class="code" x="279" y="239">EthIdle → EthInFlight</text>
+  <text class="code" x="365" y="263">└ collision → EthBackoffRequired</text>
+  <rect class="panel" x="263" y="298" width="424" height="89" rx="7"/>
+  <text class="name" x="279" y="327">Layer 2 · PIO transport</text>
+  <text class="body" x="279" y="352">PIO state machine  ↔  FIFO words  ↔  DMA</text>
+  <text class="caption" x="279" y="376">Bus timing · PIO clock divider and DREQ latency</text>
+  <path class="bus" d="M319 403v49" marker-start="url(#white)"/>
+  <text class="caption" x="330" y="433">Parallel host bus</text>
+  <path class="bus" d="M510 452v-49"/>
+  <text class="code" x="522" y="433">HOST_DREQ</text>
+
+  <rect class="device" x="249" y="455" width="452" height="188" rx="11"/>
+  <rect class="panel" x="263" y="469" width="424" height="160" rx="7"/>
+  <text class="name" x="279" y="496">Layer 1 · ASIC microcode</text>
+  <text class="code" x="279" y="526">.pasm → proto-asm → .hex → 256 × 64 SRAM</text>
+  <text class="code" x="279" y="551">.csr.json → configuration registers</text>
+  <text class="body" x="279" y="583">One VLIW instruction can load the SBB-01</text>
+  <text class="body" x="279" y="606">shifter, pop a FIFO word and start a timer.</text>
+
+  <!-- Active-low electrical TX example from the SBB-02 IrDA encoder. -->
+  <text class="section" x="28" y="497">WIRE EXAMPLE</text>
+  <text class="body" x="28" y="524">SBB-02 · IrDA SIR</text>
+  <text class="caption" x="28" y="548">Data bits</text>
+  <g class="code" text-anchor="middle">
+    <text x="52" y="570">0</text><text x="100" y="570">1</text><text x="148" y="570">0</text>
+  </g>
+  <path d="M28 578v25m48-25v25m48-25v25m48-25v25" stroke="#626e65"/>
+  <path d="M22 581h6v13h9v-13h87v13h9v-13h39" stroke="#a0dbaa" stroke-width="2.2" fill="none"/>
+  <text class="caption" x="28" y="626">TX low for 6 of 32 clocks</text>
+
+  <!-- Test counts refer to the corresponding implementation or interface. -->
+  <path class="check" d="M688 211h37"/>
+  <text class="name value" x="739" y="197">Kani / CBMC</text>
+  <text class="body" x="739" y="225">5 proof harnesses</text>
+  <text class="body" x="739" y="250">37 Rust host unit tests</text>
+  <path class="check" d="M678 429h47"/>
+  <text class="name value" x="739" y="413">TLA+ / TLC</text>
+  <text class="body" x="739" y="439">68 host-bus RTL trace replays</text>
+  <path class="check" d="M688 495h37"/>
+  <text class="body" x="739" y="490">Golden .hex comparison</text>
+  <text class="body" x="739" y="514">33 RTL regression benches</text>
+  <text class="name value" x="739" y="556">SBB-03 sequencer</text>
+  <text class="body" x="739" y="581">Two checks against frozen RTL</text>
+  <text class="caption" x="739" y="606">OCaml Cyclesim · 250 cycles</text>
+  <text class="caption" x="739" y="629">Generated Verilog · 1,657 cycles</text>
+
+  <!-- The integration test emulates the link in software. -->
+  <path d="M24 665h992" stroke="#61685f"/>
+  <text class="name" x="28" y="700">End-to-end test · HTTPS over emulated 10BASE-T</text>
+  <text class="body" x="28" y="731">HTTPS GET → TLS 1.3 → smoltcp → host driver → Manchester waveform → virtual gateway → loopback TLS server</text>
+  <text class="body" x="28" y="764" fill="#9fdbab">← HTTP 200 OK</text>
+  <text class="caption" x="221" y="764">Injected collision · one-slot backoff checked at 51.2 µs</text>
+</svg>
