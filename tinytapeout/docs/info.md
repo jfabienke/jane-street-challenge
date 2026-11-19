@@ -19,9 +19,9 @@ A microcoded, software-defined serial protocol emulator implemented in `6x4` til
 - **`SBB-06` (Split Staging FIFOs):** Depth-4 32-bit TX FIFO and depth-4 33-bit RX FIFO (32-bit payload + 33rd-bit Layer-1 status tag demarcating frame boundaries, CRC validity, bit counts, and microcode flags).
 - **`SBB-07` (Asynchronous Host Bridge & 128-Byte CSR Bank):** 8-bit strobed host bus on `ui_in[7:0]` / `uo_out[7:0]` with `HOST_DREQ` (`uo_out[6]`) hardware flow control and `IRQ_LINE` (`uo_out[7]`) interrupt signaling.
 
-### 15 Verified Protocols on Unmodified Silicon
+### 15 Compiled Protocol Specs + USB Full-Speed on Unmodified Silicon
 
-All 15 protocols below are provisioned from a single **OCaml EDSL compiler (`compiler/proto-dsl`)** that lowers each specification across three layers: (1) 64-bit `SBB-03` VLIW microcode (`.pasm` / `.hex`) + CSR tables, (2) RP2040/RP2350 PIO host-bus transport (`ParallelHostBus`), and (3) `#![no_std]` Rust **Zero-Sized Typestate Session Machines** + **Zero-Copy `u32` Frame Codecs** (`firmware/host-bus`), verified by TLA+ (`SBB07Irq`, `SBB07TxStream`, `SBB07RxStream`), Hardcaml `Cyclesim` co-simulation, Kani `0.68.0` bounded model checking (`5/5` formal harnesses, `307/307` CBMC checks), and `33/33` SystemVerilog regression benches:
+All 15 compiler specs below are provisioned from a single **OCaml EDSL compiler (`compiler/proto-dsl`)** that lowers each specification across three layers: (1) 64-bit `SBB-03` VLIW microcode (`.pasm` / `.hex`) + CSR tables, (2) RP2040/RP2350 PIO host-bus transport (`ParallelHostBus`), and (3) `#![no_std]` Rust **Zero-Sized Typestate Session Machines** + **Zero-Copy `u32` Frame Codecs** (`firmware/host-bus`), verified by TLA+ (`SBB07Irq`, `SBB07TxStream`, `SBB07RxStream`), Hardcaml-style `Cyclesim` co-simulation, Kani `0.68.0` bounded model checking (`5/5` formal harnesses, `307/307` CBMC checks), constrained-random verification (`tb_proto_core_crv.sv`, `36/36` coverage bins), and `35/35` SystemVerilog regression benches (including post-freeze **USB 1.1/2.0 Full-Speed `12 Mbit/s` @ `48 MHz`**, `usb_fs.pasm` / `tb_usb_fs.sv`):
 
 | # | Protocol | Rate (@ 50 MHz) | Key Hardware Datapath Blocks Exercised |
 | :---: | :--- | :---: | :--- |

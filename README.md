@@ -1,6 +1,6 @@
 # Protocol Emulator ASIC with Engine-Lets Driven by a 64-bit VLIW Sequencer
 
-After we froze the ASIC RTL, we added packet-level low-speed USB, Arm Serial Wire Debug (SWD), JTAG, and PS/2. We ran all four on the same core in simulation. To change what the eight pins do, the host loads a program into the chip’s 256-word SRAM and configures its registers. To check the core against the freeze commit, run `git diff 18493a2 HEAD -- rtl/` from the repository root. The diff is empty. [Changes since the freeze](https://github.com/jfabienke/jane-street-challenge/compare/18493a2...main) · [USB implementation](https://github.com/jfabienke/jane-street-challenge/commit/639e51c) · [SWD, JTAG, and PS/2 implementation](https://github.com/jfabienke/jane-street-challenge/commit/914fd09)
+After we froze the ASIC RTL, we added packet-level low-speed USB, full-speed USB (`12 Mbit/s` at `48 MHz`), Arm Serial Wire Debug (SWD), JTAG, and PS/2. We ran all five on the same core in simulation. To change what the eight pins do, the host loads a program into the chip’s 256-word SRAM and configures its registers. To check the core against the freeze commit, run `git diff 18493a2 HEAD -- rtl/` from the repository root. The diff is empty. [Changes since the freeze](https://github.com/jfabienke/jane-street-challenge/compare/18493a2...main) · [USB implementation](https://github.com/jfabienke/jane-street-challenge/commit/639e51c) · [SWD, JTAG, and PS/2 implementation](https://github.com/jfabienke/jane-street-challenge/commit/914fd09) · [USB Full-Speed implementation](https://github.com/jfabienke/jane-street-challenge/commit/4d3cee6)
 
 ![Simulated pin traces for UART, SPI, I²C, low-speed USB, 10BASE-T and IrDA SIR. Both USB lines go low at packet end.](docs/architecture/oscilloscope-sweep.gif)
 
@@ -27,7 +27,7 @@ We designed this open-source chip for the Jane Street Protocol Emulator ASIC Com
         <li><strong>Run several operations in parallel.</strong> A 64-bit instruction can load the shifter, pop the transmit FIFO and start a timer in the same 20 ns clock cycle.</li>
         <li><strong>Stream frames to a microcontroller.</strong> The RP2040 or RP2350 uses PIO and DMA to move words across the host bus while Rust firmware handles retries and recovery.</li>
       </ul>
-      <p><a href="#4-verification-methodology--honest-audit">Verification results for 34 RTL benches (incl. constrained-random + coverage) and 6 gate-level tests</a></p>
+      <p><a href="#4-verification-methodology--honest-audit">Verification results for 35 RTL benches (incl. constrained-random + coverage) and 6 gate-level tests</a></p>
     </td>
   </tr>
 </table>
@@ -86,8 +86,9 @@ There are **15 compiler specifications**, including two I²C EEPROM programs. Ir
 | 9 | LIN 2.2A | 19.2 kbaud | RTL decodes a master frame and checks break length, sync, protected ID, four data bytes, and enhanced checksum. [LIN bench](sim/regress/tb_lin.sv) |
 | 10 | CAN 2.0A / 2.0B | Up to 1 Mbit/s | Full-core RTL exercises arbitration and bus-off recovery, including 128 hardware reports of 11 recessive bits. The gate-level suite also exercises CAN reception. [Core bench](sim/regress/tb_proto_core.sv) · [Gate-level tests](tinytapeout/test/test.py) |
 | 11 | 10BASE-T Ethernet | 10 Mbit/s | RTL exercises Manchester signaling, carrier sense, and link pulses. A separate Rust test exchanges HTTPS traffic over a modeled link. [Ethernet bench](sim/regress/tb_eth_10baset.sv) · [HTTPS walkthrough](#an-https-request-over-emulated-10base-t) |
-| 12 | USB 1.1 low-speed | 1.5 Mbit/s target | Full-core RTL sends SETUP and stuffed DATA0 packets, checks end-of-packet timing in bit periods, and receives ACK and stuffed data. [USB bench](sim/regress/tb_usb_ls.sv) |
-| 13 | Arm SWD | Up to 5 MHz | Full-core RTL checks IDCODE, turnaround, OK/WAIT/FAULT responses, and a deliberately incorrect parity bit. [SWD bench](sim/regress/tb_swd.sv) |
+| 12 | USB 1.1 low-speed | 1.5 Mbit/s target | Full-core RTL sends SETUP and stuffed DATA0 packets, checks end-of-packet timing in bit periods, and receives ACK and stuffed data. [USB LS bench](sim/regress/tb_usb_ls.sv) |
+| Extra | USB 1.1 / 2.0 full-speed | 12 Mbit/s @ 48 MHz | Full-core RTL (`52` words, `T = 4` clocks/bit) sends SETUP and stuffed 3-word DATA0 packets with exact 8-clock SE0 + 4-clock J EOP, and decodes ACK and stuffed RX via edge-resync CDR. [USB FS microcode](compiler/proto-asm/examples/usb_fs.pasm) · [USB FS bench](sim/regress/tb_usb_fs.sv) |
+| 13 | Arm SWD | Up to 5 MHz | Full-core RTL checks IDCODE, turnaround, OK/WAIT/FAULT responses, and a deliberately incorrect parity bit; includes an RP2350 hardware bring-up script. [SWD bench](sim/regress/tb_swd.sv) · [RP2350 demo](scripts/demo_swd_hardware.py) |
 | 14 | IEEE 1149.1 JTAG | Up to 10 MHz | RTL clocks a test access port through reset, Shift-DR, Update-DR, and idle while reading two known IDCODE values. [JTAG bench](sim/regress/tb_jtag.sv) |
 | 15 | PS/2 | External 10–16.7 kHz clock | RTL sends a host command, receives the device ACK and a key make code, and detects a corrupted parity bit. [PS/2 bench](sim/regress/tb_ps2.sv) |
 
@@ -134,13 +135,13 @@ A received frame ends with a status word. Its low byte says how many bits are va
 | **Rust Codec & Invariant Proofs** | **Kani `0.68.0`** / CBMC (`#[cfg(kani)]` in `generated_host.rs`) | **5/5** harnesses (**307/307** CBMC checks) | Symbolic inputs exercise the invariants encoded in each harness, including the status-word round trip above. |
 | **Datapath Bounded Proofs** | **Yosys `sat`** ([`formal/sbb02/`](formal/sbb02/), [`formal/sbb06/`](formal/sbb06/)) | **Pass** | Covers `sbb02` stuffer/destuffer & sync-word hunter + `sbb06` Gray/FIFO pointers; per-block formal does not yet span `sbb01`/`sbb04`/`sbb05` |
 | **OCaml AST ↔ SV Lockstep Equiv** | **OCaml `Cyclesim` + Compiled Verilog ↔ Icarus** (`sbb03_hardcaml.ml`, `tb_sbb03_hardcaml_equiv.sv`) | **250/250 OCaml cycles + 1,657/1,657 SV cycles** (`0` mismatches) | Single-source `Signal+Reg` AST drives both OCaml `Cyclesim` and generated Verilog; directly verified against frozen `sbb03_seq.sv` |
-| **RTL & Microcode Regression** | **Icarus / Verilator** ([`sim/run_regress.sh`](sim/run_regress.sh)) | **34 / 34 benches PASS** | 33 directed + golden-vector protocol benches (`tests/golden_vectors/`) plus constrained-random `proto_core` bench ([`tb_proto_core_crv.sv`](sim/regress/tb_proto_core_crv.sv), `+SEED=<n>`, **36/36 functional coverage bins = 100%**) |
+| **RTL & Microcode Regression** | **Icarus / Verilator** ([`sim/run_regress.sh`](sim/run_regress.sh)) | **35 / 35 benches PASS** | 34 directed + golden-vector protocol benches (`tests/golden_vectors/`) plus constrained-random `proto_core` bench ([`tb_proto_core_crv.sv`](sim/regress/tb_proto_core_crv.sv), `+SEED=<n>`, **36/36 functional coverage bins = 100%**) |
 | **OCaml EDSL & Assembler** | **Dune + `proto-asm` + RTL** ([`compiler/proto-dsl/`](compiler/proto-dsl/)) | **163 / 163 checks PASS** | Bit-exact microcode vs golden `.hex`, compiler-generated Timer0 reload (`cycles`), CAN Bus-Off 11-bit idle reports, and VLIW-optimized SWD tested directly on `proto_core` RTL |
 | **Host Firmware & 10BASE-T TLS** | **Cargo test + `thumbv6m` check** ([`firmware/host-bus/`](firmware/host-bus/)) | **37 unit + 2 CI e2e PASS** (+ live TLS 1.3 PASS) | Zero warnings on `thumbv6m-none-eabi --no-default-features`; Ethernet TX supports MAC frames up to 1512B (excluding preamble/SFD & FCS), rejecting 1513–1514B to preserve 32-bit word alignment |
 | **Gate-Level & Physical Signoff** | **LibreLane 3.1 + KLayout + Cocotb** ([`tinytapeout/`](tinytapeout/README.md)) | **6/6 GL cocotb + 9/9 TT prechecks PASS** | Tested against extracted post-PnR Verilog netlist with vendored IHP SRAM behavioral model |
 | **FPGA Prototyping** | **Yosys + `nextpnr-himbaechel`** ([`fpga/`](fpga/)) | **50.143 MHz** Tang Nano 20K | Place-and-route timing for the current FPGA target. The earlier board build demonstrated DREQ-paced UART TX (328/328 bytes). |
 
-> **AI-Assisted Engineering Disclosure (per Competition FAQ §5.3):** AI coding agents (Claude and Antigravity/Gemini) were heavily used across RTL iteration, OCaml EDSL authoring, documentation, and testbench expansion. Every AI-generated change was gated behind deterministic mechanical verification: TLA+ trace replay, `yosys sat`, Kani CBMC harnesses, direct OCaml-to-RTL & SV equivalence, self-checking SV benches (`33/33`), and Tiny Tapeout post-PnR gate-level cocotb (`6/6`), with human architectural oversight logged in [`TIMELOG.md`](docs/project/TIMELOG.md) and critically audited in [`DESIGN_ASSESSMENT.md`](docs/claude/DESIGN_ASSESSMENT.md).
+> **AI-Assisted Engineering Disclosure (per Competition FAQ §5.3):** AI coding agents (Claude and Antigravity/Gemini) were heavily used across RTL iteration, OCaml EDSL authoring, documentation, and testbench expansion. Every AI-generated change was gated behind deterministic mechanical verification: TLA+ trace replay, `yosys sat`, Kani CBMC harnesses, direct OCaml-to-RTL & SV equivalence, self-checking SV benches (`35/35`), and Tiny Tapeout post-PnR gate-level cocotb (`6/6`), with human architectural oversight logged in [`TIMELOG.md`](docs/project/TIMELOG.md) and critically audited in [`DESIGN_ASSESSMENT.md`](docs/claude/DESIGN_ASSESSMENT.md).
 
 ---
 
@@ -167,7 +168,7 @@ A received frame ends with a status word. Its low byte says how many bits are va
 Start with the first two commands to exercise the frozen core and run the offline HTTPS and frame-padding tests. Run them from the repository root with Icarus Verilog and Cargo installed. For the physical build, the Tiny Tapeout guide gives the GDS and precheck procedure and records all nine prechecks and six gate-level tests. [Build and signoff record](tinytapeout/README.md)
 
 ```sh
-# 34 self-checking RTL, protocol, and constrained-random/coverage benches
+# 35 self-checking RTL, protocol, and constrained-random/coverage benches
 ./sim/run_regress.sh
 
 # Offline HTTPS over emulated 10BASE-T and Ethernet frame padding
@@ -212,10 +213,10 @@ uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout
 | [`rtl/`](rtl/) | Frozen Gate `G1` SystemVerilog: `proto_core.sv` and `sbb01`–`sbb07` |
 | [`tinytapeout/`](tinytapeout/) | Top module `tt_um_jfabienke_proto_emu`, LibreLane SRAM plugin, GDS build instructions, signoff results, cocotb tests |
 | [`compiler/proto-dsl/`](compiler/proto-dsl/) | OCaml 5 EDSL compiling 15 specs to VLIW `.pasm`/`.hex`, PIO, Rust typestates, Kani proofs + Hardcaml `SBB-03` |
-| [`compiler/proto-asm/`](compiler/proto-asm/) | Rust 64-bit VLIW assembler/disassembler with branch-delay checking & 15 protocol `.pasm` sources |
+| [`compiler/proto-asm/`](compiler/proto-asm/) | Rust 64-bit VLIW assembler/disassembler with branch-delay checking & 14 protocol `.pasm` sources |
 | [`firmware/host-bus/`](firmware/host-bus/) | `#![no_std]` RP2040/RP2350 PIO bus driver, `Layer1Driver`, CAN fault confinement, generated typestates, TLS 1.3 e2e test |
 | [`formal/`](formal/) | TLA+ host-bus/FIFO/IRQ models + RTL trace replay (`formal/tla/`), `yosys sat` formal scripts (`sbb02/`, `sbb06/`) |
-| [`sim/`](sim/) | 34 self-checking SystemVerilog regression & constrained-random coverage benches + `run_regress.sh` |
+| [`sim/`](sim/) | 35 self-checking SystemVerilog regression & constrained-random coverage benches + `run_regress.sh` |
 | [`fpga/`](fpga/) | Tang Nano 20K (`50.143 MHz`) wrapper, Gowin constraints, SPI oracle BIST |
 | [`hardware/tt-proto-wing/`](hardware/tt-proto-wing/) | 2×6 PMOD transceiver & target wing schematics, netlist, and BOM |
 | [`spec/`](spec/) & [`tests/`](tests/) | Single-source `isa_csr.toml` spec & golden protocol vector suites |

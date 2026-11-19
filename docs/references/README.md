@@ -6,7 +6,9 @@ This directory contains official reference documentation, technical application 
 
 ## Directory Organization & Domain Index
 
-> **Featured Architectural Analysis:** **[`ARCHITECTURE_COMPARISON_MATRIX.md`](ARCHITECTURE_COMPARISON_MATRIX.md)** — Comprehensive 14-dimension comparison matrix contrasting **RP2040 PIO vs. NXP FlexIO vs. TI Sitara PRU vs. Enterprise DPUs vs. Our Protocol Emulator ASIC**.
+> **Featured Architectural Analyses:**
+> - **[`ARCHITECTURE_COMPARISON_MATRIX.md`](ARCHITECTURE_COMPARISON_MATRIX.md)** — 14-dimension comparison contrasting **RP2040 PIO vs. NXP FlexIO vs. TI Sitara PRU vs. Enterprise DPUs vs. Our Protocol Emulator ASIC**.
+> - **[`COMPETITOR_COMPARISON_MATRIX.md`](COMPETITOR_COMPARISON_MATRIX.md)** — Competitive benchmark of public Jane Street Protocol Emulator ASIC entries across flexibility, protocols, verification, silicon budget, and stretch-protocol walls.
 
 
 1. **[Programmable I/O Subsystems (Inspirations)](rp2040-pio/):**
@@ -18,7 +20,7 @@ This directory contains official reference documentation, technical application 
 3. **[Tiny Tapeout & IHP 130nm PDK (`tinytapeout-ihp/`)](tinytapeout-ihp/):**
    - [`TinyTapeout-Demo-Board-Harness-Spec.md`](tinytapeout-ihp/TinyTapeout-Demo-Board-Harness-Spec.md) (Carrier board schematic breakdown, RP2040/RP2350 interconnect, and electrical characteristics)
    - [Tiny Tapeout Demo PCB Schematics (upstream repo)](https://github.com/TinyTapeout/tt-demo-pcb)
-   - [`SRAM-Architecture-Deep-Dive.md`](tinytapeout-ihp/SRAM-Architecture-Deep-Dive.md) & [`IHP-130nm-SRAM-Macro-Spec.md`](tinytapeout-ihp/IHP-130nm-SRAM-Macro-Spec.md) (`RM_IHPSG13_1P_1024x8_c2_bm_bist`)
+   - [`SRAM-Architecture-Deep-Dive.md`](tinytapeout-ihp/SRAM-Architecture-Deep-Dive.md) & [`IHP-130nm-SRAM-Macro-Spec.md`](tinytapeout-ihp/IHP-130nm-SRAM-Macro-Spec.md) *(early `1024×8` study; superseded in `REVIEW-1` by the hardened **`RM_IHPSG13_1P_256x64_c2_bm_bist`** macro)*
    - Template specs and `info.yaml` configuration
 4. **[Jane Street Hardcaml & OCaml RTL (`hardcaml/`)](hardcaml/):**
    - Jane Street Hardcaml design manual, simulation architecture, and circuit libraries
@@ -30,6 +32,8 @@ This directory contains official reference documentation, technical application 
    - [`TLA-Plus-Hardware-Verification-Guide.md`](formal-verification/TLA-Plus-Hardware-Verification-Guide.md) (TLA+ specifications and SystemVerilog Assertions)
 7. **[Embassy Async Rust on Companion MCU (`embassy-pico/`)](embassy-pico/):**
    - [`Embassy-RP-Pico-Architecture.md`](embassy-pico/Embassy-RP-Pico-Architecture.md) (Zero-copy DMA streaming and async interrupt handling)
+8. **[Compiler & VLIW Scheduling References (`compiler/`)](compiler/):**
+   - [`LLVM-VLIW-Packetizer-and-TableGen-Spec.md`](compiler/LLVM-VLIW-Packetizer-and-TableGen-Spec.md), [`MLIR-and-Rustc-Typestate-Compilation-Spec.md`](compiler/MLIR-and-Rustc-Typestate-Compilation-Spec.md), [`P4-16-Architecture-and-Parser-Spec.md`](compiler/P4-16-Architecture-and-Parser-Spec.md)
 
 
 ---
@@ -70,5 +74,5 @@ Vendor PDFs are linked directly to their publishers rather than redistributed in
 | **I/O Integration** | Direct pin mapping via `IN`, `OUT`, `SET`, `MOV` | Fast dedicated register I/O via `R30` (outputs) and `R31` (inputs) | 8–32 configurable pin channels coupled to timer triggers | SBB-04 I/O conditioning matrix + SBB-01 barrel shifter + Tiny Tapeout harness |
 | **Baud Rate / Pacing** | Fractional clock dividers (16-bit integer, 8-bit fraction) | Instruction cycle counting (deterministic 5 ns @ 200 MHz) | 16-bit down-counter timers (dual 8-bit baud/bit counters) | SBB-05 reloadable 16-bit down-counters & integer prescalers |
 | **Hardware Framing / Encoding** | None (must bit-bang or loop instructions) | None (must execute bit-manipulation ALU instructions) | Shift-register match mode & bit-swapping | **SBB-02 dedicated hardware NRZI/Manchester modulation & CAN/USB bit-stuffing** |
-| **Checksum / CRC** | None in PIO (handled by CPU or DMA sniffer) | CRC32 accelerator in newer PRU-ICSSG | None (handled by system CRC accelerator or CPU) | **SBB-01 concurrent multi-polynomial LFSR (CRC-5, CRC-16, CRC-32)** |
+| **Checksum / CRC** | None in PIO (handled by CPU or DMA sniffer) | CRC32 accelerator in newer PRU-ICSSG | None (handled by system CRC accelerator or CPU) | **SBB-01 concurrent multi-polynomial Galois LFSR (arbitrary widths CRC-1..32)** |
 | **Host Interconnect** | 4-word RX/TX FIFOs per state machine, AHB-Lite bus, DMA | Shared memory, INTC interrupt controller, OCP/AXI slave ports | 32-bit shifter buffers, DMA trigger generation per shifter | **SBB-06 4-entry 32-bit FIFO + SBB-07 DMA handshake controller with Pico Embassy firmware** |

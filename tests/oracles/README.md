@@ -120,7 +120,7 @@ tests/
 ### 3.7 SWD & JTAG (Hardware Debug & Boundary Scan)
 * **Reference:** ARM Debug Interface v5 Architecture (ADIv5) & IEEE 1149.1 Standard Test Access Port.
 * **SWD (Serial Wire Debug):**
-  * **Packet Request (8 bits):** `Start(1)` + `APnDP(1b)` + `RnW(1b)` + `A[2:3](2b)` + `Parity(1b)` + `Stop(0)` + `Park(1)`.
+  * **Packet Request (8 bits):** `Start` (1) + `APnDP` (1b) + `RnW` (1b) + `A[2:3]` (2b) + `Parity` (1b) + `Stop` (0) + `Park` (1).
   * **Turnaround (Trn):** Exactly 1 clock cycle tri-state transition between host driving and target driving.
   * **Acknowledge:** 3 bits (`100b` = `ACK_OK` LSB-first).
   * **Data Phase:** 32 bits (LSB-first) + 1 Even Parity bit.

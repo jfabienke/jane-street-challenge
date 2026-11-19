@@ -243,7 +243,7 @@ Proposed:
 > Each protocol action is placed explicitly on the ASIC, PIO or Embassy tier and carries a deadline; a placement whose tier cannot meet its deadline is rejected (generic hardware within a clock, microcode by its lowered path length, host by the measured worst-case latency in SBB-07). The SBB-07 host-bus program on RP2040/RP2350 hosts is fixed and verified separately; the compiler derives only its beat timing and clock divider (the BL616 host uses the SPI shim and has no PIO tier). PIO protocol lanes, for protocols that need no CRC, line coding or stuffing, present the same layer-1 frame stream as an ASIC implementation; the same wire block may be compiled for both, and the two results must meet the same golden-model bounds. Budgets and legality: ARS REQ-FR-COMP-08.
 >
 > ## 6. Host Contracts
-> Generated host code uses only the SBB-07 layer-1 frame-stream operations, never protocol CSRs. The layer-1 driver reads `CSR_IRQ_STATUS` before W1C writes (TLA F1) and paces TX FIFO writes on `HOST_DREQ` (F3); beat settings for the host-bus program satisfy Th + Tl ≥ 7 + D (F2); the FIFO service margin is computed per protocol at the line rate. Details: ARS REQ-FR-COMP-09, [formal/tla](formal/tla/README.md).
+> Generated host code uses only the SBB-07 layer-1 frame-stream operations, never protocol CSRs. The layer-1 driver reads `CSR_IRQ_STATUS` before W1C writes (TLA F1) and paces TX FIFO writes on `HOST_DREQ` (F3); beat settings for the host-bus program satisfy Th + Tl ≥ 7 + D (F2); the FIFO service margin is computed per protocol at the line rate. Details: ARS REQ-FR-COMP-09, [formal/tla](../../formal/tla/README.md).
 
 ---
 
@@ -255,7 +255,7 @@ Current:
 > 1. **OCaml-Inspired Domain-Specific Language (DSL):** Declarative syntax for specifying protocol state machines, packet framing, and timing constraints.
 
 Proposed:
-> 1. **OCaml Protocol Specification (embedded DSL):** Typed OCaml for specifying protocol state machines, packet framing, timing constraints and tier placement (ASIC, PIO, Embassy); see [SBB-09](SBB-09.md) and [docs/plans/OCAML-DSL.md](docs/plans/OCAML-DSL.md). Items 2-4 (the ISA contract) are unchanged.
+> 1. **OCaml Protocol Specification (embedded DSL):** Typed OCaml for specifying protocol state machines, packet framing, timing constraints and tier placement (ASIC, PIO, Embassy); see [SBB-09](../architecture/SBB-09.md) and [docs/plans/OCAML-DSL.md](OCAML-DSL.md). Items 2-4 (the ISA contract) are unchanged.
 
 ---
 
@@ -288,7 +288,7 @@ Proposed:
 ### D4. §7 comparison table (note added below the table; no numbers changed)
 
 Proposed note:
-> *Note: the PIO and ASIC instruction counts above are estimates. They will be replaced by counts from one specification compiled for both targets ([OCAML-DSL.md](docs/plans/OCAML-DSL.md) post-C7 step P2).*
+> *Note: the PIO and ASIC instruction counts above are estimates. They will be replaced by counts from one specification compiled for both targets ([OCAML-DSL.md](OCAML-DSL.md) post-C7 step P2).*
 
 Reason: the table should not change until measured numbers exist.
 

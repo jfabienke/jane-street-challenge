@@ -93,7 +93,7 @@ make harden          # needs Docker; about 55 min on 2 cores, detailed routing d
    ```bash
    python3 ./tt/tt_tool.py --create-tt-submission --ihp
    ```
-   This outputs `tt_submission/tt_um_proto_emu.{gds,v,lef}`.
+   This outputs `tt_submission/tt_um_jfabienke_proto_emu.{gds,v,lef}`.
 
 2. **KLayout Docker wrapper (macOS):**
    The TT precheck requires KLayout on `PATH` with Python bindings. On macOS, use the provided Docker wrapper script `scripts/klayout_docker.sh` (which invokes KLayout inside `ghcr.io/librelane/librelane:3.1.0.dev3` with `$HOME` and `$PDK_ROOT` mounted). Symlink it into your active Python environment or PATH:
@@ -105,14 +105,14 @@ make harden          # needs Docker; about 55 min on 2 cores, detailed routing d
 3. **Run the Tiny Tapeout precheck:**
    `precheck.py` looks for `info.yaml` by traversing up the parent directories of `--gds` (requiring an **absolute path**), and resolves its PDK template DEF relative to its working directory. Execute it from `tt/precheck`:
    ```bash
-   (cd tt/precheck && python3 precheck.py --gds "$PWD/../../tt_submission/tt_um_proto_emu.gds")
+   (cd tt/precheck && python3 precheck.py --gds "$PWD/../../tt_submission/tt_um_jfabienke_proto_emu.gds")
    ```
    All 9 prechecks (including the KLayout SG13CMOS5L full DRC deck) run cleanly and generate reports in `tt/precheck/reports/`.
 
 4. **Gate-level simulation on the submission netlist:**
    Copy the submission netlist to `test/gate_level_netlist.v` and run cocotb:
    ```bash
-   cp tt_submission/tt_um_proto_emu.v test/gate_level_netlist.v
+   cp tt_submission/tt_um_jfabienke_proto_emu.v test/gate_level_netlist.v
    uv run --with-requirements test/requirements.txt make -C test GATES=yes PDK_ROOT="$HOME/.pdk"
    ```
    All 6 cocotb tests (host bus & SRAM, microcode fetch, I/O crossbar, line coding/stuffing, IrDA SIR, and CAN frame engine with autonomous CRC append) pass against the hardened netlist.
@@ -405,7 +405,7 @@ All 9 TT prechecks passed cleanly on `tt_submission/tt_um_proto_emu.gds`, and al
 
 ## Eleventh harden (2026-10-25, Gate G1 frozen RTL signoff — Layer 1 status stream, ISA 2.5 primitives & microcoded CAN 2.0B)
 
-Built from the frozen Gate G1 RTL (Milestone F7): Layer 1 33-bit tagged RX status stream (`CSR_PUSH_RX_STATUS = 0x1F`, dual-write FIFO port with Wolper scoreboard formal signoff), ISA 2.5 generic primitives (`wait until <cond>`, `loop_load_rx`, `CSR_COND_PIN_SEL` internal signals 8–15, `CSR_TIMER_RESYNC = 0x47`, `CSR_IO_ARB_CTRL[3:0]` bit-monitor modes, dedicated event latch `CSR_EVENT_LATCH_CTRL = 0x4B`), decoupled TX auto-FIFO chaining (`CSR_TX_SHIFTER_CTRL[7]`) and tail/CRC chaining (`CSR_TX_FRAME_LEN[7:6]`), removal of fixed-function CAN frame hardware in favor of the unified 245-word `can.pasm` transceiver microcode, and timing-path optimizations in `sbb01_galois_crc.sv` (registered `width_mask_q` and split 16-bit equality comparators) and `sbb03_seq.sv` / `sbb03_pc_gen.sv` (unmasked instruction fields into PC/loop units with Shannon-factored `next_fetch_pc`). Flow and PDK versions: `IHP-Open-PDK` @ `2bbec75`, LibreLane 3.1.0.dev3 in Docker.
+Built from the frozen Gate G1 RTL (Milestone F7): Layer 1 33-bit tagged RX status stream (`CSR_PUSH_RX_STATUS = 0x1F`, dual-write FIFO port with Wolper scoreboard formal signoff), ISA 2.5 generic primitives (`wait until <cond>`, `loop_load_rx`, `CSR_COND_PIN_SEL` internal signals 8–15, `CSR_TIMER_RESYNC = 0x47`, `CSR_IO_ARB_CTRL[3:0]` bit-monitor modes, dedicated event latch `CSR_EVENT_LATCH_CTRL = 0x4B`), decoupled TX auto-FIFO chaining (`CSR_TX_SHIFTER_CTRL[7]`) and tail/CRC chaining (`CSR_TX_FRAME_LEN[7:6]`), removal of fixed-function CAN frame hardware in favor of the unified `can.pasm` transceiver microcode (245 words at F7; 254 words after adding Bus-Off 11-recessive-bit reporting), and timing-path optimizations in `sbb01_galois_crc.sv` (registered `width_mask_q` and split 16-bit equality comparators) and `sbb03_seq.sv` / `sbb03_pc_gen.sv` (unmasked instruction fields into PC/loop units with Shannon-factored `next_fetch_pc`). Flow and PDK versions: `IHP-Open-PDK` @ `2bbec75`, LibreLane 3.1.0.dev3 in Docker.
 
 | Check | Result |
 |-------|--------|
@@ -417,8 +417,8 @@ Built from the frozen Gate G1 RTL (Milestone F7): Layer 1 33-bit tagged RX statu
 | Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean (0 net/device diffs) / 0 (406 antenna cells, 43 inserted diodes) |
 | Wirelength | 908.38 mm (was 858.65 mm) |
 | Max cap / max slew | 1–2 pins per corner (warning only) / 57 pins slow corner (warning only) |
-| TT precheck | all 9 checks pass (0 KLayout DRC errors on `tt_submission/tt_um_proto_emu.gds`) |
-| GL test | **6/6 pass** on `tt_submission/tt_um_proto_emu.v` (including microcoded CAN 2.0B frame reception with hardware CRC-15 append and tagged Layer 1 RX status word `0x04078010`) |
+| TT precheck | all 9 checks pass (0 KLayout DRC errors on `tt_submission/tt_um_jfabienke_proto_emu.gds`, renamed from `tt_um_proto_emu.gds`) |
+| GL test | **6/6 pass** on `tt_submission/tt_um_jfabienke_proto_emu.v` (including microcoded CAN 2.0B frame reception with hardware CRC-15 append and tagged Layer 1 RX status word `0x04078010`) |
 
 ## Before submission
 

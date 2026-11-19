@@ -3,7 +3,10 @@
 > **Date:** 2026-10-08  
 > **Repo state:** `f952c11`, plus uncommitted `LICENSE` (MIT), `THIRD_PARTY_NOTICES.md` and crate `license` fields, and Antigravity's in-progress 10BASE-T edits.  
 > **Scope:** the whole design against [JANE_STREET_CHALLENGE.md](../project/JANE_STREET_CHALLENGE.md); a plan to rebuild the SBB-02 CAN frame engine from generic engine-lets; a review of `docs/plans/OCAML-DSL.md` (revision 3) and `docs/plans/OCAML-DSL-AMENDMENTS.md`; the overall elegance if all of it is done.  
-> **Status:** analysis. Nothing here is implemented except the `LICENSE` file.
+> **Status:** Historical Oct 8, 2026 point-in-time audit — **all major gaps identified below were subsequently closed before submission** (see resolution note).
+
+> [!NOTE]
+> **Resolution Status (2026-11-19):** Every major gap flagged in this Oct 8 assessment has since been resolved: (1) the fixed-function `SBB-02` CAN controller was removed and replaced by unified `can.pasm` microcode + host `can.rs` before the Gate `G1` RTL freeze (`18493a2`), (2) the 3-layer OCaml EDSL compiler (`compiler/proto-dsl`, 15 specs, `163/163` checks) and single-source OCaml RTL AST `SBB-03` `Cyclesim` equivalence (`250/250` + `1,657/1,657` cycles) were built, (3) constrained-random verification with 100% functional coverage (`tb_proto_core_crv.sv`, `36/36` bins) and Kani `0.68.0` CBMC proofs (`5/5` harnesses, `307/307` checks) were added alongside `35/35` SV benches, (4) packet-level USB Low-Speed, USB Full-Speed (`12 Mbit/s` @ `48 MHz`), 10BASE-T + offline TLS 1.3, ARM SWD, JTAG, and PS/2 were verified with zero post-freeze RTL edits, and (5) vendor PDFs were replaced with upstream links (`cbf3a8b`). See [`README.md`](../../README.md) for current metrics.
 
 ---
 

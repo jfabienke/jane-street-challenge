@@ -1,6 +1,6 @@
 # High-Performance Stretch Goals & Capability Roadmap
 
-> **Document Status:** Architectural Feasibility & Extended Capabilities Roadmap (Release 2.4 — Frozen Baseline)  
+> **Document Status:** Architectural Feasibility & Extended Capabilities Roadmap (Release 2.5 — Phases 1–3 & USB Full-Speed Implemented on Frozen Gate G1 RTL)  
 > **Target Substrate:** IHP 130nm CMOS5L (Tiny Tapeout 6x4 Tile Allocation, 24 Tiles Total)  
 > **Target On-Chip Memory:** 256×64 Single-Port SRAM Macro (4×1 Tile Footprint)  
 > **Companion Processing Unit:** RP2040 / RP2350 Microcontroller running Async Rust (`embassy-rp`) with PIO-assisted DMA  
@@ -66,7 +66,7 @@ Rather than forcing a single 50 MHz clock onto protocols with incompatible bit w
   - [SBB-02](../architecture/SBB-02.md): Hardware Manchester phase encoding (low-to-high for `1`, high-to-low for `0` per IEEE 802.3 Clause 14) and transition edge recovery.
   - [SBB-01](../architecture/SBB-01.md): Streaming IEEE 802.3 CRC-32 calculation over packet payload bytes.
   - [SBB-06](../architecture/SBB-06.md) & [SBB-07](../architecture/SBB-07.md): DMA frame streaming between split FIFOs and companion MCU memory.
-- **Plan and status:** [docs/plans/10BASE-T.md](../plans/10BASE-T.md) (layer split, three RTL additions, microcode, board, clocking). Done so far: the RX sync-word detector that finds the SFD at any preamble length ([SBB-02](../architecture/SBB-02.md) §1.8).
+- **Plan and status:** [docs/plans/10BASE-T.md](../plans/10BASE-T.md) (layer split, three RTL additions, microcode, board, clocking). **Implemented & verified:** full CSMA/CD microcode (`eth_10baset.pasm`, 111 words), 16 ms NLP link pulses & NLP blanking (`tb_eth_10baset.sv`, `tb_eth_10baset_16ms.sv`), and an offline TLS 1.3 + `smoltcp` over emulated 10BASE-T integration test (`firmware/host-bus/tests/e2e_tls13_10baset.rs`).
 
 ---
 
@@ -103,11 +103,11 @@ Directly aligned with Jane Street's core engineering domain:
 
 ## 4. Stretch Target Feature & Verification Matrix
 
-| Target Application | Line Rate | Target Clock | ASIC Silicon Data-Plane Role | Embassy MCU Control-Plane Role | Primary Verification Method |
-|---|---|---|---|---|---|
-| **USB Low-Speed** | 1.5 Mbit/s | 48.0 MHz | 32× oversampling, NRZI, 6-bit stuff, CRC-5/16 | Enumeration, Endpoint buffering | Cocotb USB TB / Golden JSON |
-| **10BASE-T Ethernet** | 10.0 Mbit/s | 40/60 MHz | Manchester biphase coding, IEEE CRC-32 | IP stack, packet ring buffers | `ethernet_golden.json` / Cocotb |
-| **20ns Glitch Injector**| 20 ns pulse | 50.0 MHz | Pattern-matched trigger + cycle glitch pulse | Fuzzing campaign orchestration | Oscilloscope / SymbiYosys proof |
-| **HFT Market Filter** | Line rate | 50.0 MHz | Hardware symbol hash match & drop before FIFO | Order book processing logic | SVA drop-before-FIFO verification |
-| **CAN-FD** | 5.0 Mbit/s | 50.0 MHz | Dynamic BRS, 10x oversampling, CRC-17/21 | Arbitration management, framing | Cocotb CAN-FD timing TB |
-| **USB Full-Speed** | 12.0 Mbit/s | 48.0 MHz | 4× oversampling, NRZI, 6-bit stuff, CRC-5/16 | High-speed endpoint streaming | Verilator 48 MHz co-simulation |
+| Target Application | Line Rate | Target Clock | Status (Gate G1 Frozen RTL) | Primary Verification Method |
+|---|---|---|---|---|
+| **USB Low-Speed** | 1.5 Mbit/s | 24.0 / 48.0 MHz | **Implemented (`48` words, `usb_ls.pasm`)** | `sim/regress/tb_usb_ls.sv` + `usb_golden.json` |
+| **10BASE-T Ethernet** | 10.0 Mbit/s | 40 / 50 MHz | **Implemented (`111` words, `eth_10baset.pasm`)** | `tb_eth_10baset.sv`, `tb_eth_10baset_16ms.sv`, `e2e_tls13_10baset.rs` |
+| **20ns Glitch Injector**| 20 ns pulse | 50.0 MHz | **Implemented (`sbb05_glitch_gen.sv`)** | `tb_sbb05_time.sv`, `tb_sbb05_modes.sv` |
+| **HFT Market Filter** | Line rate | 50.0 MHz | **Implemented (`sbb01_hft_filter.sv`)** | `tb_proto_core.sv` + `sbb01` benches |
+| **USB Full-Speed** | 12.0 Mbit/s | 48.0 MHz | **Implemented (`52` words, `usb_fs.pasm`)** | `sim/regress/tb_usb_fs.sv` (`T=4` clocks/bit, 8/8 PASS) |
+| **CAN-FD** | 5.0 Mbit/s | 50.0 MHz | *Optional Phase 4 research* (CAN 2.0A/2.0B complete in `254` words) | `tb_proto_core.sv` Tests 15–19 (CAN 2.0B) |

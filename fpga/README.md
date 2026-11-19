@@ -4,10 +4,10 @@ This directory contains the Gowin GW2AR-LV18QN88C8/I7 FPGA prototype implementat
 
 ---
 
-## 1. Architectural Architecture & Zero-Fork Strategy
+## 1. Architecture & Zero-Fork Strategy
 
 The FPGA implementation maintains a strict **zero-fork policy** with respect to the core ASIC RTL:
-- Core engine-lets (`rtl/sbb01_shift`, `rtl/sbb03_seq`, `rtl/sbb05_time`, `rtl/sbb06_fifo`, `rtl/sbb07_host`) are imported unmodified.
+- Core engine-lets (`rtl/sbb01_shift`, `rtl/sbb02_line`, `rtl/sbb03_seq`, `rtl/sbb04_io`, `rtl/sbb05_time`, `rtl/sbb06_fifo`, `rtl/sbb07_host`) are imported unmodified via `rtl/proto_core.sv`.
 - Target-specific adapters are fully isolated in `fpga/rtl/`:
   - [`fpga_sram_macro.sv`](rtl/fpga_sram_macro.sv): Infers 2 Gowin BSRAM blocks (SPX9) with single-cycle synchronous read semantics matching the IHP SG13G2 hard macro.
   - [`fpga_spi_shim.sv`](rtl/fpga_spi_shim.sv): Translates BL616 SPI slave frames into cycle-exact 16-wire SBB-07 host bus beats (`ui_in[7:0]` / `uo_out[7:0]`) with $\ge 4$-cycle beat pacing.
@@ -61,12 +61,15 @@ The FPGA implementation maintains a strict **zero-fork policy** with respect to 
 | `0x05` | `[0x05]` RX FIFO word (DREQ, RX) | next frame `[status, w7:0 .. w31:24]` |
 
 ### 2.6 Reset & I/O Pinning
-- User button S2 (pin 88, active-low) drives `rst_n` directly into module reset nets without hardware debouncing.
+- User button S2 (pin 88, active-high when pressed) passes through a 2-stage synchronizer (`s2_sync`) and is combined with an internal 8-bit power-on-reset shift register (`por_shift`) in `fpga_top.sv` to drive clean synchronous-release `rst_n`.
 - External channel pins `ext_uio[7:0]` are routed straight to headers as tri-state pads (`fpga_top` drives each from `uio_out`/`uio_oe`). SBB-04 decides per pad what drives it: after reset only `ext_uio[0]` (Pin 25, TX serializer) is an output and the other seven are inputs, as before; the crossbar, open-drain and pin-latch settings are described in [SBB-04.md](../docs/architecture/SBB-04.md). The header pins have no pull-ups (`PULL_MODE=NONE`), so an open-drain bus (I2C) needs external pull-up resistors.
 
 ### 2.7 Staging FIFOs & DMA Verification
-- SBB-06 provides 4-word TX and RX FIFOs (`rtl/sbb06_fifo`, Release 2.5). DREQ-paced TX was verified on hardware with the earlier 1-word holding register (`scripts/demo_uart_hardware.py`, 328/328 bytes); the SBB-06 build has not been run on hardware yet.
+- SBB-06 provides 4-word TX and RX FIFOs (`rtl/sbb06_fifo`, Release 2.5). DREQ-paced TX was verified on hardware with `scripts/demo_uart_hardware.py` (328/328 bytes), and the full SBB-01..07 core has been exercised across Tang Nano 20K hardware demo scripts (`scripts/demo_*_hardware.py`: UART, SPI Flash, I2C EEPROM, CAN, IrDA, LIN, 1-Wire, DMX512, SMBus PEC, SENT, and RP2350 SWD).
 - RX and full-duplex UART: `scripts/demo_uart_rx_hardware.py` sends bytes out on Pin 25 (`ext_uio[0]`) and reads them back from Pin 26 (`ext_uio[1]`) through the deserializer, the RX FIFO and command `0x05`, then checks RX FIFO overflow. Wiring: a jumper from Pin 25 to Pin 26 (default), or a USB-UART TX (Rusty Probe Lite) to Pin 26 with `--tx-port`. Pin 26 has no pull-up, so keep it driven. The same sequence runs on `fpga_top` in simulation as `sim/regress/tb_fpga_uart_loopback.sv`.
+
+### 2.8 RP2040 / RP2350 Parallel Host-Bus Target (`PICO_HOST_BUS`)
+- Defining `` `PICO_HOST_BUS `` bypasses the BL616 SPI shim and routes SBB-07's 16-wire parallel host bus (`pico_ui_in[7:0]`, `pico_uo_out[5:0]`, plus `HOST_DREQ`/`IRQ_LINE` on pins 19–20) directly to collision-free J3/J4 header pins via [`constraints/tangnano20k_pico.cst`](constraints/tangnano20k_pico.cst). Dual-clock RP2040 PIO (`125 MHz`) ↔ `50.143 MHz` `fpga_top` timing is verified in [`sim/regress/tb_pico_host_bus_latency.sv`](../sim/regress/tb_pico_host_bus_latency.sv) (`1.276 µs/word`, `783.7 kwords/s`, `2.392 µs` IRQ-to-CAN sync).
 
 ---
 

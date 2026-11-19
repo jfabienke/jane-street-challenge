@@ -35,7 +35,7 @@ The architecture employs a modern **Data Processing Unit (DPU) co-design pattern
 |                    | PIO DMA Stream    | <=== uo_out[7]: IRQ_LINE (Interrupt Strobe)    |
 |                    v                   |      uo_out[6]: HOST_DREQ (Dedicated DREQ)     |
 |  +-------------------------------------+      uo_out[5:0]: ASIC_DATA_OUT[5:0]           |
-|  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, ~8,490 Logic Standard Cells)      |
+|  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, 18,029 Placed Standard Cells)     |
 |  |                                                                                      |
 |  |  [SBB-07] Host Bus Bridge & 128-CSR <---> [SBB-06] Split TX/RX FIFOs (4x32 each)     |
 |  |  [SBB-05] Dual Timers & Frac-N Baud <---> [SBB-03] Sequencer & Delay Slot Engine     |
@@ -60,7 +60,7 @@ The architecture employs a modern **Data Processing Unit (DPU) co-design pattern
 ### 2.2 Goals & Key Objectives
 1. **Universal Protocol Reconfigurability:** Any serial protocol bounded by pin bandwidth can be emulated purely via microcode and CSR updates post-fabrication.
 2. **Cycle Determinism:** Elimination of pipeline bubbles, branch prediction jitter, and cache misses. All operations execute with mathematical cycle determinism.
-3. **Silicon Feasibility:** Grounded standard-cell gate budget (~8,490 cells projected, 6,836 cells implemented against a 10,000-cell 20-tile silicon limit), fitting comfortably within 20 standard-cell tiles alongside a 4×1 tile SRAM macro with standard OpenLane placement targets (~30–40%).
+3. **Silicon Feasibility:** Grounded standard-cell budget (`18,029` placed post-PnR cells including CTS/timing/hold/antenna buffers and `1,580` DFFs at **37.29% utilization** in `6×4` tiles alongside the `4×1` tile `256×64` SRAM macro, well below the 45% placement density ceiling).
 4. **Developer Experience:** One typed OCaml specification per protocol, compiled by our OCaml/Rust toolchain to microcode, PIO programs and Embassy firmware, with source-located diagnostics, a spec-level golden model, and automated test vector generation.
 
 ---
@@ -77,7 +77,7 @@ The architecture employs a modern **Data Processing Unit (DPU) co-design pattern
 
 ## 4. Technology Architecture: Hardware Building Blocks (SBBs)
 
-The silicon architecture is partitioned across the 24-tile layout (6 columns × 4 rows, ~0.7 mm² active silicon):
+The silicon architecture is partitioned across the 24-tile layout (6 columns × 4 rows, `1289.28 × 710.64 µm` = `0.916 mm²` die area):
 
 | SBB Module | Engine-Let Description | Tiles | Est. Cells | Core Hardware Capabilities |
 |---|---|---|---|---|
@@ -90,7 +90,7 @@ The silicon architecture is partitioned across the 24-tile layout (6 columns × 
 | **[SBB-07](SBB-07.md)** | DPU Bridge & CSR Subsystem | 3 | ~2,700 | Byte-serial host bus protocol (≥4-cycle beats, registered read data) with dedicated `HOST_DREQ` on `uo_out[6]`, SRAM macro bootloader (`CSR_CORE_CTRL.run = 0`), flat 128-byte CSR map. (Synthesized: 2,696 cells, 45,968 µm²)|
 | **SRAM Macro** | 256×64 Single-Port SRAM Memory | 4 | Macro | Tiny Tapeout IHP 256×64 SRAM macro (4×1 tile footprint) providing 256 64-bit microcode instruction slots. |
 | **Routing / CTS** | Clock Tree & Placement Margins | 7 | Glue | Global routing channels, CTS distribution buffers, and pad-ring I/O level-shifter glue logic. |
-| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **~8,490** | **~424 cells/tile active density across 20 logic tiles (~36% core placement density, leaving standard 40–50% OpenLane placement margin and ~1,510 cells headroom to 10k ceiling).** |
+| **TOTAL** | **Full Tiny Tapeout 6×4 Grid** | **24** | **18,029 placed** | **Pre-PnR generic logic budget ~8,490 cells; final Eleventh Harden (`F7`) signoff placed 18,029 post-PnR standard cells (incl. 3,701 timing buffers, 2,164 hold buffers, 406 antenna cells) and 1,580 DFFs at 37.29% total utilization with macro (7.71% headroom below 45% ceiling).** |
 
 ### 4.1 On-Chip SRAM Macro Integration & Bootloading
 - **Memory Macro:** Utilizes the Tiny Tapeout IHP **`256x64` single-port SRAM macro** (4×1 tiles). This provides 256 full 64-bit instruction words fetched in a single clock cycle, eliminating multi-cycle fetch penalties.
@@ -145,7 +145,7 @@ The software architecture decouples the language contract from the optimizing co
 |  Bounded Model Checking (BMC) focused strictly where formal excels:           |
 |  - SBB-02: Run-length stuffer counter bounds (never exceeds N without stuff). |
 |  - SBB-04: I/O Output Enable (OE) mutual exclusion (no internal bus fights).  |
-|  - SBB-06: Split FIFO pointer invariants (occupancy strictly 0 <= N <= 2).    |
+|  - SBB-06: Split FIFO pointer invariants (occupancy strictly 0 <= N <= 4).    |
 |  - SBB-07: Host response handshake assumptions (assume property).             |
 +-------------------------------------------------------------------------------+
 ```
@@ -163,16 +163,16 @@ To directly address the competition prompt ("rethink the PIO / PRU paradigm"), t
 | **Bit-Stuffing Handling** | Software counter loops (impractical at high speed) | Software conditional branching (e.g. 5–8 instructions/bit) | **Hardware Autonomous Stuffer (SBB-02: 0 instruction overhead)** |
 | **CRC Calculation** | Handled by host CPU in software | Software LFSR loop (dozens of instructions per byte) | **Programmable 32-bit Galois LFSR (SBB-01: concurrent with shifting)** |
 | **Instruction Budget (UART TX 8N1)**| ~6 PIO instructions | ~15 RISC instructions | **4 microcode words (with embedded immediate & autonomous hardware shifting)** |
-| **Instruction Budget (USB Low-Speed)**| Requires significant host CPU assistance for bit-stuffing, NRZI, and CRC calculation (e.g. pico-pio-usb offloads CRC and stuffing to ARM core) | ~40–50 RISC instructions (complex NRZI/stuff loops)| **45 microcode words (`usb_ls.pasm`: full TX+RX transceiver with NRZI, 6-ones stuffing/destuffing, 8-bit `SYNC` lock, and `2T SE0 + 1T J` EOP)** |
+| **Instruction Budget (USB Low-Speed)**| Requires significant host CPU assistance for bit-stuffing, NRZI, and CRC calculation (e.g. pico-pio-usb offloads CRC and stuffing to ARM core) | ~40–50 RISC instructions (complex NRZI/stuff loops)| **48 microcode words (`usb_ls.hex`: full TX+RX transceiver with NRZI, 6-ones stuffing/destuffing, 8-bit `SYNC` lock, and `2T SE0 + 1T J` EOP; USB Full-Speed `usb_fs.hex`: 52 words @ 48 MHz)** |
 | **Silicon Area per Channel** | ~10k gates per PIO block | ~40k–60k gates per PRU core | **18,029 stdcells (1,580 DFFs) total across all 7 engine-lets (`F7` frozen signoff)** |
 
 ### 7.1 The Two RP2040 PIO Roles & Compiler-Measured Comparison (`proto-dsl --asic-vs-pio`)
 
-In our co-design architecture ([`docs/plans/OCAML-DSL.md` §5](docs/plans/OCAML-DSL.md)), RP2040 PIO serves **two distinct roles**, both driven from the single OCaml protocol specification in [`compiler/proto-dsl/lib/specs.ml`](compiler/proto-dsl/lib/specs.ml):
+In our co-design architecture ([`docs/plans/OCAML-DSL.md` §5](../plans/OCAML-DSL.md)), RP2040 PIO serves **two distinct roles**, both driven from the single OCaml protocol specification in [`compiler/proto-dsl/lib/specs.ml`](../../compiler/proto-dsl/lib/specs.ml):
 
-1. **Role 1 — Fixed SBB-07 Host-Bus Transport (`ParallelHostBus`, [`firmware/host-bus/src/parallel.rs`](firmware/host-bus/src/parallel.rs)):**
-   - A fixed, verified 15-instruction PIO program (`6` TX + `9` RX) that streams 32-bit words and CSRs over the nibble-serial `SBB-07` bus at `1.276 µs/word` (`783.7 kwords/s`, [`tb_pico_host_bus_latency.sv`](sim/regress/tb_pico_host_bus_latency.sv)). The OCaml compiler validates its TLA+ `F2` beat rule ($T_h + T_l \ge 7 + D$) and emits its `16.8` fractional clock divider into `.csr.json`.
-2. **Role 2 — Protocol Lanes & Offload Boundary Verification (`Lower.lower_to_pio_lane`, [`compiler/proto-dsl/lib/lower.ml`](compiler/proto-dsl/lib/lower.ml)):**
+1. **Role 1 — Fixed SBB-07 Host-Bus Transport (`ParallelHostBus`, [`firmware/host-bus/src/parallel.rs`](../../firmware/host-bus/src/parallel.rs)):**
+   - A fixed, verified 15-instruction PIO program (`6` TX + `9` RX) that streams 32-bit words and CSRs over the nibble-serial `SBB-07` bus at `1.276 µs/word` (`783.7 kwords/s`, [`tb_pico_host_bus_latency.sv`](../../sim/regress/tb_pico_host_bus_latency.sv)). The OCaml compiler validates its TLA+ `F2` beat rule ($T_h + T_l \ge 7 + D$) and emits its `16.8` fractional clock divider into `.csr.json`.
+2. **Role 2 — Protocol Lanes & Offload Boundary Verification (`Lower.lower_to_pio_lane`, [`compiler/proto-dsl/lib/lower.ml`](../../compiler/proto-dsl/lib/lower.ml)):**
    - As a 4th compiler target (`--out-pio` / `--asic-vs-pio`), `proto-dsl` lowers each protocol's `wire` specification to an RP2040 `.pio` state-machine lane budgeted alongside the 15-instruction `ParallelHostBus` transport ($\le 32$ slots per PIO block), or formally rejects the PIO placement when the protocol requires `SBB-01`/`SBB-02` hardware offloads:
 
 | Protocol | ASIC VLIW Words (`/256`) | RP2040 PIO Lane Instrs | Shared PIO Block (`/32`) | PIO Verdict / Offload Bottleneck |
@@ -182,13 +182,17 @@ In our co-design architecture ([`docs/plans/OCAML-DSL.md` §5](docs/plans/OCAML-
 | `i2c_eeprom_looped` | `81` | `12` | `27 / 32` | **Supported on PIO** (`clkdiv=39+16/256`) |
 | `smbus_pec_write` | `131` | — | — | **Requires ASIC**: RP2040 PIO lacks a hardware Galois CRC-8 LFSR (`poly=0x7`); requires `SBB-01` ASIC offload (§7.2) |
 | `eth_10baset` | `111` | — | — | **Requires ASIC**: RP2040 PIO lacks hardware IEEE 802.3 Manchester modulation and CDR phase lock; requires `SBB-02` ASIC offload (§7.2) |
-| `can_2_0b` | `245` | — | — | **Requires ASIC**: RP2040 PIO lacks a hardware Galois CRC-15 LFSR (`poly=0x4599`); requires `SBB-01` ASIC offload (§7.2) |
+| `can_2_0b` | `254` | — | — | **Requires ASIC**: RP2040 PIO lacks a hardware Galois CRC-15 LFSR (`poly=0x4599`); requires `SBB-01` ASIC offload (§7.2) |
 | `spi_flash` | `13` | `6` | `21 / 32` | **Supported on PIO** (`clkdiv=1+64/256`) |
 | `onewire_master` | `74` | — | — | **Requires ASIC**: RP2040 PIO lacks a hardware Galois CRC-8 LFSR (`poly=0x31`); requires `SBB-01` ASIC offload (§7.2) |
 | `sent_frame` | `191` | `6` | `21 / 32` | **Supported on PIO** (`clkdiv=46+224/256`) |
 | `dmx512` | `7` | `6` | `21 / 32` | **Supported on PIO** (`clkdiv=62+128/256`) |
 | `lin_2_2` | `7` | `4` | `19 / 32` | **Supported on PIO** (`clkdiv=813+205/256`) |
-| `usb_ls` | `48` | — | — | **Requires ASIC**: RP2040 PIO lacks a hardware Galois CRC-16 LFSR (`poly=0x8005`); requires `SBB-01` ASIC offload (§7.2) |
+| `usb_ls` | `48` | — | — | **Requires ASIC**: RP2040 PIO lacks a hardware Galois CRC-16 LFSR (`poly=0x8005`) and NRZI/6-ones stuffer; requires `SBB-01`/`SBB-02` ASIC offload (§7.2) |
+| `usb_fs` *(standalone)* | `52` | — | — | **Requires ASIC**: `12 Mbit/s` @ `48 MHz` (`T=4` clocks/bit) requires `SBB-02` NRZI/6-ones stuffer + `SBB-05` edge-resync CDR |
+| `swd` | `106` | — | — | **Requires ASIC**: uses `SBB-01` 1-bit Galois even-parity LFSR + `SBB-04` single-cycle bidirectional `SWDIO` turnaround |
+| `jtag` | `38` | `6` | `21 / 32` | **Supported on PIO** (4-wire synchronous TAP shift) |
+| `ps2` | `46` | — | — | **Requires ASIC**: uses `SBB-01` 1-bit Galois odd-parity LFSR + `ExtPin` falling-edge `PS2_CLK` deserializer |
 
 ---
 
@@ -231,7 +235,7 @@ Applying the Review Test across all current and proposed hardware blocks:
 
 | Hardware Block | Current Location | Review Test Verdict | Active Protocol Users / Architectural Justification | Target Implementation Plan |
 |---|---|---|---|---|
-| **CAN Frame Engine** | SBB-02 (`sbb02_can_engine`) | **REMOVE** | Fails Rule B. Single-protocol fixed state machine with hardcoded frame format. Violates "programmable, not fixed-function". | Replaced in F5/F6 by unified 245-word transceiver microcode (`can.pasm`) over generic bit-timer + firmware fault confinement on Layer 1. |
+| **CAN Frame Engine** | SBB-02 (`sbb02_can_engine`) | **REMOVE** | Fails Rule B. Single-protocol fixed state machine with hardcoded frame format. Violates "programmable, not fixed-function". | Replaced in F5/F6 by unified transceiver microcode (`can.pasm`, 254 words with Bus-Off idle reporting) over generic bit-timer + firmware fault confinement on Layer 1. |
 | **RX Stream-Framing Gate (`stream_gate`)** | SBB-02 (`sbb02_rx_decode`, `CSR_STUFFER_CONFIG[7]=1, [5]=0`) | **KEEP (PARAMETERISED)** | Sub-bit reaction required: opens on falling SOF edge (`sof_sync` to Timer 1), closes cleanly on $N+1$ recessive bits (`rx_abort` word flush without `stuff_err`), and traps on $N+1$ dominant bits (`stuff_err`). Parameterised by run threshold $N$ (`CSR_STUFFER_CONFIG[3:0]`). | Retained as generic run-delimited stream framing gate. Users: (1) CAN 2.0A/2.0B ($N=5$: 6-recessive ACK/EOF close, 6-dominant error flag detection), (2) any NRZ run-stuffed multi-word bus with $N+1$ recessive idle delimiter. |
 | **IrDA 3/16 Pulse Modulator** | SBB-02 (`CSR_LINE_MOD_CONFIG`) | **GENERALISE** | Fails Rule B as an ad-hoc line coder branch. Generalises into a fractional bit-pulse shaper. | Folded into Glitch Generator / Bit-Timer primitive. Users: (1) IrDA SIR optical pulses, (2) 10BASE-T NLP link beacons. |
 | **USB SE0 Line Detector / Emitter** | SBB-04 / SBB-02 | **GENERALISE** | Fails Rule B if dedicated. Dual-line state (`D+ == 0 && D- == 0`) is evaluated via crossbar bit condition. | Evaluated via SBB-04 Crossbar bit-condition selection. Users: (1) USB Low-Speed EOP/Reset, (2) Differential idle/squelch detection. |

@@ -1,9 +1,9 @@
 # SRAM Macro Integration & Trade-Off Analysis: IHP 130nm on Tiny Tapeout
 
-> **Document Status:** Architectural Evaluation & Design Trade-off Note  
+> **Document Status:** Historical Architectural Evaluation Note *(superseded in [`REVIEW-1.md`](../../reviews/REVIEW-1.md) by `RM_IHPSG13_1P_256x64_c2_bm_bist`)*  
 > **Target Process:** IHP 130nm CMOS5L / SG13G2 Open PDK  
-> **Reference Macro:** `RM_IHPSG13_1P_1024x8_c2_bm_bist` (1024 × 8-bit, 1 KB)  
-> **Physical Footprint:** 2x2 Tiles (~334 µm × 216 µm)  
+> **Evaluated Reference Macro:** `RM_IHPSG13_1P_1024x8_c2_bm_bist` (1024 × 8-bit, 1 KB)  
+> **Active Hardened Silicon Macro:** `RM_IHPSG13_1P_256x64_c2_bm_bist` (256 × 64-bit, 2 KB, `4×1` tile footprint, single-cycle 64-bit fetch)  
 
 ---
 
