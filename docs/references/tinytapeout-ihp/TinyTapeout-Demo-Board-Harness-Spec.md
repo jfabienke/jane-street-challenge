@@ -2,7 +2,7 @@
 
 > **Hardware Reference:** Tiny Tapeout Demo Board v2.1.2 (TT08) / v3.2 (TT09+ RP2350)  
 > **Source Repository:** [TinyTapeout/tt-demo-pcb](https://github.com/TinyTapeout/tt-demo-pcb)  
-> **Official Schematic:** [`tt-demo-pcb-schematic.pdf`](tt-demo-pcb-schematic.pdf) & [`tt-demo-v2-1-2-schematic.pdf`](tt-demo-v2-1-2-schematic.pdf)  
+> **Official Schematic:** [TinyTapeout/tt-demo-pcb](https://github.com/TinyTapeout/tt-demo-pcb) (v2.1.2 and v3.2 demo board schematics)  
 > **On-Board MCU:** Raspberry Pi RP2040 (dual-core Cortex-M0+ @ 133 MHz) or RP2350 (dual-core Cortex-M33 @ 150 MHz)  
 
 ---

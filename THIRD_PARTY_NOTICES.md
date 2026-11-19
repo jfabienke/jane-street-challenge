@@ -18,4 +18,4 @@ The HR911105A STEP file comes from the JLCEDA/EasyEDA Official Library, componen
 
 ## Third-party reference documents
 
-The vendor documents in `docs/references/` (PDF files and the `.txt` extracts made from them) belong to their publishers (AMD, NVIDIA, NXP, Raspberry Pi, Texas Instruments, Tiny Tapeout). They are kept for reference only and are not covered by the MIT License.
+The plain-text study extracts in `docs/references/` (`.txt` files derived from vendor manuals and Hot Chips decks) belong to their respective publishers (AMD, NVIDIA, NXP, Raspberry Pi, Texas Instruments). Original vendor PDFs are linked upstream in [`docs/references/README.md`](docs/references/README.md) rather than redistributed in this repository; the local `.txt` extracts are kept for offline study only and are not covered by the MIT License.

@@ -6,12 +6,12 @@ This directory contains authoritative reference architectural slide decks and te
 
 ---
 
-## 1. Downloaded Architectural Slide Decks (PDFs)
+## 1. Upstream Architectural Slide Decks (External Links)
 
-| Document File | Size | Source | Description |
-|---|---|---|---|
-| [`NVIDIA-BlueField-3-HotChips33.pdf`](NVIDIA-BlueField-3-HotChips33.pdf) | 2.6 MB | Hot Chips 33 / NVIDIA | Comprehensive architecture presentation detailing BlueField-3: hardware acceleration engines, 16x Arm Cortex-A78 cores, Data Path Accelerator (DPA), VLIW packet processors, and DOCA software framework. |
-| [`AMD-Pensando-HotChips32.pdf`](AMD-Pensando-HotChips32.pdf) | 811 KB | Hot Chips 32 / Pensando (AMD) | Architecture presentation on Pensando Capri/Elba DSC: P4-programmable packet processing pipelines, Packet Header Vector (PHV), P4-controlled DMA engines, and shared memory ring-buffers. |
+| Presentation | Source | Description |
+|---|---|---|
+| [NVIDIA BlueField-3 DPU (Hot Chips 33)](https://hotchips.org/archives/hc33/) | Hot Chips 33 / NVIDIA | Comprehensive architecture presentation detailing BlueField-3: hardware acceleration engines, 16x Arm Cortex-A78 cores, Data Path Accelerator (DPA), VLIW packet processors, and DOCA software framework. |
+| [AMD Pensando Distributed Services Architecture (Hot Chips 32)](https://hotchips.org/archives/hc32/) | Hot Chips 32 / Pensando (AMD) | Architecture presentation on Pensando Capri/Elba DSC: P4-programmable packet processing pipelines, Packet Header Vector (PHV), P4-controlled DMA engines, and shared memory ring-buffers. |
 
 ---
 

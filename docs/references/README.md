@@ -10,14 +10,14 @@ This directory contains official reference documentation, technical application 
 
 
 1. **[Programmable I/O Subsystems (Inspirations)](rp2040-pio/):**
-   - [`rp2040-pio/rp2040-datasheet.pdf`](rp2040-pio/rp2040-datasheet.pdf) & [`rp2040-pio/RP2040-PIO-Chapter3.txt`](rp2040-pio/RP2040-PIO-Chapter3.txt) (Raspberry Pi RP2040 PIO)
-   - [`ti-sitara-pru/spruh73-am335x-trm.pdf`](ti-sitara-pru/spruh73-am335x-trm.pdf) & [`ti-sitara-pru/TI-Sitara-PRU-ICSS-Chapter4.txt`](ti-sitara-pru/TI-Sitara-PRU-ICSS-Chapter4.txt) (TI Sitara PRU-ICSS)
-   - [`nxp-flexio/AN12174-flexio-emulation.pdf`](nxp-flexio/AN12174-flexio-emulation.pdf) & [`nxp-flexio/NXP-FlexIO-AN12174.txt`](nxp-flexio/NXP-FlexIO-AN12174.txt) (NXP FlexIO)
+   - [RP2040 Datasheet (upstream PDF)](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf) & [`rp2040-pio/RP2040-PIO-Chapter3.txt`](rp2040-pio/RP2040-PIO-Chapter3.txt) (Raspberry Pi RP2040 PIO)
+   - [TI AM335x TRM SPRUH73Q (upstream PDF)](https://www.ti.com/lit/ug/spruh73q/spruh73q.pdf) & [`ti-sitara-pru/TI-Sitara-PRU-ICSS-Chapter4.txt`](ti-sitara-pru/TI-Sitara-PRU-ICSS-Chapter4.txt) (TI Sitara PRU-ICSS)
+   - [NXP AN12174 (upstream PDF)](https://www.nxp.com/docs/en/application-note/AN12174.pdf) & [`nxp-flexio/NXP-FlexIO-AN12174.txt`](nxp-flexio/NXP-FlexIO-AN12174.txt) (NXP FlexIO)
 2. **[DPU & SmartNIC Architectures (`dpu/`)](dpu/README.md):**
    - NVIDIA BlueField-3 (Hot Chips 33) & AMD Pensando DSC (Hot Chips 32)
 3. **[Tiny Tapeout & IHP 130nm PDK (`tinytapeout-ihp/`)](tinytapeout-ihp/):**
    - [`TinyTapeout-Demo-Board-Harness-Spec.md`](tinytapeout-ihp/TinyTapeout-Demo-Board-Harness-Spec.md) (Carrier board schematic breakdown, RP2040/RP2350 interconnect, and electrical characteristics)
-   - [`tt-demo-pcb-schematic.pdf`](tinytapeout-ihp/tt-demo-pcb-schematic.pdf) & [`tt-demo-v2-1-2-schematic.pdf`](tinytapeout-ihp/tt-demo-v2-1-2-schematic.pdf) (Official PCB schematics)
+   - [Tiny Tapeout Demo PCB Schematics (upstream repo)](https://github.com/TinyTapeout/tt-demo-pcb)
    - [`SRAM-Architecture-Deep-Dive.md`](tinytapeout-ihp/SRAM-Architecture-Deep-Dive.md) & [`IHP-130nm-SRAM-Macro-Spec.md`](tinytapeout-ihp/IHP-130nm-SRAM-Macro-Spec.md) (`RM_IHPSG13_1P_1024x8_c2_bm_bist`)
    - Template specs and `info.yaml` configuration
 4. **[Jane Street Hardcaml & OCaml RTL (`hardcaml/`)](hardcaml/):**
@@ -34,16 +34,19 @@ This directory contains official reference documentation, technical application 
 
 ---
 
-## 1. Downloaded Reference Manuals & Guides (PDFs)
+## 1. Upstream Reference Manuals & Guides (External Links)
 
-| Document File | Size | Source | Description |
-|---|---|---|---|
-| [`rp2040-pio/rp2040-datasheet.pdf`](rp2040-pio/rp2040-datasheet.pdf) | 5.1 MB | Raspberry Pi Ltd. | Complete RP2040 microcontroller datasheet, containing Chapter 3 dedicated to the PIO subsystem (pages 311–382). |
-| [`ti-sitara-pru/spruh73-am335x-trm.pdf`](ti-sitara-pru/spruh73-am335x-trm.pdf) | 23 MB | Texas Instruments | Sitara AM335x Technical Reference Manual (SPRUH73Q), containing Chapter 4 dedicated to PRU-ICSS (pages 198–310). |
-| [`ti-sitara-pru/spruhv7-pru-compiler-users-guide.pdf`](ti-sitara-pru/spruhv7-pru-compiler-users-guide.pdf) | 853 KB | Texas Instruments | PRU Optimizing C/C++ Compiler User's Guide (SPRUHV7C). |
-| [`ti-sitara-pru/spruhv6-pru-assembly-tools-users-guide.pdf`](ti-sitara-pru/spruhv6-pru-assembly-tools-users-guide.pdf) | 2.4 MB | Texas Instruments | PRU Assembly Language Tools User's Guide (SPRUHV6C), detailing the 32-bit PRU RISC instruction set. |
-| [`nxp-flexio/AN12174-flexio-emulation.pdf`](nxp-flexio/AN12174-flexio-emulation.pdf) | 3.0 MB | NXP Semiconductors | NXP Application Note AN12174: *Using FlexIO to emulate communications and timing peripherals* (UART, I2C, SPI, I2S, LIN, PWM). |
-| [`nxp-flexio/AN5034-flexio-uart.pdf`](nxp-flexio/AN5034-flexio-uart.pdf) | 432 KB | NXP Semiconductors | NXP Application Note AN5034: *Emulating UART by Using FlexIO* on Kinetis/S32K MCU families. |
+Vendor PDFs are linked directly to their publishers rather than redistributed inside this MIT-licensed repository:
+
+| Document | Publisher | Description |
+|---|---|---|
+| [RP2040 Datasheet](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf) | Raspberry Pi Ltd. | Complete RP2040 microcontroller datasheet, containing Chapter 3 dedicated to the PIO subsystem (pages 311–382). |
+| [AM335x Technical Reference Manual (SPRUH73Q)](https://www.ti.com/lit/ug/spruh73q/spruh73q.pdf) | Texas Instruments | Sitara AM335x Technical Reference Manual, containing Chapter 4 dedicated to PRU-ICSS (pages 198–310). |
+| [PRU Optimizing C/C++ Compiler User's Guide (SPRUHV7C)](https://www.ti.com/lit/ug/spruhv7c/spruhv7c.pdf) | Texas Instruments | PRU Optimizing C/C++ Compiler User's Guide (SPRUHV7C). |
+| [PRU Assembly Language Tools User's Guide (SPRUHV6C)](https://www.ti.com/lit/ug/spruhv6c/spruhv6c.pdf) | Texas Instruments | PRU Assembly Language Tools User's Guide (SPRUHV6C), detailing the 32-bit PRU RISC instruction set. |
+| [AN12174: Using FlexIO to Emulate Comms & Timing](https://www.nxp.com/docs/en/application-note/AN12174.pdf) | NXP Semiconductors | NXP Application Note AN12174: *Using FlexIO to emulate communications and timing peripherals* (UART, I2C, SPI, I2S, LIN, PWM). |
+| [AN5034: Emulating UART by Using FlexIO](https://www.nxp.com/docs/en/application-note/AN5034.pdf) | NXP Semiconductors | NXP Application Note AN5034: *Emulating UART by Using FlexIO* on Kinetis/S32K MCU families. |
+| [Tiny Tapeout Demo PCB Schematics](https://github.com/TinyTapeout/tt-demo-pcb) | Tiny Tapeout | Official carrier board schematics (v2.1.2 / v3.2). |
 
 ---
 
