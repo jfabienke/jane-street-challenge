@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="244" viewBox="0 0 940 244" role="img" aria-labelledby="title desc">
+  <title id="title">SWD IDCODE request with a WAIT response</title>
+  <desc id="desc">Thirteen rising SWCLK edges from the full-core bench. The ASIC drives 1 0 1 0 0 1 0 1, then releases SWDIO. The target drives 0 1 0 for WAIT. Neither side drives on the two turnaround edges, where the bus reads high.</desc>
+  <style>
+    text { font-family: Inter, Arial, sans-serif; fill: #e4efe8 }
+    .label { font-size: 16px }
+    .bits { font: bold 22px Menlo, Consolas, monospace; text-anchor: middle }
+    .secondary { fill: #bfd0c5; font-size: 15px }
+  </style>
+  <rect width="940" height="244" rx="12" fill="#15241f"/>
+  <text x="22" y="36" font-size="23" font-weight="bold">SWDIO during a WAIT response</text>
+  <text x="22" y="65" class="secondary">One sample per rising SWCLK edge · request and ACK bits arrive least significant first</text>
+  <text x="22" y="104" class="label">Phase</text>
+  <g text-anchor="middle" class="label">
+    <text x="390" y="104">IDCODE read · 0xA5</text>
+    <text x="642" y="104">Turn</text><text x="754" y="104">ACK · WAIT</text><text x="866" y="104">Turn</text>
+  </g>
+  <rect x="166" y="117" width="448" height="65" fill="#244637"/>
+  <rect x="614" y="117" width="56" height="65" fill="#38433f"/>
+  <rect x="670" y="117" width="168" height="65" fill="#3c3427"/>
+  <rect x="838" y="117" width="56" height="65" fill="#38433f"/>
+  <path d="M222 117v65m56-65v65m56-65v65m56-65v65m56-65v65m56-65v65m56-65v65m56-65v65m56-65v65m56-65v65m56-65v65m56-65v65" stroke="#607369" fill="none"/>
+  <text x="22" y="143" class="label">Sampled bit</text>
+  <g class="bits">
+    <text x="194" y="143">1</text><text x="250" y="143">0</text><text x="306" y="143">1</text><text x="362" y="143">0</text>
+    <text x="418" y="143">0</text><text x="474" y="143">1</text><text x="530" y="143">0</text><text x="586" y="143">1</text>
+    <text x="642" y="143">1</text><text x="698" y="143">0</text><text x="754" y="143">1</text><text x="810" y="143">0</text><text x="866" y="143">1</text>
+  </g>
+  <path d="M166 153h448" stroke="#90deb2"/>
+  <path d="M670 153h168" stroke="#efbf83"/>
+  <text x="22" y="174" class="label">Who drives</text>
+  <g class="label" text-anchor="middle">
+    <text x="390" y="174">ASIC</text><text x="642" y="174">Idle</text><text x="754" y="174">Target</text><text x="866" y="174">Idle</text>
+  </g>
+  <text x="22" y="219" class="secondary">During turnaround both drivers release SWDIO. The pull-up holds it high. WAIT ends the transfer after 13 clocks.</text>
+</svg>

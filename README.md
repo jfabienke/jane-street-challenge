@@ -1,16 +1,16 @@
 # Protocol Emulator ASIC with Engine-Lets Driven by a 64-bit VLIW Sequencer
 
+After we froze the ASIC RTL, we added packet-level low-speed USB, Arm Serial Wire Debug (SWD), JTAG, and PS/2. We ran all four on the same core in simulation. To change what the eight pins do, the host loads a program into the chip’s 256-word SRAM and configures its registers. To check the core against the freeze commit, run `git diff 18493a2 HEAD -- rtl/` from the repository root. The diff is empty. [Changes since the freeze](https://github.com/jfabienke/jane-street-challenge/compare/18493a2...main) · [USB implementation](https://github.com/jfabienke/jane-street-challenge/commit/639e51c) · [SWD, JTAG, and PS/2 implementation](https://github.com/jfabienke/jane-street-challenge/commit/914fd09)
+
 ![Simulated pin traces for UART, SPI, I²C, low-speed USB, 10BASE-T and IrDA SIR. Both USB lines go low at packet end.](docs/architecture/oscilloscope-sweep.gif)
 
 *These six traces come from the ASIC’s SystemVerilog benches. Each row has its own time scale. Watch USB D+ (green) and D− (amber) meet at the low rail for two bit times at the end of the packet. [Reproduce the animation](sim/scope/) · [Original oscilloscope inspiration](https://blog.janestreet.com/protocol-emulator-asic-competition/oscilloscope-clean.png).*
 
-This open-source ASIC lets the same eight pins speak different serial protocols. A host microcontroller loads a short program into the chip’s SRAM to tell it when to drive a pin, when to sample it, and how to interpret the reply. During an I²C transfer, for example, the chip sends eight bits and releases the data line so the peripheral can acknowledge the byte. Load the Ethernet program and the same hardware can send a 10BASE-T frame using Manchester encoding.
+The chip’s **engine-lets** shift bits, encode signals, calculate CRCs, and time pin transitions. A 64-bit **very long instruction word (VLIW)** tells several of them what to do on the same clock edge. In the SPI flash program, the instruction `shift_load, tx_pop, timer0 start periodic` loads the shifter, pops the FIFO, and starts the timer that clocks out the byte. The SWD program uses that same instruction to start a debug-port read. [SPI microcode](compiler/proto-asm/examples/spi_flash.pasm) · [SWD read walkthrough](#four-protocols-added-after-rtl-freeze)
 
-Inside the chip, small hardware blocks called **engine-lets** shift bits, encode signals, calculate CRCs, and time pin transitions. A **very long instruction word (VLIW) sequencer** coordinates them. Each 64-bit instruction has separate control fields, so several engine-lets can act on the same clock edge. In the SPI flash program, one instruction loads the transmit shifter from the head of the FIFO, pops that entry, and starts the timer that paces the transfer. The shifter then sends the byte while the sequencer waits for it to finish. [SPI flash microcode](compiler/proto-asm/examples/spi_flash.pasm) · [VLIW instruction format](docs/architecture/SBB-08.md)
+We designed this open-source chip for the Jane Street Protocol Emulator ASIC Competition. The layout fits six by four Tiny Tapeout tiles on IHP’s 130 nm SG13CMOS5L process and closes timing at 50 MHz. [Competition brief](https://blog.janestreet.com/protocol-emulator-asic-competition/)
 
-Designed for the Jane Street Protocol Emulator ASIC Competition, the chip fits in a 6 × 4 Tiny Tapeout tile allocation on IHP’s 130 nm SG13CMOS5L process and targets 50 MHz. An OCaml compiler turns protocol descriptions into microcode for the chip and Rust code for the host. After the hardware design was frozen, we added SWD, JTAG, and PS/2 and tested all three against the same RTL. [Competition brief](https://blog.janestreet.com/protocol-emulator-asic-competition/)
-
-The Ethernet integration test follows one HTTPS request down to the Manchester signal on an emulated 10BASE-T link and back up to a decrypted web page. [How the end-to-end test works](#an-https-request-over-emulated-10base-t)
+[Reproduce the RTL and offline HTTPS tests](#6-reproduce-everything-locally) · [Protocol evidence](#2-verified-protocols-and-line-coding-modes) · [Tiny Tapeout signoff record](tinytapeout/README.md#eleventh-harden-2026-10-25-gate-g1-frozen-rtl-signoff--layer-1-status-stream-isa-25-primitives--microcoded-can-20b)
 
 <table>
   <tr>
@@ -38,17 +38,13 @@ The Ethernet integration test follows one HTTPS request down to the Manchester s
 
 The 65 × 55 mm, four-layer Wing plugs into the Tiny Tapeout demo board’s bidirectional Pmod. Load a protocol into the ASIC, then use the DIP switch and jumpers to connect its eight pins to the matching interface. The board also carries a temperature sensor, EEPROM, SPI flash and a 1-Wire serial ID for experiments without an external device. These are CAD renders of Rev A. Physical bring-up is pending.
 
-| Component side | Pmod and switch bank | Underside and pin labels |
-| :---: | :---: | :---: |
-| [![Top view of the components](hardware/tt-proto-wing/renders/component-side.png)](hardware/tt-proto-wing/renders/component-side.png) | [![Oblique view from the Pmod header](hardware/tt-proto-wing/renders/pmod-side.png)](hardware/tt-proto-wing/renders/pmod-side.png) | [![Underside showing connector and switch legends](hardware/tt-proto-wing/renders/underside.png)](hardware/tt-proto-wing/renders/underside.png) |
-
-[Board guide and switch settings](hardware/tt-proto-wing/README.md) · [KiCad project](hardware/tt-proto-wing/TT-Proto-Wing.kicad_pro) · [Schematic PDF](hardware/tt-proto-wing/TT-Proto-Wing.pdf) · [BOM](hardware/tt-proto-wing/bom.csv) · [Fabrication and assembly ZIP](hardware/tt-proto-wing/TT-Proto-Wing-Rev-A.zip)
+[Board guide and switch settings](hardware/tt-proto-wing/README.md) · [More board views and design files](#wing-renders-and-design-files)
 
 ---
 
 ## 1. Architectural Thesis: Partition by Deadline
 
-Rather than placing fixed-function UART, SPI, I2C, CAN, or USB controllers on die—or trying to bit-bang Mbit/s links purely in a tiny scalar ALU—this design **splits protocol work cleanly by real-time deadline**:
+A pin can change every 20 ns at 50 MHz. The engine-lets handle those edges, the sequencer decides which field comes next, and the host handles decisions that can wait until the end of a frame.
 
 | Time Horizon | Execution Tier | What Runs There | Examples |
 | :--- | :--- | :--- | :--- |
@@ -58,36 +54,42 @@ Rather than placing fixed-function UART, SPI, I2C, CAN, or USB controllers on di
 
 [![ASIC architecture showing the host loading microcode into SRAM, the VLIW sequencer controlling the engine-lets, and frames passing through the FIFOs, shifter, line coder and crossbar to eight protocol pins.](docs/architecture/asic-datapath.svg)](docs/architecture/asic-datapath.svg)
 
-### Proof of Post-Fabrication Flexibility
+### Four protocols added after RTL freeze
 
-To test whether the architecture truly generalizes beyond its initial targets rather than hiding protocol-specific logic:
-1. **Removed fixed-function CAN hardware:** During hardening (`F7`), the ~680-cell fixed-function CAN frame/fault-confinement controller previously inside `SBB-02` was **deleted** and replaced by generic microcode (`can.pasm`, 254 words) over the parameterized stuffer, edge-resync timer, bit monitor (`CSR_IO_ARB_CTRL`), and host-side `TecRecState` ([`firmware/host-bus/src/can.rs`](firmware/host-bus/src/can.rs)).
-2. **Zero-RTL protocol additions after Gate `G1` silicon freeze:** With `rtl/` completely frozen and verified unmodified via `make -C tinytapeout check-sync`, four substantial protocols were implemented in `.pasm` / OCaml EDSL / Rust alone: **USB 1.1 Low-Speed** (packet-level NRZI + 6-ones stuffing + CRC-5/16 + SE0 EOP), **ARM SWD** (turnaround + header/data odd parity + `ACK` retry), **IEEE 1149.1 JTAG** (4-wire TAP FSM + 32-bit `IDCODE` DR scan), and **PS/2** (open-drain bidir + external falling-edge `PS2_CLK` + 1-bit odd parity via `SBB-01` Galois CRC).
+USB packet framing, SWD, JTAG, and PS/2 each needed a different pin sequence. SWD shows how a program changes **who drives a wire** in the middle of a read. To read the debug port’s ID register, the ASIC drives the eight request bits of `0xA5` on SWDIO, least significant bit first. It then releases the pin for one SWCLK cycle. The target takes over and sends three acknowledgement bits. The sequencer samples them and branches. [SWD microcode](compiler/proto-asm/examples/swd.pasm)
+
+[![SWD WAIT trace from the RTL bench. The ASIC drives eight request bits, both drivers release for one clock, the target drives 0 1 0, and both release again.](docs/architecture/swd-turnaround.svg)](docs/architecture/swd-turnaround.svg)
+
+On **OK**, the ASIC clocks in 32 data bits and checks even parity. The test target returns ID `0x0BC12477` in a 46-clock transfer. Flipping the parity bit clears the validity flag. On **WAIT** or **FAULT**, the transfer ends after 13 clocks. The tagged status tells the Rust caller whether it can retry the request or should report a fault. The trace above shows the WAIT case sampled at each rising edge in the full-core test. [RTL bench](sim/regress/tb_swd.sv) · [Rust response handling](firmware/host-bus/src/generated_host.rs)
+
+### What programmable CAN costs
+
+Before the freeze, we removed the fixed-function CAN frame controller. Its replacement uses the shared bit stuffer, CRC, timer, and arbitration monitor. Microcode handles frames on the wire while Rust tracks transmit and receive errors and bus-off recovery. That flexibility costs instruction memory. The current CAN program occupies **254 of 256 words**. The optimized and default builds produce identical images. CAN writes absolute trap-handler addresses 136 and 152, so the optimizer skips transformations that would move those instructions. [CAN microcode](compiler/proto-asm/examples/can.pasm) · [Optimizer](compiler/proto-dsl/lib/lower.ml) · [Host error handling](firmware/host-bus/src/can.rs)
 
 ---
 
 ## 2. Verified protocols and line-coding modes
 
-Rows 1–15 are named OCaml protocol specs with generated microcode and host code. IrDA SIR uses the UART framing hardware with a selectable infrared pulse encoder and decoder. [Compiler specs](compiler/proto-dsl/lib/specs.ml) · [RTL regression benches](sim/regress/)
+There are **15 compiler specifications**, including two I²C EEPROM programs. IrDA SIR is a selectable line-coding mode for UART frames. Rates below describe the protocol or design target. The last column identifies what was exercised and where. USB and Ethernet pin tests use digital models of the Wing. Physical interoperability on Rev A awaits board bring-up. [OCaml specifications](compiler/proto-dsl/lib/specs.ml) · [Wing test setup](hardware/tt-proto-wing/README.md)
 
-| # | Protocol | Rate (@ 50 MHz) | Core Hardware Primitives Exercised | SV Bench |
-|---:|---|---|---|---:|
-| 1 | **UART TX / RX** | Frac-N up to 3.125 Mbaud | `SBB-05` frac-N baud, `SBB-01` LSB-first shift, RX start/stop check | `tb_sbb01_uart` |
-| Mode | **IrDA SIR (3/16-bit pulses)** | 115.2 kbit/s tested | `SBB-02` emits a short pulse for each zero bit. RX decodes the pulses into 8N1 UART bytes. | [`tb_proto_core`, tests 14 and 14B](sim/regress/tb_proto_core.sv#L1527) |
-| 2 | **SPI Flash (Modes 0–3)** | Up to 12.5 MHz | Full-duplex `SBB-01` shift + manual/auto CS via `SBB-04` | `tb_spi_flash` |
-| 3 | **I2C Master (Standard)** | 100 / 400 kHz | Open-drain `SBB-04` + SCL clock stretching (`COND_PIN`) | `tb_i2c_eeprom` |
-| 4 | **I2C Master (Looped Burst)** | 100 / 400 kHz | `SBB-03` hardware loop counters (`loop_begin`/`loop_end`) | `tb_i2c_eeprom` |
-| 5 | **SMBus 2.0 + PEC** | 100 kHz | Hardware Galois CRC-8 (`0x07`) + ACK/NACK bit branching | `tb_smbus` |
-| 6 | **Dallas / Maxim 1-Wire** | Standard & Overdrive | Asymmetric µs slot timing (`SBB-05`) + open-drain presence pulse | `tb_onewire` |
-| 7 | **SAE J2716 SENT** | 3 µs tick (`12 MHz` div) | Pulse-width nibble encoding + `CRC-4` (`0x1D`) | `tb_sent` |
-| 8 | **DMX512-A** | 250 kbaud | 88 µs BREAK / 8 µs MAB + back-to-back zero-bubble TX stream | `tb_dmx512` |
-| 9 | **LIN 2.2A** | 19.2 kbaud | 13-bit synch break + PID parity + enhanced checksum | `tb_lin` |
-| 10 | **CAN 2.0A / 2.0B** | Up to 1 Mbit/s | 5-bit stuffing (`SBB-02`), CRC-15, edge resync, arb/bit monitor | `tb_proto_core` |
-| 11 | **10BASE-T Ethernet** | **10 Mbit/s** | IEEE 802.3 Manchester (`SBB-02`), SFD lock, CRC-32 (`SBB-01`), CSMA/CD | `tb_eth_10baset` |
-| 12 | **USB 1.1 Low-Speed** | **1.5 Mbit/s** | NRZI, 6-ones stuffing, SE0 EOP, SYNC hunt, CRC-5 & CRC-16 | `tb_usb_ls` |
-| 13 | **ARM SWD (ADIv5)** | Up to 5 MHz | Bidirectional Z-turnaround, `WAIT`/`FAULT` ACK retry, 1-bit parity | `tb_swd` |
-| 14 | **IEEE 1149.1 JTAG** | Up to 10 MHz | 4-wire TMS/TCK/TDI/TDO TAP walk + 32-bit `IDCODE` DR scan | `tb_jtag` |
-| 15 | **PS/2 Keyboard / Mouse** | 10–16.7 kHz ext clk | Open-drain `SBB-04`, ext falling-edge capture, 1-bit odd parity | `tb_ps2` |
+| # | Protocol or mode | Rate or setting | Evidence |
+|---:|---|---|---|
+| 1 | UART TX / RX | Up to 3.125 Mbaud | RTL covers UART framing and receive loopback. On an earlier Tang Nano 20K build, DREQ-paced TX delivered 328/328 bytes. [RTL bench](sim/regress/tb_fpga_uart_loopback.sv) · [FPGA record](fpga/README.md#27-staging-fifos--dma-verification) |
+| Mode | IrDA SIR over UART | 115.2 kbit/s tested | Full-core RTL checks the 3/16-bit TX pulses and decodes the looped-back signal into UART bytes. [Tests 14 and 14B](sim/regress/tb_proto_core.sv#L1527) |
+| 2 | SPI flash | Modes 0–3, up to 12.5 MHz | RTL checks all four clock modes. A mode-0 flash model answers a JEDEC ID query and a read at address `0x001000`. [Mode tests](sim/regress/tb_proto_core.sv#L1338) · [Flash bench](sim/regress/tb_spi_flash.sv) |
+| 3 | I²C EEPROM write | 100 / 400 kHz | The compiler test assembles the straight-line program and compares it word for word with the golden image. [Compiler test](compiler/proto-dsl/test/test_c1.ml) |
+| 4 | I²C looped page write | 100 / 400 kHz | Full-core RTL writes `DE AD BE EF` at address `0x0010` in a 24LC64 model and checks that both lines return high after STOP. [EEPROM bench](sim/regress/tb_i2c_eeprom.sv) |
+| 5 | SMBus with packet error checking | 100 kHz | RTL checks a write and its CRC-8, then tests a NACK and a flipped checksum bit. [SMBus bench](sim/regress/tb_smbus.sv) |
+| 6 | 1-Wire | Standard / Overdrive | A simulated device receives Read ROM (`0x33`). The bench checks the 64-bit result and Dallas CRC. [1-Wire bench](sim/regress/tb_onewire.sv) |
+| 7 | SAE J2716 SENT | 3 µs tick | An RTL receiver checks the calibration pulse, decodes two 12-bit signals, and verifies CRC-4. [SENT bench](sim/regress/tb_sent.sv) |
+| 8 | DMX512-A | 250 kbaud | RTL checks BREAK, mark-after-break, start code, and all 16 transmitted channel values. [DMX bench](sim/regress/tb_dmx512.sv) |
+| 9 | LIN 2.2A | 19.2 kbaud | RTL decodes a master frame and checks break length, sync, protected ID, four data bytes, and enhanced checksum. [LIN bench](sim/regress/tb_lin.sv) |
+| 10 | CAN 2.0A / 2.0B | Up to 1 Mbit/s | Full-core RTL exercises arbitration and bus-off recovery, including 128 hardware reports of 11 recessive bits. The gate-level suite also exercises CAN reception. [Core bench](sim/regress/tb_proto_core.sv) · [Gate-level tests](tinytapeout/test/test.py) |
+| 11 | 10BASE-T Ethernet | 10 Mbit/s | RTL exercises Manchester signaling, carrier sense, and link pulses. A separate Rust test exchanges HTTPS traffic over a modeled link. [Ethernet bench](sim/regress/tb_eth_10baset.sv) · [HTTPS walkthrough](#an-https-request-over-emulated-10base-t) |
+| 12 | USB 1.1 low-speed | 1.5 Mbit/s target | Full-core RTL sends SETUP and stuffed DATA0 packets, checks end-of-packet timing in bit periods, and receives ACK and stuffed data. [USB bench](sim/regress/tb_usb_ls.sv) |
+| 13 | Arm SWD | Up to 5 MHz | Full-core RTL checks IDCODE, turnaround, OK/WAIT/FAULT responses, and a deliberately incorrect parity bit. [SWD bench](sim/regress/tb_swd.sv) |
+| 14 | IEEE 1149.1 JTAG | Up to 10 MHz | RTL clocks a test access port through reset, Shift-DR, Update-DR, and idle while reading two known IDCODE values. [JTAG bench](sim/regress/tb_jtag.sv) |
+| 15 | PS/2 | External 10–16.7 kHz clock | RTL sends a host command, receives the device ACK and a key make code, and detects a corrupted parity bit. [PS/2 bench](sim/regress/tb_ps2.sv) |
 
 ### Unique Silicon & Full-Stack Capabilities
 * **Line-Rate HFT Binary Symbol Hash Filter (`sbb01_hft_filter.sv`):** Hardware FNV-1a / streaming 32-bit symbol hash matcher inside `SBB-01` enabling deterministic sub-microsecond accept/drop filtering on wire streams.
@@ -124,19 +126,19 @@ One typed OCaml specification describes the wire protocol, host-bus timing and f
 
 ## 4. Verification Methodology & Honest Audit
 
-Every layer from asynchronous multi-clock host-bus handshakes down to Rust bit-packing and post-P&R gates is verified mechanically:
+A received frame ends with a status word. Its low byte says how many bits are valid in the final 32-bit payload word. Zero encodes a full word. Kani found that packing and decoding a status word could change the count. For example, a raw count of 33 decoded as 33 the first time and as 32 after a round trip. The fix maps zero and counts of 32 or more to 32 on the first decode. Counts from 1 through 31 retain their value. The K5 proof checks that the decoded count survives a round trip for **any 32-bit status word**. [Decoder](firmware/host-bus/src/layer1.rs) · [K5 proof](firmware/host-bus/src/generated_host.rs)
 
 | Verification Layer | Tooling & Artifacts | Result | Scope & Honest Caveat |
 |---|---|---|---|
 | **Async Bus & FIFO Formal Model** | **TLA+ / TLC** ([`formal/tla/`](formal/tla/README.md): `SBB07Irq`, `SBB07TxStream`, `SBB07RxStream`) | **68/68** RTL trace replay pass | Uncovered hazards `F1–F6` (IRQ W1C races, `HOST_DREQ` pacing, 33rd-bit frame demarcation) prior to freeze; abstracts packet payloads via Wolper data-independence |
-| **Rust Codec & Invariant Proofs** | **Kani `0.68.0`** / CBMC (`#[cfg(kani)]` in `generated_host.rs`) | **5/5** harnesses (**307/307** CBMC checks) | Exhaustively verifies all `2^32`/`2^64` bit-vectors; **caught a real clamping bug** in `RxStatus::from_raw` for `last_word_bits > 32` |
+| **Rust Codec & Invariant Proofs** | **Kani `0.68.0`** / CBMC (`#[cfg(kani)]` in `generated_host.rs`) | **5/5** harnesses (**307/307** CBMC checks) | Symbolic inputs exercise the invariants encoded in each harness, including the status-word round trip above. |
 | **Datapath Bounded Proofs** | **Yosys `sat`** ([`formal/sbb02/`](formal/sbb02/), [`formal/sbb06/`](formal/sbb06/)) | **Pass** | Covers `sbb02` stuffer/destuffer & sync-word hunter + `sbb06` Gray/FIFO pointers; per-block formal does not yet span `sbb01`/`sbb04`/`sbb05` |
 | **OCaml AST ↔ SV Lockstep Equiv** | **OCaml `Cyclesim` + Compiled Verilog ↔ Icarus** (`sbb03_hardcaml.ml`, `tb_sbb03_hardcaml_equiv.sv`) | **250/250 OCaml cycles + 1,657/1,657 SV cycles** (`0` mismatches) | Single-source `Signal+Reg` AST drives both OCaml `Cyclesim` and generated Verilog; directly verified against frozen `sbb03_seq.sv` |
 | **RTL & Microcode Regression** | **Icarus / Verilator** ([`sim/run_regress.sh`](sim/run_regress.sh)) | **33 / 33 benches PASS** | Directed + golden-vector protocol benches (`tests/golden_vectors/`); no constrained-random fuzzer/functional coverage metric implemented yet |
 | **OCaml EDSL & Assembler** | **Dune + `proto-asm` + RTL** ([`compiler/proto-dsl/`](compiler/proto-dsl/)) | **163 / 163 checks PASS** | Bit-exact microcode vs golden `.hex`, compiler-generated Timer0 reload (`cycles`), CAN Bus-Off 11-bit idle reports, and VLIW-optimized SWD tested directly on `proto_core` RTL |
 | **Host Firmware & 10BASE-T TLS** | **Cargo test + `thumbv6m` check** ([`firmware/host-bus/`](firmware/host-bus/)) | **37 unit + 2 CI e2e PASS** (+ live TLS 1.3 PASS) | Zero warnings on `thumbv6m-none-eabi --no-default-features`; Ethernet TX supports MAC frames up to 1512B (excluding preamble/SFD & FCS), rejecting 1513–1514B to preserve 32-bit word alignment |
 | **Gate-Level & Physical Signoff** | **LibreLane 3.1 + KLayout + Cocotb** ([`tinytapeout/`](tinytapeout/README.md)) | **6/6 GL cocotb + 9/9 TT prechecks PASS** | Tested against extracted post-PnR Verilog netlist with vendored IHP SRAM behavioral model |
-| **FPGA Prototyping** | **Yosys + `nextpnr-himbaechel`** ([`fpga/`](fpga/)) | **50.143 MHz** Tang Nano 20K | Runs UART/SPI/I2C/CAN wire demos with external hardware via the BL616 SPI shim |
+| **FPGA Prototyping** | **Yosys + `nextpnr-himbaechel`** ([`fpga/`](fpga/)) | **50.143 MHz** Tang Nano 20K | Place-and-route timing for the current FPGA target. The earlier board build demonstrated DREQ-paced UART TX (328/328 bytes). |
 
 > **AI-Assisted Engineering Disclosure (per Competition FAQ §5.3):** AI coding agents (Claude and Antigravity/Gemini) were heavily used across RTL iteration, OCaml EDSL authoring, documentation, and testbench expansion. Every AI-generated change was gated behind deterministic mechanical verification: TLA+ trace replay, `yosys sat`, Kani CBMC harnesses, direct OCaml-to-RTL & SV equivalence, self-checking SV benches (`33/33`), and Tiny Tapeout post-PnR gate-level cocotb (`6/6`), with human architectural oversight logged in [`TIMELOG.md`](docs/project/TIMELOG.md) and critically audited in [`DESIGN_ASSESSMENT.md`](docs/claude/DESIGN_ASSESSMENT.md).
 
@@ -150,30 +152,43 @@ Every layer from asynchronous multi-clock host-bus handshakes down to Rust bit-p
   * **SRAM Integration:** Custom LibreLane plugin ([`tinytapeout/librelane_plugin_proto_emu.py`](tinytapeout/librelane_plugin_proto_emu.py)) aligns `Metal4` PDN stripes across the `6x4` macro (`Project.ExtendPowerStripes`) and inserts 43 antenna diodes directly on SRAM inputs (`Project.DiodesOnSramPins`), achieving **`0` DRC, `0` LVS, `0` Antenna** and **9/9 TT prechecks**.
 * **Companion PMOD PHY Board ([`hardware/tt-proto-wing/`](hardware/tt-proto-wing/README.md)):** Editable KiCad schematic, routed four-layer PCB, fabrication files, netlist, and BOM for a 2×6 PMOD transceiver wing (`SN65HVD230` CAN PHY, 10BASE-T differential driver/comparator, USB low-speed host with switched 5 V VBUS and 15 kΩ data pulldowns, I2C/1-Wire pull-ups, SPI flash, and I2C EEPROM).
 
+### Wing renders and design files
+
+| Component side | Pmod and switch bank | Underside and pin labels |
+| :---: | :---: | :---: |
+| [![Top view of the components](hardware/tt-proto-wing/renders/component-side.png)](hardware/tt-proto-wing/renders/component-side.png) | [![Oblique view from the Pmod header](hardware/tt-proto-wing/renders/pmod-side.png)](hardware/tt-proto-wing/renders/pmod-side.png) | [![Underside showing connector and switch legends](hardware/tt-proto-wing/renders/underside.png)](hardware/tt-proto-wing/renders/underside.png) |
+
+[Board guide and switch settings](hardware/tt-proto-wing/README.md) · [KiCad project](hardware/tt-proto-wing/TT-Proto-Wing.kicad_pro) · [Schematic PDF](hardware/tt-proto-wing/TT-Proto-Wing.pdf) · [BOM](hardware/tt-proto-wing/bom.csv) · [Fabrication and assembly ZIP](hardware/tt-proto-wing/TT-Proto-Wing-Rev-A.zip)
+
 ---
 
 ## 6. Reproduce Everything Locally
 
+Start with the first two commands to exercise the frozen core and run the offline HTTPS and frame-padding tests. Run them from the repository root with Icarus Verilog and Cargo installed. For the physical build, the Tiny Tapeout guide gives the GDS and precheck procedure and records all nine prechecks and six gate-level tests. [Build and signoff record](tinytapeout/README.md)
+
 ```sh
-# 1. All 33 self-checking SystemVerilog RTL & protocol regression benches (~10s)
+# 33 self-checking RTL and protocol benches
 ./sim/run_regress.sh
 
-# 2. OCaml EDSL compiler + single-source AST Cyclesim<->RTL equivalence + CAN/SWD RTL checks (163 checks)
+# Offline HTTPS over emulated 10BASE-T and Ethernet frame padding
+cargo test --manifest-path firmware/host-bus/Cargo.toml --test e2e_tls13_10baset
+
+# OCaml EDSL compiler + single-source AST Cyclesim<->RTL equivalence + CAN/SWD RTL checks (163 checks)
 (cd compiler/proto-dsl && dune test)
 
-# 3. Host-bus Rust unit tests + deterministic offline TLS 1.3 + smoltcp + 10BASE-T e2e test
+# Host-bus Rust unit tests + deterministic offline TLS 1.3 + smoltcp + 10BASE-T e2e test
 cargo test --manifest-path firmware/host-bus/Cargo.toml
 
-# 4. Bare-metal RP2040/RP2350 #![no_std] build verification
+# Bare-metal RP2040/RP2350 #![no_std] build verification
 cargo check --manifest-path firmware/host-bus/Cargo.toml --no-default-features --target thumbv6m-none-eabi
 
-# 5. Kani Bounded Model Checking formal proofs (requires kani-verifier 0.68+)
+# Kani Bounded Model Checking formal proofs (requires kani-verifier 0.68+)
 cargo kani --manifest-path firmware/host-bus/Cargo.toml
 
-# 6. Optional live internet TLS 1.3 test over emulated 10BASE-T PHY to blog.janestreet.com:443
+# Optional live internet TLS 1.3 test over emulated 10BASE-T PHY to blog.janestreet.com:443
 cargo test --manifest-path firmware/host-bus/Cargo.toml --test e2e_tls13_10baset -- --ignored --nocapture
 
-# 7. Tiny Tapeout RTL sync check & cocotb tests (6/6 RTL and 6/6 post-PnR gate-level)
+# Tiny Tapeout RTL sync check & cocotb tests (6/6 RTL and 6/6 post-PnR gate-level)
 make -C tinytapeout check-sync
 uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test
 uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test GATES=yes PDK_ROOT="${PDK_ROOT:-$HOME/.pdk}"
@@ -195,7 +210,7 @@ uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout
 | Path | Contents |
 |---|---|
 | [`rtl/`](rtl/) | Frozen Gate `G1` SystemVerilog: `proto_core.sv` and `sbb01`–`sbb07` |
-| [`tinytapeout/`](tinytapeout/) | Top module `tt_um_jfabienke_proto_emu`, LibreLane SRAM plugin, GDS/LEF/GL netlist, cocotb tests |
+| [`tinytapeout/`](tinytapeout/) | Top module `tt_um_jfabienke_proto_emu`, LibreLane SRAM plugin, GDS build instructions, signoff results, cocotb tests |
 | [`compiler/proto-dsl/`](compiler/proto-dsl/) | OCaml 5 EDSL compiling 15 specs to VLIW `.pasm`/`.hex`, PIO, Rust typestates, Kani proofs + Hardcaml `SBB-03` |
 | [`compiler/proto-asm/`](compiler/proto-asm/) | Rust 64-bit VLIW assembler/disassembler with branch-delay checking & 15 protocol `.pasm` sources |
 | [`firmware/host-bus/`](firmware/host-bus/) | `#![no_std]` RP2040/RP2350 PIO bus driver, `Layer1Driver`, CAN fault confinement, generated typestates, TLS 1.3 e2e test |
