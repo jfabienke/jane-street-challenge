@@ -27,7 +27,7 @@ We designed this open-source chip for the Jane Street Protocol Emulator ASIC Com
         <li><strong>Run several operations in parallel.</strong> A 64-bit instruction can load the shifter, pop the transmit FIFO and start a timer in the same 20 ns clock cycle.</li>
         <li><strong>Stream frames to a microcontroller.</strong> The RP2040 or RP2350 uses PIO and DMA to move words across the host bus while Rust firmware handles retries and recovery.</li>
       </ul>
-      <p><a href="#4-verification-methodology--honest-audit">Verification results for 33 RTL benches and 6 gate-level tests</a></p>
+      <p><a href="#4-verification-methodology--honest-audit">Verification results for 34 RTL benches (incl. constrained-random + coverage) and 6 gate-level tests</a></p>
     </td>
   </tr>
 </table>
@@ -134,7 +134,7 @@ A received frame ends with a status word. Its low byte says how many bits are va
 | **Rust Codec & Invariant Proofs** | **Kani `0.68.0`** / CBMC (`#[cfg(kani)]` in `generated_host.rs`) | **5/5** harnesses (**307/307** CBMC checks) | Symbolic inputs exercise the invariants encoded in each harness, including the status-word round trip above. |
 | **Datapath Bounded Proofs** | **Yosys `sat`** ([`formal/sbb02/`](formal/sbb02/), [`formal/sbb06/`](formal/sbb06/)) | **Pass** | Covers `sbb02` stuffer/destuffer & sync-word hunter + `sbb06` Gray/FIFO pointers; per-block formal does not yet span `sbb01`/`sbb04`/`sbb05` |
 | **OCaml AST ↔ SV Lockstep Equiv** | **OCaml `Cyclesim` + Compiled Verilog ↔ Icarus** (`sbb03_hardcaml.ml`, `tb_sbb03_hardcaml_equiv.sv`) | **250/250 OCaml cycles + 1,657/1,657 SV cycles** (`0` mismatches) | Single-source `Signal+Reg` AST drives both OCaml `Cyclesim` and generated Verilog; directly verified against frozen `sbb03_seq.sv` |
-| **RTL & Microcode Regression** | **Icarus / Verilator** ([`sim/run_regress.sh`](sim/run_regress.sh)) | **33 / 33 benches PASS** | Directed + golden-vector protocol benches (`tests/golden_vectors/`); no constrained-random fuzzer/functional coverage metric implemented yet |
+| **RTL & Microcode Regression** | **Icarus / Verilator** ([`sim/run_regress.sh`](sim/run_regress.sh)) | **34 / 34 benches PASS** | 33 directed + golden-vector protocol benches (`tests/golden_vectors/`) plus constrained-random `proto_core` bench ([`tb_proto_core_crv.sv`](sim/regress/tb_proto_core_crv.sv), `+SEED=<n>`, **36/36 functional coverage bins = 100%**) |
 | **OCaml EDSL & Assembler** | **Dune + `proto-asm` + RTL** ([`compiler/proto-dsl/`](compiler/proto-dsl/)) | **163 / 163 checks PASS** | Bit-exact microcode vs golden `.hex`, compiler-generated Timer0 reload (`cycles`), CAN Bus-Off 11-bit idle reports, and VLIW-optimized SWD tested directly on `proto_core` RTL |
 | **Host Firmware & 10BASE-T TLS** | **Cargo test + `thumbv6m` check** ([`firmware/host-bus/`](firmware/host-bus/)) | **37 unit + 2 CI e2e PASS** (+ live TLS 1.3 PASS) | Zero warnings on `thumbv6m-none-eabi --no-default-features`; Ethernet TX supports MAC frames up to 1512B (excluding preamble/SFD & FCS), rejecting 1513–1514B to preserve 32-bit word alignment |
 | **Gate-Level & Physical Signoff** | **LibreLane 3.1 + KLayout + Cocotb** ([`tinytapeout/`](tinytapeout/README.md)) | **6/6 GL cocotb + 9/9 TT prechecks PASS** | Tested against extracted post-PnR Verilog netlist with vendored IHP SRAM behavioral model |
@@ -167,7 +167,7 @@ A received frame ends with a status word. Its low byte says how many bits are va
 Start with the first two commands to exercise the frozen core and run the offline HTTPS and frame-padding tests. Run them from the repository root with Icarus Verilog and Cargo installed. For the physical build, the Tiny Tapeout guide gives the GDS and precheck procedure and records all nine prechecks and six gate-level tests. [Build and signoff record](tinytapeout/README.md)
 
 ```sh
-# 33 self-checking RTL and protocol benches
+# 34 self-checking RTL, protocol, and constrained-random/coverage benches
 ./sim/run_regress.sh
 
 # Offline HTTPS over emulated 10BASE-T and Ethernet frame padding
@@ -215,7 +215,7 @@ uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout
 | [`compiler/proto-asm/`](compiler/proto-asm/) | Rust 64-bit VLIW assembler/disassembler with branch-delay checking & 15 protocol `.pasm` sources |
 | [`firmware/host-bus/`](firmware/host-bus/) | `#![no_std]` RP2040/RP2350 PIO bus driver, `Layer1Driver`, CAN fault confinement, generated typestates, TLS 1.3 e2e test |
 | [`formal/`](formal/) | TLA+ host-bus/FIFO/IRQ models + RTL trace replay (`formal/tla/`), `yosys sat` formal scripts (`sbb02/`, `sbb06/`) |
-| [`sim/`](sim/) | 33 self-checking SystemVerilog regression benches + `run_regress.sh` |
+| [`sim/`](sim/) | 34 self-checking SystemVerilog regression & constrained-random coverage benches + `run_regress.sh` |
 | [`fpga/`](fpga/) | Tang Nano 20K (`50.143 MHz`) wrapper, Gowin constraints, SPI oracle BIST |
 | [`hardware/tt-proto-wing/`](hardware/tt-proto-wing/) | 2×6 PMOD transceiver & target wing schematics, netlist, and BOM |
 | [`spec/`](spec/) & [`tests/`](tests/) | Single-source `isa_csr.toml` spec & golden protocol vector suites |
