@@ -188,11 +188,7 @@ def format_hex_dump(data, base_addr=0):
 
 def setup_spi_hardware(drv, spi_khz=500):
     """Initializes SBB-04 crossbar, SBB-01 shifters, and SBB-05 timer for SPI Mode 0."""
-    # Reset and halt core
-    drv.write_csr(CSR_CORE_CTRL, 0x04)  # RESET
-    time.sleep(0.001)
-    drv.write_csr(CSR_CORE_CTRL, 0x00)  # HALT
-    time.sleep(0.001)
+    drv.reset_to_known_state()
 
     # 1. Timer 0 Reload calculation for SPI clock (50.143 MHz core clock)
     # Timer 0 period = 2 * reload clocks (high phase + low phase)

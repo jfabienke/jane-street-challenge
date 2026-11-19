@@ -91,6 +91,40 @@ UART_TX_MICROCODE = [
     0,                                               # PC 6: NOP (delay slot)
 ]
 
+# Shared host-side "known state" scrub microcode (14 words, PC 0..13).
+# On Frozen Gate G1 silicon, CSR_CORE_CTRL = 0x04 (core_reset) resets SBB-03
+# (sequencer/PC/loops/traps) and SBB-04's core_rst_n domain (pin latches,
+# timer_clk, spi_clk, CAN arbitration), while SBB-01, SBB-02, SBB-05, and
+# SBB-06 reset only on hard rst_n (see SBB-07 §4.1). Running this preamble
+# with all four SBB-04 channels tri-stated (OE_SRC = 1 = Fixed Input) drains
+# the TX FIFO, completes any mid-frame TX serializer / RX deserializer state
+# back to RX_IDLE (rx_bit_cnt=0, rx_frame_done=0), clears CRC & stuff flags,
+# and halts both Timer 0 and Timer 1 via TIMER_MODE_HALT (2'b11).
+KNOWN_STATE_PREAMBLE_MICROCODE = [
+    1 << 12,                                                           # PC  0: tx_pop (drain TX FIFO slot 0)
+    1 << 12,                                                           # PC  1: tx_pop (drain TX FIFO slot 1)
+    1 << 12,                                                           # PC  2: tx_pop (drain TX FIFO slot 2)
+    1 << 12,                                                           # PC  3: tx_pop (drain TX FIFO slot 3)
+    (69 << 56) | (1 << 44) | (1 << 41) | (1 << 32) | (1 << 17) | (1 << 14),  # PC  4: loop_load 69, crc_reset, stuff_err_clr, timer0 periodic
+    1 << 13,                                                           # PC  5: pace_wait timer0 (70 strobes >= 64 chained TX/RX bits)
+    (2 << 32) | (0x3F << 26),                                          # PC  6: loop_decr rel -1 (back to PC 5)
+    0,                                                                 # PC  7: NOP (delay slot)
+    (0x00 << 56) | (3 << 54) | (1 << 7) | 0x12,                        # PC  8: csr_write CSR_RX_SHIFTER_CTRL, 0x00 (freeze RX in RX_IDLE)
+    (0x00 << 56) | (3 << 54) | (1 << 7) | 0x10,                        # PC  9: csr_write CSR_TX_SHIFTER_CTRL, 0x00 (freeze TX idle)
+    (1 << 17) | (0 << 16) | (3 << 14),                                 # PC 10: timer0 start TIMER_MODE_HALT (active <= 0, clear frac)
+    (1 << 17) | (1 << 16) | (3 << 14),                                 # PC 11: timer1 start TIMER_MODE_HALT (active <= 0, clear frac)
+    (12 << 56) | (2 << 54) | (2 << 38) | (0 << 34),                    # PC 12: branch_abs 12 always
+    0,                                                                 # PC 13: NOP (delay slot)
+]
+
+
+def reset_to_known_state(drv):
+    """Brings all SBB-01..07 datapath FSMs, timers, FIFOs, and W1C flags to a
+    deterministic idle baseline on Frozen Gate G1 silicon without driving any
+    external header pin during the internal scrub.
+    """
+    return drv.reset_to_known_state()
+
 
 class EmulatorDriver:
     def __init__(self, h):
@@ -165,6 +199,90 @@ class EmulatorDriver:
             return self.read_rx_word()
         return None
 
+    def _fast_csr_write(self, addr, val):
+        self.wait_ready()
+        raw_frame(self.h, [0x01, addr & 0x7F, val & 0xFF])
+
+    def _fast_sram_write(self, pc, word64):
+        self.wait_ready()
+        raw_frame(self.h, [0x03, pc & 0xFF] + list(word64.to_bytes(8, "little")))
+
+    def reset_to_known_state(self):
+        """Shared host-side preamble for Frozen Gate G1 silicon (SBB-07 §4.1).
+
+        CSR_CORE_CTRL = 0x04 resets SBB-03 (PC/loops/traps) and SBB-04's
+        core_rst_n domain (pin latches, timer/SPI clocks, arbitration), while
+        SBB-01, SBB-02, SBB-05, and SBB-06 reset only on hard rst_n. This
+        preamble tri-states all four I/O channels (OE_SRC = 1 = Fixed Input),
+        drains the TX FIFO, clocks any mid-frame TX serializer / RX deserializer
+        state back to RX_IDLE, halts both timers via TIMER_MODE_HALT, drains the
+        RX FIFO, restores power-on I/O defaults, and clears W1C error/IRQ flags.
+        """
+        # 1. Halt & soft-reset sequencer + pin latches; mask/acknowledge any prior trap
+        self._fast_csr_write(0x00, 0x04)  # CSR_CORE_CTRL = RESET (halts & pulses core_reset)
+        self._fast_csr_write(0x00, 0x00)  # CSR_CORE_CTRL = HALT
+        self._fast_csr_write(0x04, 0x00)  # CSR_IRQ_MASK = 0
+        self.read_csr(0x05)               # F1: read CSR_IRQ_STATUS before W1C
+        self._fast_csr_write(0x05, 0xFF)  # W1C all latched IRQ / trap / error flags
+
+        # 2. Tri-state all 4 logical I/O channels (OE_SRC = 1 = Fixed Input) so zero
+        #    external header pins are driven while scrubbing internal shifters/timers.
+        for ch, pin in ((0, 0), (1, 1), (2, 2), (3, 3)):
+            self._fast_csr_write(0x30 + ch * 2, 0x00)      # OUT_SRC = pin_latch
+            self._fast_csr_write(0x30 + ch * 2 + 1, 0x01)  # OE_SRC  = Fixed Input (High-Z)
+            self._fast_csr_write(0x38 + ch, pin)           # default crossbar pin
+        for addr in (0x3C, 0x3D, 0x3E, 0x3F):
+            self._fast_csr_write(addr, 0x00)
+
+        # 3. Neutralize prescaler, line coder, stuffer, sync hunter, resync & latches
+        self._fast_csr_write(0x0F, 0x00)  # CSR_PRESCALER_DIV = /1
+        self._fast_csr_write(0x18, 0x00)  # CSR_LINE_MOD_CONFIG = NRZ
+        self._fast_csr_write(0x19, 0x00)  # CSR_STUFFER_CONFIG = off
+        self._fast_csr_write(0x1E, 0x00)  # CSR_SYNC_CTRL = off
+        self._fast_csr_write(0x40, 0x00)  # CSR_GLITCH_WIDTH = 0
+        self._fast_csr_write(0x41, 0x80)  # CSR_GLITCH_TRIGGER W1C
+        self._fast_csr_write(0x47, 0x00)  # CSR_TIMER_RESYNC = off
+        self._fast_csr_write(0x4B, 0x80)  # CSR_EVENT_LATCH_CTRL W1C
+
+        # 4. Configure fast internal flush (Timer 0 & 1 reload = 4 clocks, 1-bit frames)
+        self._fast_csr_write(0x08, 4)
+        self._fast_csr_write(0x09, 0)
+        self._fast_csr_write(0x0A, 0)
+        self._fast_csr_write(0x0B, 4)
+        self._fast_csr_write(0x0C, 0)
+        self._fast_csr_write(0x0D, 0)
+        self._fast_csr_write(0x0E, 0)
+        self._fast_csr_write(0x10, 0x01)  # TX: Timer 0 clock, no chain
+        self._fast_csr_write(0x11, 1)     # TX: 1-bit frame
+        self._fast_csr_write(0x12, 0x11)  # RX: Timer 0 clock, no auto-arm, auto-push
+        self._fast_csr_write(0x13, 1)     # RX: 1-bit frame
+
+        # 5. Execute 14-word scrub microcode (drains TX FIFO, returns RX to RX_IDLE, halts timers)
+        for pc, w in enumerate(KNOWN_STATE_PREAMBLE_MICROCODE):
+            self._fast_sram_write(pc, w)
+        self._fast_csr_write(0x00, 0x01)  # RUN
+        time.sleep(0.002)                 # ~100,000 core clocks (scrub completes in < 400 clocks)
+        self._fast_csr_write(0x00, 0x04)  # RESET sequencer & pin latches back to PC = 0
+        self._fast_csr_write(0x00, 0x00)  # HALT
+
+        # 6. Drain RX FIFO (up to 4 FIFO entries + any status_pending word)
+        self._fast_csr_write(0x02, 0x03)  # CSR_DMA_CTRL = RX flow control
+        self.wait_ready()
+        for _ in range(8):
+            if self.try_read_rx_word() is None:
+                break
+        self._fast_csr_write(0x02, 0x00)  # CSR_DMA_CTRL = off
+
+        # 7. Restore hardware power-on defaults for CH0 (TX serializer on Pin 25) & clear host/W1C flags
+        self._fast_csr_write(0x30, 0x01)  # CSR_CH0_OUT_SRC = TX serializer
+        self._fast_csr_write(0x31, 0x04)  # CSR_CH0_OE_SRC  = Fixed Output
+        self._fast_csr_write(0x38, 0x00)  # CSR_IO_CROSSBAR_CH0 = Pin 25
+        self._fast_csr_write(0x07, 0x20)  # Clear host_flag0 & host_flag1
+        self._fast_csr_write(0x07, 0x00)  # CSR_COND_PIN_SEL = 0
+        self.read_csr(0x05)               # F1: read CSR_IRQ_STATUS before W1C
+        self._fast_csr_write(0x05, 0xFF)  # Clear rx_overrun, tx_underrun, framing_err, stuff_err, traps
+        self.wait_ready()
+
     def send_uart_char(self, char_code):
         # 8N1 UART framing: Start bit = 0 (bit 0), Data bits = 8 (bits 1..8), Stop bit = 1 (bit 9)
         framed_word = ((char_code & 0xFF) << 1) | (1 << 9)
@@ -212,6 +330,8 @@ def main():
     # Step 2: Microcode & UART Configuration
     # -------------------------------------------------------------------------
     print("\n[3/4] Step 2: Configuring 115200 Baud Timer & Loading Microcode...")
+    drv.reset_to_known_state()
+
     # Set Timer 0 for 115200 baud at 50.143 MHz (27 MHz * 13 / 7): N = 435 (LO=179, HI=1), F = 69
     # 50,142,857.14 / 115,200 = 435.2679 ~= 435 + 69/256 (-3.8 ppm error)
     drv.write_csr(0x08, 435 & 0xFF)         # CSR_TIMER0_RELOAD_LO = 179
@@ -227,16 +347,6 @@ def main():
     # Configure DMA Flow Control: Enable TX DMA flow control (dma_en=1, dir=0, wm=00)
     drv.write_csr(0x02, 0x01) # CSR_DMA_CTRL
     print("      DMA Flow Control: Enabled for TX pacing (HOST_DREQ asserted while the TX FIFO has room).")
-
-    # Reset and halt core before loading microcode
-    drv.write_csr(0x00, 0x04) # CSR_CORE_CTRL = RESET
-    time.sleep(0.001)
-    drv.write_csr(0x00, 0x00) # CSR_CORE_CTRL = HALT
-    time.sleep(0.001)
-    # Clear any latched IRQs / traps. W1C only clears events the host has
-    # read since they fired (SBB-07 section 4), so read before writing back.
-    drv.read_csr(0x05)        # CSR_IRQ_STATUS
-    drv.write_csr(0x05, 0xFF) # CSR_IRQ_STATUS W1C
 
     # SBB-03 Delayed-Branch Microcode Program:
     # Thanks to the 1-cycle run-edge bubble implemented in SBB-03, Word 0 is guaranteed

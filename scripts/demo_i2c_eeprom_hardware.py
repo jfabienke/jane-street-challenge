@@ -247,11 +247,7 @@ def build_i2c_read_program(dev_addr_7bit, mem_addr_16bit, num_bytes):
 
 def setup_i2c_hardware(drv, khz=100):
     """Configures SBB-04 open-drain pin channels, ACK condition routing, and SBB-05 timer."""
-    # Reset and halt core
-    drv.write_csr(CSR_CORE_CTRL, 0x04)  # RESET
-    time.sleep(0.001)
-    drv.write_csr(CSR_CORE_CTRL, 0x00)  # HALT
-    time.sleep(0.001)
+    drv.reset_to_known_state()
 
     # Timer 0 reload for 100 kHz I2C clock at 50.143 MHz
     # Half-period reload = 50,143 / (2 * 100) = 251 cycles
@@ -402,19 +398,13 @@ def main():
         # Wait 10ms for internal EEPROM page write cycle (t_WR <= 5 ms)
         time.sleep(0.010)
 
-        # Halt and reset core
-        drv.write_csr(CSR_CORE_CTRL, 0x04)
-        time.sleep(0.001)
-        drv.write_csr(CSR_CORE_CTRL, 0x00)
+        # Reset to known state and re-apply open-drain I2C configuration
+        setup_i2c_hardware(drv, khz=args.i2c_khz)
 
         read_ucode = build_i2c_read_program(args.dev_addr, args.mem_addr, len(payload))
         print(f"  Loading Readback Microcode ({len(read_ucode)} instructions)...")
         for pc, word in enumerate(read_ucode):
             drv.write_sram_word(pc, word)
-
-        # Flush RX FIFO
-        for _ in range(8):
-            raw_frame(drv.h, [0x05])
 
         # Run read transaction
         drv.write_csr(CSR_CORE_CTRL, 0x01)

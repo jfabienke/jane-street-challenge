@@ -62,14 +62,18 @@ The FPGA implementation maintains a strict **zero-fork policy** with respect to 
 
 ### 2.6 Reset & I/O Pinning
 - User button S2 (pin 88, active-high when pressed) passes through a 2-stage synchronizer (`s2_sync`) and is combined with an internal 8-bit power-on-reset shift register (`por_shift`) in `fpga_top.sv` to drive clean synchronous-release `rst_n`.
+- **Host-Side Known-State Preamble (`CSR_CORE_CTRL = 0x04` vs. `rst_n`):** Writing `0x04` to `CSR_CORE_CTRL` resets `SBB-03` (sequencer/PC/loops/traps) and `SBB-04`'s `core_rst_n` domain (pin latches, timer/SPI clocks, CAN arbitration), whereas `SBB-01`, `SBB-02`, `SBB-05`, and `SBB-06` reset only on hard `rst_n` (documented in [SBB-07 §4.1](../docs/architecture/SBB-07.md#41-reset-scope-csr_core_ctrl2-soft-reset-0x04-vs-system-rst_n)). Every hardware demo script calls the shared `EmulatorDriver.reset_to_known_state()` preamble in [`scripts/demo_uart_hardware.py`](../scripts/demo_uart_hardware.py) before reconfiguring—tri-stating all four channels (`OE_SRC = 1`), draining the TX FIFO, clocking any mid-frame TX/RX shifter state back to `RX_IDLE`, halting both timers via `TIMER_MODE_HALT`, draining the RX FIFO, and clearing W1C flags.
 - External channel pins `ext_uio[7:0]` are routed straight to headers as tri-state pads (`fpga_top` drives each from `uio_out`/`uio_oe`). SBB-04 decides per pad what drives it: after reset only `ext_uio[0]` (Pin 25, TX serializer) is an output and the other seven are inputs, as before; the crossbar, open-drain and pin-latch settings are described in [SBB-04.md](../docs/architecture/SBB-04.md). The header pins have no pull-ups (`PULL_MODE=NONE`), so an open-drain bus (I2C) needs external pull-up resistors.
 
 ### 2.7 Staging FIFOs & DMA Verification
-- SBB-06 provides 4-word TX and RX FIFOs (`rtl/sbb06_fifo`, Release 2.5). DREQ-paced TX was verified on hardware with `scripts/demo_uart_hardware.py` (328/328 bytes), and the full SBB-01..07 core has been exercised across Tang Nano 20K hardware demo scripts (`scripts/demo_*_hardware.py`: UART, SPI Flash, I2C EEPROM, CAN, IrDA, LIN, 1-Wire, DMX512, SMBus PEC, SENT, and RP2350 SWD).
-- RX and full-duplex UART: `scripts/demo_uart_rx_hardware.py` sends bytes out on Pin 25 (`ext_uio[0]`) and reads them back from Pin 26 (`ext_uio[1]`) through the deserializer, the RX FIFO and command `0x05`, then checks RX FIFO overflow. Wiring: a jumper from Pin 25 to Pin 26 (default), or a USB-UART TX (Rusty Probe Lite) to Pin 26 with `--tx-port`. Pin 26 has no pull-up, so keep it driven. The same sequence runs on `fpga_top` in simulation as `sim/regress/tb_fpga_uart_loopback.sv`.
+- **Confirmed on Live Hardware (Frozen Gate `G1` Bitstream, `50.143 MHz`):** SBB-06's 4-word TX and 4-word 33-bit RX FIFOs (`rtl/sbb06_fifo`, Release 2.5) are confirmed on physical Tang Nano 20K silicon on the frozen Gate `G1` bitstream:
+  - **DREQ-paced TX:** `scripts/demo_uart_hardware.py` streams `328/328` bytes at `115200 8N1` (`N = 435, F = 69`) with `CSR_CORE_STATUS = 0x00`.
+  - **DREQ-paced RX & Overflow (Pin 25 Pad Read-Back):** Confirmed on live silicon using **Pin 25 (`ext_uio[0]`) physical `IOBUF` pad read-back (`CSR_DESER_IN_PIN = 0`), not an external Pin 25 → Pin 26 jumper loopback**: `52/52` bytes received intact and in order via SPI shim command `0x05` (`CSR_DMA_STATUS = 0x00`), followed by a 6-frame unread burst that kept the oldest 4 bytes (`b'ABCD'`, `rx_occ = 4`, `rx_overrun = 1`) and cleared cleanly via F1 read-then-W1C (`CSR_IRQ_STATUS = 0x08`).
+- **External Jumper / UART Adapter Option:** `scripts/demo_uart_rx_hardware.py` defaults to an external jumper from Pin 25 (`ext_uio[0]`) to Pin 26 (`ext_uio[1]`), or a USB-UART TX on Pin 26 via `--tx-port` (Pin 26 has `PULL_MODE=NONE`, so keep it driven). The external-jumper sequence also runs on `fpga_top` in simulation as [`sim/regress/tb_fpga_uart_loopback.sv`](../sim/regress/tb_fpga_uart_loopback.sv).
 
 ### 2.8 RP2040 / RP2350 Parallel Host-Bus Target (`PICO_HOST_BUS`)
-- Defining `` `PICO_HOST_BUS `` bypasses the BL616 SPI shim and routes SBB-07's 16-wire parallel host bus (`pico_ui_in[7:0]`, `pico_uo_out[5:0]`, plus `HOST_DREQ`/`IRQ_LINE` on pins 19–20) directly to collision-free J3/J4 header pins via [`constraints/tangnano20k_pico.cst`](constraints/tangnano20k_pico.cst). Dual-clock RP2040 PIO (`125 MHz`) ↔ `50.143 MHz` `fpga_top` timing is verified in [`sim/regress/tb_pico_host_bus_latency.sv`](../sim/regress/tb_pico_host_bus_latency.sv) (`1.276 µs/word`, `783.7 kwords/s`, `2.392 µs` IRQ-to-CAN sync).
+- Defining `` `PICO_HOST_BUS `` bypasses the BL616 SPI shim and routes SBB-07's 16-wire parallel host bus (`pico_ui_in[7:0]`, `pico_uo_out[5:0]`, plus `HOST_DREQ`/`IRQ_LINE` on pins 19–20) directly to collision-free J3/J4 header pins via [`constraints/tangnano20k_pico.cst`](constraints/tangnano20k_pico.cst).
+- Dual-clock timing is verified both for RP2040 PIO (`125 MHz`) in [`sim/regress/tb_pico_host_bus_latency.sv`](../sim/regress/tb_pico_host_bus_latency.sv) (`1.276 µs/word`, `783.7 kwords/s`, `2.392 µs` IRQ-to-CAN sync) and for **Adafruit Metro RP2350 PIO (`150 MHz`, divider `766/256`)** in [`sim/regress/tb_rp2350_pio_can.sv`](../sim/regress/tb_rp2350_pio_can.sv), which streams the 5th CAN word (`tail_word`) in **`2.28 µs`** after `RUN` and verifies full-rate **`501.4 kbit/s` and `1.003 Mbit/s`** 5-word CAN 2.0B CRC-15 frames (`0x10004020`, `FRAME_OK`) alongside the shared known-state preamble.
 
 ---
 
@@ -94,26 +98,30 @@ make -C fpga clean
 ```
 
 ### Hardware Verification Demos (`scripts/`)
-Four live hardware demonstration scripts exercise the full FPGA prototype over the BL616 companion SPI link:
+Every script in `scripts/demo_*_hardware.py` invokes `EmulatorDriver.reset_to_known_state()` before reconfiguring. Live Tang Nano 20K results on the frozen Gate `G1` (`50.143 MHz`) bitstream:
 
-1. **Physical SPI Flash Read (4-Wire) & Loopback (`scripts/demo_spi_flash_hardware.py`):**
-   - Autonomous SBB-04 SPI master transaction engine (`spi_flash.pasm`, 13 words).
-   - Verifies JEDEC standard ID (`0x9F`) and Read Data (`0x03`) at address `0x000000` / `0x001000`.
-   - Supports self-test loopback mode (`--loopback`) with Pin 25 (`uio[0]`) jumpered to Pin 30 (`uio[5]`).
+1. **UART TX & SBB-06 RX FIFO (`demo_uart_hardware.py`, `demo_uart_rx_hardware.py`):**
+   - `demo_uart_hardware.py`: Chip ID `0x53` over 2.0 MHz SPI and `328/328` bytes DREQ-paced TX at `115200 8N1` (`CSR_CORE_STATUS = 0x00`).
+   - SBB-06 RX FIFO (`52/52` bytes + 6-frame overflow keeping `b'ABCD'` and W1C clear) confirmed on live silicon via **Pin 25 (`ext_uio[0]`) pad read-back (`CSR_DESER_IN_PIN = 0`), not an external jumper loopback** (`demo_uart_rx_hardware.py` defaults to an external Pin 25 → Pin 26 jumper).
 
-2. **Autonomous Open-Drain I2C EEPROM Write & Readback (`scripts/demo_i2c_eeprom_hardware.py`):**
-   - SBB-04 open-drain crossbar on SCL (Pin 27 / `uio[2]`) and SDA (Pin 28 / `uio[3]`).
-   - Hardware ACK sampling on every byte via `CSR_COND_PIN_SEL = 3` and `trap if pin_high`.
-   - Single-transaction payload guard ($\le 6$ bytes, protecting 256-word microcode SRAM).
-   - Readback verification (`--read-back`): executes random read sequence, pops bytes from RX FIFO, and validates byte-for-byte fidelity.
+2. **Physical SPI Flash Read (4-Wire) & Loopback (`demo_spi_flash_hardware.py`):**
+   - Autonomous SBB-04 SPI Mode 0 master (`spi_flash.pasm`, 13 words) for JEDEC ID (`0x9F`) and Read Data (`0x03`), or `--loopback` (Pin 25 → Pin 30 jumper; `8/8` bytes `55 AA 12 34 78 9A BC DE` verified on live silicon via Pin 25 pad read-back with `500 kHz` SCK on Pin 29).
 
-3. **SBB-02 Line Coding & Bit-Stuffing (`scripts/demo_line_coding_hardware.py`):**
-   - Manchester coded loopback with clock recovery (Pin 25 -> Pin 30).
-   - CAN run-length bit-stuff violation detection and sticky error reporting in `CSR_CORE_STATUS`.
+3. **Autonomous Open-Drain I2C EEPROM Write & Readback (`demo_i2c_eeprom_hardware.py`):**
+   - SBB-04 open-drain crossbar on SCL (Pin 27 / `uio[2]`) and SDA (Pin 28 / `uio[3]`) with hardware ACK sampling (`CSR_COND_PIN_SEL = 3`, `trap if pin_high`), $\le 6$-byte payload guard, and `--read-back` RX FIFO verification (requires external EEPROM + pull-ups).
 
-4. **SBB-02 IrDA SIR 3/16-Pulse Mode (`scripts/demo_irda_hardware.py`):**
-   - Active-low 3/16-bit pulse generation on Pin 25 (`uio[0]`) looped into UART RX on Pin 26 (`uio[1]`).
-   - Verifies start-edge auto-arm, 8N1 framing verification, and byte decode into RX FIFO without errors.
+4. **SBB-02 Line Coding, Bit-Stuffing & IrDA SIR (`demo_line_coding_hardware.py`, `demo_irda_hardware.py`):**
+   - Confirmed on live silicon via Pin 25 pad read-back (scripts default to external Pin 25 → Pin 30 / Pin 26 jumpers): Manchester loopback `0xC3A5`, CAN bit-stuff violation (`0xFF01`) detection + W1C clear, and IrDA SIR `115200` baud (`/2` prescaler) `4/4` byte (`0x41 0x00 0xA5 0xFF`) pulse TX/decode.
+
+5. **CAN 2.0B Multi-Word Chaining & Bus-Off Recovery (`demo_can_hardware.py`, `compiler/proto-asm/examples/can.hex`):**
+   - Unified 254-word `can.hex` loaded into Gowin BSRAM confirmed on live silicon: held `rx_occ = 4, rx_overrun = 0` under host backpressure, emitted `128/128` genuine `0x04` 11-recessive-bit reports (`Pin 30` idling recessive), and exited cleanly on clearing `bus_off`.
+   - 5-word chained CRC-15 frame (`demo_can_hardware.py`, Words 0–3 preloaded in the 4-word TX FIFO before `RUN`, Word 5 `tail_word` streamed after `RUN`, Pin 25 pad read-back): at **`3.92 kbit/s` (`--prescaler 7`)** returns **`0x10004020` (`FRAME_OK`)**; at **`501.4 kbit/s` (`--prescaler 0`)** all **4/4 destuffed words match bit-exact** (`0x088F76C6`, `0x18402008`, `0x00000000`, `0xFFCC2B00`) while status reports **tag `0x02` (`CRC_ERR`)** because the **`58.5 ms`** Python/USB/BL616 host latency lets post-CRC idle bits shift into RX CRC before `tail_word` arrives. Full-rate (`501.4 kbit/s` & `1.003 Mbit/s`) 5-word CAN streaming is verified over the RP2350 (Metro) PIO parallel host bus in [`sim/regress/tb_rp2350_pio_can.sv`](../sim/regress/tb_rp2350_pio_can.sv).
+
+6. **Arm SWD RP2350 Bring-Up (`demo_swd_hardware.py`):**
+   - Executes the RP2350 Section 3.5.1 dormant-to-SWD wakeup sequence and reads `DPIDR` (`0x4C013477`) and `CTRL/STAT` over a 3-pin SWD header (`--sweep` sweeps SWCLK from `1.0 MHz` to `25.1 MHz`).
+
+7. **TX-Only Industrial Scripts (`demo_lin_hardware.py`, `demo_dmx512_hardware.py`, `demo_onewire_hardware.py`, `demo_sent_hardware.py`, `demo_smbus_hardware.py`):**
+   - **Status on FPGA hardware: TX completes untrapped (`CSR_CORE_STATUS = 0x00`, `CSR_DMA_STATUS = 0x00`), output not verified** (these five scripts retain 27 MHz divider constants and do not read back the wire; full waveform/frame checking is performed in their self-checking RTL benches `tb_lin`, `tb_dmx512`, `tb_onewire`, `tb_sent`, and `tb_smbus`).
 
 ### Resource Utilization & Multi-Seed Timing (Tang Nano 20K)
 With the full Frozen Gate G1 architecture (SBB-01 through SBB-07, including the 4-word dual-write-port SBB-06 FIFOs with explicit `DFFE` byte-enables, SBB-02 sync-word detector & stream framing, SBB-05 independent event latch, and `fpga_oracle_bist`), Yosys `synth_gowin -family gw2a -nowidelut` reports 6,963 `LUT4` (33%), 1,078 `ALU` (6%), 2,107 `DFF` (13%), 2 `BSRAM` (`SPX9` microcode blocks, 4%), 1 `rPLL` (50%), and 0 wide LUT macros (`MUX2_LUT5..8`).

@@ -80,7 +80,11 @@ impl core::fmt::Display for TimingError {
             Self::LowPhaseTooShort => write!(f, "T_low < 3 violates SBB-07 minimum hold margin"),
             Self::PhaseExceedsLimit => write!(f, "Beat phase exceeds 16 PIO cycles limit"),
             Self::F2CheckViolation { total, required } => {
-                write!(f, "F2 check failed: Th + Tl = {} < 7 + D (required >= {})", total, required)
+                write!(
+                    f,
+                    "F2 check failed: Th + Tl = {} < 7 + D (required >= {})",
+                    total, required
+                )
             }
             Self::InvalidClockDivider => write!(f, "Clock divider integer part must be >= 1"),
         }
@@ -145,6 +149,21 @@ impl PioTimingConfig {
     #[inline]
     pub const fn hold_margin_cycles(&self) -> i32 {
         4
+    }
+
+    /// Recommended timing configuration for an Adafruit Metro RP2350 (`150.000 MHz` `sys_clk`)
+    /// driving the `50.143 MHz` Tang Nano 20K (`rPLL`) or `50.000 MHz` ASIC core:
+    /// 8-cycle beat ($T_{high} = 4$, $T_{low} = 4$), `16.8` fractional divider `2 + 254/256`
+    /// (`766/256 = 2.9921875` $\to$ `50.1305 MHz` PIO tick, `1.277 µs` per 32-bit word).
+    #[inline]
+    pub const fn rp2350_metro_150mhz() -> Self {
+        Self {
+            t_high: 4,
+            t_low: 4,
+            clk_div_int: 2,
+            clk_div_frac: 254,
+            dreq_latency_d: 1,
+        }
     }
 }
 
@@ -338,10 +357,14 @@ pub trait ParallelTransport {
     ) -> impl core::future::Future<Output = Result<u8, Self::Error>>;
 
     /// Query registered flow control lines (`HOST_DREQ` and `IRQ_LINE`).
-    fn query_pins(&mut self) -> impl core::future::Future<Output = Result<HostStatus, Self::Error>>;
+    fn query_pins(&mut self)
+    -> impl core::future::Future<Output = Result<HostStatus, Self::Error>>;
 
     /// Stream a 32-bit word to TX FIFO (8 beats), paced on `HOST_DREQ`.
-    fn write_tx_word(&mut self, word: u32) -> impl core::future::Future<Output = Result<(), Self::Error>> {
+    fn write_tx_word(
+        &mut self,
+        word: u32,
+    ) -> impl core::future::Future<Output = Result<(), Self::Error>> {
         async move {
             // Header: RNW=0, TYPE=00010 (CMD_TX_FIFO)
             self.beat(true, 0x02).await?;
@@ -355,7 +378,9 @@ pub trait ParallelTransport {
     }
 
     /// Stream a 32-bit word from RX FIFO (8 beats), paced on `HOST_DREQ`.
-    fn read_rx_word(&mut self) -> impl core::future::Future<Output = Result<TaggedWord, Self::Error>> {
+    fn read_rx_word(
+        &mut self,
+    ) -> impl core::future::Future<Output = Result<TaggedWord, Self::Error>> {
         async move {
             // Header: RNW=1, TYPE=00011 (CMD_RX_FIFO)
             self.beat(true, 0x23).await?;
@@ -376,7 +401,10 @@ pub trait ParallelTransport {
                 }
                 word |= (nib as u32) << (b * 4);
             }
-            Ok(TaggedWord { data: word, is_status })
+            Ok(TaggedWord {
+                data: word,
+                is_status,
+            })
         }
     }
 }
@@ -420,14 +448,19 @@ impl<T: ParallelTransport> ParallelHostBus<T> {
 impl<T: ParallelTransport> HostBus for ParallelHostBus<T> {
     type Error = T::Error;
 
-    fn read_csr(&mut self, addr: u8) -> impl core::future::Future<Output = Result<u8, Self::Error>> {
+    fn read_csr(
+        &mut self,
+        addr: u8,
+    ) -> impl core::future::Future<Output = Result<u8, Self::Error>> {
         async move {
             // Beat 1: Command Header (RNW=1, TYPE=CMD_CSR)
             self.transport.beat(true, 0x20).await?;
             // Beat 2: Addr Low (tag 00)
             self.transport.beat(true, addr & 0x0F).await?;
             // Beat 3: Addr High (tag 01)
-            self.transport.beat(true, 0x10 | ((addr >> 4) & 0x07)).await?;
+            self.transport
+                .beat(true, 0x10 | ((addr >> 4) & 0x07))
+                .await?;
             // Beat 4: Read Low Nibble
             let s0 = self.transport.beat(false, 0x00).await?;
             // Beat 5: Read High Nibble
@@ -436,27 +469,41 @@ impl<T: ParallelTransport> HostBus for ParallelHostBus<T> {
         }
     }
 
-    fn write_csr(&mut self, addr: u8, val: u8) -> impl core::future::Future<Output = Result<(), Self::Error>> {
+    fn write_csr(
+        &mut self,
+        addr: u8,
+        val: u8,
+    ) -> impl core::future::Future<Output = Result<(), Self::Error>> {
         async move {
             // Beat 1: Command Header (RNW=0, TYPE=CMD_CSR)
             self.transport.beat(true, 0x00).await?;
             // Beat 2: Addr Low (tag 00)
             self.transport.beat(true, addr & 0x0F).await?;
             // Beat 3: Addr High (tag 01)
-            self.transport.beat(true, 0x10 | ((addr >> 4) & 0x07)).await?;
+            self.transport
+                .beat(true, 0x10 | ((addr >> 4) & 0x07))
+                .await?;
             // Beat 4: Data Low (tag 00)
             self.transport.beat(false, val & 0x0F).await?;
             // Beat 5: Data High (tag 01)
-            self.transport.beat(false, 0x10 | ((val >> 4) & 0x0F)).await?;
+            self.transport
+                .beat(false, 0x10 | ((val >> 4) & 0x0F))
+                .await?;
             Ok(())
         }
     }
 
-    fn query_status(&mut self) -> impl core::future::Future<Output = Result<HostStatus, Self::Error>> {
+    fn query_status(
+        &mut self,
+    ) -> impl core::future::Future<Output = Result<HostStatus, Self::Error>> {
         self.transport.query_pins()
     }
 
-    fn write_microcode_word(&mut self, pc: u8, word: u64) -> impl core::future::Future<Output = Result<(), Self::Error>> {
+    fn write_microcode_word(
+        &mut self,
+        pc: u8,
+        word: u64,
+    ) -> impl core::future::Future<Output = Result<(), Self::Error>> {
         async move {
             // Beat 1: Command Header (RNW=0, TYPE=CMD_SRAM)
             self.transport.beat(true, 0x01).await?;
@@ -474,7 +521,10 @@ impl<T: ParallelTransport> HostBus for ParallelHostBus<T> {
         }
     }
 
-    fn write_tx_fifo(&mut self, word: u32) -> impl core::future::Future<Output = Result<(), Self::Error>> {
+    fn write_tx_fifo(
+        &mut self,
+        word: u32,
+    ) -> impl core::future::Future<Output = Result<(), Self::Error>> {
         self.transport.write_tx_word(word)
     }
 
@@ -485,7 +535,9 @@ impl<T: ParallelTransport> HostBus for ParallelHostBus<T> {
         }
     }
 
-    fn read_rx_tagged(&mut self) -> impl core::future::Future<Output = Result<TaggedWord, Self::Error>> {
+    fn read_rx_tagged(
+        &mut self,
+    ) -> impl core::future::Future<Output = Result<TaggedWord, Self::Error>> {
         self.transport.read_rx_word()
     }
 }
@@ -523,7 +575,10 @@ mod tests {
         // D=2 with 4+4 fails F2 check (8 < 9)
         assert_eq!(
             def.check_f2_contract(2),
-            Err(TimingError::F2CheckViolation { total: 8, required: 9 })
+            Err(TimingError::F2CheckViolation {
+                total: 8,
+                required: 9
+            })
         );
 
         // 5+5 beat satisfies D=2 (10 >= 9)
@@ -532,13 +587,25 @@ mod tests {
         assert!(ten.check_f2_contract(2).is_ok());
 
         // High phase < 3 rejected
-        assert_eq!(PioTimingConfig::new(2, 4, 1, 0, 0), Err(TimingError::HighPhaseTooShort));
+        assert_eq!(
+            PioTimingConfig::new(2, 4, 1, 0, 0),
+            Err(TimingError::HighPhaseTooShort)
+        );
         // Low phase < 3 rejected
-        assert_eq!(PioTimingConfig::new(4, 2, 1, 0, 0), Err(TimingError::LowPhaseTooShort));
+        assert_eq!(
+            PioTimingConfig::new(4, 2, 1, 0, 0),
+            Err(TimingError::LowPhaseTooShort)
+        );
         // Phase > 16 rejected
-        assert_eq!(PioTimingConfig::new(17, 4, 1, 0, 0), Err(TimingError::PhaseExceedsLimit));
+        assert_eq!(
+            PioTimingConfig::new(17, 4, 1, 0, 0),
+            Err(TimingError::PhaseExceedsLimit)
+        );
         // Divider 0 rejected
-        assert_eq!(PioTimingConfig::new(4, 4, 0, 0, 0), Err(TimingError::InvalidClockDivider));
+        assert_eq!(
+            PioTimingConfig::new(4, 4, 0, 0, 0),
+            Err(TimingError::InvalidClockDivider)
+        );
     }
 
     #[test]
@@ -577,7 +644,12 @@ mod tests {
 
             assert_eq!(cmd_data_n, 0, "beat {} cmd_data_n must be 0", b);
             assert_eq!(pad, 0, "beat {} pad must be 0", b);
-            assert_eq!(nib, ((word >> (b * 4)) & 0x0F) as u8, "beat {} nibble mismatch", b);
+            assert_eq!(
+                nib,
+                ((word >> (b * 4)) & 0x0F) as u8,
+                "beat {} nibble mismatch",
+                b
+            );
             assert_eq!(tag, (b & 1) as u8, "beat {} tag mismatch", b);
         }
     }
@@ -922,7 +994,12 @@ mod tests {
             self.tx_tail += 1;
         }
 
-        fn step_cycle(&mut self, prog: &[u16], dev: &mut MockParallelDevice, dreq: bool) -> Result<(), &'static str> {
+        fn step_cycle(
+            &mut self,
+            prog: &[u16],
+            dev: &mut MockParallelDevice,
+            dreq: bool,
+        ) -> Result<(), &'static str> {
             // Update GPIO 15 (is_status) before instruction decode when RX FIFO has a status head
             if dev.rx_count > 0 && dev.rx_fifo[0].is_status {
                 self.in_pins |= 0x20;
@@ -1059,7 +1136,9 @@ mod tests {
         let mut sm_beat = PioSmInterpreter::new();
         sm_beat.push_tx(((0x02u32) << 1) | 1);
         while sm_beat.rx_len == 0 {
-            sm_beat.step_cycle(&PARALLEL_BEAT_PROG_DEFAULT, &mut dev, true).unwrap();
+            sm_beat
+                .step_cycle(&PARALLEL_BEAT_PROG_DEFAULT, &mut dev, true)
+                .unwrap();
         }
 
         // 2. Stream a 32-bit word (0xCAFE_BABE) using PARALLEL_TX_PROG_DEFAULT and encode_tx_word_dma
@@ -1070,24 +1149,36 @@ mod tests {
         // Run until parallel_tx wraps back to PC 0 after completing all 8 nibble beats
         loop {
             let dreq = dev.tx_count < 4;
-            sm_tx.step_cycle(&PARALLEL_TX_PROG_DEFAULT, &mut dev, dreq).unwrap();
+            sm_tx
+                .step_cycle(&PARALLEL_TX_PROG_DEFAULT, &mut dev, dreq)
+                .unwrap();
             if sm_tx.pc == 0 && sm_tx.delay == 0 && sm_tx.cycles > 2 {
                 break;
             }
         }
         // Flush final falling edge through synchronizer
         for _ in 0..4 {
-            sm_tx.step_cycle(&PARALLEL_TX_PROG_DEFAULT, &mut dev, true).unwrap();
+            sm_tx
+                .step_cycle(&PARALLEL_TX_PROG_DEFAULT, &mut dev, true)
+                .unwrap();
         }
-        assert_eq!(sm_tx.tx_head, 2, "parallel_tx must pull both 32-bit DMA words");
-        assert_eq!(dev.tx_count, 1, "MockParallelDevice must receive 1 complete 32-bit word");
+        assert_eq!(
+            sm_tx.tx_head, 2,
+            "parallel_tx must pull both 32-bit DMA words"
+        );
+        assert_eq!(
+            dev.tx_count, 1,
+            "MockParallelDevice must receive 1 complete 32-bit word"
+        );
         assert_eq!(dev.tx_fifo[0], 0xCAFE_BABE);
 
         // 3. Execute CMD_RX_FIFO header (cmd_data_n=1, payload=0x23) via PARALLEL_BEAT_PROG_DEFAULT
         let mut sm_beat2 = PioSmInterpreter::new();
         sm_beat2.push_tx(((0x23u32) << 1) | 1);
         while sm_beat2.rx_len == 0 {
-            sm_beat2.step_cycle(&PARALLEL_BEAT_PROG_DEFAULT, &mut dev, true).unwrap();
+            sm_beat2
+                .step_cycle(&PARALLEL_BEAT_PROG_DEFAULT, &mut dev, true)
+                .unwrap();
         }
 
         // 4. Load 1 data word and 1 status word into MockParallelDevice RX FIFO and run PARALLEL_RX_PROG_DEFAULT
@@ -1099,16 +1190,129 @@ mod tests {
         sm_rx.out_pins = 0; // cmd_data_n = 0 for data read beats
         while sm_rx.rx_len < 1 {
             let dreq = dev.rx_count > 0;
-            sm_rx.step_cycle(&PARALLEL_RX_PROG_DEFAULT, &mut dev, dreq).unwrap();
+            sm_rx
+                .step_cycle(&PARALLEL_RX_PROG_DEFAULT, &mut dev, dreq)
+                .unwrap();
         }
         assert_eq!(sm_rx.rx_fifo[0], 0x1234_5678);
         assert!(!sm_rx.irq0, "Data word must not assert PIO IRQ 0");
 
         while sm_rx.rx_len < 2 {
             let dreq = dev.rx_count > 0;
-            sm_rx.step_cycle(&PARALLEL_RX_PROG_DEFAULT, &mut dev, dreq).unwrap();
+            sm_rx
+                .step_cycle(&PARALLEL_RX_PROG_DEFAULT, &mut dev, dreq)
+                .unwrap();
         }
         assert_eq!(sm_rx.rx_fifo[1], 0x1005_0000);
-        assert!(sm_rx.irq0, "Status word must assert PIO IRQ 0 via jmp pin (GPIO 15)");
+        assert!(
+            sm_rx.irq0,
+            "Status word must assert PIO IRQ 0 via jmp pin (GPIO 15)"
+        );
+    }
+
+    #[test]
+    fn test_rp2350_metro_pio_5word_can_streaming() {
+        let cfg = PioTimingConfig::rp2350_metro_150mhz();
+        assert_eq!(
+            PioTimingConfig::new(
+                cfg.t_high,
+                cfg.t_low,
+                cfg.clk_div_int,
+                cfg.clk_div_frac,
+                cfg.dreq_latency_d
+            ),
+            Ok(cfg)
+        );
+        assert_eq!(cfg.cycles_per_word(), 64);
+
+        // Golden Vector 3 CAN words (Words 0..3 preload the 4-word SBB-06 TX FIFO;
+        // Word 4 [tail_word = 0x0000_03FF] blocks on HOST_DREQ until RUN pops Word 0).
+        let can_words: [u32; 5] = [
+            0x088F_76C6,
+            0x1840_2008,
+            0x0000_0000,
+            0xFFFF_FF80,
+            0x0000_03FF,
+        ];
+        let mut dev = MockParallelDevice::new();
+
+        // Enter CMD_TX_FIFO streaming mode
+        let mut sm_beat = PioSmInterpreter::new();
+        sm_beat.push_tx(((0x02u32) << 1) | 1);
+        while sm_beat.rx_len == 0 {
+            sm_beat
+                .step_cycle(&PARALLEL_BEAT_PROG_DEFAULT, &mut dev, true)
+                .unwrap();
+        }
+
+        // Preload Words 0..3 before RUN (fills 4-word TX FIFO)
+        for &w in &can_words[..4] {
+            let [d0, d1] = encode_tx_word_dma(w);
+            let mut sm_tx = PioSmInterpreter::new();
+            sm_tx.push_tx(d0);
+            sm_tx.push_tx(d1);
+            loop {
+                let dreq = dev.tx_count < 4;
+                sm_tx
+                    .step_cycle(&PARALLEL_TX_PROG_DEFAULT, &mut dev, dreq)
+                    .unwrap();
+                if sm_tx.pc == 0 && sm_tx.delay == 0 && sm_tx.cycles > 2 {
+                    break;
+                }
+            }
+            for _ in 0..4 {
+                let dreq = dev.tx_count < 4;
+                sm_tx
+                    .step_cycle(&PARALLEL_TX_PROG_DEFAULT, &mut dev, dreq)
+                    .unwrap();
+            }
+        }
+        assert_eq!(dev.tx_count, 4, "4-word SBB-06 TX FIFO full before RUN");
+
+        // Queue 5th word (tail_word) in RP2350 PIO TX FIFO: must stall on WAIT 1 GPIO 16 while FIFO full
+        let [t0, t1] = encode_tx_word_dma(can_words[4]);
+        let mut sm_tail = PioSmInterpreter::new();
+        sm_tail.push_tx(t0);
+        sm_tail.push_tx(t1);
+        for _ in 0..16 {
+            let dreq = dev.tx_count < 4;
+            sm_tail
+                .step_cycle(&PARALLEL_TX_PROG_DEFAULT, &mut dev, dreq)
+                .unwrap();
+        }
+        assert_eq!(
+            sm_tail.pc, 0,
+            "5th word must wait on HOST_DREQ while 4-word FIFO is full"
+        );
+
+        // Simulate RUN popping Word 0 into SBB-01 serializer -> HOST_DREQ re-asserts
+        assert_eq!(dev.tx_fifo[0], can_words[0]);
+        dev.tx_fifo.copy_within(1..4, 0);
+        dev.tx_count = 3;
+
+        let start_cycles = sm_tail.cycles;
+        loop {
+            let dreq = dev.tx_count < 4;
+            sm_tail
+                .step_cycle(&PARALLEL_TX_PROG_DEFAULT, &mut dev, dreq)
+                .unwrap();
+            if sm_tail.pc == 0 && sm_tail.delay == 0 && sm_tail.cycles > start_cycles + 2 {
+                break;
+            }
+        }
+        for _ in 0..4 {
+            let dreq = dev.tx_count < 4;
+            sm_tail
+                .step_cycle(&PARALLEL_TX_PROG_DEFAULT, &mut dev, dreq)
+                .unwrap();
+        }
+        let tail_ticks = sm_tail.cycles - start_cycles;
+        assert!(
+            tail_ticks <= 80,
+            "RP2350 PIO delivers tail_word in {} ticks (< 1.6 us @ 50.13 MHz)",
+            tail_ticks
+        );
+        assert_eq!(dev.tx_count, 4);
+        assert_eq!(dev.tx_fifo[3], 0x0000_03FF);
     }
 }

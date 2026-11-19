@@ -141,6 +141,12 @@ csr_addr_lsb     = 0
 # ============================================================================
 
 [csr]
+# Note on CSR_CORE_CTRL[2] (0x04) soft reset vs. hard rst_n (SBB-07 §4.1):
+# Writing 0x04 clears core_run and pulses core_reset for 1 clock, resetting SBB-03
+# (sequencer/PC/loops/traps) and SBB-04's core_rst_n domain (pin latches, timer/SPI
+# clocks, arbitration). SBB-01, SBB-02, SBB-05, SBB-06, and SBB-07 CSRs reset only on
+# hard rst_n; host software scrubs them via EmulatorDriver.reset_to_known_state()
+# (expanding soft-reset scope is tracked only as a post-G1 RTL candidate).
 CSR_CORE_CTRL         = { addr = 0x00, access = "RW",  desc = "RW: [0]=run, [1]=single_step, [2]=reset" }
 CSR_CORE_STATUS       = { addr = 0x01, access = "RO",  desc = "RO: [0]=halted, [1]=trapped, [2]=error, [3]=rx_framing_err, [7:4]=0" }
 CSR_DMA_CTRL          = { addr = 0x02, access = "RW",  desc = "RW: [0]=dma_en, [1]=dir, [3:2]=watermark" }

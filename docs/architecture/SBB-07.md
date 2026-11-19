@@ -133,7 +133,7 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 
 | Address | Register Name | Access | Width | Description & Bitfield Assignments |
 |---|---|---|---|---|
-| `0x00` | `CSR_CORE_CTRL` | R/W | 8 bits | `[0]`: Core Run (`1`=Execute, `0`=Pause/Freeze without state loss), `[1]`: Single-Step (advances 1 instruction through identical execution pipeline; delay slots preserved), `[2]`: Core Reset (1-cycle synchronous reset to PC=0). |
+| `0x00` | `CSR_CORE_CTRL` | R/W | 8 bits | `[0]`: Core Run (`1`=Execute, `0`=Pause/Freeze without state loss), `[1]`: Single-Step (advances 1 instruction through identical execution pipeline; delay slots preserved), `[2]`: Core Soft Reset (self-clearing 1-cycle strobe driving `core_rst_n = rst_n & ~core_reset`: resets **only** `SBB-03` sequencer/PC/loops/traps and `SBB-04` pin latches/timer_clk/spi_clk/arbitration; writing `0x04` also clears `[0]` `core_run`. Does **not** reset `SBB-01`, `SBB-02`, `SBB-05`, `SBB-06`, or `SBB-07` CSRs—see §4.1). |
 | `0x01` | `CSR_CORE_STATUS` | RO | 8 bits | `[0]`: Halted, `[1]`: Trapped, `[2]`: Error, `[3]`: RX framing error, `[7:4]`: zero (ARS REQ-INT-DMA-03). |
 | `0x02` | `CSR_DMA_CTRL` | R/W | 8 bits | `[0]`: DMA Enable, `[1]`: Direction (`0`=TX/Host-to-ASIC, `1`=RX/ASIC-to-Host), `[3:2]`: Watermark. |
 | `0x03` | `CSR_DMA_STATUS` | RO | 8 bits | `[2:0]`: TX FIFO occupancy (0-4), `[5:3]`: RX FIFO occupancy (0-4), `[6]`: RX Overrun (deserializer overrun, or a frame dropped because the RX FIFO was full), `[7]`: TX Underrun (`TX_FIFO_POP` on an empty TX FIFO). Both flags are sticky and cleared by the error acknowledge (`CSR_IRQ_STATUS[3]` W1C). |
@@ -204,6 +204,23 @@ The microcode ISA provides a full 7-bit address (`CSR_ADDR[6:0]`), allocating a 
 | `0x4A` | `CSR_HFT_CFG` | R/W | 8 bits | `[0]`: Register slice compared (`0`=RX deserializer [15:0], `1`=[31:16]). |
 | `0x4B` | `CSR_EVENT_LATCH_CTRL` | R/W | 8 bits | Dedicated SBB-05 event latch control (independent of `CSR_GLITCH_TRIGGER`, `CSR_COND_PIN_SEL`, and `CSR_TIMESTAMP_CFG`): `[2:0]`: watched pin select (`uio_in[7:0]`), `[4:3]`: mode qualifier (`00`=Disabled; for `src_sel=00`: `01`=Rising, `10`=Falling, `11`=Both; for `src_sel=01`: `01`=High level, `10`=Low level, `11`=Both edges; for `src_sel=10`: `[3]`=`timer0_zero`, `[4]`=`timer1_zero`; for `src_sel=11`: `[3]`=`sfd_event`, `[4]`=`hft_match`), `[6:5]`: trigger source (`00`=Pin Edge on `[2:0]`, `01`=Pin Level/Pulse Catch on `[2:0]`, `10`=Timer Zero, `11`=Match), `[7]`: W1C clear `event_latch` (reads `0`). |
 | `0x7F` | `CSR_CHIP_ID_REV` | RO | 8 bits | Silicon ID signature: reads `0x53` (Protocol Emulator v2.4). |
+
+### 4.1 Reset Scope: `CSR_CORE_CTRL[2]` Soft Reset (`0x04`) vs. System `rst_n`
+
+In frozen Gate `G1` silicon ([`rtl/proto_core.sv`](../../rtl/proto_core.sv)), writing `0x04` to `CSR_CORE_CTRL` (`0x00`) clears `core_run` (`[0] <= 0`) and asserts `core_reset` for one clock cycle (`core_rst_n = rst_n & ~core_reset`). Its scope is narrower than hard system reset (`rst_n`):
+
+| Subsystem | Covered by Soft Reset (`CSR_CORE_CTRL = 0x04`, `core_rst_n`) | Covered **Only** by Hard `rst_n` (Must Be Scrubbed Host-Side Between Programs) |
+|---|---|---|
+| **SBB-01 (`sbb01_shift`)** | *None* | `tx_serializer` (`tx_frame_busy`, `tx_bit_cnt`, `tx_hold_full`), `rx_deserializer` FSM (`RX_IDLE` / `RX_START_CHECK` / `RX_RECEIVING`, `rx_bit_cnt`, `rx_frame_done`), `rx_overrun`/`rx_framing_err` (also cleared by `CSR_IRQ_STATUS[3]` W1C), Galois `crc_reg`, HFT filter |
+| **SBB-02 (`sbb02_line`)** | *None* | Manchester encoder/CDR state, TX/RX bit-stuff run counters, `sync_locked`, `stuff_err` (also cleared by `CSR_IRQ_STATUS[3]` W1C or microcode `STUFF_ERR_CLR`) |
+| **SBB-03 (`sbb03_seq`)** | **All state:** `exec_pc <= 0`, `pc_reg <= 1`, `in_delay_slot <= 0`, `hold_valid <= 0`, `loop_cnt <= 0`, `trapped <= 0`, `illegal_insn_trap <= 0`, `ext_trap_d <= 0` | *None* (fully covered by `core_rst_n`) |
+| **SBB-04 (`sbb04_io`)** | **Control/output state:** 4-channel `pin_latch` (released, `OUT = 1`, `OE = 0`), `timer_clk <= 0`, `spi_clk <= CPOL`, `arb_lost <= 0`, `bit_monitor_err <= 0` | 2/3-stage input synchronizers and glitch-filter integrators (settle naturally within $\le 11$ clocks) |
+| **SBB-05 (`sbb05_time`)** | *None* (frozen while `core_run == 0`, resumes on `core_run == 1`) | Timer 0 & Timer 1 `active` flags, down-counters, fractional accumulators, and mode registers (explicitly stopped via microcode `TIMER_MODE_HALT = 2'b11`), prescaler counters, `glitch_trig` (`0x41[7]` W1C), `event_latch` (`0x4B[7]` W1C), free-running timestamp |
+| **SBB-06 (`sbb06_fifos`)** | *None* | 4-word TX FIFO & 4-word 33-bit RX FIFO pointers/occupancy and `status_pending`; `tx_underrun` and `rx_fifo_overflow` (also cleared by `CSR_IRQ_STATUS[3]` W1C) |
+| **SBB-07 (`sbb07_host`)** | Clears `core_run <= 0`; `core_reset` self-clears next cycle | All RW configuration CSRs (`0x02..0x4B`), `host_flag0`/`host_flag1` (`0x07` write with `[5]=1`), host nibble framer, `irq_status` / `irq_since_read` (cleared by F1 read-then-W1C on `0x05`) |
+
+- **Host-Side Requirement on Frozen `G1` Silicon:** When switching protocol programs without asserting `rst_n`, host software must execute the shared known-state preamble (`EmulatorDriver.reset_to_known_state()` in [`scripts/demo_uart_hardware.py`](../../scripts/demo_uart_hardware.py)): tri-state all four SBB-04 channels (`OE_SRC = 1`), pop any queued TX words, clock any mid-frame TX/RX shifter state back to `RX_IDLE`, halt both timers via `TIMER_MODE_HALT`, drain the RX FIFO, and perform the F1 read-then-W1C acknowledge on `CSR_IRQ_STATUS`.
+- **Post-Freeze RTL Candidate:** Extending `core_rst_n` (or adding a dedicated `CSR_CORE_CTRL[3]` datapath-flush strobe) to reset transient FSMs, active timers, and staging FIFOs in `SBB-01`, `SBB-02`, `SBB-05`, and `SBB-06` while keeping static RW configuration CSRs in `SBB-07` intact is recorded strictly as a post-`G1` candidate (`rtl/` remains frozen at `G1`).
 
 ---
 

@@ -176,11 +176,7 @@ def main():
         sys.exit(1)
 
     print("\n[2/4] Configuring SBB-05 3.0 us Timer, SBB-01 Chained TX & SBB-04 Crossbar...")
-    # Reset & halt core
-    drv.write_csr(CSR_CORE_CTRL, 0x04)
-    time.sleep(0.001)
-    drv.write_csr(CSR_CORE_CTRL, 0x00)
-    time.sleep(0.001)
+    drv.reset_to_known_state()
 
     # Disable SBB-02 line modulation, bit stuffing, and CAN engine
     drv.write_csr(0x18, 0x00)

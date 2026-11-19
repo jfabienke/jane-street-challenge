@@ -165,10 +165,7 @@ def main():
     print(f"      Bit period = {t} ticks, 3/16 pulse = {p} ticks, sample_pt = {sample_pt}")
     print("      Wiring requirement: Jumper Pin 25 (uio[0]) -> Pin 26 (uio[1])")
 
-    # Reset & halt core
-    drv.write_csr(CSR_CORE_CTRL, 0x04)
-    time.sleep(0.001)
-    drv.write_csr(CSR_CORE_CTRL, 0x00)
+    drv.reset_to_known_state()
 
     # Configure Prescaler, Timer 0 (TX), and Timer 1 (RX)
     drv.write_csr(CSR_PRESCALER_DIV, presc)

@@ -96,49 +96,17 @@ def u_cmd(shift_load=0, crc_en=0, crc_rst=0, timer0_periodic=0, tx_pop=0, irq=0)
 
 
 def flush_engine(drv, reload_t=50, sample_pt=25):
-    """Deterministically flushes SBB-01 RX deserializer to RX_IDLE (rx_bit_cnt=0, rx_frame_done=0)
-    and drains the SBB-06 TX/RX FIFOs before loading a new microcode program.
+    """Runs the shared host-side known-state preamble (stopping timers, returning
+    SBB-01 RX deserializer to RX_IDLE, draining SBB-06 TX/RX FIFOs, and clearing
+    W1C flags), keeps all four channels tri-stated until the SWD program takes
+    over, and preloads `(reload_t, sample_pt)` on Timer 0.
     """
-    drv.write_csr(0x00, 0x04)  # CORE_RESET
-    drv.write_csr(0x00, 0x00)  # HALT
-    drv.write_csr(0x01, 0xFF)  # Clear sticky error flags
-    drv.write_csr(0x08, 4)
-    drv.write_csr(0x09, 0)
-    drv.write_csr(0x0E, 2)
-    for ch in range(4):
-        drv.write_csr(0x30 + ch * 2, 0x00)
-        drv.write_csr(0x30 + ch * 2 + 1, 0x01)
-    drv.write_csr(0x11, 0)
-    drv.write_csr(0x13, 1)
-    drv.write_csr(0x12, 0x11)  # Timer0 + auto-push clears sticky rx_frame_done
-    prog = [
-        u_cmd(tx_pop=1),
-        u_cmd(tx_pop=1),
-        u_cmd(tx_pop=1),
-        u_cmd(tx_pop=1),
-        u_cmd(shift_load=1, timer0_periodic=1),
-        u_branch_abs(5, pc.COND_TX_FRAME_BUSY),
-        0,
-        u_csr_write(0x12, 0x00),
-        u_branch_abs(8, pc.COND_ALWAYS),
-        0,
-    ]
-    for addr, w in enumerate(prog):
-        drv.write_sram_word(addr, w)
-    drv.write_csr(0x00, 0x01)
-    time.sleep(0.002)
-    drv.write_csr(0x00, 0x04)
-    drv.write_csr(0x00, 0x00)
-    drv.write_csr(0x01, 0xFF)
-    drv.write_csr(0x12, 0x00)
+    drv.reset_to_known_state()
+    drv.write_csr(0x30, 0x00)
+    drv.write_csr(0x31, 0x01)  # Keep CH0 Fixed Input until SWD microcode enables SWCLK/SWDIO
     drv.write_csr(0x08, reload_t & 0xFF)
     drv.write_csr(0x09, (reload_t >> 8) & 0xFF)
     drv.write_csr(0x0E, sample_pt & 0xFF)
-    drv.write_csr(0x02, 0x03)
-    for _ in range(8):
-        drv.wait_ready()
-        if drv.try_read_rx_word() is None:
-            break
 
 
 def build_wakeup_and_swd_program(swdio_pin=1, swclk_pin=0):

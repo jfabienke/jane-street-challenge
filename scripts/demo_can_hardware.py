@@ -19,6 +19,17 @@ Features Demonstrated:
      - Autonomous CRC verification via SBB-01 CRC engine.
      - End-of-frame recognition without false stuff errors.
      - Tagged Layer 1 status word pushed via CSR_PUSH_RX_STATUS (0x1F).
+
+Host-Transport Latency Note (BL616 USB-SPI vs. RP2350 PIO):
+  The 4-word SBB-06 TX FIFO holds Words 0..3 before RUN; the 5th word (tail_word)
+  streams after RUN once Word 0 pops. Over the BL616 USB-SPI debug bridge (~58.5 ms
+  host latency), at 501.4 kbit/s (--prescaler 0) all 4 destuffed RX words arrive
+  bit-exact (including the appended CRC-15), while status reports tag 0x02 (CRC_ERR)
+  because idle bits shift into the RX CRC before tail_word arrives. Passing
+  --prescaler 7 (/128 = 3.92 kbit/s) keeps the frame within the USB bridge window
+  and reports 0x10 (FRAME_OK). Full-rate (501.4 kbit/s & 1.003 Mbit/s) 5-word CAN
+  streaming is verified over the RP2350 (Metro) PIO parallel host bus in
+  sim/regress/tb_rp2350_pio_can.sv (~1.28 us/word).
 """
 
 import os
@@ -183,21 +194,27 @@ def main():
         description="Live Hardware CAN 2.0B Multi-Word Frame Verification Demo"
     )
     parser.add_argument("--baud-div", type=int, default=100,
-                        help="Clocks per CAN bit (default: 100 = ~501.4 kbit/s at 50.143 MHz; 50 = ~1 Mbit/s)")
-    parser.add_argument("--pin-rx", type=int, default=26, choices=[26, 30],
-                        help="Tang Nano 20K Header Pin for CAN RX (default: 26 = ext_uio[1])")
+                        help="Timer ticks per CAN bit (default: 100 = ~501.4 kbit/s at prescaler=0; 50 = ~1 Mbit/s)")
+    parser.add_argument("--prescaler", type=int, default=0, choices=range(8),
+                        help="CSR_PRESCALER_DIV (0=/1 .. 7=/128; use 7 for 3.92 kbit/s FRAME_OK over BL616 USB)")
+    parser.add_argument("--pin-rx", type=int, default=26, choices=[25, 26, 30],
+                        help="Tang Nano 20K Header Pin for CAN RX (default: 26 = ext_uio[1]; 25 = pad read-back)")
     args = parser.parse_args()
 
     t = args.baud_div
-    rx_pin_idx = 1 if args.pin_rx == 26 else 5
+    presc = args.prescaler
+    rx_pin_idx = {25: 0, 26: 1, 30: 5}[args.pin_rx]
     f_sys = 27e6 * 13.0 / 7.0
-    baud_rate = f_sys / t
+    baud_rate = f_sys / ((1 << presc) * t)
 
     print("=" * 72)
     print("  Jane Street Protocol Emulator - CAN 2.0B Multi-Word Hardware Demo")
     print("=" * 72)
-    print(f"  Configuration: {baud_rate/1000:.1f} kbit/s (T={t} clocks at 50.143 MHz)")
-    print(f"  Wiring Requirement: Jumper Pin 25 (ext_uio[0]) -> Pin {args.pin_rx} (ext_uio[{rx_pin_idx}])")
+    print(f"  Configuration: {baud_rate/1000:.2f} kbit/s (T={t} ticks, prescaler=/{1 << presc} at 50.143 MHz)")
+    if args.pin_rx == 25:
+        print("  Wiring Mode  : Pin 25 (ext_uio[0]) IOBUF pad read-back (no external jumper)")
+    else:
+        print(f"  Wiring Requirement: Jumper Pin 25 (ext_uio[0]) -> Pin {args.pin_rx} (ext_uio[{rx_pin_idx}])")
 
     print("\n[1/5] Connecting to BL616 Companion MCU via USB...")
     mux = Mux()
@@ -217,10 +234,8 @@ def main():
     print("      [PASS] Chip ID 0x53 ('S') successfully verified!")
 
     print("\n[3/5] Configuring SBB-01/02 CAN Stream Engine & CRC-15...")
-    # Reset & halt core
-    drv.write_csr(CSR_CORE_CTRL, 0x04)
-    time.sleep(0.001)
-    drv.write_csr(CSR_CORE_CTRL, 0x00)
+    drv.reset_to_known_state()
+    drv.write_csr(0x0F, presc)  # CSR_PRESCALER_DIV
 
     # Calculate mid-bit sample point (T/2 - 1) per SBB-02 §1.2
     sample_pt = max(1, (t // 2) - 1)

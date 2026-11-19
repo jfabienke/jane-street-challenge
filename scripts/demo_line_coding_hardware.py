@@ -120,10 +120,7 @@ def main():
         print(f"\n[3/4] Testing Manchester Coded Loopback (T={t} clocks)...")
         print("      Wiring requirement: Jumper Pin 25 (uio[0]) -> Pin 30 (uio[5])")
 
-        # Reset & halt core
-        drv.write_csr(CSR_CORE_CTRL, 0x04)
-        time.sleep(0.001)
-        drv.write_csr(CSR_CORE_CTRL, 0x00)
+        drv.reset_to_known_state()
 
         # Configure timers & shifters
         drv.write_csr(CSR_TIMER0_RELOAD_LO, t & 0xFF)
@@ -146,10 +143,6 @@ def main():
         ucode = build_line_microcode(UC_LINE_MOD_EN)
         for pc, word in enumerate(ucode):
             drv.write_sram_word(pc, word)
-
-        # Flush RX FIFO
-        for _ in range(8):
-            raw_frame(drv.h, [0x05])
 
         # Start core
         drv.write_csr(CSR_CORE_CTRL, 0x01)
@@ -177,11 +170,16 @@ def main():
     # Test CAN stuff-error detection
     if args.mode in ("stuffing", "both"):
         print(f"\n[4/4] Testing CAN Bit-Stuff Violation Detection...")
-        # Reset & halt core
-        drv.write_csr(CSR_CORE_CTRL, 0x04)
-        time.sleep(0.001)
-        drv.write_csr(CSR_CORE_CTRL, 0x00)
+        drv.reset_to_known_state()
 
+        drv.write_csr(CSR_TIMER0_RELOAD_LO, t & 0xFF)
+        drv.write_csr(CSR_TIMER0_RELOAD_HI, 0)
+        drv.write_csr(CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+        drv.write_csr(CSR_TIMER1_RELOAD_LO, t & 0xFF)
+        drv.write_csr(CSR_TIMER1_RELOAD_HI, 0)
+        drv.write_csr(CSR_TX_SHIFTER_CTRL, 0x01)
+        drv.write_csr(CSR_CH0_OUT_SRC, 2)            # SBB-02 line coder
+        drv.write_csr(CSR_CH0_OE_SRC, 4)             # fixed output
         drv.write_csr(CSR_LINE_MOD_CONFIG, 0x02)     # Manchester mode (provides RX recovered clock)
         drv.write_csr(CSR_STUFFER_CONFIG, 0x14)      # RX destuff N=4, CAN rule
         drv.write_csr(CSR_DESER_IN_PIN, 5)           # uio[5] (Pin 30)

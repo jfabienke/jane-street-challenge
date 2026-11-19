@@ -96,4 +96,5 @@ run_one tb_eth_10baset    "$CORE"
 run_one tb_eth_10baset_16ms "$CORE"
 run_one tb_fpga_uart_loopback "$CORE $SHIM ../fpga/rtl/fpga_oracle_bist.sv ../fpga/rtl/fpga_sram_macro.sv ../fpga/rtl/fpga_top.sv"
 run_one tb_pico_host_bus_latency "$CORE $SHIM ../fpga/rtl/fpga_oracle_bist.sv ../fpga/rtl/fpga_sram_macro.sv ../fpga/rtl/fpga_top.sv"
+run_one tb_rp2350_pio_can "$CORE $SHIM ../fpga/rtl/fpga_oracle_bist.sv ../fpga/rtl/fpga_sram_macro.sv ../fpga/rtl/fpga_top.sv"
 exit $fail

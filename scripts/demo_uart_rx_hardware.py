@@ -33,9 +33,7 @@ RX_FIFO_DEPTH = 4
 
 def setup(drv):
     """115200 8N1 on both shifters, TX loop microcode, core running."""
-    drv.write_csr(CSR_CORE_CTRL, 0x04)       # RESET
-    time.sleep(0.001)
-    drv.write_csr(CSR_CORE_CTRL, 0x00)       # HALT
+    drv.reset_to_known_state()
     for base in (0x08, 0x0B):                # Timer 0 (TX) and Timer 1 (RX): N=435, F=69 (50.143 MHz)
         drv.write_csr(base + 0, 435 & 0xFF)
         drv.write_csr(base + 1, (435 >> 8) & 0xFF)
