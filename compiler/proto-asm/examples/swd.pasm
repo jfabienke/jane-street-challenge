@@ -41,50 +41,33 @@ wait_req:
     branch_abs wait_req if tx_frame_busy
     nop
 
-    // Phase 2a: 1-cycle Turnaround (Trn, OE=0, RX off)
+    // Phase 2: Turnaround + 3-bit Target ACK[2:0] (Cycles 8..10, OE=0, sampled while SWCLK held low)
     csr_write 0x31, 0x01
     csr_write 0x11, 0x01
-    shift_load, timer0 start periodic
-wait_trn:
-    branch_abs wait_trn if tx_frame_busy
+    shift_load, timer0 start periodic // ACK[0] launched by target on posedge 8
+wait_ack0:
+    branch_abs wait_ack0 if tx_frame_busy
+    nop
+    branch_abs ack0_zero if pin_low
     nop
 
-    // Phase 2b: Capture & decode 3-bit Target ACK[2:0] mid-bit on uio[0] (RX shifter untouched)
-    shift_load, timer0 start periodic // ACK[0]
-    nop
-    nop
-    nop
-    nop
-    branch_abs wait_ack0_zero if pin_low
-    nop
-
-wait_ack0_one:
-    branch_abs wait_ack0_one if tx_frame_busy
-    nop
-    // ACK[0] == 1 -> check ACK[1] == 0
+    // ACK[0] == 1 -> clock Cycle 9 (ACK[1] launched by target on posedge 9)
     shift_load, timer0 start periodic
-    nop
-    nop
-    nop
-    nop
-    branch_abs wait_ack1_err if pin_high
-    nop
 wait_ack1_ok:
     branch_abs wait_ack1_ok if tx_frame_busy
     nop
-    // ACK[1:0] == 2'b01 -> check ACK[2] == 0
+    branch_abs ack1_err if pin_high
+    nop
+
+    // ACK[1:0] == 2'b01 -> clock Cycle 10 (ACK[2] launched by target on posedge 10)
     shift_load, timer0 start periodic
-    nop
-    nop
-    nop
-    nop
-    branch_abs wait_ack2_err if pin_high
-    nop
 wait_ack2_ok:
     branch_abs wait_ack2_ok if tx_frame_busy
     nop
+    branch_abs ack_err_tail if pin_high
+    nop
 
-    // Phase 3: ACK == 3'b001 (ACK_OK) -> 32-bit RDATA (auto-pushed + CRC-1 stepped)
+    // Phase 3: ACK == 3'b001 (ACK_OK) -> 32-bit RDATA (Cycles 11..42, auto-pushed + CRC-1 stepped)
     csr_write 0x11, 0x00
     csr_write 0x13, 0x00
     csr_write 0x12, 0x51
@@ -93,9 +76,12 @@ wait_rdata:
     branch_abs wait_rdata if tx_frame_busy
     nop
 
-    // Phase 4: Sample 33rd Parity Bit into 1-bit Galois CRC + 2 SWCLK cycles (Parity + Trn)
+    // Phase 4: Clock 33rd Parity Bit (Cycle 43), sample into 1-bit Galois CRC, then 2 trailing Trn/Idle cycles (46 total)
     csr_write 0x12, 0x00
-    nop
+    csr_write 0x11, 0x01
+    shift_load, timer0 start periodic
+wait_par:
+    branch_abs wait_par if tx_frame_busy
     nop
     crc_en
     csr_write 0x11, 0x02
@@ -109,34 +95,25 @@ wait_tail:
     branch_abs poll_req always
     nop
 
-wait_ack0_zero:
-    branch_abs wait_ack0_zero if tx_frame_busy
-    nop
-    // ACK[0] == 0 -> sample ACK[1]
+ack0_zero:
+    // ACK[0] == 0 -> sample ACK[1] (Cycle 9)
     shift_load, timer0 start periodic
+wait_ack1_z:
+    branch_abs wait_ack1_z if tx_frame_busy
     nop
-    nop
-    nop
-    nop
-    branch_abs wait_ack1_hi if pin_high
+    branch_abs ack1_hi if pin_high
     nop
 
-wait_ack1_lo:
-    branch_abs wait_ack1_lo if tx_frame_busy
-    nop
-    // ACK[1:0] == 2'b00 -> sample ACK[2] (1 -> FAULT, 0 -> invalid)
+    // ACK[1:0] == 2'b00 -> sample ACK[2] (Cycle 10: 1 -> FAULT, 0 -> invalid)
     shift_load, timer0 start periodic
+wait_ack2_f:
+    branch_abs wait_ack2_f if tx_frame_busy
     nop
-    nop
-    nop
-    nop
-    branch_abs wait_ack2_fault if pin_high
-    nop
-wait_ack2_err:
-    branch_abs wait_ack2_err if tx_frame_busy
+    branch_abs ack2_fault if pin_high
     nop
 ack_err_tail:
-    shift_load, timer0 start periodic // Trailing Trn
+    csr_write 0x11, 0x02
+    shift_load, timer0 start periodic // Trailing Trn + Idle (13 total cycles)
 wait_trn_err:
     branch_abs wait_trn_err if tx_frame_busy
     nop
@@ -146,28 +123,24 @@ wait_trn_err:
     branch_abs poll_req always
     nop
 
-wait_ack1_err:
-    branch_abs wait_ack1_err if tx_frame_busy
+ack1_err:
+    shift_load, timer0 start periodic // Clock remaining ACK[2] (Cycle 10)
+wait_ack2_e:
+    branch_abs wait_ack2_e if tx_frame_busy
     nop
-    shift_load, timer0 start periodic // Clock remaining ACK[2]
-    branch_abs wait_ack2_err always
+    branch_abs ack_err_tail always
     nop
 
-wait_ack1_hi:
-    branch_abs wait_ack1_hi if tx_frame_busy
-    nop
-    // ACK[1:0] == 2'b10 -> sample ACK[2] (0 -> WAIT, 1 -> invalid)
+ack1_hi:
+    // ACK[1:0] == 2'b10 -> sample ACK[2] (Cycle 10: 0 -> WAIT, 1 -> invalid)
     shift_load, timer0 start periodic
+wait_ack2_w:
+    branch_abs wait_ack2_w if tx_frame_busy
     nop
+    branch_abs ack_err_tail if pin_high
     nop
-    nop
-    nop
-    branch_abs wait_ack2_err if pin_high
-    nop
-wait_ack2_wait:
-    branch_abs wait_ack2_wait if tx_frame_busy
-    nop
-    shift_load, timer0 start periodic // Trailing Trn
+    csr_write 0x11, 0x02
+    shift_load, timer0 start periodic // Trailing Trn + Idle (13 total cycles)
 wait_trn_wait:
     branch_abs wait_trn_wait if tx_frame_busy
     nop
@@ -177,10 +150,9 @@ wait_trn_wait:
     branch_abs poll_req always
     nop
 
-wait_ack2_fault:
-    branch_abs wait_ack2_fault if tx_frame_busy
-    nop
-    shift_load, timer0 start periodic // Trailing Trn
+ack2_fault:
+    csr_write 0x11, 0x02
+    shift_load, timer0 start periodic // Trailing Trn + Idle (13 total cycles)
 wait_trn_fault:
     branch_abs wait_trn_fault if tx_frame_busy
     nop

@@ -167,42 +167,36 @@ module tb_swd;
         total_swclk_edges = total_swclk_edges + 1;
       end
 
-      // 2. Turnaround cycle (edge 8): verify host released SWDIO (uio_oe[0] == 0)
-      @(posedge swclk_bus);
-      trn1_host_released = (uio_oe[0] == 1'b0);
-      total_swclk_edges = total_swclk_edges + 1;
-
-      // 3. Drive 3-bit ACK on falling edges before rising edges 9..11
+      // 2. Turnaround + 3-bit ACK launched on rising edges 8..10 (matching posedge-clocked SW-DP silicon)
       for (c = 0; c < 3; c = c + 1) begin
-        @(negedge swclk_bus);
+        @(posedge swclk_bus);
+        if (c == 0) trn1_host_released = (uio_oe[0] == 1'b0);
         target_drive = 1'b1;
         target_swdio = ack_bits[c];
-        @(posedge swclk_bus);
         total_swclk_edges = total_swclk_edges + 1;
       end
 
-      // 4. Only drive 32-bit RDATA + 1-bit Parity when target responded ACK_OK (3'b001)
+      // 3. Only drive 32-bit RDATA + 1-bit Parity when target responded ACK_OK (3'b001)
       if (ack_bits == 3'b001) begin
         for (c = 0; c < 32; c = c + 1) begin
-          @(negedge swclk_bus);
+          @(posedge swclk_bus);
           target_drive = 1'b1;
           target_swdio = idcode_val[c];
-          @(posedge swclk_bus);
           total_swclk_edges = total_swclk_edges + 1;
         end
 
-        // 5. Drive 33rd Parity bit immediately on falling edge after bit 31 (rising edge 44)
-        @(negedge swclk_bus);
+        // 4. Drive 33rd Parity bit on rising edge 43
+        @(posedge swclk_bus);
         target_drive = 1'b1;
         target_swdio = parity_bit;
-        @(posedge swclk_bus);
         total_swclk_edges = total_swclk_edges + 1;
       end
 
-      // 6. Trailing Turnaround (edge 45 or edge 12 on WAIT/FAULT): release SWDIO
-      @(negedge swclk_bus);
+      // 5. Trailing Turnaround + Idle (edges 44..45 on ACK_OK, or edges 11..12 on WAIT/FAULT): release SWDIO
+      @(posedge swclk_bus);
       target_drive = 1'b0;
       target_swdio = 1'b1;
+      total_swclk_edges = total_swclk_edges + 1;
       @(posedge swclk_bus);
       total_swclk_edges = total_swclk_edges + 1;
       @(negedge swclk_bus);

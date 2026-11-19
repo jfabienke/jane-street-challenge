@@ -322,40 +322,24 @@ wait_req:
     csr_write 0x31, 0x01
     csr_write 0x11, 0x01
     shift_load, timer0 start periodic
-wait_trn:
-    branch_abs wait_trn if tx_frame_busy
+wait_ack0:
+    branch_abs wait_ack0 if tx_frame_busy
+    nop
+    branch_abs ack0_zero if pin_low
     nop
 
     shift_load, timer0 start periodic
-    nop
-    nop
-    nop
-    nop
-    branch_abs wait_ack0_zero if pin_low
-    nop
-
-wait_ack0_one:
-    branch_abs wait_ack0_one if tx_frame_busy
-    nop
-    shift_load, timer0 start periodic
-    nop
-    nop
-    nop
-    nop
-    branch_abs wait_ack1_err if pin_high
-    nop
 wait_ack1_ok:
     branch_abs wait_ack1_ok if tx_frame_busy
     nop
+    branch_abs ack1_err if pin_high
+    nop
+
     shift_load, timer0 start periodic
-    nop
-    nop
-    nop
-    nop
-    branch_abs wait_ack2_err if pin_high
-    nop
 wait_ack2_ok:
     branch_abs wait_ack2_ok if tx_frame_busy
+    nop
+    branch_abs ack_err_tail if pin_high
     nop
 
     csr_write 0x11, 0x00
@@ -367,7 +351,10 @@ wait_rdata:
     nop
 
     csr_write 0x12, 0x00
-    nop
+    csr_write 0x11, 0x01
+    shift_load, timer0 start periodic
+wait_par:
+    branch_abs wait_par if tx_frame_busy
     nop
     crc_en
     csr_write 0x11, 0x02
@@ -381,31 +368,22 @@ wait_tail:
     branch_abs poll_req always
     nop
 
-wait_ack0_zero:
-    branch_abs wait_ack0_zero if tx_frame_busy
-    nop
+ack0_zero:
     shift_load, timer0 start periodic
+wait_ack1_z:
+    branch_abs wait_ack1_z if tx_frame_busy
     nop
-    nop
-    nop
-    nop
-    branch_abs wait_ack1_hi if pin_high
+    branch_abs ack1_hi if pin_high
     nop
 
-wait_ack1_lo:
-    branch_abs wait_ack1_lo if tx_frame_busy
-    nop
     shift_load, timer0 start periodic
+wait_ack2_f:
+    branch_abs wait_ack2_f if tx_frame_busy
     nop
-    nop
-    nop
-    nop
-    branch_abs wait_ack2_fault if pin_high
-    nop
-wait_ack2_err:
-    branch_abs wait_ack2_err if tx_frame_busy
+    branch_abs ack2_fault if pin_high
     nop
 ack_err_tail:
+    csr_write 0x11, 0x02
     shift_load, timer0 start periodic
 wait_trn_err:
     branch_abs wait_trn_err if tx_frame_busy
@@ -416,26 +394,22 @@ wait_trn_err:
     branch_abs poll_req always
     nop
 
-wait_ack1_err:
-    branch_abs wait_ack1_err if tx_frame_busy
-    nop
+ack1_err:
     shift_load, timer0 start periodic
-    branch_abs wait_ack2_err always
+wait_ack2_e:
+    branch_abs wait_ack2_e if tx_frame_busy
+    nop
+    branch_abs ack_err_tail always
     nop
 
-wait_ack1_hi:
-    branch_abs wait_ack1_hi if tx_frame_busy
-    nop
+ack1_hi:
     shift_load, timer0 start periodic
+wait_ack2_w:
+    branch_abs wait_ack2_w if tx_frame_busy
     nop
+    branch_abs ack_err_tail if pin_high
     nop
-    nop
-    nop
-    branch_abs wait_ack2_err if pin_high
-    nop
-wait_ack2_wait:
-    branch_abs wait_ack2_wait if tx_frame_busy
-    nop
+    csr_write 0x11, 0x02
     shift_load, timer0 start periodic
 wait_trn_wait:
     branch_abs wait_trn_wait if tx_frame_busy
@@ -446,9 +420,8 @@ wait_trn_wait:
     branch_abs poll_req always
     nop
 
-wait_ack2_fault:
-    branch_abs wait_ack2_fault if tx_frame_busy
-    nop
+ack2_fault:
+    csr_write 0x11, 0x02
     shift_load, timer0 start periodic
 wait_trn_fault:
     branch_abs wait_trn_fault if tx_frame_busy
