@@ -8,7 +8,6 @@ This directory contains official reference documentation, technical application 
 
 > **Featured Architectural Analyses:**
 > - **[`ARCHITECTURE_COMPARISON_MATRIX.md`](ARCHITECTURE_COMPARISON_MATRIX.md)** — 14-dimension comparison contrasting **RP2040 PIO vs. NXP FlexIO vs. TI Sitara PRU vs. Enterprise DPUs vs. Our Protocol Emulator ASIC**.
-> - **[`COMPETITOR_COMPARISON_MATRIX.md`](COMPETITOR_COMPARISON_MATRIX.md)** — Competitive benchmark of public Jane Street Protocol Emulator ASIC entries across flexibility, protocols, verification, silicon budget, and stretch-protocol walls.
 
 
 1. **[Programmable I/O Subsystems (Inspirations)](rp2040-pio/):**
