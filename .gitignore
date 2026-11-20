@@ -39,3 +39,6 @@ synth/logs/
 .vscode/
 *.swp
 *~
+
+# Local-only competitor notes, not tracked
+docs/references/COMPETITOR_COMPARISON_MATRIX.md
