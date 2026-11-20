@@ -12,7 +12,7 @@ The Tiny Tapeout submission validates a specific hardware/software co-design the
 Measured in the **LibreLane IHP SG13CMOS5L post-P&R flow**:
 - **Footprint:** `6×4` tiles (`1289.28 × 710.64 µm`), `1×` foundry `256×64` SRAM macro (`RM_IHPSG13_1P_256x64_c2_bm_bist`), `18,029` standard cells (`1,580` DFFs), `37.29%` core utilization.
 - **Timing:** Closed at `50 MHz` (`+1.204 ns` slow-corner setup slack, `68.71 MHz` typical).
-- **Post-Freeze Flexibility Proof:** `16` verified protocols across serial, packet, differential, and debug domains — including USB 1.1/2.0 Full-Speed (`12 Mbit/s` @ `48 MHz`), authored *after* the Gate G1 RTL freeze and verified bit-exact on the hardened post-P&R gate-level netlist (`GATES=yes`) with zero RTL edits.
+- **Post-Freeze Flexibility Proof:** `15` verified protocol specifications across serial, packet, differential, and debug domains — including USB 1.1/2.0 Full-Speed (`12 Mbit/s` @ `48 MHz`), authored *after* the Gate G1 RTL freeze and verified bit-exact against the frozen RTL with zero RTL edits.
 
 ### Envelope Constraints vs. Architectural Limits
 
@@ -51,7 +51,7 @@ High-end trading NICs, FPGA carrier cards, and custom ASICs must manage a hetero
 
 Today, SoC teams typically instantiate 6–8 separate fixed-function IP blocks (each with its own CSR map, driver, and verification burden) or bit-bang pins from a soft CPU with timing jitter.
 
-In a modern node (`22nm` down to `5nm`), an `18k`-cell `proto_core` slice occupies **under `0.02 mm²`** — effectively negligible area. Dropping in **2–4 tiled `proto_core` instances** replaces the entire sideband peripheral zoo with **one formally verified silicon block**. When a new optical module or PMIC introduces a bus quirk (clock-stretch edge cases, non-standard turnaround delays, vendor-specific framing), engineers patch the **OCaml `proto-dsl` microcode** at runtime rather than spinning silicon.
+In a modern node (`22nm` down to `5nm`), an `18k`-cell `proto_core` slice (logic only, excluding the microcode SRAM) is estimated to occupy a small fraction of a square millimetre — effectively negligible area. Dropping in **2–4 tiled `proto_core` instances** replaces the entire sideband peripheral zoo with **one verified silicon block** whose host bus and FIFO behaviour are formally modelled. When a new optical module or PMIC introduces a bus quirk (clock-stretch edge cases, non-standard turnaround delays, vendor-specific framing), engineers patch the **OCaml `proto-dsl` microcode** at runtime rather than spinning silicon.
 
 ### 2.2 Wide-Word Exchange & Network Framing Engine *(Datapath Scaling)*
 
@@ -78,9 +78,9 @@ Moving from the `6×4`-tile Tiny Tapeout prototype to a production ASIC requires
 
 | Upgrade | Tiny Tapeout Prototype | Production Target | Engineering Payoff |
 | :--- | :--- | :--- | :--- |
-| **1. Single-Source Hardcaml RTL** | Hand-written SV `rtl/` + Hardcaml `Cyclesim` reference | **Native Hardcaml RTL generation** | One OCaml codebase emits synthesizable RTL, `Cyclesim`, formal properties, and `proto-dsl` encodings — eliminating SV/TOML/OCaml drift |
+| **1. Single-Source Hardcaml RTL** | Hand-written SV `rtl/` + Hardcaml `Cyclesim` reference | **Native Hardcaml RTL generation** | One OCaml codebase emits synthesizable RTL, `Cyclesim`, formal properties, and `proto-dsl` encodings — eliminating drift between the SV RTL and the OCaml models |
 | **2. On-Chip Host Interconnect** | `SBB-07` 6-bit nibble strobe bus | **AXI4-Lite (CSR/SRAM)** + **AXI4-Stream / PCIe DMA** | Replaces multi-beat nibble framing with single-cycle burst transfers and native `tuser` status demarcation |
-| **3. Deeper Microcode Store** | `256 × 64` SRAM (`254/256` for CAN) | **`1K–2K × 64` SRAM** (or compressed VLIW) | Keeps multiple protocols resident simultaneously with zero-cycle context switching via base-PC pointers |
+| **3. Deeper Microcode Store** | `256 × 64` SRAM (`254/256` for CAN) | **`1K–2K × 64` SRAM** (or compressed VLIW) | Keeps multiple protocols resident simultaneously with a target of zero-cycle context switching via base-PC pointers |
 | **4. Compact Scratchpad RF + ALU** | Loop counters `L0`/`L1` only | **`8 × 16-bit` scratchpad RF + simple ALU** | Enables in-core header/length/address arithmetic and Layer 2+ stateful framing without waking the host CPU |
 | **5. Multi-Core Tile Array** | Single `proto_core` instance | **`4–8` tiled cores** on a shared crossbar | True concurrent multi-protocol execution (e.g., simultaneous MDIO + QSFP I2C + clock-synth SPI + PTP UART) |
 | **6. Decoupled High-Speed PHY** | Direct digital GPIO (`uio[7:0]`), tight CDR at `T = 4` | **Hardened SerDes + PCS** feeding parallel symbols | Eliminates `±25%` UI clock-recovery quantization at high baud rates; VLIW core operates purely on clean parallel words |
@@ -106,4 +106,4 @@ The verification pyramid already built for the prototype — TLA+ protocol model
 
 ## 5. Summary
 
-The Tiny Tapeout `proto_core` silicon proves that **separating deterministic VLIW orchestration from specialized hardware engine-lets** lets a `18k`-cell block cover `16` diverse protocols — including protocols written after RTL freeze — at `50 MHz` with zero host bit-banging. Scaling that same pattern into production ASICs means keeping the core separation and OCaml `proto-dsl` workflow intact while upgrading the surrounding envelope: **Hardcaml-generated RTL, AXI interconnects, deeper SRAM, a tiny deterministic scratchpad ALU, and multi-core tiling** — turning a Tiny Tapeout protocol emulator into a reusable, hot-patchable silicon building block for both sideband board management and line-rate exchange framing.
+The Tiny Tapeout `proto_core` silicon proves that **separating deterministic VLIW orchestration from specialized hardware engine-lets** lets an `18k`-cell block cover `15` diverse protocol specifications — including protocols written after RTL freeze — at `50 MHz` with zero host bit-banging. Scaling that same pattern into production ASICs means keeping the core separation and OCaml `proto-dsl` workflow intact while upgrading the surrounding envelope: **Hardcaml-generated RTL, AXI interconnects, deeper SRAM, a tiny deterministic scratchpad ALU, and multi-core tiling** — turning a Tiny Tapeout protocol emulator into a reusable, hot-patchable silicon building block for both sideband board management and line-rate exchange framing.
