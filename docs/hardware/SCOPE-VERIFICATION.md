@@ -1,6 +1,6 @@
-# Live Oscilloscope Verification: 10 Protocols on Tang Nano 20K (`Rigol MHO954`)
+# Live Oscilloscope Verification: 16 Protocol & Engine-Let Captures on Tang Nano 20K (`Rigol MHO954`)
 
-This report documents the physical oscilloscope verification of **10 protocols** emitted by the **Protocol Emulator ASIC** running on a **Sipeed Tang Nano 20K** FPGA (`50.143 MHz`) and captured live on a **Rigol MHO954** oscilloscope via the `rigold` gRPC gateway and [`sim/scope/compare.py`](../../sim/scope/compare.py).
+This report documents the physical oscilloscope verification of **15 protocol captures plus the 20 ns fault-injection glitcher** emitted by the **Protocol Emulator ASIC** running on a **Sipeed Tang Nano 20K** FPGA (`50.143 MHz`) and captured live on a **Rigol MHO954** oscilloscope via the `rigold` gRPC gateway and [`sim/scope/compare.py`](../../sim/scope/compare.py).
 
 All captures were taken on unmodified **Frozen Gate `G1`** core RTL (`rtl/` untouched, no FPGA or MCU flashing). Every pass/fail claim below is backed by an armed single-shot oscilloscope capture (`NORM` sweep, `--arm`), deterministic offline decoding on `rigold`, and bit-exact comparison against [`tests/golden_vectors/`](../../tests/golden_vectors/) or protocol framing rules. Caveats (push-pull vs. open-drain electrical conditions, legacy `27 MHz` script dividers, and detached SWD target) are documented explicitly in [§4](#4-electrical-timing--tooling-findings).
 
@@ -41,6 +41,12 @@ Rows 1–5 close the five previously unverified industrial/automotive protocols 
 | **8b** | **CAN 2.0B Std** (`can_golden.json` Vec 1) | GP25 Push-Pull | `4.0 GSa/s`, `3.28 V` | `can`: `id=0x7FF`, `dlc=2`, `[0xFF, 0xFF]`, `crc=0x3F90` (`valid`), `7` stuff bits | `501,882 Hz` (`+0.090%` vs. `501,429 Hz`) | **PASS (`0`)** |
 | **9** | **SPI Mode 0** (`spi_golden.json` Vec 0) | GP25/GP26 Push-Pull | `2.0 GSa/s`, `3.27 / 3.26 V` | `spi`: `24` clocks, `mosi=[0x03, 0x00, 0x1A]` | `1,002,878 Hz` (`+0.002%` vs. `1,002,857 Hz`) | **PASS (`0`)** |
 | **10** | **Arm SWD Host TX** (`demo_swd_hardware.py`) | GP25 PP / GP26 BiDi | `2.0 GSa/s`, `3.26 / 3.26 V` | Host request `0xA5` (`DPIDR` read, `13` clocks) verified; `ACK = 3'b111` (`NO_ACK`) | `~490 kHz` SWCLK | Target detached (see [§3.10](#310-arm-swd-host-tx-target-detached)) |
+| **11** | **I²C Fast-Mode `400 kHz` EEPROM** (`i2c_eeprom.hex`) | GP25/GP26 Push-Pull | `2.0 GSa/s`, `3.28 / 3.25 V` | `i2c`: `addr=0x50 write`, `data=[0x00, 0x10, 0xDE, 0xAD, 0xBE, 0xEF]`, `STOP` seen | `397,955.9 Hz` (`-0.001%` vs. `397,959.2 Hz`) | **PASS (`0`)** |
+| **12** | **USB 1.1 Low-Speed** (`usb_ls.hex`, `DATA0` 3-word chained) | GP25 `D-` / GP26 `D+` EOP | `2.0 GSa/s`, `3.3 V` | `flux`: `35/35` falling-edge NRZI intervals match `98`-bit 6-ones-stuffed `DATA0` + `2`-bit SE0 + `1`-bit J | `1.500 Mbit/s`; max edge err `17.2 ns` | **PASS** (bit-exact NRZI) |
+| **13** | **USB 1.1/2.0 Full-Speed** (`usb_fs.hex`, `DATA0` 3-word chained) | GP26 `D+` / GP25 `D-` EOP | `2.0 GSa/s`, `BWL OFF` | `flux`: `34/34` post-start falling-edge NRZI intervals match `98`-bit 6-ones-stuffed `DATA0` + SE0 + J | `12.536 Mbit/s` (`50.143 MHz ÷ 4`) | **PASS** (bit-exact NRZI) |
+| **14** | **10BASE-T Ethernet** (`eth_10baset.hex` + `line_mod_en`) | GP25 `TD+` Push-Pull | `4.0 GSa/s`, `BWL OFF` | `flux`: `78/78` IEEE 802.3 Clause 14 Manchester intervals match `128` bits (`0x55555555`, `0xD5555555`, `0x55AAF00F`, `0xCAFEBABE`) + `TP_IDL` + `12,763.5 ns` NLP | `10.029 Mbit/s` (`+0.29%`); max err `10.1 ns` | **PASS** (bit-exact Manchester; see [§4.5](#45-latent-line_mod_en-bug-caught-in-eth_10basetpasm)) |
+| **15** | **PS/2 Keyboard** (`Make/Break 'A'`) | GP25 CLK / GP26 DATA, PP | `125 MSa/s`, `3.3 V` | `ps2`: `3/3` frames `[0x1C, 0xF0, 0x1C]`, `parity_ok=true`, `framing_ok=true`, `0` integrity failures | `12,535.1 Hz` (`+0.28%` vs. `12.5 kHz`) | **PASS** (device-clock TX) |
+| **16** | **20 ns Hardware Glitcher** (`sbb05_glitch_gen.sv`) | GP25 Push-Pull | `4.0 GSa/s`, `BWL OFF` | Single-cycle (`CSR_GLITCH_WIDTH = 1`) pulse at `50.143 MHz` (`19.943 ns` nominal) | `+Width = 18.40 ns`, `Rise = 5.60 ns`, `Fall = 10.20 ns` | **PASS** (scope HW meas) |
 
 ---
 
@@ -139,6 +145,60 @@ Rows 1–5 close the five previously unverified industrial/automotive protocols 
 
 ---
 
+### 3.11 I²C Fast-Mode `400 kHz` EEPROM (`i2c_eeprom.hex`)
+
+- **Program & Timing:** Committed straight-line [`compiler/proto-asm/examples/i2c_eeprom.hex`](../../compiler/proto-asm/examples/i2c_eeprom.hex) (`CH1 = SCL` on GP25, `CH2 = SDA` on GP26, push-pull `OE_SRC = 4`), `T0 = 42` (`50.143 MHz / (42 × 3) = 397.959 kHz`).
+- **Observed Frame:** Native `rigold` `i2c` decode recovered `397,955.90 Hz` (`-0.001%`, `10 ppm`), START, address `0x50 write` (`0xA0`), 16-bit EEPROM word address `0x0010`, payload `[0xDE, 0xAD, 0xBE, 0xEF]`, and STOP (`complete = true`), passing `compare.py --protocol i2c --golden tests/golden_vectors/i2c_golden.json` (`rc=0`).
+
+![I2C Fast-Mode 400 kHz EEPROM oscilloscope capture](scope_captures/i2c_400khz.png)
+
+---
+
+### 3.12 USB 1.1 Low-Speed (`usb_ls.hex`, `1.500 Mbit/s`)
+
+- **Program & Timing:** [`compiler/proto-asm/examples/usb_ls.hex`](../../compiler/proto-asm/examples/usb_ls.hex) paced at fractional-N `1,500,124 bit/s` (`T0 = 33, F = 109` at `50.143 MHz`; `PC 22` `rx_packet` branch patched to `NOP` in SRAM because GP25 has no external `1.5 kΩ` USB pull-up, and EOP timer reload adjusted to `32/33` for `50.143 MHz`). Preloaded the 3-word chained `DATA0` packet from [`tb_usb_ls.sv`](../../sim/regress/tb_usb_ls.sv#L333-L335): `0x0680_C380`, `0x00FF_0100` (`0xFF` forces hardware 6-ones bit stuffing in `SBB-02`), `0x947E_0008` (`CRC-16 = 0x947E`).
+- **Observed Frame:** All **`35/35`** falling-edge intervals on `CH1 (D-)` matched the exact `98`-bit 6-ones-stuffed NRZI + `2`-bit SE0 + `1`-bit J reference waveform with **`max_err = 17.2 ns`** (`0.026` bit periods). `CH2 (D+)` remains `0 V` through SE0/J (the complementary `D+` data leg is generated by external inverter `U12` on the `tt-proto-wing`, not inside the chip).
+
+![USB 1.1 Low-Speed oscilloscope capture](scope_captures/usb_ls.png)
+
+---
+
+### 3.13 USB 1.1 / 2.0 Full-Speed (`usb_fs.hex`, `12.536 Mbit/s`)
+
+- **Program & Timing:** [`compiler/proto-asm/examples/usb_fs.hex`](../../compiler/proto-asm/examples/usb_fs.hex) at `T0 = 4` clocks/bit (`50.142857 MHz ÷ 4 = 12.5357 Mbit/s`, `79.772 ns/bit`, `+4.46%` vs. `48 MHz ÷ 4 = 12.000 Mbit/s`; `PC 22` patched to `NOP` due to GP26's onboard `R46 = 5.1 kΩ` pull-down), transmitting the same 3-word chained `DATA0` packet (`0x0680_C380, 0x00FF_0100, 0x947E_0008`) on `CH2 (D+)` with `:CHANx:BWL OFF` at `2.0 GSa/s`.
+- **Observed Frame:** All **`34/34`** post-start falling-edge intervals matched the exact `98`-bit 6-ones-stuffed NRZI + `2`-bit SE0 + `1`-bit J reference sequence at `79.77 ns/bit`, followed by the visible `R46 = 5.1 kΩ` RC discharge on `D+` after EOP release at `t = 8.0 µs`.
+
+![USB Full-Speed oscilloscope capture](scope_captures/usb_fs.png)
+
+---
+
+### 3.14 10BASE-T Ethernet (`eth_10baset.hex`, `10.029 Mbit/s` Manchester TX)
+
+- **Program & Timing:** [`compiler/proto-asm/examples/eth_10baset.hex`](../../compiler/proto-asm/examples/eth_10baset.hex) on `GP25 (TD+, CH1)` at `T0 = 5, sample_pt = 2` (`99.715 ns/bit = 10.029 Mbit/s`, `+0.29%` vs. `10.000 Mbit/s`, `:CHAN1:BWL OFF`, `4.0 GSa/s`). SRAM patches applied for Tang Nano: RD carrier-sense pin moved from floating `uio[2]` to grounded `uio[1]` (`0x99`/`0xA9`), NLP width set to `5` cycles (`99.7 ns`), and `line_mod_en` (`bit 43`) set on `shift_load` (see [§4.5](#45-latent-line_mod_en-bug-caught-in-eth_10basetpasm)).
+- **Observed Frame:** Transmitted `4 × 32`-bit words (`0x5555_5555`, `0xD555_5555` Preamble+SFD, `0x55AA_F00F`, `0xCAFE_BABE`). All **`78/78`** falling-edge intervals matched the exact 128-bit IEEE 802.3 Clause 14 Manchester waveform (`max_err = 10.07 ns`, exact `40/60 ns` half-bit asymmetry from `T0 = 5, sample_pt = 2`), followed by glitchless `TP_IDL` (`~450 ns` high), `22.5 µs` IFG, and periodic `100 ns` Normal Link Pulses spaced at exact `12,763.5 ns` (`40 × 16` clocks @ `50.143 MHz`).
+
+![10BASE-T Ethernet Manchester oscilloscope capture](scope_captures/eth_10baset.png)
+
+---
+
+### 3.15 PS/2 Keyboard (`12.535 kHz` Make/Break `'A'`)
+
+- **Configuration & Timing:** `SBB-01` `11`-bit LSB-first frames (`Start=0`, `8` data bits, odd parity, `Stop=1`) clocked by `SBB-04` `SPI_CLK` Mode 2 (`CPOL = 1` idle high, `CPHA = 0` falling-edge sample) on `GP25 (CLK, CH1)` and `GP26 (DATA, CH2)` with `CSR_PRESCALER_DIV = 5` (`/32`), `T0 = 125, sample_pt = 62` (`12,535.7 Hz`, `50%` duty) and a `3`-clock inter-byte pause. *(Note: because no external PS/2 keyboard was attached to drive `CLK`, the FPGA emulated the device-clocked TX stream rather than a host-inhibit handshake.)*
+- **Observed Frame:** Native `rigold` `ps2 --clk 1 --data 2 --port keyboard` decode recovered all **`3/3`** frames: `0x1C` (Make `'A'`), `0xF0` (Break prefix), `0x1C` (`'A'`), each `11` bits with `parity_ok = true`, `framing_ok = true`, `integrity_failures = 0`, and `clock_hz = 12,535.10 Hz` (`+Width(C1) = 40.18 µs`).
+
+![PS/2 keyboard oscilloscope capture](scope_captures/ps2.png)
+
+---
+
+### 3.16 `20 ns` Single-Cycle Fault-Injection Glitcher (`sbb05_glitch_gen.sv`)
+
+- **Configuration & Timing:** `CSR_GLITCH_WIDTH (0x40) = 1` (`1` clock cycle at `50.142857 MHz = 19.943 ns`), `CSR_GLITCH_TRIGGER (0x41) = 0x82` (`timer0_zero` trigger), `CSR_CH0_OUT_SRC (0x30) = 4` (`GLITCH`), `GP25 (CH1)` at `4.0 GSa/s` (`250 ps/pt`, `20 ns/div`, `:CHAN1:BWL OFF`).
+- **Observed Pulse:** Hardware scope measurements on the single-shot pulse reported **`+Width(C1) = 18.400 ns`** (50%-to-50% FWHM against `19.943 ns` clock period), **`RiseTime = 5.600 ns`**, **`FallTime = 10.200 ns`**.
+
+![20 ns single-cycle glitch pulse oscilloscope capture](scope_captures/glitch_20ns.png)
+
+---
+
 ## 4. Electrical, Timing & Tooling Findings
 
 ### 4.1 Open-Drain Electrical Behavior on GP25 / GP26
@@ -165,6 +225,12 @@ Testing `~/Development/rigol` against real Tang Nano 20K waveforms caught three 
 2. **`crates/rigol-dsp/src/onewire.rs` (Fixed):** After a Reset pulse, `decode_onewire` treated *any* subsequent low pulse as a slave presence pulse (swallowing Bit 0 of `0x33` on a master-only bus), and `480.0 * 1e-6 * 1e6` fell 1 ULP below `480.0` in IEEE-754 `f64`, misclassifying exact `480 µs` resets as Overdrive. Fixed with post-reset gap (`<= 120 µs * scale`) and duration (`>= 40 µs * scale`) presence checks and `RESET_LOW_MIN_US = 450 µs`.
 3. **New Native Decoders (`sent.rs`, `dmx512.rs`):** Added SAE J2716 SENT and ANSI E1.11 DMX512-A decoders across `rigol-dsp`, `rigol-grpc`, `rigold`, and `rigol-cli`, and verified both live against the Tang Nano 20K.
 4. **SMBus WASM Codec Note (`codecs/smbus`, documented only):** `rigold`'s `run-module` passes only I2C `transfer.data` without the `addr<<1|rw` byte, so `codecs/smbus` omits the address byte when computing PEC. Full SMBus 2.0 PEC verification (`CRC-8` over `[addr<<1|rw, cmd, data, pec]`) is performed cleanly via `rigol gateway decode i2c` + `sim/scope/compare.py --protocol smbus`.
+
+### 4.5 Latent `line_mod_en` Bug Caught in `eth_10baset.pasm`
+
+- While verifying `eth_10baset.hex` on the MHO954, the initial capture showed NRZ bit runs (`400 ns` flat plateaus on `0xF00F`) rather than IEEE 802.3 Clause 14 Manchester transitions.
+- Root cause: [`rtl/sbb02_line/sbb02_line_coder.sv#L74-L76`](../../rtl/sbb02_line/sbb02_line_coder.sv#L74-L76) latches `ucode_line_mod_en` (`bit 43`) on `ucode_shift_load`, whereas [`compiler/proto-asm/examples/eth_10baset.pasm#L95`](../../compiler/proto-asm/examples/eth_10baset.pasm#L95) executes `shift_load, tx_pop` without `line_mod_en`. Simulation [`tb_eth_10baset.sv`](../../sim/regress/tb_eth_10baset.sv#L288) did not catch this because its test payload `0x5555_5555` produces an identical `5 MHz` square wave in both NRZ and Manchester.
+- Setting `line_mod_en` (`1 << 43`) on `shift_load` in SRAM immediately engaged hardware Manchester encoding on the frozen Gate `G1` silicon (`78/78` intervals exact, `max_err = 10.07 ns` in [§3.14](#314-10base-t-ethernet-eth_10basethex-10029-mbits-manchester-tx)). The `.pasm`/`.hex` source fix is left as a separate follow-up commit so this hardware report stays strictly on frozen artifacts.
 
 ---
 
