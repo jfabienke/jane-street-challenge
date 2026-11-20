@@ -11,6 +11,7 @@
 # exercises the path that is specific to the ASIC: the wrapper's binding of
 # proto_core to the IHP 256x64 SRAM macro (address, 64-bit data, write enable).
 
+from pathlib import Path
 import random
 
 import cocotb
@@ -701,5 +702,247 @@ async def test_can_frame_engine(dut):
     assert (status_word >> 14) & 1 == 1, f"hardware CV (crc_valid) bit clear in status word 0x{status_word:08X}"
     assert (irq_status & 0x08) == 0, f"stuff_err set in CSR_IRQ_STATUS (0x{irq_status:02X})"
     dut._log.info("CAN frame engine verified: autonomous CRC-15 append, Layer 1 status OK (0x10), zero stuff errors")
+
+
+CSR_CRC_SEED_B0 = 0x25
+CSR_CRC_SEED_B1 = 0x26
+CSR_CRC_EXPECT_B0 = 0x29
+CSR_CRC_EXPECT_B1 = 0x2A
+
+
+def usb_nrzi_stuffed_model(raw_bits, n_raw_bits, stuff_from_bit=0):
+    """Software reference: USB 6-ones bit stuffer + NRZI encoder (idle J = 1)."""
+    out = []
+    ones_run = 0
+    nrzi = 1
+    for k in range(n_raw_bits):
+        b = (raw_bits >> k) & 1
+        nrzi = nrzi if b else (1 - nrzi)
+        out.append(nrzi)
+        if k < stuff_from_bit:
+            ones_run = 0
+        elif b:
+            ones_run += 1
+            if ones_run == 6:
+                nrzi = 1 - nrzi
+                out.append(nrzi)
+                ones_run = 0
+        else:
+            ones_run = 0
+    return out
+
+
+def load_hex_program(rel_path):
+    """Load 64-bit hex microcode words from a repo-relative .hex file."""
+    path = Path(__file__).resolve().parents[2] / rel_path
+    words = []
+    for line in path.read_text().splitlines():
+        s = line.strip()
+        if s and not s.startswith("//"):
+            words.append(int(s, 16))
+    return words
+
+
+@cocotb.test()
+async def test_usb_fs_post_freeze(dut):
+    """Post-freeze protocol verification on the hardened silicon wrapper:
+    loads compiler/proto-asm/examples/usb_fs.hex (USB 1.1/2.0 Full-Speed,
+    T = 4 clocks/bit) strictly via host-bus SRAM writes and verifies:
+      1. 32-bit SETUP Token TX (SYNC=0x80, PID=0x2D, ADDR=1, ENDP=0, CRC5=0x17):
+         bit-exact NRZI waveform on D+ (uio[1]) plus exact 2-bit SE0 (8 clocks)
+         and 1-bit J (4 clocks) EOP purely on the Tiny Tapeout pads.
+      2. Device ACK Handshake RX (SYNC=0x80, PID=0xD2 + SE0) driven on uio_in[1:0]:
+         decoded into RX FIFO as 0x0000_00D2 followed by Layer 1 status 0x10
+         with zero stuff errors.
+    """
+    t = 4
+    await reset(dut)
+    dut.uio_in.value = 0xFE  # Full-Speed idle J: D+ (uio[1]) = 1, D- (uio[0]) = 0
+
+    prog = load_hex_program("compiler/proto-asm/examples/usb_fs.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_CRC_CONFIG, 0xEF)
+    await csr_write(dut, CSR_CRC_POLY_B0, 0x05)
+    await csr_write(dut, CSR_CRC_POLY_B1, 0x80)
+    await csr_write(dut, CSR_CRC_SEED_B0, 0xFF)
+    await csr_write(dut, CSR_CRC_SEED_B1, 0xFF)
+    await csr_write(dut, CSR_CRC_EXPECT_B0, 0x0D)
+    await csr_write(dut, CSR_CRC_EXPECT_B1, 0x80)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 60)
+
+    # Step 1: 32-bit SETUP Token TX + SE0/J EOP captured strictly on uio_oe/uio_out
+    setup_word = 0xBA01_2D80
+    expected_wire = usb_nrzi_stuffed_model(setup_word, 32)
+    assert len(expected_wire) == 32
+
+    trace = []  # list of (oe_dp, oe_dm, dp, dm) while D+ is driven by ASIC
+
+    async def capture_usb_tx():
+        seen_drive = False
+        while True:
+            await ClockCycles(dut.clk, 1)
+            oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0x02
+            oe_dp = (oe >> 1) & 1
+            oe_dm = oe & 1
+            dp = ((out >> 1) & 1) if oe_dp else 1
+            dm = (out & 1) if oe_dm else 0
+            dut.uio_in.value = 0xFC | (dp << 1) | dm
+            if oe_dp:
+                seen_drive = True
+                trace.append((oe_dp, oe_dm, dp, dm))
+            elif seen_drive:
+                break
+
+    mon = cocotb.start_soon(capture_usb_tx())
+    await tx_push(dut, setup_word)
+    await mon
+
+    # Sample the 32 NRZI bit midpoints (T/2 + b*T) on D+
+    assert len(trace) >= 32 * t + 3 * t, f"USB FS TX trace too short: {len(trace)} clocks"
+    captured_bits = [trace[t // 2 + b * t][2] for b in range(32)]
+    assert captured_bits == expected_wire, \
+        f"USB FS SETUP NRZI mismatch:\n  got:  {captured_bits}\n  want: {expected_wire}"
+
+    # Measure trailing SE0 (D+=0, D-=0, both driven) and J (D+=1, D-=0, both driven)
+    tail = trace[32 * t:]
+    idx = 0
+    while idx < len(tail) and not (tail[idx][0] == 1 and tail[idx][1] == 1 and tail[idx][2] == 0 and tail[idx][3] == 0):
+        idx += 1
+    se0_start = idx
+    while idx < len(tail) and tail[idx][0] == 1 and tail[idx][1] == 1 and tail[idx][2] == 0 and tail[idx][3] == 0:
+        idx += 1
+    se0_clks = idx - se0_start
+    j_start = idx
+    while idx < len(tail) and tail[idx][0] == 1 and tail[idx][1] == 1 and tail[idx][2] == 1 and tail[idx][3] == 0:
+        idx += 1
+    j_clks = idx - j_start
+
+    assert se0_clks == 2 * t, f"USB FS SE0 duration {se0_clks} clocks != {2 * t}"
+    assert j_clks == t, f"USB FS EOP J duration {j_clks} clocks != {t}"
+    dut._log.info(f"USB FS SETUP TX OK: 32/32 NRZI bits, SE0={se0_clks} clks, J={j_clks} clks")
+
+    await ClockCycles(dut.clk, 20)
+
+    # Step 2: Drive Device FS ACK Handshake (SYNC=0x80, PID=0xD2 + 2-bit SE0 + 1-bit J)
+    ack_wire = usb_nrzi_stuffed_model(0xD280, 16, stuff_from_bit=8)
+    for dp in ack_wire:
+        dm = 1 - dp
+        dut.uio_in.value = 0xFC | (dp << 1) | dm
+        await ClockCycles(dut.clk, t)
+    # 2-bit SE0
+    dut.uio_in.value = 0xFC
+    await ClockCycles(dut.clk, 2 * t)
+    # 1-bit J idle
+    dut.uio_in.value = 0xFE
+    await ClockCycles(dut.clk, 30)
+
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    rx_word = await rx_pop(dut)
+    assert rx_word == 0x0000_00D2, f"USB FS ACK RX word 0x{rx_word!r}, want 0x000000D2"
+    status_word = await rx_pop_status(dut)
+    assert status_word is not None, "USB FS ACK missing Layer 1 status word"
+    assert (status_word >> 24) & 0xFF == 0x10, f"USB FS status byte 0x{(status_word >> 24) & 0xFF:02X} != 0x10"
+    assert (status_word >> 1) & 1 == 0, f"USB FS unexpected stuff_err in status 0x{status_word:08X}"
+    dut._log.info(f"USB FS ACK RX OK: data=0x{rx_word:08X}, status=0x{status_word:08X}")
+
+
+@cocotb.test()
+async def test_host_bus_fuzz(dut):
+    """Deterministic seeded black-box fuzz test over the Tiny Tapeout pins:
+    randomly interleaves 8-bit CSR writes/reads, 64-bit SRAM writes/reads,
+    CHIP_ID_REV probes, and soft core resets (CSR_CORE_CTRL = 0x04 -> 0x00),
+    checking exact shadow-model agreement, pad reset state, and zero X egress."""
+    seed = 0x532026
+    rng = random.Random(seed)
+    await reset(dut)
+
+    rw_csrs = (
+        CSR_TRAP_VECTOR,
+        CSR_TIMER0_RELOAD_LO,
+        CSR_TIMER0_RELOAD_HI,
+        CSR_TIMER0_FRAC,
+        CSR_TIMER1_RELOAD_LO,
+        CSR_TIMER1_RELOAD_HI,
+        CSR_TIMER1_FRAC,
+        CSR_TIMER_SAMPLE_PT,
+        CSR_CRC_POLY_B0,
+        CSR_CRC_POLY_B1,
+    )
+    csr_shadow = {}
+    sram_shadow = {}
+
+    # Seed initial state so early reads have valid shadow entries
+    for _ in range(4):
+        addr = rng.choice(rw_csrs)
+        val = rng.randrange(0x100)
+        await csr_write(dut, addr, val)
+        csr_shadow[addr] = val
+    for _ in range(4):
+        pc = rng.randrange(0x100)
+        word = rng.getrandbits(64)
+        await sram_write(dut, pc, word)
+        sram_shadow[pc] = word
+
+    ops = {"csr_w": 0, "csr_r": 0, "sram_w": 0, "sram_r": 0, "id": 0, "core_rst": 0}
+    for step in range(48):
+        action = rng.choices(
+            ("csr_w", "csr_r", "sram_w", "sram_r", "id", "core_rst"),
+            weights=(25, 25, 18, 18, 8, 6),
+            k=1,
+        )[0]
+        ops[action] += 1
+
+        if action == "csr_w":
+            addr = rng.choice(rw_csrs)
+            val = rng.randrange(0x100)
+            await csr_write(dut, addr, val)
+            csr_shadow[addr] = val
+        elif action == "csr_r":
+            addr = rng.choice(tuple(csr_shadow.keys()))
+            got = await csr_read(dut, addr)
+            assert got == csr_shadow[addr], \
+                f"fuzz step {step} (seed 0x{seed:X}): CSR 0x{addr:02X} got 0x{got:02X}, want 0x{csr_shadow[addr]:02X}"
+        elif action == "sram_w":
+            pc = rng.randrange(0x100)
+            word = rng.getrandbits(64)
+            await sram_write(dut, pc, word)
+            sram_shadow[pc] = word
+        elif action == "sram_r":
+            pc = rng.choice(tuple(sram_shadow.keys()))
+            got = await sram_read(dut, pc)
+            assert got == sram_shadow[pc], \
+                f"fuzz step {step} (seed 0x{seed:X}): SRAM[0x{pc:02X}] got 0x{got:016X}, want 0x{sram_shadow[pc]:016X}"
+        elif action == "id":
+            got = await csr_read(dut, CSR_CHIP_ID_REV)
+            assert got == 0x53, f"fuzz step {step} (seed 0x{seed:X}): CHIP_ID_REV got 0x{got:02X}"
+        elif action == "core_rst":
+            await csr_write(dut, CSR_CORE_CTRL, 0x04)
+            await csr_write(dut, CSR_CORE_CTRL, 0x00)
+            await ClockCycles(dut.clk, 4)
+            oe, _ = pads(dut)
+            assert oe == 0x01, f"fuzz step {step} (seed 0x{seed:X}): post-core-reset uio_oe=0x{oe:02X}"
+
+    # Final sweep over all shadowed CSRs and SRAM locations
+    for addr, want in csr_shadow.items():
+        got = await csr_read(dut, addr)
+        assert got == want, f"final CSR 0x{addr:02X} mismatch: got 0x{got:02X}, want 0x{want:02X}"
+    for pc, want in sram_shadow.items():
+        got = await sram_read(dut, pc)
+        assert got == want, f"final SRAM[0x{pc:02X}] mismatch: got 0x{got:016X}, want 0x{want:016X}"
+
+    dut._log.info(
+        f"host-bus fuzz (seed 0x{seed:X}) OK: {ops}, verified {len(csr_shadow)} CSRs and {len(sram_shadow)} SRAM words"
+    )
+
 
 

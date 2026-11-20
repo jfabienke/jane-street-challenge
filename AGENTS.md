@@ -31,3 +31,11 @@ Recent commits use scoped, imperative subjects such as `test(host-bus): add ...`
 ## Generated Sources & Hardware
 
 Treat `spec/isa_csr.toml` as the authoritative ISA/CSR definition and keep generated language bindings synchronized. The README describes `rtl/` as frozen at Gate G1; coordinate changes to it carefully and check Tiny Tapeout synchronization.
+
+## Verification & Agent Discipline
+
+- **Black-box gate-level tests:** Shared RTL and post-P&R cocotb tests in `tinytapeout/test/test.py` must interact exclusively through the top-level Tiny Tapeout pins (`ui_in`, `uo_out`, `uio_*`, `clk`, `rst_n`, `ena`) and host-bus commands. Avoid internal hierarchy probes below `dut.user_project` so the same suite validates both RTL and `GATES=yes` netlists without modification.
+- **Preserve ratified specifications:** Never loosen `spec/isa_csr.toml`, protocol timing requirements, or test assertions merely to make a failing check pass. Intentional specification changes require an explicit decision record and synchronized updates across bindings and verification.
+- **Keep verification history append-only:** Record new hardening, timing, or regression runs as new entries that supersede earlier results rather than erasing previous records.
+- **Attribute every hardware metric to its flow:** State the exact toolchain and stage (such as Yosys generic synthesis, LibreLane IHP SG13CMOS5L post-P&R, or FPGA nextpnr/Gowin) alongside every cell count, utilization, or Fmax number, and surface cross-flow discrepancies explicitly.
+- **Back protocol claims with executable artifacts:** List a protocol as supported only when a committed `.pasm`/`.hex` program passes automated self-checking simulation against an independent reference model or golden vector (or live hardware capture).

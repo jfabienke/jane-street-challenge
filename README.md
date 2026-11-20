@@ -206,6 +206,7 @@ uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout
 3. **OCaml 3-Layer Compiler & Hardcaml Model:** [`compiler/proto-dsl/lib/specs.ml`](compiler/proto-dsl/lib/specs.ml), [`lower.ml`](compiler/proto-dsl/lib/lower.ml), and [`sbb03_hardcaml.ml`](compiler/proto-dsl/lib/sbb03_hardcaml.ml)
 4. **Generated Typestates & Kani Proofs:** [`firmware/host-bus/src/generated_host.rs`](firmware/host-bus/src/generated_host.rs) & [`firmware/host-bus/tests/e2e_tls13_10baset.rs`](firmware/host-bus/tests/e2e_tls13_10baset.rs)
 5. **Formal TLA+ & Physical Hardening Reports:** [`docs/claude/TLA_VALIDATION.md`](docs/claude/TLA_VALIDATION.md) & [`tinytapeout/README.md`](tinytapeout/README.md)
+6. **Scaling Up the Architecture:** [`docs/architecture/SCALING_UP.md`](docs/architecture/SCALING_UP.md) (from the Tiny Tapeout prototype to production board-management and line-rate framing ASICs)
 
 <details>
 <summary>Full Repository Layout</summary>
@@ -222,7 +223,7 @@ uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout
 | [`fpga/`](fpga/) | Tang Nano 20K (`50.143 MHz`) wrapper, Gowin constraints, SPI oracle BIST |
 | [`hardware/tt-proto-wing/`](hardware/tt-proto-wing/) | 2×6 PMOD transceiver & target wing schematics, netlist, and BOM |
 | [`spec/`](spec/) & [`tests/`](tests/) | Single-source `isa_csr.toml` spec & golden protocol vector suites |
-| [`docs/`](docs/) | `ARS.md`, `ADD.md`, `SBB-01..09`, hardware bring-up reports (`hardware/`), TLA+ validation, hardening notes, `ROADMAP.md`, `TIMELOG.md` |
+| [`docs/`](docs/) | `ARS.md`, `ADD.md`, [`SCALING_UP.md`](docs/architecture/SCALING_UP.md), `SBB-01..09`, hardware bring-up reports (`hardware/`), TLA+ validation, hardening notes, `ROADMAP.md`, `TIMELOG.md` |
 
 </details>
 
