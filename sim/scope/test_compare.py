@@ -609,6 +609,35 @@ class ScopeTraceComparisonTests(unittest.TestCase):
         parsed_csv = cmp.parse_edge_list_csv(csv_text, threshold_v=1.65)
         self.assertEqual([(round(e.time_s * 1e9), e.level) for e in parsed_csv], [(0, 1), (100, 0), (200, 1), (400, 0), (600, 1)])
 
+        # Scope waveform CSV header (time_s,ch1_v) + pulse width comparator
+        pulse_csv = "time_s,ch1_v\n0.0,0.05\n1.0e-8,3.28\n3.0e-8,0.04\n"
+        pulse_edges = cmp.parse_edge_list_csv(pulse_csv, threshold_v=1.65)
+        self.assertTrue(cmp.compare_pulse(pulse_edges, nominal_width_ns=19.943, width_tol_ns=3.0).passed)
+        self.assertFalse(cmp.compare_pulse(pulse_edges, nominal_width_ns=30.0, width_tol_ns=3.0).passed)
+
+    def test_ps2_and_intervals_comparators(self) -> None:
+        ps2_ok = wrap_rigol_decode(
+            "Ps2",
+            {
+                "clock_hz": 12_535.1,
+                "integrity_failures": 0,
+                "frames": [
+                    {"value": 0x1C, "parity_ok": True, "framing_ok": True},
+                    {"value": 0xF0, "parity_ok": True, "framing_ok": True},
+                    {"value": 0x1C, "parity_ok": True, "framing_ok": True},
+                ],
+            },
+        )
+        self.assertTrue(cmp.compare_ps2(ps2_ok, expected_bytes=[0x1C, 0xF0, 0x1C], nominal_clock_hz=12_535.7).passed)
+        self.assertFalse(cmp.compare_ps2(ps2_ok, expected_bytes=[0x1C, 0xF0, 0x1D], nominal_clock_hz=12_535.7).passed)
+
+        flux_ok = wrap_rigol_decode(
+            "Flux",
+            {"pulses": 5, "intervals_ns": [100.0, 199.5, 99.8, 139.6, 159.5]},
+        )
+        self.assertTrue(cmp.compare_intervals(flux_ok, expected_units=[10, 5, 7, 8], unit_ns=19.943, max_err_ns=5.0, protocol_label="eth_10baset").passed)
+        self.assertFalse(cmp.compare_intervals(flux_ok, expected_units=[10, 5, 6, 8], unit_ns=19.943, max_err_ns=5.0).passed)
+
 
 class CliExitCodeTests(unittest.TestCase):
     """End-to-end CLI exit code and JSON output contract checks."""

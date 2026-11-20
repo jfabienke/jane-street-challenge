@@ -1,0 +1,56 @@
+{
+  "verdict": "PASS",
+  "protocol": "ps2",
+  "mode": "rigol_decode",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "bytes_match",
+      "passed": true,
+      "detail": "observed=['0x1C', '0xF0', '0x1C'] vs expected=['0x1C', '0xF0', '0x1C']"
+    },
+    {
+      "name": "integrity",
+      "passed": true,
+      "detail": "parity_ok=True, framing_ok=True, failures=0"
+    },
+    {
+      "name": "ps2_clk",
+      "passed": true,
+      "detail": "measured=12535.10 Hz vs nominal=12535.71 Hz (-0.005%, tol=\u00b15.00%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 7.9776e-05,
+    "nominal_bit_period_s": 7.977210704459501e-05,
+    "measured_rate_hz": 12535.098275170476,
+    "nominal_rate_hz": 12535.71,
+    "rate_error_pct": -0.004879857858255773,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "bytes": [
+      "0x1C",
+      "0xF0",
+      "0x1C"
+    ],
+    "clock_hz": 12535.71
+  },
+  "observed": {
+    "bytes": [
+      "0x1C",
+      "0xF0",
+      "0x1C"
+    ],
+    "clock_hz": 12535.098275170476,
+    "integrity_failures": 0,
+    "all_parity_ok": true,
+    "all_framing_ok": true
+  }
+}

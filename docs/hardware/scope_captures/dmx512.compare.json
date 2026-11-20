@@ -1,0 +1,80 @@
+{
+  "verdict": "PASS",
+  "protocol": "dmx512",
+  "mode": "rigol_decode",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "break_width",
+      "passed": true,
+      "detail": "break=92.00 us (min 88.0 us)"
+    },
+    {
+      "name": "mab_width",
+      "passed": true,
+      "detail": "mab=12.01 us (min 8.0 us)"
+    },
+    {
+      "name": "framing_8n2",
+      "passed": true,
+      "detail": "8N2 framing_errors=0"
+    },
+    {
+      "name": "slots_match",
+      "passed": true,
+      "detail": "observed=[0, 255, 128, 0, 64, 192, 255, 0, 128] vs expected=[0, 255, 128, 0, 64, 192, 255, 0, 128]"
+    },
+    {
+      "name": "baud",
+      "passed": true,
+      "detail": "measured=250000.00 Hz vs nominal=250000.00 Hz (+0.000%, tol=\u00b12.00%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 4e-06,
+    "nominal_bit_period_s": 4e-06,
+    "measured_rate_hz": 250000.0,
+    "nominal_rate_hz": 250000.0,
+    "rate_error_pct": 0.0,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "min_break_us": 88.0,
+    "min_mab_us": 8.0,
+    "start_code": "0x00",
+    "channels": [
+      255,
+      128,
+      0,
+      64,
+      192,
+      255,
+      0,
+      128
+    ]
+  },
+  "observed": {
+    "break_us": 91.996,
+    "mab_us": 12.008,
+    "start_code": "0x00",
+    "slots": [
+      0,
+      255,
+      128,
+      0,
+      64,
+      192,
+      255,
+      0,
+      128
+    ],
+    "framing_errors": 0,
+    "baud": 250000.0
+  }
+}

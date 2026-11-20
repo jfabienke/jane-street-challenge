@@ -1,0 +1,42 @@
+{
+  "verdict": "PASS",
+  "protocol": "pulse",
+  "mode": "edge_list",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "pulse_present",
+      "passed": true,
+      "detail": "found 1 pulse(s)"
+    },
+    {
+      "name": "pulse_width",
+      "passed": true,
+      "detail": "measured=20.20 ns vs nominal=19.94 ns (err=+0.26 ns, tol=\u00b13.0 ns)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 2.0200000000000006e-08,
+    "nominal_bit_period_s": 1.9943000000000002e-08,
+    "measured_rate_hz": null,
+    "nominal_rate_hz": null,
+    "rate_error_pct": null,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": 2.570000000000015e-10,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "nominal_width_ns": 19.943,
+    "tol_ns": 3.0,
+    "polarity": 1
+  },
+  "observed": {
+    "measured_width_ns": 20.2,
+    "error_ns": 0.257,
+    "pulses_found": 1
+  }
+}

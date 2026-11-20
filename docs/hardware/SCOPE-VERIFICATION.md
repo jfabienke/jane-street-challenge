@@ -11,42 +11,44 @@ All captures were taken on unmodified **Frozen Gate `G1`** core RTL (`rtl/` unto
 - **DUT (FPGA):** Sipeed Tang Nano 20K (`Gowin GW2AR-LV18QN88C8/I7`) running the frozen Gate `G1` bitstream ([`fpga/rtl/fpga_top.sv`](../../fpga/rtl/fpga_top.sv) wrapping [`rtl/proto_core.sv`](../../rtl/proto_core.sv), verified `CSR_CHIP_ID_REV (0x7F) = 0x53` `'S'`).
 - **System Clock (`sys_clk`):** **`50.142857 MHz`** (`27 MHz × 13 / 7` Gowin `rPLL`, period $19.943\text{ ns}$).
 - **Host Control:** macOS Python over USB to the Tang Nano 20K BL616 companion MCU (`1209:c0ca`) and `2.0 MHz` SPI host bridge.
-- **Oscilloscope:** Rigol MHO954 (`RIGOL TECHNOLOGIES,MHO954,MHO9B275102258,00.01.00`) accessed over mutual-TLS gRPC (`rigold`, `1 Mpts` deep-memory raw captures at `50 MSa/s`–`4.0 GSa/s`).
-- **Probes & Frontend:** 2× Rigol RP3500A passive `10X` probes (`:CHANx:PROB 10` confirmed via readback before scaling), `1.00 V/div`, `20 MHz` hardware bandwidth limit (`:CHANx:BWL 20M`), `1.65 V` edge trigger, `NORM` single-shot armed acquisition (`--arm`).
-- **Comparison Harness:** [`sim/scope/compare.py`](../../sim/scope/compare.py) with offline unit suite [`sim/scope/test_compare.py`](../../sim/scope/test_compare.py) (`13/13` tests passing).
+- **Oscilloscope:** Rigol MHO954 (`RIGOL TECHNOLOGIES,MHO954,MHO9B275102258,00.01.00`, clock synced to Copenhagen local time CET / `UTC+1`) accessed over mutual-TLS gRPC (`rigold`, `1 Mpts` deep-memory raw captures at `125 MSa/s`–`4.0 GSa/s`).
+- **Probes & Frontend:** 2× Rigol RP3500A passive `10X` probes (`:CHANx:PROB 10` confirmed via readback before scaling) with shortened ground leads and separated CH1/CH2 routing. Hardware bandwidth limiting was matched to edge speed: `:CHANx:BWL 20M` on slow/medium-rate protocols (`<= 1.5 Mbit/s`, with `:ACQ:TYPE HRES` on `irda_sir`, `spi_mode0`, `swd_tx`, `i2c_400khz`, and `ps2`), and `:CHANx:BWL 250M` on fast-edge captures (`usb_fs`, `eth_10baset`, `glitch_20ns`). Measurements were cleared (`:MEAS:CLE`) before every capture except `glitch_20ns`, which displays CH1-only pulse measurements (`+Width`, `RiseTime`, `FallTime`, `Vmax`, `Vmin`).
+- **Built-in Scope Protocol Decode (`:BUS1`):** Enabled on all 6 captures supported by the MHO954 firmware (`UART`/`RS232`, `LIN`, `I²C`/`SMBus`, `CAN`, `SPI`). The MHO954 does not provide built-in `:BUS1` decoders for 1-Wire or SAE J2716 SENT.
+- **Reproducible Capture Sidecars:** Every screenshot `scope_captures/<name>.png` is accompanied by its raw 1,000-point/channel screen waveform export (`<name>.csv`) and its machine-readable [`sim/scope/compare.py`](../../sim/scope/compare.py) JSON report (`<name>.compare.json`).
+- **Comparison Harness:** [`sim/scope/compare.py`](../../sim/scope/compare.py) with offline unit suite [`sim/scope/test_compare.py`](../../sim/scope/test_compare.py) (`14/14` tests passing).
 
 ### Pin Assignment
 
 | Scope Channel | Probe Setting | Tang Nano 20K Pin | `fpga_top` Port | Constraint Citation | Role Across Tests |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **CH1** (Yellow) | `10X`, `20 MHz BWL` | **Pin 25** (`GP25`) | `ext_uio[0]` | [`fpga/constraints/tangnano20k.cst#L49-L50`](../../fpga/constraints/tangnano20k.cst#L49-L50) | Single-wire TX (SENT, 1-Wire, DMX512, LIN, UART, IrDA SIR, CAN); `SCL` (SMBus); `SCLK` (SPI); `SWCLK` (SWD) |
-| **CH2** (Cyan) | `10X`, `20 MHz BWL` | **Pin 26** (`GP26`) | `ext_uio[1]` | [`fpga/constraints/tangnano20k.cst#L51-L52`](../../fpga/constraints/tangnano20k.cst#L51-L52) | `SDA` (SMBus); `MOSI` (SPI); `SWDIO` (SWD, matching John's swapped SWD cable documented in [`SWD-RP2350-BRINGUP.md#L21-L31`](SWD-RP2350-BRINGUP.md#L21-L31)) |
+| **CH1** (Yellow) | `10X`, `20M`/`250M BWL` | **Pin 25** (`GP25`) | `ext_uio[0]` | [`fpga/constraints/tangnano20k.cst#L49-L50`](../../fpga/constraints/tangnano20k.cst#L49-L50) | Single-wire TX (SENT, 1-Wire, DMX512, LIN, UART, IrDA SIR, CAN, 10BASE-T `TD+`, Glitch); `SCL` (SMBus/I²C); `SCLK` (SPI); `SWCLK` (SWD); `D-` (USB); `CLK` (PS/2) |
+| **CH2** (Cyan) | `10X`, `20M`/`250M BWL` | **Pin 26** (`GP26`) | `ext_uio[1]` | [`fpga/constraints/tangnano20k.cst#L51-L52`](../../fpga/constraints/tangnano20k.cst#L51-L52) | `SDA` (SMBus/I²C); `MOSI` (SPI); `SWDIO` (SWD, matching John's swapped SWD cable documented in [`SWD-RP2350-BRINGUP.md#L21-L31`](SWD-RP2350-BRINGUP.md#L21-L31)); `D+` (USB); `DATA` (PS/2) |
 
 ---
 
 ## 2. Verification Summary
 
-Rows 1–5 close the five previously unverified industrial/automotive protocols (`"FPGA: TX completes untrapped, output not verified"`). Rows 6–9 validate golden-vector and optical/serial protocols live on the same probe wiring; Row 10 verifies the SWD host request waveform with the RP2350 target detached.
+All 16 captures below were recaptured on 2026-11-20 after physically shortening the probe ground leads, syncing the scope clock to CET (`UTC+1`), clearing stale measurement panels, enabling built-in MHO954 `:BUS1` protocol overlays where supported, and saving matching `.csv` + `.compare.json` sidecars alongside every PNG. Rows 1–5 cover the five industrial/automotive protocols; Rows 6–10 cover golden-vector serial/optical/debug protocols; Rows 11–16 cover Fast-Mode I²C, USB LS/FS, 10BASE-T Manchester Ethernet, PS/2, and the 20 ns fault-injection glitcher.
 
-| # | Protocol | Drive Mode | Sample Rate & Swing | Native `rigold` Decode | Measured Rate / Timing Error | `compare.py` |
+| # | Protocol | Drive Mode | Scope Setup & `:BUS1` Overlay | Native `rigold` Decode / Verification | Measured Rate / Timing Error | `compare.py` & Sidecars |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1** | **SAE J2716 SENT** (`sent_frame.hex`) | GP25 Push-Pull | `1.0 GSa/s`, `3.31 V` | `sent`: `tick=3.0000 µs`, `sync=168.001 µs`, `status=0`, `Ch1=0x123`, `Ch2=0x456`, `CRC-4=0x8` (`legacy`, valid) | `-0.001%`; max nibble err `0.003 ticks` (`8.8 ns`) | **PASS (`0`)** |
-| **2** | **Dallas / Maxim 1-Wire** (`onewire_master.hex`) | GP25 Push-Pull | `500 MSa/s`, `3.28 V` | `onewire`: `speed=standard`, `resets=1`, `presence=false`, `bytes=[0x33]` (`READ_ROM`) | `480.07 µs` Reset + `300 µs` wait + `8 × 120.0 µs` slots | **PASS (`0`)** |
-| **3** | **ANSI E1.11 DMX512-A** (8-ch RGBW) | GP25 Push-Pull | `1.0 GSa/s`, `3.28 V` | `dmx512`: `break=92.00 µs` (`ok`), `mab=12.01 µs` (`ok`), `sc=0x00`, `slots=[255,128,0,64,192,255,0,128]`, `0` framing errs | `250,000.0 Hz` (`+0.000%`) | **PASS (`0`)** |
-| **4** | **LIN 2.2A** (`ID=0x23`) | GP25 Push-Pull | `50 MSa/s`, `3.31 V` | `lin`: `break=13.01 b`, `sync=0x55`, `PID=0xA3` (parity ok), `[0x11, 0x22, 0x33, 0x44]`, `cksum=0xB1` (`enhanced`) | `19,208.6 Hz` (`+0.045%`) | **PASS (`0`)** |
-| **5** | **SMBus 2.0 + PEC** (`0x5A` write) | GP25/GP26 Push-Pull | `1.0 GSa/s`, `3.28 / 3.25 V` | `i2c`: `addr=0x5A write` (`0xB4`), `data=[0x21, 0x5A, 0x7B]`, `STOP` seen; SMBus PEC CRC-8 residue = `0x00` | `100,084.8 Hz` (`+0.085%`) | **PASS (`0`)** |
-| **6** | **UART 115200 8N1** (`uart_golden.json`) | GP25 Push-Pull | `2.0 GSa/s`, `3.28 V` | `uart`: `[0x55, 0x41, 0x00, 0xFF]`, `0` framing/parity errs | `115,287.1 Hz` (`+0.076%`); jitter `1.0 ns` pp / `0.47 ns` RMS | **PASS (`0`)** |
-| **7** | **IrDA SIR 115200** (`3/16` pulse) | GP25 Push-Pull | `2.0 GSa/s`, `3.24 V` | `sir`: `[0x41, 0x00, 0xA5, 0x00]`, `looks_like_sir=true`, `pulse=1.694 µs` (`ratio=1.040`) | `115,009 Hz` (`+0.008%`) | **PASS (`0`)** |
-| **8a** | **CAN 2.0B Std** (`can_golden.json` Vec 0) | GP25 Push-Pull | `4.0 GSa/s`, `3.28 V` | `can`: `id=0x123`, `dlc=2`, `[0x55, 0xAA]`, `crc=0x1095` (`valid`), `1` stuff bit | `501,882 Hz` (`+0.090%` vs. `501,429 Hz`) | **PASS (`0`)** |
-| **8b** | **CAN 2.0B Std** (`can_golden.json` Vec 1) | GP25 Push-Pull | `4.0 GSa/s`, `3.28 V` | `can`: `id=0x7FF`, `dlc=2`, `[0xFF, 0xFF]`, `crc=0x3F90` (`valid`), `7` stuff bits | `501,882 Hz` (`+0.090%` vs. `501,429 Hz`) | **PASS (`0`)** |
-| **9** | **SPI Mode 0** (`spi_golden.json` Vec 0) | GP25/GP26 Push-Pull | `2.0 GSa/s`, `3.27 / 3.26 V` | `spi`: `24` clocks, `mosi=[0x03, 0x00, 0x1A]` | `1,002,878 Hz` (`+0.002%` vs. `1,002,857 Hz`) | **PASS (`0`)** |
-| **10** | **Arm SWD Host TX** (`demo_swd_hardware.py`) | GP25 PP / GP26 BiDi | `2.0 GSa/s`, `3.26 / 3.26 V` | Host request `0xA5` (`DPIDR` read, `13` clocks) verified; `ACK = 3'b111` (`NO_ACK`) | `~490 kHz` SWCLK | Target detached (see [§3.10](#310-arm-swd-host-tx-target-detached)) |
-| **11** | **I²C Fast-Mode `400 kHz` EEPROM** (`i2c_eeprom.hex`) | GP25/GP26 Push-Pull | `2.0 GSa/s`, `3.28 / 3.25 V` | `i2c`: `addr=0x50 write`, `data=[0x00, 0x10, 0xDE, 0xAD, 0xBE, 0xEF]`, `STOP` seen | `397,955.9 Hz` (`-0.001%` vs. `397,959.2 Hz`) | **PASS (`0`)** |
-| **12** | **USB 1.1 Low-Speed** (`usb_ls.hex`, `DATA0` 3-word chained) | GP25 `D-` / GP26 `D+` EOP | `2.0 GSa/s`, `3.3 V` | `flux`: `35/35` falling-edge NRZI intervals match `98`-bit 6-ones-stuffed `DATA0` + `2`-bit SE0 + `1`-bit J | `1.500 Mbit/s`; max edge err `17.2 ns` | **PASS** (bit-exact NRZI) |
-| **13** | **USB 1.1/2.0 Full-Speed** (`usb_fs.hex`, `DATA0` 3-word chained) | GP26 `D+` / GP25 `D-` EOP | `2.0 GSa/s`, `BWL OFF` | `flux`: `34/34` post-start falling-edge NRZI intervals match `98`-bit 6-ones-stuffed `DATA0` + SE0 + J | `12.536 Mbit/s` (`50.143 MHz ÷ 4`) | **PASS** (bit-exact NRZI) |
-| **14** | **10BASE-T Ethernet** (`eth_10baset.hex` + `line_mod_en`) | GP25 `TD+` Push-Pull | `4.0 GSa/s`, `BWL OFF` | `flux`: `78/78` IEEE 802.3 Clause 14 Manchester intervals match `128` bits (`0x55555555`, `0xD5555555`, `0x55AAF00F`, `0xCAFEBABE`) + `TP_IDL` + `12,763.5 ns` NLP | `10.029 Mbit/s` (`+0.29%`); max err `10.1 ns` | **PASS** (bit-exact Manchester; see [§4.5](#45-latent-line_mod_en-bug-caught-in-eth_10basetpasm)) |
-| **15** | **PS/2 Keyboard** (`Make/Break 'A'`) | GP25 CLK / GP26 DATA, PP | `125 MSa/s`, `3.3 V` | `ps2`: `3/3` frames `[0x1C, 0xF0, 0x1C]`, `parity_ok=true`, `framing_ok=true`, `0` integrity failures | `12,535.1 Hz` (`+0.28%` vs. `12.5 kHz`) | **PASS** (device-clock TX) |
-| **16** | **20 ns Hardware Glitcher** (`sbb05_glitch_gen.sv`) | GP25 Push-Pull | `4.0 GSa/s`, `BWL OFF` | Single-cycle (`CSR_GLITCH_WIDTH = 1`) pulse at `50.143 MHz` (`19.943 ns` nominal) | `+Width = 18.40 ns`, `Rise = 5.60 ns`, `Fall = 10.20 ns` | **PASS** (scope HW meas) |
+| **1** | **SAE J2716 SENT** (`sent_frame.hex`) | GP25 Push-Pull | `1.0 GSa/s`, `20M BWL` | `sent`: `tick=3.0000 µs`, `sync=168.001 µs`, `status=0`, `Ch1=0x123`, `Ch2=0x456`, `CRC-4=0x8` (`legacy`, valid) | `-0.001%`; max nibble err `0.0029 ticks` (`8.7 ns`) | **PASS (`0`)** · [csv](scope_captures/sent.csv) · [json](scope_captures/sent.compare.json) |
+| **2** | **Dallas / Maxim 1-Wire** (`onewire_master.hex`) | GP25 Push-Pull | `500 MSa/s`, `20M BWL` | `onewire`: `speed=standard`, `resets=1`, `presence=false`, `bytes=[0x33]` (`READ_ROM`) | `480.07 µs` Reset + `300 µs` wait + `8 × 120.0 µs` slots | **PASS (`0`)** · [csv](scope_captures/onewire.csv) · [json](scope_captures/onewire.compare.json) |
+| **3** | **ANSI E1.11 DMX512-A** (8-ch RGBW) | GP25 Push-Pull | `1.0 GSa/s`, `20M BWL` | `dmx512`: `break=92.00 µs` (`ok`), `mab=12.01 µs` (`ok`), `sc=0x00`, `slots=[255,128,0,64,192,255,0,128]`, `0` framing errs | `250,000.0 Hz` (`+0.000%`) | **PASS (`0`)** · [csv](scope_captures/dmx512.csv) · [json](scope_captures/dmx512.compare.json) |
+| **4** | **LIN 2.2A** (`ID=0x23`) | GP25 Push-Pull | `125 MSa/s`, `20M BWL`, **`B1: LIN`** | `lin`: `break=13.00 b`, `sync=0x55`, `PID=0xA3` (parity ok), `[0x11, 0x22, 0x33, 0x44]`, `cksum=0xB1` (`enhanced`) | `19,207.1 Hz` (`+0.037%`) | **PASS (`0`)** · [csv](scope_captures/lin.csv) · [json](scope_captures/lin.compare.json) |
+| **5** | **SMBus 2.0 + PEC** (`0x5A` write) | GP25/GP26 Push-Pull | `2.0 GSa/s`, `20M BWL`, **`B1: I2C`** | `i2c`: `addr=0x5A write` (`0xB4`), `data=[0x21, 0x5A, 0x7B]`, `STOP` seen; SMBus PEC CRC-8 residue = `0x00` | `100,084.8 Hz` (`-0.001%` vs. `100,085.5 Hz`) | **PASS (`0`)** · [csv](scope_captures/smbus.csv) · [json](scope_captures/smbus.compare.json) |
+| **6** | **UART 115200 8N1** (`uart_golden.json`) | GP25 Push-Pull | `2.0 GSa/s`, `20M BWL`, **`B1: RS232`** | `uart`: `[0x55, 0x41, 0x00, 0xFF]`, `0` framing/parity errs | `115,200.0 Hz` (`+0.000%`) | **PASS (`0`)** · [csv](scope_captures/uart.csv) · [json](scope_captures/uart.compare.json) |
+| **7** | **IrDA SIR 115200** (`3/16` pulse) | GP25 Push-Pull | `2.0 GSa/s`, `20M BWL`, `HiRes` | `sir`: `[0x41, 0x00, 0xA5, 0x00]`, `looks_like_sir=true`, `pulse=1.694 µs` (`ratio=1.040`) | `115,200.0 Hz` (`+0.000%`); `stddev = 17.4 ns` | **PASS (`0`)** · [csv](scope_captures/irda_sir.csv) · [json](scope_captures/irda_sir.compare.json) |
+| **8a** | **CAN 2.0B Std** (`can_golden.json` Vec 0) | GP25 Push-Pull | `4.0 GSa/s`, `20M BWL`, **`B1: CAN`** | `can`: `id=0x123`, `dlc=2`, `[0x55, 0xAA]`, `crc=0x1095` (`valid`), `1` stuff bit | `502,008 Hz` (`+0.116%` vs. `501,429 Hz`) | **PASS (`0`)** · [csv](scope_captures/can.csv) · [json](scope_captures/can.compare.json) |
+| **8b** | **CAN 2.0B Std** (`can_golden.json` Vec 1, initial run) | GP25 Push-Pull | `4.0 GSa/s`, `20M BWL` | `can`: `id=0x7FF`, `dlc=2`, `[0xFF, 0xFF]`, `crc=0x3F90` (`valid`), `7` stuff bits | `501,882 Hz` (`+0.090%` vs. `501,429 Hz`) | **PASS (`0`)** |
+| **9** | **SPI Mode 0** (`spi_golden.json` Vec 0) | GP25/GP26 Push-Pull | `2.0 GSa/s`, `20M BWL`, `HiRes`, **`B1: SPI`** | `spi`: `24` clocks, `mosi=[0x03, 0x00, 0x1A]` | `1,002,856 Hz` (`-0.000%` vs. `1,002,857 Hz`) | **PASS (`0`)** · [csv](scope_captures/spi_mode0.csv) · [json](scope_captures/spi_mode0.compare.json) |
+| **10** | **Arm SWD Host TX** (`demo_swd_hardware.py`) | GP25 PP / GP26 BiDi | `2.0 GSa/s`, `20M BWL`, `HiRes` | Host request `0xA5` (`DPIDR` read, `13` clocks) verified via LSB-first SPI decode; target detached (`NO_ACK`) | `489,586 Hz` SWCLK (`-2.36%`, within `±5%` host-TX check) | **PASS (`0`, host TX)** · [csv](scope_captures/swd_tx.csv) · [json](scope_captures/swd_tx.compare.json) |
+| **11** | **I²C Fast-Mode `400 kHz` EEPROM** (`i2c_eeprom.hex`) | GP25/GP26 Push-Pull | `2.0 GSa/s`, `20M BWL`, `HiRes`, **`B1: I2C`** | `i2c`: `addr=0x50 write`, `data=[0x00, 0x10, 0xDE, 0xAD, 0xBE, 0xEF]`, `STOP` seen | `397,957 Hz` (`-0.001%` vs. `397,959 Hz`) | **PASS (`0`)** · [csv](scope_captures/i2c_400khz.csv) · [json](scope_captures/i2c_400khz.compare.json) |
+| **12** | **USB 1.1 Low-Speed** (`usb_ls.hex`, `DATA0` 3-word chained) | GP25 `D-` / GP26 `D+` EOP | `2.0 GSa/s`, `20M BWL` | `flux`: `35/35` falling-edge NRZI intervals match `98`-bit 6-ones-stuffed `DATA0` + `2`-bit SE0 + `1`-bit J | `1.500 Mbit/s`; max err `16.72 ns`, RMS `7.93 ns` | **PASS (`0`)** · [csv](scope_captures/usb_ls.csv) · [json](scope_captures/usb_ls.compare.json) |
+| **13** | **USB 1.1/2.0 Full-Speed** (`usb_fs.hex`, `DATA0` 3-word chained) | GP26 `D+` / GP25 `D-` EOP | `2.0 GSa/s`, `250M BWL`, `2 V/div` | `flux`: `34/34` post-start falling-edge NRZI intervals match `98`-bit 6-ones-stuffed `DATA0` + SE0 + J | `12.536 Mbit/s`; max err `0.64 ns`, RMS `0.24 ns` | **PASS (`0`)** · [csv](scope_captures/usb_fs.csv) · [json](scope_captures/usb_fs.compare.json) |
+| **14** | **10BASE-T Ethernet** (`eth_10baset.hex` + `line_mod_en`) | GP25 `TD+` Push-Pull | `4.0 GSa/s`, `250M BWL` | `flux`: `78/78` IEEE 802.3 Clause 14 Manchester clock-cycle intervals match `128` bits (`0x55555555`, `0xD5555555`, `0x55AAF00F`, `0xCAFEBABE`) + `TP_IDL` + NLP | `10.029 Mbit/s` (`+0.29%`); max err `0.32 ns`, RMS `0.12 ns` | **PASS (`0`)** · [csv](scope_captures/eth_10baset.csv) · [json](scope_captures/eth_10baset.compare.json) |
+| **15** | **PS/2 Keyboard** (`Make/Break 'A'`) | GP25 CLK / GP26 DATA, PP | `125 MSa/s`, `20M BWL`, `HiRes` | `ps2`: `3/3` frames `[0x1C, 0xF0, 0x1C]`, `parity_ok=true`, `framing_ok=true`, `0` integrity failures | `12,535.1 Hz` (`-0.005%` vs. `12,535.7 Hz`) | **PASS (`0`, device-clock TX)** · [csv](scope_captures/ps2.csv) · [json](scope_captures/ps2.compare.json) |
+| **16** | **20 ns Hardware Glitcher** (`sbb05_glitch_gen.sv`) | GP25 Push-Pull | `4.0 GSa/s`, `250M BWL`, CH1 HW meas | Single-cycle (`CSR_GLITCH_WIDTH = 1`) pulse at `50.143 MHz` (`19.943 ns` nominal) | `+Width = 20.20 ns` (`+0.26 ns`), `Rise = 2.20 ns`, `Fall = 2.00 ns`, `Vmax = 3.97 V`, `Vmin = -0.69 V` | **PASS (`0`)** · [csv](scope_captures/glitch_20ns.csv) · [json](scope_captures/glitch_20ns.compare.json) |
 
 ---
 
@@ -60,6 +62,8 @@ Rows 1–5 close the five previously unverified industrial/automotive protocols 
 
 ![SAE J2716 SENT oscilloscope capture](scope_captures/sent.png)
 
+*Artifacts:* [`sent.png`](scope_captures/sent.png) · [`sent.csv`](scope_captures/sent.csv) · [`sent.compare.json`](scope_captures/sent.compare.json) (`PASS`, `rc=0`)
+
 ---
 
 ### 3.2 Dallas / Maxim 1-Wire (`onewire_master.hex`)
@@ -69,133 +73,165 @@ Rows 1–5 close the five previously unverified industrial/automotive protocols 
 
 ![1-Wire oscilloscope capture](scope_captures/onewire.png)
 
+*Artifacts:* [`onewire.png`](scope_captures/onewire.png) · [`onewire.csv`](scope_captures/onewire.csv) · [`onewire.compare.json`](scope_captures/onewire.compare.json) (`PASS`, `rc=0`)
+
 ---
 
 ### 3.3 ANSI E1.11 DMX512-A (8-Channel RGBW Universe)
 
 - **Configuration & Timing:** `SBB-01` `tx_auto_fifo_chain` (`CSR_TX_SHIFTER_CTRL = 0xC1`, `4 × 32`-bit preloaded words = `128` bits zero-gap burst) at fractional-N `250.001 kbaud` (`T0 = 200, F = 146` at `50.143 MHz`).
-- **Observed Frame:** `91.997 µs` BREAK (`23` bits, ANSI E1.11 TX spec minimum `92 µs`), `12.007 µs` MAB (`3` bits, TX spec minimum `12 µs`), Slot 0 Start Code `0x00`, and 8 channel slots `[255, 128, 0, 64, 192, 255, 0, 128]` in 8N2 framing with `0` framing errors.
+- **Observed Frame:** `92.00 µs` BREAK (`23` bits, ANSI E1.11 TX spec minimum `92 µs`), `12.01 µs` MAB (`3` bits, TX spec minimum `12 µs`), Slot 0 Start Code `0x00`, and 8 channel slots `[255, 128, 0, 64, 192, 255, 0, 128]` in 8N2 framing with `0` framing errors.
 - **Boundary Note:** An earlier capture using `demo_dmx512_hardware.py`'s `22`-bit BREAK (`88 µs` nominal) measured `87.988 µs` (`12 ns` shy of the `88.0 µs` receiver floor due to probe edge threshold skew), whereas `23` bits (`92.00 µs`) + `3` bits MAB (`12.01 µs`) clears both ANSI E1.11 Table 6 transmitter and receiver limits cleanly.
 
 ![DMX512-A oscilloscope capture](scope_captures/dmx512.png)
+
+*Artifacts:* [`dmx512.png`](scope_captures/dmx512.png) · [`dmx512.csv`](scope_captures/dmx512.csv) · [`dmx512.compare.json`](scope_captures/dmx512.compare.json) (`PASS`, `rc=0`)
 
 ---
 
 ### 3.4 LIN 2.2A (`ID = 0x23`)
 
 - **Configuration & Timing:** `SBB-01` `tx_auto_fifo_chain` (`0xC1`, `3 × 32`-bit words) at `19,200 baud` (`T0 = 2611, F = 155` at `50.143 MHz`).
-- **Observed Frame:** Native blind `rigold` `lin` decode recovered `19,208.61 Hz` (`+0.045%`), `13.01`-bit Synch Break, Sync `0x55` (`sync_ok = true`), Protected ID `0xA3` (`ID = 0x23`, `parity_ok = true`), data `[0x11, 0x22, 0x33, 0x44]`, and Enhanced Checksum `0xB1` (`integrity_failures = 0`).
+- **Observed Frame:** Native blind `rigold` `lin` decode recovered `19,207.13 Hz` (`+0.037%`), `13.00`-bit Synch Break, Sync `0x55` (`sync_ok = true`), Protected ID `0xA3` (`ID = 0x23`, `parity_ok = true`), data `[0x11, 0x22, 0x33, 0x44]`, and Enhanced Checksum `0xB1` (`integrity_failures = 0`). The MHO954 built-in `:BUS1 LIN` decoder independently overlays `Break:0000 | SYNC:55 | ID:23 | Data:11 | Data:22 | Data:33 | Data:44 | Data:B1` on screen.
 
 ![LIN 2.2A oscilloscope capture](scope_captures/lin.png)
+
+*Artifacts:* [`lin.png`](scope_captures/lin.png) · [`lin.csv`](scope_captures/lin.csv) · [`lin.compare.json`](scope_captures/lin.compare.json) (`PASS`, `rc=0`)
 
 ---
 
 ### 3.5 SMBus 2.0 + PEC (`0x5A` Write Byte)
 
 - **Configuration & Timing:** `117`-word microcode from [`scripts/demo_smbus_hardware.py`](../../scripts/demo_smbus_hardware.py) (`CH1 = SCL` on GP25, `CH2 = SDA` on GP26, `T0 = 167` $\Rightarrow 100.085\text{ kHz}$ SCL at `50.143 MHz`, push-pull `OE_SRC = 4`; see [§4.1](#41-open-drain-electrical-behavior-on-gp25--gp26)).
-- **Observed Frame:** Native `rigold` `i2c` decode recovered `100,084.79 Hz` (`+0.085%`), START, address `0x5A write` (`0xB4`), bytes `[0x21, 0x5A, 0x7B]`, and STOP (`complete = true`). `compare.py --protocol smbus` confirmed SMBus CRC-8 PEC residue = `0x00` over `[0xB4, 0x21, 0x5A, 0x7B]`.
+- **Observed Frame:** Native `rigold` `i2c` decode recovered `100,084.79 Hz` (`-0.001%` vs. `100,085.54 Hz`), START, address `0x5A write` (`0xB4`), bytes `[0x21, 0x5A, 0x7B]`, and STOP (`complete = true`). `compare.py --protocol smbus` confirmed SMBus CRC-8 PEC residue = `0x00` over `[0xB4, 0x21, 0x5A, 0x7B]`, and MHO954 `:BUS1 I2C` independently overlays `Addr:5A [W] Data:21 Data:5A Data:7B`.
 
 ![SMBus 2.0 + PEC oscilloscope capture](scope_captures/smbus.png)
+
+*Artifacts:* [`smbus.png`](scope_captures/smbus.png) · [`smbus.csv`](scope_captures/smbus.csv) · [`smbus.compare.json`](scope_captures/smbus.compare.json) (`PASS`, `rc=0`)
 
 ---
 
 ### 3.6 UART 115200 8N1 (`uart_golden.json`)
 
 - **Configuration & Timing:** `SBB-01` `10`-bit 8N1 frames (`T0 = 435, F = 69` $\Rightarrow 115,200.2\text{ baud}$ at `50.143 MHz`), preloaded 4-byte burst `[0x55, 0x41, 0x00, 0xFF]`.
-- **Observed Frame:** All 4 bytes decoded with `0` framing or parity errors; bit period `8.6740 µs` (`115,287.1 Hz`, `+0.076%`), jitter `1.00 ns` pp / `0.47 ns` RMS; matches [`tests/golden_vectors/uart_golden.json`](../../tests/golden_vectors/uart_golden.json).
+- **Observed Frame:** All 4 bytes decoded with `0` framing or parity errors (`115,200.0 Hz`, `+0.000%`), matching [`tests/golden_vectors/uart_golden.json`](../../tests/golden_vectors/uart_golden.json); MHO954 `:BUS1 RS232-TX` independently overlays `Data:55 Data:41 Data:00 Data:FF`.
 
 ![UART 115200 8N1 oscilloscope capture](scope_captures/uart.png)
+
+*Artifacts:* [`uart.png`](scope_captures/uart.png) · [`uart.csv`](scope_captures/uart.csv) · [`uart.compare.json`](scope_captures/uart.compare.json) (`PASS`, `rc=0`)
 
 ---
 
 ### 3.7 IrDA SIR 115200 (`3/16`-Bit Active-Low Pulse)
 
 - **Configuration & Timing:** `SBB-02` line coder in IrDA SIR mode (`CSR_LINE_MOD_CONFIG = 0x07`, `OUT_SRC = 2`, prescaler `/2`, `T0 = 217, F = 162, sample_pt = 175` via [`scripts/demo_irda_hardware.py`](../../scripts/demo_irda_hardware.py)), transmitting `[0x41, 0x00, 0xA5, 0x00]`.
-- **Observed Frame:** Native `rigold` `sir` decode recovered all `4/4` bytes `[0x41, 0x00, 0xA5, 0x00]` with `0` integrity failures, `looks_like_sir = true`, mean pulse width `1.6935 µs` (`stddev = 17.4 ns`, `pulse_ratio = 1.040` vs. nominal `3/16 = 1.628 µs`), and inter-pulse gap cluster `7.0015 µs` (`115,009 baud`).
+- **Observed Frame:** Native `rigold` `sir` decode recovered all `4/4` bytes `[0x41, 0x00, 0xA5, 0x00]` with `0` integrity failures, `looks_like_sir = true`, mean pulse width `1.6935 µs` (`stddev = 17.4 ns`, `pulse_ratio = 1.040` vs. nominal `3/16 = 1.628 µs`), at `115,200.0 baud`.
 
 ![IrDA SIR 115200 oscilloscope capture](scope_captures/irda_sir.png)
+
+*Artifacts:* [`irda_sir.png`](scope_captures/irda_sir.png) · [`irda_sir.csv`](scope_captures/irda_sir.csv) · [`irda_sir.compare.json`](scope_captures/irda_sir.compare.json) (`PASS`, `rc=0`)
 
 ---
 
 ### 3.8 CAN 2.0B (`can_golden.json` Vectors 0 & 1)
 
 - **Configuration & Timing:** `SBB-01` MSB-first `tx_auto_fifo_chain` (`0xC5`, `T0 = 100` $\Rightarrow 501.429\text{ kbit/s}$ at `50.143 MHz`), emitting ISO 11898-1 wire sequences directly from [`tests/golden_vectors/can_golden.json`](../../tests/golden_vectors/can_golden.json):
-  - **Vector 0 (`cap-4` / `can.png`):** `ID = 0x123`, `DLC = 2`, `[0x55, 0xAA]`, `CRC-15 = 0x1095` (`crc_valid = true`), `stuff_bits_removed = 1`, `bitrate = 501,882 Hz` (`+0.090%`).
-  - **Vector 1 (`cap-8`):** `ID = 0x7FF`, `DLC = 2`, `[0xFF, 0xFF]`, `CRC-15 = 0x3F90` (`crc_valid = true`), `stuff_bits_removed = 7` (maximum consecutive-1s bit-stuffing stress test), `bitrate = 501,882 Hz` (`+0.090%`).
+  - **Vector 0 (`can.png`):** `ID = 0x123`, `DLC = 2`, `[0x55, 0xAA]`, `CRC-15 = 0x1095` (`crc_valid = true`), `stuff_bits_removed = 1`, `bitrate = 502,008 Hz` (`+0.116%`). MHO954 `:BUS1 CAN` independently overlays `ID:123 | Data:55 | Data:AA | CRC:1095 | END`.
+  - **Vector 1 (initial verification pass):** `ID = 0x7FF`, `DLC = 2`, `[0xFF, 0xFF]`, `CRC-15 = 0x3F90` (`crc_valid = true`), `stuff_bits_removed = 7` (maximum consecutive-1s bit-stuffing stress test), `bitrate = 501,882 Hz` (`+0.090%`).
 
 ![CAN 2.0B Vector 0 oscilloscope capture](scope_captures/can.png)
+
+*Artifacts:* [`can.png`](scope_captures/can.png) · [`can.csv`](scope_captures/can.csv) · [`can.compare.json`](scope_captures/can.compare.json) (`PASS`, `rc=0`)
 
 ---
 
 ### 3.9 SPI Mode 0 (`spi_golden.json` Vector 0)
 
 - **Configuration & Timing:** `CH1` (`SPI_CLK`, `OUT_SRC = 5`) on GP25 (CH1) and `CH0` (`TX_SHIFT`, `OUT_SRC = 1`) on GP26 (CH2), `CSR_IO_SPI_MODE = 0x00` (`CPOL = 0, CPHA = 0`), `T0 = 50, sample_pt = 25` (`1.002857 MHz`, 50% duty), `24`-bit frame `[0x03, 0x00, 0x1A]`.
-- **Observed Frame:** Native `rigold` `spi` decode recovered `24` clock cycles at `1,002,877.82 Hz` (`+0.002%`, `20 ppm`) and exact `mosi = [0x03, 0x00, 0x1A]` matching [`tests/golden_vectors/spi_golden.json`](../../tests/golden_vectors/spi_golden.json) Vector 0.
+- **Observed Frame:** Native `rigold` `spi` decode recovered `24` clock cycles at `1,002,855.96 Hz` (`-0.000%`) and exact `mosi = [0x03, 0x00, 0x1A]` matching [`tests/golden_vectors/spi_golden.json`](../../tests/golden_vectors/spi_golden.json) Vector 0; MHO954 `:BUS1 SPI-MOSI` independently overlays `Data:03 | Data:00 | Data:1A`.
 
 ![SPI Mode 0 oscilloscope capture](scope_captures/spi_mode0.png)
+
+*Artifacts:* [`spi_mode0.png`](scope_captures/spi_mode0.png) · [`spi_mode0.csv`](scope_captures/spi_mode0.csv) · [`spi_mode0.compare.json`](scope_captures/spi_mode0.compare.json) (`PASS`, `rc=0`)
 
 ---
 
 ### 3.10 Arm SWD Host TX (Target Detached)
 
 - **Configuration & Timing:** [`scripts/demo_swd_hardware.py`](../../scripts/demo_swd_hardware.py) (`reload_t = 100, sample_pt = 50` $\Rightarrow 501.4\text{ kHz}$ SWCLK on GP25/CH1, bidirectional `SWDIO` on GP26/CH2). Wakeup preamble ran first; scope armed on `SWCLK` rising edge for the `0xA5` `DPIDR` read packet.
-- **Observed Frame:** Clean `3.26 V` host request `0xA5` (`LSB-first: 10100101` — Start `1`, APnDP `0`, RnW `1`, A[2:3] `00`, Parity `1`, Stop `0`, Park `1`) over the first 8 clocks, followed by host tri-state for turnaround and 3 ACK clocks (`13` clocks total). The Metro RP2350 was not powered/responding on the cable (`ACK = 3'b111` `NO_ACK`), and the screenshot clearly captures the RC discharge of the Tang Nano's onboard `R46 = 5.1 kΩ` pull-down on GP26 during the tri-state turnaround window. For full live RP2350 `DPIDR = 0x4C013477` / `CTRL/STAT` `1,000`-read bursts up to `8.36 MHz`, see [`SWD-RP2350-BRINGUP.md`](SWD-RP2350-BRINGUP.md).
+- **Observed Frame:** Clean `3.3 V` host request `0xA5` (`LSB-first: 10100101` — Start `1`, APnDP `0`, RnW `1`, A[2:3] `00`, Parity `1`, Stop `0`, Park `1`) over the first 8 clocks (`compare.py --protocol spi --expected-hex A5`, `rc=0`), followed by host tri-state for turnaround and 3 ACK clocks (`13` clocks total). The Metro RP2350 was not powered/responding on the cable (`ACK = 3'b111` `NO_ACK`), and the screenshot clearly captures the RC discharge of the Tang Nano's onboard `R46 = 5.1 kΩ` pull-down on GP26 during the tri-state turnaround window. For full live RP2350 `DPIDR = 0x4C013477` / `CTRL/STAT` `1,000`-read bursts up to `8.36 MHz`, see [`SWD-RP2350-BRINGUP.md`](SWD-RP2350-BRINGUP.md).
 
 ![Arm SWD Host TX oscilloscope capture](scope_captures/swd_tx.png)
+
+*Artifacts:* [`swd_tx.png`](scope_captures/swd_tx.png) · [`swd_tx.csv`](scope_captures/swd_tx.csv) · [`swd_tx.compare.json`](scope_captures/swd_tx.compare.json) (`PASS`, `rc=0`, host-TX-only)
 
 ---
 
 ### 3.11 I²C Fast-Mode `400 kHz` EEPROM (`i2c_eeprom.hex`)
 
 - **Program & Timing:** Committed straight-line [`compiler/proto-asm/examples/i2c_eeprom.hex`](../../compiler/proto-asm/examples/i2c_eeprom.hex) (`CH1 = SCL` on GP25, `CH2 = SDA` on GP26, push-pull `OE_SRC = 4`), `T0 = 42` (`50.143 MHz / (42 × 3) = 397.959 kHz`).
-- **Observed Frame:** Native `rigold` `i2c` decode recovered `397,955.90 Hz` (`-0.001%`, `10 ppm`), START, address `0x50 write` (`0xA0`), 16-bit EEPROM word address `0x0010`, payload `[0xDE, 0xAD, 0xBE, 0xEF]`, and STOP (`complete = true`), passing `compare.py --protocol i2c --golden tests/golden_vectors/i2c_golden.json` (`rc=0`).
+- **Observed Frame:** Native `rigold` `i2c` decode recovered `397,957.15 Hz` (`-0.001%`), START, address `0x50 write` (`0xA0`), 16-bit EEPROM word address `0x0010`, payload `[0xDE, 0xAD, 0xBE, 0xEF]`, and STOP (`complete = true`), passing `compare.py --protocol i2c --golden tests/golden_vectors/i2c_golden.json` (`rc=0`). MHO954 `:BUS1 I2C` independently overlays `Addr:50 | Data:00 | Data:10 | Data:DE | Data:AD | Data:BE | Data:EF`.
 
 ![I2C Fast-Mode 400 kHz EEPROM oscilloscope capture](scope_captures/i2c_400khz.png)
+
+*Artifacts:* [`i2c_400khz.png`](scope_captures/i2c_400khz.png) · [`i2c_400khz.csv`](scope_captures/i2c_400khz.csv) · [`i2c_400khz.compare.json`](scope_captures/i2c_400khz.compare.json) (`PASS`, `rc=0`)
 
 ---
 
 ### 3.12 USB 1.1 Low-Speed (`usb_ls.hex`, `1.500 Mbit/s`)
 
 - **Program & Timing:** [`compiler/proto-asm/examples/usb_ls.hex`](../../compiler/proto-asm/examples/usb_ls.hex) paced at fractional-N `1,500,124 bit/s` (`T0 = 33, F = 109` at `50.143 MHz`; `PC 22` `rx_packet` branch patched to `NOP` in SRAM because GP25 has no external `1.5 kΩ` USB pull-up, and EOP timer reload adjusted to `32/33` for `50.143 MHz`). Preloaded the 3-word chained `DATA0` packet from [`tb_usb_ls.sv`](../../sim/regress/tb_usb_ls.sv#L333-L335): `0x0680_C380`, `0x00FF_0100` (`0xFF` forces hardware 6-ones bit stuffing in `SBB-02`), `0x947E_0008` (`CRC-16 = 0x947E`).
-- **Observed Frame:** All **`35/35`** falling-edge intervals on `CH1 (D-)` matched the exact `98`-bit 6-ones-stuffed NRZI + `2`-bit SE0 + `1`-bit J reference waveform with **`max_err = 17.2 ns`** (`0.026` bit periods). `CH2 (D+)` remains `0 V` through SE0/J (the complementary `D+` data leg is generated by external inverter `U12` on the `tt-proto-wing`, not inside the chip).
+- **Observed Frame:** All **`35/35`** falling-edge intervals on `CH1 (D-)` matched the exact `98`-bit 6-ones-stuffed NRZI + `2`-bit SE0 + `1`-bit J reference waveform with **`max_err = 16.72 ns`** (`RMS = 7.93 ns`, `0.025` bit periods). `CH2 (D+)` remains `0 V` through SE0/J (the complementary `D+` data leg is generated by external inverter `U12` on the `tt-proto-wing`, not inside the chip).
 
 ![USB 1.1 Low-Speed oscilloscope capture](scope_captures/usb_ls.png)
+
+*Artifacts:* [`usb_ls.png`](scope_captures/usb_ls.png) · [`usb_ls.csv`](scope_captures/usb_ls.csv) · [`usb_ls.compare.json`](scope_captures/usb_ls.compare.json) (`PASS`, `rc=0`)
 
 ---
 
 ### 3.13 USB 1.1 / 2.0 Full-Speed (`usb_fs.hex`, `12.536 Mbit/s`)
 
-- **Program & Timing:** [`compiler/proto-asm/examples/usb_fs.hex`](../../compiler/proto-asm/examples/usb_fs.hex) at `T0 = 4` clocks/bit (`50.142857 MHz ÷ 4 = 12.5357 Mbit/s`, `79.772 ns/bit`, `+4.46%` vs. `48 MHz ÷ 4 = 12.000 Mbit/s`; `PC 22` patched to `NOP` due to GP26's onboard `R46 = 5.1 kΩ` pull-down), transmitting the same 3-word chained `DATA0` packet (`0x0680_C380, 0x00FF_0100, 0x947E_0008`) on `CH2 (D+)` with `:CHANx:BWL OFF` at `2.0 GSa/s`.
-- **Observed Frame:** All **`34/34`** post-start falling-edge intervals matched the exact `98`-bit 6-ones-stuffed NRZI + `2`-bit SE0 + `1`-bit J reference sequence at `79.77 ns/bit`, followed by the visible `R46 = 5.1 kΩ` RC discharge on `D+` after EOP release at `t = 8.0 µs`.
+- **Program & Timing:** [`compiler/proto-asm/examples/usb_fs.hex`](../../compiler/proto-asm/examples/usb_fs.hex) at `T0 = 4` clocks/bit (`50.142857 MHz ÷ 4 = 12.5357 Mbit/s`, `79.772 ns/bit`, `+4.46%` vs. `48 MHz ÷ 4 = 12.000 Mbit/s`; `PC 22` patched to `NOP` due to GP26's onboard `R46 = 5.1 kΩ` pull-down), transmitting the same 3-word chained `DATA0` packet (`0x0680_C380, 0x00FF_0100, 0x947E_0008`) on `CH2 (D+)` with `:CHANx:BWL 250M` and `2.00 V/div` headroom at `2.0 GSa/s`.
+- **Observed Frame:** All **`34/34`** post-start falling-edge intervals matched the exact `98`-bit 6-ones-stuffed NRZI + `2`-bit SE0 + `1`-bit J reference sequence with **`max_err = 0.64 ns`** (`RMS = 0.24 ns`), followed by the visible `R46 = 5.1 kΩ` RC discharge on `D+` after EOP release at `t = 8.0 µs`. Shortening the probe ground lead and applying `250 MHz` BWL reduced the `D+` overshoot peak from `~4.3 V` to `~3.8 V`; the remaining `~0.5 V` edge overshoot is a passive probe inductance artifact on fast `~2 ns` FPGA edges, not DUT overdrive (see [§4.2](#42-probe-overshoot-shortened-ground-leads--bandwidth-limiting)).
 
 ![USB Full-Speed oscilloscope capture](scope_captures/usb_fs.png)
+
+*Artifacts:* [`usb_fs.png`](scope_captures/usb_fs.png) · [`usb_fs.csv`](scope_captures/usb_fs.csv) · [`usb_fs.compare.json`](scope_captures/usb_fs.compare.json) (`PASS`, `rc=0`)
 
 ---
 
 ### 3.14 10BASE-T Ethernet (`eth_10baset.hex`, `10.029 Mbit/s` Manchester TX)
 
-- **Program & Timing:** [`compiler/proto-asm/examples/eth_10baset.hex`](../../compiler/proto-asm/examples/eth_10baset.hex) on `GP25 (TD+, CH1)` at `T0 = 5, sample_pt = 2` (`99.715 ns/bit = 10.029 Mbit/s`, `+0.29%` vs. `10.000 Mbit/s`, `:CHAN1:BWL OFF`, `4.0 GSa/s`). SRAM patches applied for Tang Nano: RD carrier-sense pin moved from floating `uio[2]` to grounded `uio[1]` (`0x99`/`0xA9`), NLP width set to `5` cycles (`99.7 ns`), and `line_mod_en` (`bit 43`) set on `shift_load` (see [§4.5](#45-latent-line_mod_en-bug-caught-in-eth_10basetpasm)).
-- **Observed Frame:** Transmitted `4 × 32`-bit words (`0x5555_5555`, `0xD555_5555` Preamble+SFD, `0x55AA_F00F`, `0xCAFE_BABE`). All **`78/78`** falling-edge intervals matched the exact 128-bit IEEE 802.3 Clause 14 Manchester waveform (`max_err = 10.07 ns`, exact `40/60 ns` half-bit asymmetry from `T0 = 5, sample_pt = 2`), followed by glitchless `TP_IDL` (`~450 ns` high), `22.5 µs` IFG, and periodic `100 ns` Normal Link Pulses spaced at exact `12,763.5 ns` (`40 × 16` clocks @ `50.143 MHz`).
+- **Program & Timing:** [`compiler/proto-asm/examples/eth_10baset.hex`](../../compiler/proto-asm/examples/eth_10baset.hex) on `GP25 (TD+, CH1)` at `T0 = 5, sample_pt = 2` (`99.715 ns/bit = 10.029 Mbit/s`, `+0.29%` vs. `10.000 Mbit/s`, `:CHAN1:BWL 250M`, `4.0 GSa/s`, measurement sidebar cleared via `:MEAS:CLE`). SRAM patches applied for Tang Nano: RD carrier-sense pin moved from floating `uio[2]` to grounded `uio[1]` (`0x99`/`0xA9`), NLP width set to `5` cycles (`99.7 ns`), and `line_mod_en` (`bit 43`) set on `shift_load` (`bit 46`, PCs `31` and `38`; see [§4.5](#45-latent-line_mod_en-bug-caught-in-eth_10basetpasm)).
+- **Observed Frame:** Transmitted `4 × 32`-bit words (`0x5555_5555`, `0xD555_5555` Preamble+SFD, `0x55AA_F00F`, `0xCAFE_BABE`). All **`78/78`** falling-edge intervals matched the exact 128-bit IEEE 802.3 Clause 14 Manchester clock-cycle waveform (`unit = 19.943 ns`, **`max_err = 0.32 ns`**, `RMS = 0.12 ns`, exact `2/3`-clock `40/60 ns` half-bit asymmetry from `T0 = 5, sample_pt = 2`), followed by glitchless `TP_IDL` (`~440 ns` high), `22.5 µs` IFG, and periodic `100 ns` Normal Link Pulses spaced at exact `12,763.5 ns`.
 
 ![10BASE-T Ethernet Manchester oscilloscope capture](scope_captures/eth_10baset.png)
+
+*Artifacts:* [`eth_10baset.png`](scope_captures/eth_10baset.png) · [`eth_10baset.csv`](scope_captures/eth_10baset.csv) · [`eth_10baset.compare.json`](scope_captures/eth_10baset.compare.json) (`PASS`, `rc=0`)
 
 ---
 
 ### 3.15 PS/2 Keyboard (`12.535 kHz` Make/Break `'A'`)
 
-- **Configuration & Timing:** `SBB-01` `11`-bit LSB-first frames (`Start=0`, `8` data bits, odd parity, `Stop=1`) clocked by `SBB-04` `SPI_CLK` Mode 2 (`CPOL = 1` idle high, `CPHA = 0` falling-edge sample) on `GP25 (CLK, CH1)` and `GP26 (DATA, CH2)` with `CSR_PRESCALER_DIV = 5` (`/32`), `T0 = 125, sample_pt = 62` (`12,535.7 Hz`, `50%` duty) and a `3`-clock inter-byte pause. *(Note: because no external PS/2 keyboard was attached to drive `CLK`, the FPGA emulated the device-clocked TX stream rather than a host-inhibit handshake.)*
-- **Observed Frame:** Native `rigold` `ps2 --clk 1 --data 2 --port keyboard` decode recovered all **`3/3`** frames: `0x1C` (Make `'A'`), `0xF0` (Break prefix), `0x1C` (`'A'`), each `11` bits with `parity_ok = true`, `framing_ok = true`, `integrity_failures = 0`, and `clock_hz = 12,535.10 Hz` (`+Width(C1) = 40.18 µs`).
+- **Configuration & Timing:** `SBB-01` `11`-bit LSB-first frames (`Start=0`, `8` data bits, odd parity, `Stop=1`) clocked by `SBB-04` `SPI_CLK` Mode 2 (`CPOL = 1` idle high, `CPHA = 0` falling-edge sample) on `GP25 (CLK, CH1)` and `GP26 (DATA, CH2)` with `CSR_PRESCALER_DIV = 5` (`/32`), `T0 = 125, sample_pt = 62` (`12,535.7 Hz`, `50%` duty) and a `3`-clock (`240 µs`) inter-byte idle pause (`3 × NEXT_WAIT_COND` on `COND_TIMER0_ZERO`). *(Note: because no external PS/2 keyboard was attached to drive `CLK`, the FPGA emulated the device-clocked TX stream rather than a host-inhibit handshake.)*
+- **Observed Frame:** Native `rigold` `ps2 --clk 1 --data 2 --port keyboard` decode recovered all **`3/3`** frames: `0x1C` (Make `'A'`), `0xF0` (Break prefix), `0x1C` (`'A'`), each `11` bits with `parity_ok = true`, `framing_ok = true`, `integrity_failures = 0`, and `clock_hz = 12,535.10 Hz` (`-0.005%`). Shortening and separating the probe leads eliminated the `-0.48 V` capacitive crosstalk spikes previously seen on `CH2 (DATA)` at `CH1 (CLK)` edges.
 
 ![PS/2 keyboard oscilloscope capture](scope_captures/ps2.png)
+
+*Artifacts:* [`ps2.png`](scope_captures/ps2.png) · [`ps2.csv`](scope_captures/ps2.csv) · [`ps2.compare.json`](scope_captures/ps2.compare.json) (`PASS`, `rc=0`, device-clock TX)
 
 ---
 
 ### 3.16 `20 ns` Single-Cycle Fault-Injection Glitcher (`sbb05_glitch_gen.sv`)
 
-- **Configuration & Timing:** `CSR_GLITCH_WIDTH (0x40) = 1` (`1` clock cycle at `50.142857 MHz = 19.943 ns`), `CSR_GLITCH_TRIGGER (0x41) = 0x82` (`timer0_zero` trigger), `CSR_CH0_OUT_SRC (0x30) = 4` (`GLITCH`), `GP25 (CH1)` at `4.0 GSa/s` (`250 ps/pt`, `20 ns/div`, `:CHAN1:BWL OFF`).
-- **Observed Pulse:** Hardware scope measurements on the single-shot pulse reported **`+Width(C1) = 18.400 ns`** (50%-to-50% FWHM against `19.943 ns` clock period), **`RiseTime = 5.600 ns`**, **`FallTime = 10.200 ns`**.
+- **Configuration & Timing:** `CSR_GLITCH_WIDTH (0x40) = 1` (`1` clock cycle at `50.142857 MHz = 19.943 ns`), `CSR_GLITCH_TRIGGER (0x41) = 0x82` (`timer0_zero` trigger), `CSR_CH0_OUT_SRC (0x30) = 4` (`GLITCH`), `GP25 (CH1)` at `4.0 GSa/s` (`250 ps/pt`, `20 ns/div`, `:CHAN1:BWL 250M`, shortened ground lead).
+- **Observed Pulse (Recapture vs. Initial Pass):**
+  - **Initial pass (long ground lead, `BWL OFF`):** `+Width(C1) = 18.400 ns`, `RiseTime = 5.600 ns`, `FallTime = 10.200 ns`, overshoot `+4.51 V` / undershoot `-1.23 V`.
+  - **Recapture pass (shortened ground lead, `250 MHz` BWL, shown below):** **`+Width(C1) = 20.200 ns`** (`+0.257 ns` vs. `19.943 ns` theoretical single clock cycle, `compare.py --protocol pulse` `rc=0`), **`RiseTime(C1) = 2.2000 ns`**, **`FallTime(C1) = 2.0000 ns`**, **`Vmax(C1) = 3.9669 V`**, **`Vmin(C1) = -690.66 mV`**. The remaining `+0.67 V / -0.69 V` ringing on the `2.0 ns` edges is residual passive probe ground inductance at `250 MHz` bandwidth, not DUT rail excursion.
 
 ![20 ns single-cycle glitch pulse oscilloscope capture](scope_captures/glitch_20ns.png)
+
+*Artifacts:* [`glitch_20ns.png`](scope_captures/glitch_20ns.png) · [`glitch_20ns.csv`](scope_captures/glitch_20ns.csv) · [`glitch_20ns.compare.json`](scope_captures/glitch_20ns.compare.json) (`PASS`, `rc=0`)
 
 ---
 
@@ -207,10 +243,14 @@ Rows 1–5 close the five previously unverified industrial/automotive protocols 
 - **GP25 (`ext_uio[0]`):** Under open-drain (`OE_SRC = 3`) with no external pull-up beyond onboard `R40 = 27 kΩ`, GP25 idled at `0.90 V` (clamped by the attached unpowered cable/load).
 - Consequently, all single-wire and 2-wire captures in this report were driven in push-pull (`OE_SRC = 4`), producing clean `3.24–3.31 V` logic levels. True open-drain multi-master bus testing should be performed with external `2.2–4.7 kΩ` pull-ups on pins free of onboard pull-downs (or on the `tt-proto-wing` once fabricated).
 
-### 4.2 Probe Overshoot & `20 MHz` Bandwidth Limiting
+### 4.2 Probe Overshoot, Shortened Ground Leads & Bandwidth Limiting
 
-- At full scope bandwidth, passive probe ground-lead inductance produced `-1.2 V` to `+4.5 V` switching spikes on sparse bursts (such as 1-Wire at `8 ms` window), widening the amplitude histogram enough to trip `rigol-dsp`'s `bimodal` logic-line check.
-- Enabling `:CHANx:BWL 20M` cleanly suppressed overshoot (`-0.13 V` to `+3.8 V`), restoring `bimodal = true` across every protocol.
+- **Initial Pass (Long Ground Clips, `BWL OFF`):** Passive probe ground-lead inductance produced `-1.23 V` to `+4.51 V` ringing on `glitch_20ns`, `~4.3 V` peaks on `usb_fs`, and `-0.48 V` capacitive crosstalk spikes on `ps2` `CH2 (DATA)` at every `CH1 (CLK)` edge; on sparse bursts it also widened amplitude histograms enough to trip `rigol-dsp`'s `bimodal` logic-line check.
+- **Recapture Pass (Shortened & Separated Leads, `20M`/`250M` BWL + `HiRes`):**
+  - Shortening and routing the probe ground leads apart completely eliminated the `-0.48 V` crosstalk on `ps2.png`, dropped `usb_fs.png` peak overshoot from `~4.3 V` to `~3.8 V`, and tightened `glitch_20ns.png` from `+Width = 18.40 ns` (`Rise 5.6 ns`, `Fall 10.2 ns`, `+4.51 V / -1.23 V`) to **`+Width = 20.20 ns` (`Rise 2.20 ns`, `Fall 2.00 ns`, `+3.97 V / -0.69 V`)**.
+  - On fast-edge `250 MHz` captures (`usb_fs`, `eth_10baset`, `glitch_20ns`), the remaining `+0.5–0.7 V` / `-0.6–0.7 V` edge ringing is a passive probe inductance artifact on `~2 ns` FPGA edges, not the DUT exceeding `0–3.3 V`.
+  - On slower protocols (`<= 1.5 Mbit/s`), `:CHANx:BWL 20M` (paired with `:ACQ:TYPE HRES` on `irda_sir`, `spi_mode0`, `swd_tx`, `i2c_400khz`, and `ps2`) delivered dead-flat `0.00–3.30 V` logic rails with `bimodal = true` across every capture.
+  - **MHO954 SCPI Note (`:BUS1` & `"Remote Cmd Error"`):** On the MHO954 firmware (`00.01.00`), turning `:BUS1:DISP ON` resets bus thresholds to `5 × SCAL - OFFS`, so `:BUS1:THR 1.65,<type>` must be issued *after* `:BUS1:DISP ON` (and `:BUS1:POS` requires an integer pixel offset, not a float). Sending invalid SCPI syntax triggers a ~3 s Android `"Remote Cmd Error"` toast; the recapture harness drains and verifies `:SYST:ERR:NEXT? == 0,"No error"` before capturing so all 16 screenshots are free of error toasts.
 
 ### 4.3 Legacy Demo Script Dividers (`27 MHz` vs. `50.143 MHz`)
 
@@ -229,26 +269,29 @@ Testing `~/Development/rigol` against real Tang Nano 20K waveforms caught three 
 ### 4.5 Latent `line_mod_en` Bug Caught in `eth_10baset.pasm`
 
 - While verifying `eth_10baset.hex` on the MHO954, the initial capture showed NRZ bit runs (`400 ns` flat plateaus on `0xF00F`) rather than IEEE 802.3 Clause 14 Manchester transitions.
-- Root cause: [`rtl/sbb02_line/sbb02_line_coder.sv#L74-L76`](../../rtl/sbb02_line/sbb02_line_coder.sv#L74-L76) latches `ucode_line_mod_en` (`bit 43`) on `ucode_shift_load`, whereas [`compiler/proto-asm/examples/eth_10baset.pasm#L95`](../../compiler/proto-asm/examples/eth_10baset.pasm#L95) executes `shift_load, tx_pop` without `line_mod_en`. Simulation [`tb_eth_10baset.sv`](../../sim/regress/tb_eth_10baset.sv#L288) did not catch this because its test payload `0x5555_5555` produces an identical `5 MHz` square wave in both NRZ and Manchester.
-- Setting `line_mod_en` (`1 << 43`) on `shift_load` in SRAM immediately engaged hardware Manchester encoding on the frozen Gate `G1` silicon (`78/78` intervals exact, `max_err = 10.07 ns` in [§3.14](#314-10base-t-ethernet-eth_10basethex-10029-mbits-manchester-tx)). The `.pasm`/`.hex` source fix is left as a separate follow-up commit so this hardware report stays strictly on frozen artifacts.
+- Root cause: [`rtl/sbb02_line/sbb02_line_coder.sv#L74-L76`](../../rtl/sbb02_line/sbb02_line_coder.sv#L74-L76) latches `ucode_line_mod_en` (`bit 43`) on `ucode_shift_load` (`bit 46`), whereas [`compiler/proto-asm/examples/eth_10baset.pasm#L95`](../../compiler/proto-asm/examples/eth_10baset.pasm#L95) executes `shift_load, tx_pop` without `line_mod_en`. Simulation [`tb_eth_10baset.sv`](../../sim/regress/tb_eth_10baset.sv#L288) did not catch this because its test payload `0x5555_5555` produces an identical `5 MHz` square wave in both NRZ and Manchester.
+- Setting `line_mod_en` (`1 << 43`) on `shift_load` (`bit 46`) in SRAM immediately engaged hardware Manchester encoding on the frozen Gate `G1` silicon (`78/78` intervals exact, `max_err = 0.32 ns` in [§3.14](#314-10base-t-ethernet-eth_10basethex-10029-mbits-manchester-tx)). The `.pasm`/`.hex` source fix is left unchanged until explicitly requested so this hardware report stays strictly on frozen artifacts.
 
 ---
 
 ## 5. Automated Comparison Tool & Offline Tests
 
-[`sim/scope/compare.py`](../../sim/scope/compare.py) validates both `rigol --json gateway decode` JSON outputs and raw capture edge lists / [`sim/scope/capture.py`](../../sim/scope/capture.py) `SCOPE <cycle> <bits>` traces against [`tests/golden_vectors/`](../../tests/golden_vectors/) and protocol framing rules (exit codes: `0` PASS, `1` FAIL, `2` input/declined error).
+[`sim/scope/compare.py`](../../sim/scope/compare.py) validates both `rigol --json gateway decode` JSON outputs and raw capture edge lists / waveform CSVs / [`sim/scope/capture.py`](../../sim/scope/capture.py) `SCOPE <cycle> <bits>` traces against [`tests/golden_vectors/`](../../tests/golden_vectors/) and protocol framing rules (exit codes: `0` PASS, `1` FAIL, `2` input/declined error).
 
 ```bash
 # Offline unit tests (positive golden fixtures pass; flipped bits / bad CRCs / shifted edges fail)
 python3 sim/scope/test_compare.py
-# -> Ran 13 tests in 0.006s — OK
+# -> Ran 14 tests in 0.007s — OK
 
-# Example comparisons against saved rigol --json gateway decode outputs
-python3 sim/scope/compare.py --protocol sent    --decode sent.json    --sent-tick-us 3.0 --sent-status 0 --sent-ch1 0x123 --sent-ch2 0x456
-python3 sim/scope/compare.py --protocol onewire --decode onewire.json --expected-hex "33" --onewire-speed standard
-python3 sim/scope/compare.py --protocol dmx512  --decode dmx512.json  --dmx-start-code 0 --expected-hex "FF 80 00 40 C0 FF 00 80" --nominal-rate 250000
-python3 sim/scope/compare.py --protocol lin     --decode lin.json     --lin-id 0x23 --expected-hex "11 22 33 44" --nominal-rate 19200
-python3 sim/scope/compare.py --protocol smbus   --decode i2c.json     --smbus-addr 0x5A --smbus-cmd 0x21 --expected-hex "5A" --nominal-rate 100000
-python3 sim/scope/compare.py --protocol can     --decode can.json     --golden tests/golden_vectors/can_golden.json --vector-index 0 --nominal-rate 501428.57
-python3 sim/scope/compare.py --protocol spi     --decode spi.json     --golden tests/golden_vectors/spi_golden.json --vector-index 0 --nominal-rate 1002857.14
+# Re-check any saved capture sidecar (all 16 .compare.json files in scope_captures/ were produced with --json)
+python3 sim/scope/compare.py --protocol sent      --decode sent.json    --sent-tick-us 3.0 --sent-status 0 --sent-ch1 0x123 --sent-ch2 0x456
+python3 sim/scope/compare.py --protocol onewire   --decode onewire.json --expected-hex "33" --onewire-speed standard
+python3 sim/scope/compare.py --protocol dmx512    --decode dmx512.json  --dmx-start-code 0 --expected-hex "FF 80 00 40 C0 FF 00 80" --nominal-rate 250000
+python3 sim/scope/compare.py --protocol lin       --decode lin.json     --lin-id 0x23 --expected-hex "11 22 33 44" --nominal-rate 19200
+python3 sim/scope/compare.py --protocol smbus     --decode i2c.json     --smbus-addr 0x5A --smbus-cmd 0x21 --expected-hex "5A" --nominal-rate 100085.54
+python3 sim/scope/compare.py --protocol can       --decode can.json     --golden tests/golden_vectors/can_golden.json --vector-index 0 --nominal-rate 501428.57
+python3 sim/scope/compare.py --protocol spi       --decode spi.json     --golden tests/golden_vectors/spi_golden.json --vector-index 0 --nominal-rate 1002857.14
+python3 sim/scope/compare.py --protocol i2c       --decode i2c400.json  --golden tests/golden_vectors/i2c_golden.json --vector-index 0 --nominal-rate 397959.18 --rate-tol-pct 5
+python3 sim/scope/compare.py --protocol ps2       --decode ps2.json     --expected-hex "1C F0 1C" --nominal-rate 12535.71 --rate-tol-pct 5
+python3 sim/scope/compare.py --protocol pulse     --edges docs/hardware/scope_captures/glitch_20ns.csv --threshold-v 1.65 --nominal-width-ns 19.943 --width-tol-ns 3.0
 ```

@@ -1,0 +1,66 @@
+{
+  "verdict": "PASS",
+  "protocol": "can",
+  "mode": "rigol_decode",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "header_match",
+      "passed": true,
+      "detail": "id=0x123 ext=False rtr=False dlc=2"
+    },
+    {
+      "name": "data_match",
+      "passed": true,
+      "detail": "observed=['0x55', '0xAA'] vs expected=['0x55', '0xAA']"
+    },
+    {
+      "name": "crc15",
+      "passed": true,
+      "detail": "observed=0x1095 valid=True vs expected=0x1095"
+    },
+    {
+      "name": "bitrate",
+      "passed": true,
+      "detail": "measured=502008.03 Hz vs nominal=501428.57 Hz (+0.116%, tol=\u00b12.00%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 1.992e-06,
+    "nominal_bit_period_s": 1.9943019999837664e-06,
+    "measured_rate_hz": 502008.032128514,
+    "nominal_rate_hz": 501428.57,
+    "rate_error_pct": 0.11556224818103533,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "id": "0x123",
+    "extended": false,
+    "rtr": false,
+    "dlc": 2,
+    "data": [
+      "0x55",
+      "0xAA"
+    ],
+    "crc": "0x1095"
+  },
+  "observed": {
+    "id": "0x123",
+    "extended": false,
+    "rtr": false,
+    "dlc": 2,
+    "data": [
+      "0x55",
+      "0xAA"
+    ],
+    "crc": "0x1095",
+    "crc_valid": true,
+    "bitrate": 502008.032128514
+  }
+}

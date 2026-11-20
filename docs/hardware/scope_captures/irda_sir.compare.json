@@ -1,0 +1,69 @@
+{
+  "verdict": "PASS",
+  "protocol": "sir",
+  "mode": "rigol_decode",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "looks_like_sir",
+      "passed": true,
+      "detail": "looks_like_sir=True"
+    },
+    {
+      "name": "pulse_ratio",
+      "passed": true,
+      "detail": "pulse_ratio=1.040 (3/16 nominal=1.000, tol=\u00b10.25)"
+    },
+    {
+      "name": "integrity_failures",
+      "passed": true,
+      "detail": "integrity_failures=0"
+    },
+    {
+      "name": "bytes_match",
+      "passed": true,
+      "detail": "observed=['0x41', '0x00', '0xA5', '0x00'] vs expected=['0x41', '0x00', '0xA5', '0x00']"
+    },
+    {
+      "name": "baud",
+      "passed": true,
+      "detail": "measured=115200.00 Hz vs nominal=115200.00 Hz (+0.000%, tol=\u00b12.00%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 8.680555555555556e-06,
+    "nominal_bit_period_s": 8.680555555555556e-06,
+    "measured_rate_hz": 115200.0,
+    "nominal_rate_hz": 115200.0,
+    "rate_error_pct": 0.0,
+    "jitter_pp_s": null,
+    "jitter_rms_s": 1.7386265332791313e-08,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "bytes": [
+      "0x41",
+      "0x00",
+      "0xA5",
+      "0x00"
+    ]
+  },
+  "observed": {
+    "bytes": [
+      "0x41",
+      "0x00",
+      "0xA5",
+      "0x00"
+    ],
+    "baud": 115200.0,
+    "pulse_width_us": 1.6935000000000002,
+    "pulse_width_stddev_us": 0.017386265332791313,
+    "pulse_ratio": 1.0404864000000003,
+    "looks_like_sir": true,
+    "integrity_failures": 0
+  }
+}

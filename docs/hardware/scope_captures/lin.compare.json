@@ -1,0 +1,86 @@
+{
+  "verdict": "PASS",
+  "protocol": "lin",
+  "mode": "rigol_decode",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "break_length",
+      "passed": true,
+      "detail": "break=13.00 bits (min 12.5)"
+    },
+    {
+      "name": "sync_byte",
+      "passed": true,
+      "detail": "sync_ok=True"
+    },
+    {
+      "name": "pid_match",
+      "passed": true,
+      "detail": "observed=0xA3 (parity_ok=True) vs expected=0xA3"
+    },
+    {
+      "name": "data_match",
+      "passed": true,
+      "detail": "observed=['0x11', '0x22', '0x33', '0x44'] vs expected=['0x11', '0x22', '0x33', '0x44']"
+    },
+    {
+      "name": "checksum_match",
+      "passed": true,
+      "detail": "observed=0xB1 (enhanced) vs expected=0xB1 (enhanced)"
+    },
+    {
+      "name": "integrity_failures",
+      "passed": true,
+      "detail": "integrity_failures=0"
+    },
+    {
+      "name": "bitrate",
+      "passed": true,
+      "detail": "measured=19207.13 Hz vs nominal=19200.00 Hz (+0.037%, tol=\u00b12.00%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 5.2064e-05,
+    "nominal_bit_period_s": 5.208333333333334e-05,
+    "measured_rate_hz": 19207.129686539643,
+    "nominal_rate_hz": 19200.0,
+    "rate_error_pct": 0.03713378406064294,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "id": "0x23",
+    "pid": "0xA3",
+    "data": [
+      "0x11",
+      "0x22",
+      "0x33",
+      "0x44"
+    ],
+    "checksum": "0xB1",
+    "checksum_kind": "enhanced",
+    "min_break_bits": 12.5
+  },
+  "observed": {
+    "id": "0x23",
+    "pid": "0xA3",
+    "data": [
+      "0x11",
+      "0x22",
+      "0x33",
+      "0x44"
+    ],
+    "checksum": "0xB1",
+    "checksum_kind": "enhanced",
+    "sync_ok": true,
+    "parity_ok": true,
+    "break_bits": 13.004917025199754,
+    "bitrate": 19207.129686539643
+  }
+}

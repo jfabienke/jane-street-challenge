@@ -1,0 +1,76 @@
+{
+  "verdict": "PASS",
+  "protocol": "smbus",
+  "mode": "rigol_decode_i2c",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "address_and_dir",
+      "passed": true,
+      "detail": "observed=0x5A write vs expected=0x5A write"
+    },
+    {
+      "name": "data_and_pec_bytes",
+      "passed": true,
+      "detail": "observed=['0x21', '0x5A', '0x7B'] vs expected=['0x21', '0x5A', '0x7B']"
+    },
+    {
+      "name": "pec_crc8_residue",
+      "passed": true,
+      "detail": "CRC-8 residue=0x00 (expected 0x00)"
+    },
+    {
+      "name": "stop_condition",
+      "passed": true,
+      "detail": "complete=True"
+    },
+    {
+      "name": "scl_clock",
+      "passed": true,
+      "detail": "measured=100084.79 Hz vs nominal=100085.54 Hz (-0.001%, tol=\u00b15.00%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 9.99152777777778e-06,
+    "nominal_bit_period_s": 9.99145331083791e-06,
+    "measured_rate_hz": 100084.79406163553,
+    "nominal_rate_hz": 100085.54,
+    "rate_error_pct": -0.0007453008341265048,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "addr_7bit": "0x5A",
+    "direction": "write",
+    "data_with_pec": [
+      "0x21",
+      "0x5A",
+      "0x7B"
+    ],
+    "pec": "0x7B",
+    "pec_residue": "0x00"
+  },
+  "observed": {
+    "addr_7bit": "0x5A",
+    "direction": "write",
+    "data_with_pec": [
+      "0x21",
+      "0x5A",
+      "0x7B"
+    ],
+    "pec_residue": "0x00",
+    "complete": true,
+    "address_acked": false,
+    "acks": [
+      false,
+      false,
+      false
+    ],
+    "clock_hz": 100084.79406163553
+  }
+}

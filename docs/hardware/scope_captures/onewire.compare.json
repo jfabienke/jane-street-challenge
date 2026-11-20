@@ -1,0 +1,53 @@
+{
+  "verdict": "PASS",
+  "protocol": "onewire",
+  "mode": "rigol_decode",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "reset_pulse",
+      "passed": true,
+      "detail": "resets=1"
+    },
+    {
+      "name": "speed",
+      "passed": true,
+      "detail": "observed='standard' vs expected='standard'"
+    },
+    {
+      "name": "bytes_match",
+      "passed": true,
+      "detail": "observed=['0x33'] vs expected=['0x33']"
+    }
+  ],
+  "timing": {
+    "bit_period_s": null,
+    "nominal_bit_period_s": null,
+    "measured_rate_hz": null,
+    "nominal_rate_hz": null,
+    "rate_error_pct": null,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "speed": "standard",
+    "bytes": [
+      "0x33"
+    ],
+    "require_presence": false
+  },
+  "observed": {
+    "speed": "standard",
+    "resets": 1,
+    "presence_detected": false,
+    "bytes": [
+      "0x33"
+    ],
+    "rom_command": "READ_ROM"
+  }
+}

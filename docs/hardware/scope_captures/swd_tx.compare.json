@@ -1,0 +1,45 @@
+{
+  "verdict": "PASS",
+  "protocol": "spi",
+  "mode": "rigol_decode",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "mosi_match",
+      "passed": true,
+      "detail": "observed=['0xA5'] vs expected=['0xA5']"
+    },
+    {
+      "name": "sck_clock",
+      "passed": true,
+      "detail": "measured=489586.10 Hz vs nominal=501428.57 Hz (-2.362%, tol=\u00b15.00%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 2.0425416666666667e-06,
+    "nominal_bit_period_s": 1.9943019999837664e-06,
+    "measured_rate_hz": 489586.0957548805,
+    "nominal_rate_hz": 501428.57,
+    "rate_error_pct": -2.3617470071798046,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "mosi": [
+      "0xA5"
+    ],
+    "miso": null
+  },
+  "observed": {
+    "mosi": [
+      "0xA5"
+    ],
+    "miso": [],
+    "clock_hz": 489586.0957548805
+  }
+}

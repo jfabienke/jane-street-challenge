@@ -1,0 +1,67 @@
+{
+  "verdict": "PASS",
+  "protocol": "i2c",
+  "mode": "rigol_decode",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "address_and_dir",
+      "passed": true,
+      "detail": "observed=0x50 write vs expected=0x50 write"
+    },
+    {
+      "name": "data_match",
+      "passed": true,
+      "detail": "observed=['0x00', '0x10', '0xDE', '0xAD', '0xBE', '0xEF'] vs expected=['0x00', '0x10', '0xDE', '0xAD', '0xBE', '0xEF']"
+    },
+    {
+      "name": "stop_condition",
+      "passed": true,
+      "detail": "complete=True"
+    },
+    {
+      "name": "scl_clock",
+      "passed": true,
+      "detail": "measured=397955.90 Hz vs nominal=397959.18 Hz (-0.001%, tol=\u00b15.00%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 2.51284126984127e-06,
+    "nominal_bit_period_s": 2.5128205360157792e-06,
+    "measured_rate_hz": 397955.89637986466,
+    "nominal_rate_hz": 397959.18,
+    "rate_error_pct": -0.0008251148108544163,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "addr_7bit": "0x50",
+    "direction": "write",
+    "data": [
+      "0x00",
+      "0x10",
+      "0xDE",
+      "0xAD",
+      "0xBE",
+      "0xEF"
+    ]
+  },
+  "observed": {
+    "addr_7bit": "0x50",
+    "direction": "write",
+    "data": [
+      "0x00",
+      "0x10",
+      "0xDE",
+      "0xAD",
+      "0xBE",
+      "0xEF"
+    ],
+    "complete": true
+  }
+}

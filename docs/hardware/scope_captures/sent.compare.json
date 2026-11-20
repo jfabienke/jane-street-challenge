@@ -1,0 +1,75 @@
+{
+  "verdict": "PASS",
+  "protocol": "sent",
+  "mode": "rigol_decode",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "tick_period",
+      "passed": true,
+      "detail": "calibrated tick=3.0000 us vs nominal=3.0000 us (+0.00%, tol=\u00b15.0%)"
+    },
+    {
+      "name": "pulse_grid",
+      "passed": true,
+      "detail": "max pulse rounding err=0.003 ticks (tol=0.45 ticks)"
+    },
+    {
+      "name": "crc4",
+      "passed": true,
+      "detail": "observed=0x8, computed=0x8, expected=0x8, crc_valid=True (legacy)"
+    },
+    {
+      "name": "payload_match",
+      "passed": true,
+      "detail": "status=0 ch1=0x123 ch2=0x456 vs expected status=0 ch1=0x123 ch2=0x456"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 3.000017857142857e-06,
+    "nominal_bit_period_s": 3e-06,
+    "measured_rate_hz": 333331.3492181594,
+    "nominal_rate_hz": 333333.3333333333,
+    "rate_error_pct": -0.0005952345521802416,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": 8.642857142858918e-09,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "tick_us": 3.0,
+    "status": 0,
+    "ch1": "0x123",
+    "ch2": "0x456",
+    "nibbles": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "crc4": "0x8"
+  },
+  "observed": {
+    "tick_us": 3.0,
+    "sync_us": 168.001,
+    "status": 0,
+    "ch1": "0x123",
+    "ch2": "0x456",
+    "nibbles": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "crc4": "0x8",
+    "crc_kind": "legacy",
+    "max_nibble_error_ticks": 0.0029
+  }
+}

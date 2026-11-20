@@ -398,7 +398,7 @@ def parse_edge_list_csv(text: str, threshold_v: float | None = None) -> list[Edg
         raise InputError("CSV edge list is missing a header row")
     fields = [f.strip().lower() for f in reader.fieldnames]
     time_col = next((c for c in ("time_s", "time_us", "time_ns", "t") if c in fields), None)
-    val_col = next((c for c in ("level", "bit", "volts", "v") if c in fields), None)
+    val_col = next((c for c in ("level", "bit", "volts", "ch1_v", "v") if c in fields), None)
     if time_col is None or val_col is None:
         raise InputError(f"CSV header must include time and level/volts columns, got {fields}")
     scale = 1.0 if time_col in ("time_s", "t") else (1e-6 if time_col == "time_us" else 1e-9)
@@ -408,7 +408,7 @@ def parse_edge_list_csv(text: str, threshold_v: float | None = None) -> list[Edg
         rows.append((float(norm[time_col]) * scale, float(norm[val_col])))
     if not rows:
         raise InputError("CSV contains no data rows")
-    if val_col in ("volts", "v"):
+    if val_col in ("volts", "ch1_v", "v"):
         if threshold_v is None:
             vals = [v for _, v in rows]
             threshold_v = 0.5 * (min(vals) + max(vals))
@@ -1780,6 +1780,129 @@ def compare_can(
     return report.finalize()
 
 
+def compare_ps2(
+    decode_payload: dict[str, Any],
+    expected_bytes: Sequence[int],
+    nominal_clock_hz: float | None = 12_500.0,
+    rate_tol_pct: float = 5.0,
+) -> ComparisonReport:
+    variant, body, _ = extract_decode_variant(decode_payload)
+    if variant != "ps2":
+        raise InputError(f"Expected Ps2 decode variant, got {variant!r}")
+    report = ComparisonReport(protocol="ps2", mode="rigol_decode", passed=False, frame_match=False)
+    frames = body.get("frames", [])
+    clk_hz = float(body["clock_hz"]) if body.get("clock_hz") is not None else None
+    integrity_failures = int(body.get("integrity_failures", 0))
+    exp = [b & 0xFF for b in expected_bytes]
+    obs = [int(f["value"]) & 0xFF for f in frames]
+    all_par = all(bool(f.get("parity_ok", False)) for f in frames) and len(frames) > 0
+    all_frm = all(bool(f.get("framing_ok", False)) for f in frames) and len(frames) > 0
+    report.expected = {"bytes": [f"0x{b:02X}" for b in exp], "clock_hz": nominal_clock_hz}
+    report.observed = {
+        "bytes": [f"0x{b:02X}" for b in obs],
+        "clock_hz": clk_hz,
+        "integrity_failures": integrity_failures,
+        "all_parity_ok": all_par,
+        "all_framing_ok": all_frm,
+    }
+    bytes_ok = obs == exp
+    report.add_check("bytes_match", bytes_ok, f"observed={[f'0x{b:02X}' for b in obs]} vs expected={[f'0x{b:02X}' for b in exp]}")
+    report.add_check("integrity", all_par and all_frm and integrity_failures == 0, f"parity_ok={all_par}, framing_ok={all_frm}, failures={integrity_failures}")
+    if clk_hz is not None and nominal_clock_hz is not None:
+        _check_rate_tolerance(report, clk_hz, nominal_clock_hz, rate_tol_pct, label="ps2_clk")
+    report.frame_match = bytes_ok and all_par and all_frm and integrity_failures == 0
+    return report.finalize()
+
+
+def compare_intervals(
+    decode_payload: dict[str, Any],
+    expected_units: Sequence[int],
+    unit_ns: float,
+    max_err_ns: float,
+    protocol_label: str = "intervals",
+) -> ComparisonReport:
+    """Verify falling-edge interval ratios from a `rigol --json gateway decode ... flux` JSON."""
+    variant, body, _ = extract_decode_variant(decode_payload)
+    if variant != "flux":
+        raise InputError(f"Expected Flux decode variant for interval verification, got {variant!r}")
+    ivs = [float(x) for x in body.get("intervals_ns", [])]
+    obs_units = [round(x / unit_ns) for x in ivs]
+    exp = [int(u) for u in expected_units]
+    report = ComparisonReport(protocol=protocol_label, mode="rigol_flux_intervals", passed=False, frame_match=False)
+    report.expected = {"unit_ns": unit_ns, "interval_count": len(exp), "units": exp}
+
+    matched_off: int | None = None
+    for off in range(max(0, len(obs_units) - len(exp) + 1)):
+        if obs_units[off : off + len(exp)] == exp:
+            matched_off = off
+            break
+
+    if matched_off is None:
+        report.observed = {"interval_count": len(obs_units), "units_preview": obs_units[: min(len(obs_units), len(exp) + 5)]}
+        report.add_check("interval_sequence_match", False, f"expected {len(exp)}-interval sequence not found in {len(obs_units)} observed intervals")
+        return report.finalize()
+
+    errs_ns = [ivs[matched_off + i] - exp[i] * unit_ns for i in range(len(exp))]
+    abs_errs = [abs(e) for e in errs_ns]
+    worst_ns = max(abs_errs) if abs_errs else 0.0
+    worst_idx = abs_errs.index(worst_ns) if abs_errs else 0
+    rms_ns = math.sqrt(sum(e * e for e in errs_ns) / len(errs_ns)) if errs_ns else 0.0
+
+    report.timing = TimingMetrics(
+        bit_period_s=unit_ns * 1e-9,
+        nominal_bit_period_s=unit_ns * 1e-9,
+        measured_rate_hz=1e9 / unit_ns,
+        nominal_rate_hz=1e9 / unit_ns,
+        rate_error_pct=0.0,
+        jitter_pp_s=(max(errs_ns) - min(errs_ns)) * 1e-9 if errs_ns else 0.0,
+        jitter_rms_s=rms_ns * 1e-9,
+        max_edge_error_s=worst_ns * 1e-9,
+        rms_edge_error_s=rms_ns * 1e-9,
+        worst_edge_index=worst_idx,
+        per_edge_errors_s=[e * 1e-9 for e in errs_ns],
+    )
+    report.observed = {
+        "matched_offset": matched_off,
+        "interval_count": len(exp),
+        "max_error_ns": round(worst_ns, 2),
+        "rms_error_ns": round(rms_ns, 2),
+    }
+    err_ok = worst_ns <= max_err_ns
+    report.add_check("interval_sequence_match", True, f"matched {len(exp)}/{len(exp)} intervals at offset {matched_off}")
+    report.add_check("timing_tolerance", err_ok, f"max_err={worst_ns:.2f} ns (rms={rms_ns:.2f} ns, tol={max_err_ns:.1f} ns)")
+    report.frame_match = err_ok
+    return report.finalize()
+
+
+def compare_pulse(
+    edges: Sequence[Edge],
+    nominal_width_ns: float,
+    width_tol_ns: float = 5.0,
+    polarity: int = 1,
+) -> ComparisonReport:
+    """Verify a single-shot pulse width (e.g. 20 ns hardware fault-injection glitcher)."""
+    pulses = [d * 1e9 for _, lvl, d in pulse_durations_s(edges) if lvl == polarity]
+    report = ComparisonReport(protocol="pulse", mode="edge_list", passed=False, frame_match=False)
+    report.expected = {"nominal_width_ns": nominal_width_ns, "tol_ns": width_tol_ns, "polarity": polarity}
+    if not pulses:
+        report.observed = {"pulses_found": 0}
+        report.add_check("pulse_present", False, f"no polarity={polarity} pulse found in edge list")
+        return report.finalize()
+    meas_ns = pulses[0]
+    err_ns = meas_ns - nominal_width_ns
+    ok = abs(err_ns) <= width_tol_ns
+    report.timing = TimingMetrics(
+        bit_period_s=meas_ns * 1e-9,
+        nominal_bit_period_s=nominal_width_ns * 1e-9,
+        max_edge_error_s=abs(err_ns) * 1e-9,
+    )
+    report.observed = {"measured_width_ns": round(meas_ns, 3), "error_ns": round(err_ns, 3), "pulses_found": len(pulses)}
+    report.add_check("pulse_present", True, f"found {len(pulses)} pulse(s)")
+    report.add_check("pulse_width", ok, f"measured={meas_ns:.2f} ns vs nominal={nominal_width_ns:.2f} ns (err={err_ns:+.2f} ns, tol=±{width_tol_ns:.1f} ns)")
+    report.frame_match = ok
+    return report.finalize()
+
+
 # ---------------------------------------------------------------------------
 # CLI Entry Point
 # ---------------------------------------------------------------------------
@@ -1792,7 +1915,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument(
         "--protocol",
         required=True,
-        choices=["smbus", "onewire", "sent", "dmx512", "lin", "uart", "sir", "spi", "swd", "can", "i2c", "edges"],
+        choices=["smbus", "onewire", "sent", "dmx512", "lin", "uart", "sir", "spi", "swd", "can", "i2c", "ps2", "intervals", "pulse", "edges"],
         help="Protocol or comparison mode",
     )
     p.add_argument("--decode", type=Path, help="Path to `rigol --json gateway decode` (or `run-module`) JSON file")
@@ -1828,6 +1951,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dmx-min-mab-us", type=float, default=8.0)
     p.add_argument("--swd-dpidr", type=lambda x: int(x, 0), help="Expected 32-bit SWD DPIDR (e.g. 0x4C013477 for RP2350)")
     p.add_argument("--swd-ack", type=str, default="ok")
+    p.add_argument("--expected-intervals", type=str, help="Comma/space-separated expected integer interval units for --protocol intervals")
+    p.add_argument("--unit-ns", type=float, help="Unit interval duration in ns for --protocol intervals")
+    p.add_argument("--nominal-width-ns", type=float, default=19.943, help="Nominal pulse width in ns for --protocol pulse")
+    p.add_argument("--width-tol-ns", type=float, default=5.0, help="Pulse width tolerance in ns for --protocol pulse")
     p.add_argument("--json", action="store_true", help="Emit machine-readable JSON report")
     return p
 
@@ -1972,6 +2099,36 @@ def run_cli(argv: Sequence[str] | None = None) -> tuple[int, ComparisonReport | 
                 test_name=args.test_name,
                 nominal_bitrate=args.nominal_rate,
                 rate_tol_pct=args.rate_tol_pct,
+            )
+        elif args.protocol == "ps2":
+            if decode_payload is None:
+                raise InputError("ps2 requires --decode")
+            if exp_bytes is None:
+                raise InputError("ps2 requires --expected-hex")
+            report = compare_ps2(
+                decode_payload,
+                expected_bytes=exp_bytes,
+                nominal_clock_hz=args.nominal_rate,
+                rate_tol_pct=args.rate_tol_pct if args.rate_tol_pct != 2.0 else 5.0,
+            )
+        elif args.protocol == "intervals":
+            if decode_payload is None or not args.expected_intervals or not args.unit_ns:
+                raise InputError("intervals requires --decode, --expected-intervals, and --unit-ns")
+            units = [int(tok) for tok in args.expected_intervals.replace(",", " ").split() if tok.strip()]
+            report = compare_intervals(
+                decode_payload,
+                expected_units=units,
+                unit_ns=args.unit_ns,
+                max_err_ns=args.timing_tol_s * 1e9,
+                protocol_label=args.test_name or "intervals",
+            )
+        elif args.protocol == "pulse":
+            if edges is None:
+                raise InputError("pulse requires --edges")
+            report = compare_pulse(
+                edges,
+                nominal_width_ns=args.nominal_width_ns,
+                width_tol_ns=args.width_tol_ns,
             )
         else:
             raise InputError("--protocol edges requires --scope-ref and --edges")
