@@ -191,10 +191,16 @@ cargo kani --manifest-path firmware/host-bus/Cargo.toml
 # Optional live internet TLS 1.3 test over emulated 10BASE-T PHY to blog.janestreet.com:443
 cargo test --manifest-path firmware/host-bus/Cargo.toml --test e2e_tls13_10baset -- --ignored --nocapture
 
-# Tiny Tapeout RTL sync check & cocotb tests (6/6 RTL and 6/6 post-PnR gate-level)
+# Tiny Tapeout RTL sync check & black-box cocotb tests (12/12 RTL and 12/12 post-PnR gate-level)
 make -C tinytapeout check-sync
 uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test
 uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test GATES=yes PDK_ROOT="${PDK_ROOT:-$HOME/.pdk}"
+
+# Isolated RTL mutation testing across SBB-01..07 (12/12 mutants killed, zero edits to rtl/)
+python3 scripts/run_mutations.py
+
+# Single-command release preflight gate (runs sync, netlist check, Rust, OCaml, 35 RTL benches, 12 RTL + 12 GL cocotb, and 12 mutations)
+./scripts/preflight.sh --full
 ```
 
 ---

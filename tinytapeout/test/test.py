@@ -945,4 +945,431 @@ async def test_host_bus_fuzz(dut):
     )
 
 
+CSR_IRQ_MASK = 0x04
+CSR_COND_PIN_SEL = 0x07
+CSR_PRESCALER_DIV = 0x0F
+
+
+@cocotb.test()
+async def test_jtag_gl(dut):
+    """Black-box IEEE 1149.1 JTAG TAP controller & 32-bit IDCODE readout on the
+    hardened wrapper: loads compiler/proto-asm/examples/jtag.hex into SRAM,
+    connects a 16-state TAP BFM purely on uio[3:0] (TCK/TMS/TDI/TDO), and
+    verifies exact 43 TCK edges, 32 Shift-DR cycles, IDCODE 0x1000_563D in RX
+    FIFO, and Layer 1 tagged status 0x10."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xF0
+
+    prog = load_hex_program("compiler/proto-asm/examples/jtag.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    # IEEE 1149.1 TAP state encodings
+    TLR, RTI, SEL_DR, CAP_DR, SH_DR, EX1_DR, PAUSE_DR, EX2_DR, UPD_DR = range(9)
+    SEL_IR = 9
+
+    idcode = 0x1000_563D
+    state = {
+        "tap": TLR,
+        "dr": 0,
+        "tdo": 0,
+        "tck_edges": 0,
+        "shift_dr": 0,
+        "update_dr": 0,
+    }
+
+    async def jtag_tap_bfm():
+        prev_tck = 0
+        while True:
+            await ClockCycles(dut.clk, 1)
+            oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+            tck = (out & 1) if (oe & 1) else 0
+            tms = ((out >> 1) & 1) if ((oe >> 1) & 1) else 1
+            tdi = ((out >> 2) & 1) if ((oe >> 2) & 1) else 0
+
+            if prev_tck == 0 and tck == 1:
+                state["tck_edges"] += 1
+                s = state["tap"]
+                if s == TLR:
+                    state["tap"] = TLR if tms else RTI
+                elif s == RTI:
+                    state["tap"] = SEL_DR if tms else RTI
+                elif s == SEL_DR:
+                    state["tap"] = SEL_IR if tms else CAP_DR
+                elif s == CAP_DR:
+                    state["dr"] = idcode
+                    state["tdo"] = idcode & 1
+                    state["tap"] = EX1_DR if tms else SH_DR
+                elif s == SH_DR:
+                    state["shift_dr"] += 1
+                    state["dr"] = (tdi << 31) | (state["dr"] >> 1)
+                    state["tap"] = EX1_DR if tms else SH_DR
+                elif s == EX1_DR:
+                    state["tap"] = UPD_DR if tms else PAUSE_DR
+                elif s == PAUSE_DR:
+                    state["tap"] = EX2_DR if tms else PAUSE_DR
+                elif s == EX2_DR:
+                    state["tap"] = UPD_DR if tms else SH_DR
+                elif s == UPD_DR:
+                    state["update_dr"] += 1
+                    state["tap"] = SEL_DR if tms else RTI
+                else:
+                    state["tap"] = TLR
+            elif prev_tck == 1 and tck == 0:
+                if state["tap"] == SH_DR:
+                    state["tdo"] = state["dr"] & 1
+
+            dut.uio_in.value = 0xF0 | (state["tdo"] << 3) | (tdi << 2) | (tms << 1) | tck
+            prev_tck = tck
+
+    bfm = cocotb.start_soon(jtag_tap_bfm())
+    await tx_push(dut, 0x0000_005F)
+    await tx_push(dut, 0x8000_0000)
+    await tx_push(dut, 0x0000_0001)
+    await ClockCycles(dut.clk, 48 * t)
+    bfm.cancel()
+
+    assert state["tck_edges"] == 43, f"JTAG TCK edges {state['tck_edges']} != 43"
+    assert state["shift_dr"] == 32 and state["update_dr"] == 1 and state["tap"] == RTI, \
+        f"JTAG TAP trajectory mismatch: {state}"
+
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    rx_word = await rx_pop(dut)
+    assert rx_word == idcode, f"JTAG IDCODE 0x{rx_word!r} != 0x{idcode:08X}"
+    status_word = await rx_pop_status(dut)
+    assert status_word is not None and ((status_word >> 24) & 0xFF) == 0x10, \
+        f"JTAG status word mismatch: {status_word!r}"
+    dut._log.info(f"JTAG GL OK: 43 TCK edges, IDCODE=0x{rx_word:08X}, status=0x{status_word:08X}")
+
+
+@cocotb.test()
+async def test_swd_gl(dut):
+    """Black-box ARM SWD (ADIv5.2) DP_IDCODE readout & ACK_WAIT handling on the
+    hardened wrapper: loads compiler/proto-asm/examples/swd.hex, connects a
+    target BFM on uio[1:0] (SWCLK/SWDIO), and verifies 8-bit request 0xA5,
+    host Hi-Z turnaround (uio_oe[0]==0), 46-clock ACK_OK + DP_IDCODE 0x0BC12477
+    + hardware parity check, and 13-clock ACK_WAIT status reporting."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFD  # SWDIO pull-up high, SWCLK low
+
+    prog = load_hex_program("compiler/proto-asm/examples/swd.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    async def run_swd_target(ack_bits, idcode_val, parity_bit):
+        prev_swclk = 0
+        edge = 0
+        cap_req = 0
+        trn_released = False
+        target_drive = 0
+        target_swdio = 1
+        total_expected = 46 if ack_bits == 0b001 else 13
+        done_falling = False
+
+        while not done_falling:
+            await ClockCycles(dut.clk, 1)
+            oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+            oe_dio = oe & 1
+            oe_clk = (oe >> 1) & 1
+            swclk = ((out >> 1) & 1) if oe_clk else 0
+            swdio = (out & 1) if oe_dio else (target_swdio if target_drive else 1)
+
+            if prev_swclk == 0 and swclk == 1:
+                if edge < 8:
+                    cap_req |= (swdio << edge)
+                elif edge < 11:
+                    if edge == 8:
+                        trn_released = (oe_dio == 0)
+                    target_drive = 1
+                    target_swdio = (ack_bits >> (edge - 8)) & 1
+                elif ack_bits == 0b001 and edge < 43:
+                    target_drive = 1
+                    target_swdio = (idcode_val >> (edge - 11)) & 1
+                elif ack_bits == 0b001 and edge == 43:
+                    target_drive = 1
+                    target_swdio = parity_bit
+                else:
+                    target_drive = 0
+                    target_swdio = 1
+                edge += 1
+            elif prev_swclk == 1 and swclk == 0 and edge >= total_expected:
+                done_falling = True
+
+            bus_dio = (out & 1) if oe_dio else (target_swdio if target_drive else 1)
+            dut.uio_in.value = 0xFC | (swclk << 1) | bus_dio
+            prev_swclk = swclk
+
+        return cap_req, trn_released, edge
+
+    # Step 1: ACK_OK + DP_IDCODE = 0x0BC1_2477, even parity = 0
+    bfm = cocotb.start_soon(run_swd_target(0b001, 0x0BC1_2477, 0))
+    await tx_push(dut, 0x0000_00A5)
+    cap_req, trn_ok, edges = await bfm
+    await ClockCycles(dut.clk, 30)
+
+    assert cap_req == 0xA5, f"SWD request 0x{cap_req:02X} != 0xA5"
+    assert trn_ok, "SWD host did not release SWDIO (uio_oe[0]) on turnaround"
+    assert edges == 46, f"SWD ACK_OK SWCLK edges {edges} != 46"
+
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    rx_word = await rx_pop(dut)
+    assert rx_word == 0x0BC1_2477, f"SWD DP_IDCODE 0x{rx_word!r} != 0x0BC12477"
+    status_word = await rx_pop_status(dut)
+    assert status_word is not None and ((status_word >> 24) & 0xFF) == 0x01 and ((status_word >> 14) & 1) == 1, \
+        f"SWD ACK_OK status mismatch: 0x{status_word:08X}"
+
+    # Step 2: ACK_WAIT (0b010) -> 13 SWCLK edges, status byte 0x02
+    await ClockCycles(dut.clk, 20)
+    bfm = cocotb.start_soon(run_swd_target(0b010, 0, 0))
+    await tx_push(dut, 0x0000_00A5)
+    cap_req, trn_ok, edges = await bfm
+    await ClockCycles(dut.clk, 30)
+
+    assert edges == 13, f"SWD ACK_WAIT SWCLK edges {edges} != 13"
+    status_word = await rx_pop_status(dut)
+    assert status_word is not None and ((status_word >> 24) & 0xFF) == 0x02, \
+        f"SWD ACK_WAIT status mismatch: 0x{status_word:08X}"
+    dut._log.info("SWD GL OK: ACK_OK (46 clks, DP_IDCODE=0x0BC12477, parity=1) & ACK_WAIT (13 clks, 0x02)")
+
+
+@cocotb.test()
+async def test_usb_ls_gl(dut):
+    """Black-box USB 1.1 Low-Speed (T=16, D- idle high on uio[0]) verification
+    on the hardened wrapper: loads compiler/proto-asm/examples/usb_ls.hex,
+    verifies 32-bit SETUP token NRZI TX + exact 2-bit SE0 (32 clks) + 1-bit J
+    (16 clks) on uio_oe/uio_out, and verifies 6-ones bit-stuffed RX (SYNC=0x80,
+    byte 0xFF + stuff bit) decoded to 0x0000_00FF with zero stuff errors."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFD  # Low-Speed idle J: D- (uio[0]) = 1, D+ (uio[1]) = 0
+
+    prog = load_hex_program("compiler/proto-asm/examples/usb_ls.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_CRC_CONFIG, 0xEF)
+    await csr_write(dut, CSR_CRC_POLY_B0, 0x05)
+    await csr_write(dut, CSR_CRC_POLY_B1, 0x80)
+    await csr_write(dut, CSR_CRC_SEED_B0, 0xFF)
+    await csr_write(dut, CSR_CRC_SEED_B1, 0xFF)
+    await csr_write(dut, CSR_CRC_EXPECT_B0, 0x0D)
+    await csr_write(dut, CSR_CRC_EXPECT_B1, 0x80)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 60)
+
+    # Step 1: 32-bit SETUP Token TX on D- (uio[0]) + SE0/J EOP
+    setup_word = 0xBA01_2D80
+    expected_wire = usb_nrzi_stuffed_model(setup_word, 32)
+    trace = []  # (oe_dm, oe_dp, dm, dp)
+
+    async def capture_usb_ls_tx():
+        seen_drive = False
+        while True:
+            await ClockCycles(dut.clk, 1)
+            oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0x01
+            oe_dm = oe & 1
+            oe_dp = (oe >> 1) & 1
+            dm = (out & 1) if oe_dm else 1
+            dp = ((out >> 1) & 1) if oe_dp else 0
+            dut.uio_in.value = 0xFC | (dp << 1) | dm
+            if oe_dm:
+                seen_drive = True
+                trace.append((oe_dm, oe_dp, dm, dp))
+            elif seen_drive:
+                break
+
+    mon = cocotb.start_soon(capture_usb_ls_tx())
+    await tx_push(dut, setup_word)
+    await mon
+
+    assert len(trace) >= 32 * t + 3 * t, f"USB LS TX trace too short: {len(trace)} clocks"
+    captured_bits = [trace[t // 2 + b * t][2] for b in range(32)]
+    assert captured_bits == expected_wire, "USB LS SETUP NRZI mismatch on D-"
+
+    tail = trace[32 * t:]
+    idx = 0
+    while idx < len(tail) and not (tail[idx][0] == 1 and tail[idx][2] == 0 and tail[idx][3] == 0):
+        idx += 1
+    se0_start = idx
+    while idx < len(tail) and tail[idx][0] == 1 and tail[idx][2] == 0 and tail[idx][3] == 0:
+        idx += 1
+    se0_clks = idx - se0_start
+    j_start = idx
+    while idx < len(tail) and tail[idx][0] == 1 and tail[idx][2] == 1 and tail[idx][3] == 0:
+        idx += 1
+    j_clks = idx - j_start
+
+    assert se0_clks == 2 * t, f"USB LS SE0 {se0_clks} != {2 * t}"
+    assert j_clks == t, f"USB LS J {j_clks} != {t}"
+
+    # Step 2: Bit-stuffed Device RX (SYNC=0x80, byte 0xFF -> 17 wire bits + SE0 + J)
+    await ClockCycles(dut.clk, 20)
+    rx_wire = usb_nrzi_stuffed_model(0xFF80, 16, stuff_from_bit=8)
+    assert len(rx_wire) == 17, "expected 6-ones stuff bit in 0xFF"
+    for dm in rx_wire:
+        dp = 1 - dm
+        dut.uio_in.value = 0xFC | (dp << 1) | dm
+        await ClockCycles(dut.clk, t)
+    dut.uio_in.value = 0xFC  # 2-bit SE0
+    await ClockCycles(dut.clk, 2 * t)
+    dut.uio_in.value = 0xFD  # 1-bit J idle
+    await ClockCycles(dut.clk, 30)
+
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    rx_word = await rx_pop(dut)
+    assert rx_word == 0x0000_00FF, f"USB LS destuffed RX word 0x{rx_word!r} != 0x000000FF"
+    status_word = await rx_pop_status(dut)
+    assert status_word is not None and ((status_word >> 24) & 0xFF) == 0x10 and ((status_word >> 1) & 1) == 0, \
+        f"USB LS status mismatch: 0x{status_word:08X}"
+    dut._log.info(f"USB LS GL OK: SETUP TX (32/32 NRZI, SE0={se0_clks}, J={j_clks}), destuffed RX=0x{rx_word:02X}")
+
+
+@cocotb.test()
+async def test_eth_10baset_gl(dut):
+    """Black-box 10BASE-T Ethernet MAC verification on the hardened wrapper:
+    loads compiler/proto-asm/examples/eth_10baset.hex and verifies purely via
+    top-level pins (TD+ = uio_out[0], RD = uio_in[2], HOST_IRQ = uo_out[7]):
+      1. Periodic 4-clock Normal Link Pulse (NLP) beacon on TD+.
+      2. Carrier-sense deferral while toggling Manchester carrier is present on RD.
+      3. Clean Manchester frame TX + TP_IDL (>= 10 clocks high) + IFG (>= 380 clocks)
+         ending with HOST_IRQ (uo_out[7]) and CSR_IRQ_STATUS[4] asserted."""
+    await reset(dut)
+    dut.uio_in.value = 0x00
+
+    await csr_write(dut, CSR_CH0_OUT_SRC, 0)
+    await csr_write(dut, CSR_CH0_OE_SRC, 4)
+    await csr_write(dut, CSR_IO_CROSSBAR_CH0, 0)
+    await csr_write(dut, CSR_COND_PIN_SEL, 2)       # uio[2] = RD
+    await csr_write(dut, CSR_LINE_MOD_CONFIG, 0x02) # IEEE 802.3 Manchester
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, 4)   # 4 clocks/bit
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, 2)    # 2 clocks/half-bit
+    await csr_write(dut, CSR_PRESCALER_DIV, 0)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, 40)  # Fast NLP interval for sim
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TX_SHIFTER_CTRL, 0x41) # Timer 0, chain mode
+    await csr_write(dut, CSR_TX_FRAME_LEN, 0)       # 32-bit words
+    await csr_write(dut, CSR_IRQ_MASK, 0x10)        # Route ucode_irq to uo_out[7]
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+
+    prog = load_hex_program("compiler/proto-asm/examples/eth_10baset.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+
+    # 1. Measure first Normal Link Pulse (NLP) on TD+ (uio_out[0])
+    td = lambda: (dut.uio_out.value.to_unsigned() & 1) if dut.uio_out.value.is_resolvable else 0
+    for _ in range(200):
+        if td() == 0:
+            break
+        await ClockCycles(dut.clk, 1)
+    assert td() == 0, "10BASE-T TD+ never reached idle low"
+
+    for _ in range(1000):
+        if td() == 1:
+            break
+        await ClockCycles(dut.clk, 1)
+    assert td() == 1, "10BASE-T NLP rising edge never seen on TD+"
+
+    nlp_width = 0
+    while td() == 1 and nlp_width < 20:
+        nlp_width += 1
+        await ClockCycles(dut.clk, 1)
+    assert nlp_width == 4, f"10BASE-T NLP width {nlp_width} clocks != 4"
+
+    # 2. Carrier-sense deferral while RD (uio_in[2]) toggles every 4 clocks
+    rd_active = True
+    td_edges_during_defer = [0]
+
+    async def drive_rd_carrier():
+        lvl = 1
+        prev_td = td()
+        while rd_active:
+            dut.uio_in.value = (lvl << 2)
+            lvl ^= 1
+            for _ in range(4):
+                await ClockCycles(dut.clk, 1)
+                cur = td()
+                if cur != prev_td:
+                    td_edges_during_defer[0] += 1
+                    prev_td = cur
+
+    rd_task = cocotb.start_soon(drive_rd_carrier())
+    await ClockCycles(dut.clk, 8)
+    await tx_push(dut, 0x5555_5555)
+    await ClockCycles(dut.clk, 80)
+    rd_active = False
+    await rd_task
+    dut.uio_in.value = 0x00
+    # During deferral only occasional NLP pulses (2 edges per 40 clocks) may occur, never a 64-edge Manchester frame
+    assert td_edges_during_defer[0] < 20, \
+        f"10BASE-T transmitted during active RD carrier ({td_edges_during_defer[0]} TD+ edges)"
+
+    # 3. Release RD -> capture Manchester frame + TP_IDL + IFG until HOST_IRQ (uo_out[7])
+    td_hist = []
+    irq_seen = False
+    for _ in range(1200):
+        await ClockCycles(dut.clk, 1)
+        td_hist.append(td())
+        uo = dut.uo_out.value.to_unsigned() if dut.uo_out.value.is_resolvable else 0
+        if (uo >> 7) & 1:
+            irq_seen = True
+            break
+    assert irq_seen, "10BASE-T HOST_IRQ (uo_out[7]) never asserted after clean frame + IFG"
+
+    # Locate runs of 1s in td_hist: Manchester frame has >=30 transitions, followed by TP_IDL (>=10 clks high)
+    runs = []
+    i = 0
+    while i < len(td_hist):
+        if td_hist[i] == 1:
+            s = i
+            while i < len(td_hist) and td_hist[i] == 1:
+                i += 1
+            runs.append((s, i - s))
+        else:
+            i += 1
+
+    tp_idl_runs = [(s, w) for (s, w) in runs if w >= 10]
+    assert tp_idl_runs, f"10BASE-T TP_IDL (>=10 clks high) not found in TD+ runs: {runs[:20]}"
+    tp_start, tp_width = tp_idl_runs[-1]
+    ifg_clks = len(td_hist) - (tp_start + tp_width)
+    transitions = sum(1 for a, b in zip(td_hist[:tp_start], td_hist[1:tp_start]) if a != b)
+
+    assert transitions >= 30, f"10BASE-T Manchester transitions {transitions} < 30"
+    assert ifg_clks >= 380, f"10BASE-T IFG {ifg_clks} clocks < 380"
+
+    irq_status = await csr_read(dut, CSR_IRQ_STATUS)
+    assert irq_status & 0x10, f"10BASE-T CSR_IRQ_STATUS[4] not set (0x{irq_status:02X})"
+    dut._log.info(
+        f"10BASE-T GL OK: NLP={nlp_width} clks, deferred on RD, TX transitions={transitions}, "
+        f"TP_IDL={tp_width} clks, IFG={ifg_clks} clks, IRQ=0x{irq_status:02X}"
+    )
+
+
+
 

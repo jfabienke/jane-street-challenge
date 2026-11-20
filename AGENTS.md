@@ -15,6 +15,7 @@
 - `cargo test --manifest-path firmware/host-bus/Cargo.toml` tests the host driver, including the offline end-to-end test.
 - `cargo check --manifest-path firmware/host-bus/Cargo.toml --no-default-features --target thumbv6m-none-eabi` checks the bare-metal build.
 - `make -C tinytapeout check-sync` checks RTL synchronization; the root README documents cocotb, gate-level, and formal commands and their dependencies.
+- `./scripts/preflight.sh` (`--fast` or `--full`) runs the unified release preflight gate (sync, submission netlist check, Rust, OCaml, RTL regressions, RTL + `GATES=yes` cocotb, and `scripts/run_mutations.py`).
 
 ## Coding Style & Naming Conventions
 
