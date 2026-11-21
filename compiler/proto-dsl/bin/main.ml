@@ -19,6 +19,9 @@ let print_asic_vs_pio = ref false
 let print_sbb03_waves = ref false
 let print_golden = ref false
 let check_only = ref false
+let certify_all = ref false
+let repo_root_arg = ref "."
+let out_cert_md = ref ""
 
 let speclist =
   [
@@ -33,6 +36,9 @@ let speclist =
     ("--asic-vs-pio", Arg.Set print_asic_vs_pio, "Print ASIC-vs-PIO comparison table across all 12 protocols");
     ("--print-golden", Arg.Set print_golden, "Print golden wire expect trace");
     ("--check-only", Arg.Set check_only, "Run compile-time safety checks only");
+    ("--certify-all", Arg.Set certify_all, "Run static whole-program timing & delay-slot certifier across all committed .hex programs");
+    ("--repo-root", Arg.Set_string repo_root_arg, "Repository root path for --certify-all (default: .)");
+    ("--out-cert-md", Arg.Set_string out_cert_md, "Write Markdown timing certificate report to file");
   ]
 
 let write_file path content =
@@ -61,6 +67,13 @@ let () =
   if !print_asic_vs_pio then (
     print_string (Lower.format_asic_vs_pio_table Specs.all_specs);
     exit 0);
+  if !certify_all then (
+    let rows = Timing_cert.certify_all ~repo_root:!repo_root_arg in
+    let md = Timing_cert.format_markdown_report rows in
+    if !out_cert_md <> "" then write_file !out_cert_md md;
+    print_string md;
+    let any_fail = List.exists (fun (_, r) -> r.Timing_cert.violations <> []) rows in
+    exit (if any_fail then 1 else 0));
   let spec =
     match
       List.find_opt

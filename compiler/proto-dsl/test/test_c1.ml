@@ -1069,6 +1069,93 @@ endmodule
            errs)
   | Ok () -> check "bad_smbus_session should have failed" false
 
+let test_timing_certificates () =
+  let hex_dir =
+    Filename.dirname
+      (Option.get (find_repo_file "compiler/proto-asm/examples/eth_10baset.hex"))
+  in
+  let repo_root =
+    Filename.dirname (Filename.dirname (Filename.dirname hex_dir))
+  in
+  let rows = Timing_cert.certify_all ~repo_root in
+  check
+    "Timing_cert: certifies all 13 committed .hex protocol binaries"
+    (List.length rows = 13);
+  List.iter
+    (fun (_entry, (r : Timing_cert.cert_result)) ->
+      if r.violations <> [] then
+        List.iter
+          (fun v ->
+            Printf.eprintf "  [TIMING CERT FAIL %s] %s\n%!" r.name
+              (Timing_cert.violation_to_string v))
+          r.violations;
+      check
+        (Printf.sprintf
+           "Timing_cert (%s): %d words, %d paced paths, min_slack=+%d clks, 0 violations"
+           r.name r.words r.paced_segments_checked r.min_slack_cycles)
+        (r.violations = [] && r.min_slack_cycles >= 0))
+    rows;
+
+  (* Negative Soundness Test 1: Illegal branch inside a delay slot MUST be rejected *)
+  let branch_abs_2 =
+    Int64.logor (Int64.shift_left 2L 56)
+      (Int64.logor (Int64.shift_left 2L 54) (Int64.shift_left 2L 38))
+  in
+  let branch_abs_0 = Int64.shift_left 2L 38 in
+  let bad_delay_prog = [| branch_abs_2; branch_abs_0; 0L |] in
+  let r_dly =
+    Timing_cert.certify_program ~name:"neg_delay_slot" ~hex_path:"<mem>"
+      ~budget_cycles:10 ~clock_hz:50_000_000 bad_delay_prog
+  in
+  check
+    "Timing_cert (negative 1): rejects illegal branch inside delay slot"
+    (List.exists
+       (function Timing_cert.Illegal_delay_slot _ -> true | _ -> false)
+       r_dly.violations);
+
+  (* Negative Soundness Test 1b: Even a self-spin halt must have a legal delay slot *)
+  let bad_spin_prog = [| branch_abs_0; branch_abs_0; 0L |] in
+  let r_spin =
+    Timing_cert.certify_program ~name:"neg_spin_delay_slot" ~hex_path:"<mem>"
+      ~budget_cycles:10 ~clock_hz:50_000_000 bad_spin_prog
+  in
+  check
+    "Timing_cert (negative 1b): rejects illegal branch inside halt-spin delay slot"
+    (List.exists
+       (function Timing_cert.Illegal_delay_slot _ -> true | _ -> false)
+       r_spin.violations);
+
+  (* Negative Soundness Test 2: Late paced edge (WCET > T_bit) MUST be rejected *)
+  let pace_t0 = Int64.shift_left 1L 13 in
+  let late_prog = [| pace_t0; 0L; 0L; 0L; 0L; pace_t0; 0L |] in
+  let r_late =
+    Timing_cert.certify_program ~name:"neg_late_edge" ~hex_path:"<mem>"
+      ~budget_cycles:4 ~clock_hz:50_000_000 late_prog
+  in
+  check
+    "Timing_cert (negative 2): rejects late paced edge (5 cycles > T=4 budget)"
+    (List.exists
+       (function
+         | Timing_cert.Late_paced_edge { wcet_cycles = 5; budget_cycles = 4; _ } ->
+             true
+         | _ -> false)
+       r_late.violations);
+
+  (* Negative Soundness Test 3: Out-of-bounds branch target MUST be rejected *)
+  let oob_branch =
+    Int64.logor (Int64.shift_left 99L 56)
+      (Int64.logor (Int64.shift_left 2L 54) (Int64.shift_left 2L 38))
+  in
+  let r_oob =
+    Timing_cert.certify_program ~name:"neg_oob_target" ~hex_path:"<mem>"
+      ~budget_cycles:10 ~clock_hz:50_000_000 [| oob_branch; 0L |]
+  in
+  check
+    "Timing_cert (negative 3): rejects out-of-bounds branch target"
+    (List.exists
+       (function Timing_cert.Out_of_bounds_target _ -> true | _ -> false)
+       r_oob.violations)
+
 let () =
   Printf.printf "=== Running Milestones C1-C6 OCaml Compiler Verification Suite ===\n%!";
   test_isa_csr ();
@@ -1076,4 +1163,5 @@ let () =
   test_negative_checks ();
   test_positive_lowering_and_assembly ();
   test_c4_golden_and_mutations ();
+  test_timing_certificates ();
   Printf.printf "=== All %d Milestones C1-C6 checks PASSED ===\n%!" !pass_count

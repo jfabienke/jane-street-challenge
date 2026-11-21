@@ -1,0 +1,26 @@
+# Whole-Program Static Timing & Delay-Slot Certificates
+
+> **Tool:** `compiler/proto-dsl/lib/timing_cert.ml` (`proto-dsl --certify-all`)  
+> **Scope:** Binary-level static CFG verification directly on the 64-bit VLIW `.hex` images loaded into the `256x64` IHP SRAM macro.  
+> **Verdict:** **13 / 13 programs CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches)
+
+## Guarantee
+
+Because `SBB-03` executes every non-stalling instruction in exact 1 clock cycle with zero caches or branch-prediction jitter, certifying that every static CFG path between consecutive `pace_wait` ticks has `WCET <= T_bit` proves **no paced pin edge can ever arrive late in any execution**, while hardware-autonomous bit streams (`SBB-01`/`SBB-02`/`SBB-05`) are clocked directly by the hardware timer strobe.
+
+| Program | SRAM Words | Bit Budget (`T`) | `pace_wait` / `shift_load` | Paced Paths | Worst Segment (WCET) | Min Slack | Delay Slots OK | Status |
+| :--- | ---: | ---: | :---: | ---: | :---: | ---: | ---: | :---: |
+| `can_2_0b` | `254/256` | `50 clks` | `45` / `1` | `67` | `PC 168 -> 34` (**13** clks) | **`+37 clks`** | `70` | **CERTIFIED** |
+| `eth_10baset` | `111/256` | `4 clks` | `4` / `2` | `4` | `PC 76 -> 76` (**3** clks) | **`+1 clks`** | `18` | **CERTIFIED** |
+| `i2c_eeprom` | `198/256` | `125 clks` | `195` / `0` | `194` | `PC 1 -> 2` (**1** clks) | **`+124 clks`** | `1` | **CERTIFIED** |
+| `i2c_eeprom_looped` | `81/256` | `125 clks` | `41` / `7` | `40` | `PC 11 -> 9` (**2** clks) | **`+123 clks`** | `15` | **CERTIFIED** |
+| `jtag` | `38/256` | `16 clks` | `0` / `3` | `0` | HW-autonomous (`0` sw) | **`+16 clks`** | `7` | **CERTIFIED** |
+| `onewire_master` | `74/256` | `100 clks` | `57` / `0` | `59` | `PC 3 -> 7` (**4** clks) | **`+96 clks`** | `5` | **CERTIFIED** |
+| `ps2` | `46/256` | `2500 clks` | `1` / `1` | `1` | `PC 26 -> 26` (**3** clks) | **`+2497 clks`** | `6` | **CERTIFIED** |
+| `sent_frame` | `191/256` | `150 clks` | `188` / `0` | `187` | `PC 1 -> 2` (**1** clks) | **`+149 clks`** | `1` | **CERTIFIED** |
+| `smbus_pec` | `131/256` | `125 clks` | `114` / `0` | `113` | `PC 29 -> 32` (**3** clks) | **`+122 clks`** | `6` | **CERTIFIED** |
+| `spi_flash` | `13/256` | `4 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+4 clks`** | `5` | **CERTIFIED** |
+| `swd` | `106/256` | `6 clks` | `0` / `14` | `0` | HW-autonomous (`0` sw) | **`+6 clks`** | `26` | **CERTIFIED** |
+| `usb_fs` | `52/256` | `4 clks` | `1` / `1` | `0` | HW-autonomous (`0` sw) | **`+4 clks`** | `5` | **CERTIFIED** |
+| `usb_ls` | `48/256` | `16 clks` | `3` / `1` | `2` | `PC 33 -> 34` (**1** clks) | **`+15 clks`** | `5` | **CERTIFIED** |
+

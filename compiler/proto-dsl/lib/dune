@@ -1,4 +1,4 @@
 (library
  (name proto_dsl)
  (public_name proto_dsl)
- (modules isa_csr units ast check lower golden specs proto sbb03_hardcaml))
+ (modules isa_csr units ast check lower golden specs proto sbb03_hardcaml timing_cert))
