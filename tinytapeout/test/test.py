@@ -1321,12 +1321,12 @@ async def test_eth_10baset_gl(dut):
 
     rd_task = cocotb.start_soon(drive_rd_carrier())
     await ClockCycles(dut.clk, 8)
-    await tx_push(dut, 0x5555_5555)
+    await tx_push(dut, 0xCAFE_BABE)
     await ClockCycles(dut.clk, 80)
     rd_active = False
     await rd_task
     dut.uio_in.value = 0x00
-    # During deferral only occasional NLP pulses (2 edges per 40 clocks) may occur, never a 64-edge Manchester frame
+    # During deferral only occasional NLP pulses (2 edges per 40 clocks) may occur, never a Manchester frame
     assert td_edges_during_defer[0] < 20, \
         f"10BASE-T transmitted during active RD carrier ({td_edges_during_defer[0]} TD+ edges)"
 
@@ -1342,7 +1342,8 @@ async def test_eth_10baset_gl(dut):
             break
     assert irq_seen, "10BASE-T HOST_IRQ (uo_out[7]) never asserted after clean frame + IFG"
 
-    # Locate runs of 1s in td_hist: Manchester frame has >=30 transitions, followed by TP_IDL (>=10 clks high)
+    # Locate runs of 1s in td_hist: Manchester frame has >=40 transitions (vs ~19 in NRZ for 0xCAFE_BABE),
+    # max half-bit/bit run <= 4 clocks during frame, followed by TP_IDL (>=10 clks high)
     runs = []
     i = 0
     while i < len(td_hist):
@@ -1358,9 +1359,13 @@ async def test_eth_10baset_gl(dut):
     assert tp_idl_runs, f"10BASE-T TP_IDL (>=10 clks high) not found in TD+ runs: {runs[:20]}"
     tp_start, tp_width = tp_idl_runs[-1]
     ifg_clks = len(td_hist) - (tp_start + tp_width)
-    transitions = sum(1 for a, b in zip(td_hist[:tp_start], td_hist[1:tp_start]) if a != b)
+    frame_slice = td_hist[:tp_start]
+    transitions = sum(1 for a, b in zip(frame_slice, frame_slice[1:]) if a != b)
+    frame_high_runs = [w for (s, w) in runs if s < tp_start]
+    max_frame_high_run = max(frame_high_runs) if frame_high_runs else 0
 
-    assert transitions >= 30, f"10BASE-T Manchester transitions {transitions} < 30"
+    assert transitions >= 40, f"10BASE-T 0xCAFEBABE Manchester transitions {transitions} < 40 (NRZ fallback?)"
+    assert max_frame_high_run <= 4, f"10BASE-T 0xCAFEBABE high run {max_frame_high_run} clks > 4 (NRZ fallback?)"
     assert ifg_clks >= 380, f"10BASE-T IFG {ifg_clks} clocks < 380"
 
     irq_status = await csr_read(dut, CSR_IRQ_STATUS)

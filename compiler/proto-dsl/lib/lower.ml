@@ -1001,7 +1001,7 @@ tx_cleanup:
                   (Isa_csr.csr_addr Isa_csr.CSR_CH0_OUT_SRC);
                 emitf "    csr_write 0x%02X, 0x9A // Clear RD event_latch"
                   (Isa_csr.csr_addr Isa_csr.CSR_EVENT_LATCH_CTRL));
-              emit "    shift_load, tx_pop";
+              emit "    shift_load, tx_pop, line_mod_en";
               emitf "%s:" mon_lbl;
               emitf "    branch_abs %s if pin_high" ver_lbl;
               emit "    nop";
@@ -1010,7 +1010,7 @@ tx_cleanup:
               emitf "    branch_abs %s if tx_fifo_empty" done_target;
               emit "    nop";
               emitf "%s:" load_lbl;
-              emit "    shift_load, tx_pop";
+              emit "    shift_load, tx_pop, line_mod_en";
               emitf "    branch_abs %s always" mon_lbl;
               emit "    nop";
               emitf "%s:" ver_lbl;

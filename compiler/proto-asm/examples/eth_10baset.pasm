@@ -91,8 +91,8 @@ check_defer:
     // Clear RD both-edges event_latch immediately before starting transmission
     csr_write 0x4B, 0x9A
 
-    // Load first 32-bit word from TX FIFO into serializer and pop FIFO
-    shift_load, tx_pop
+    // Load first 32-bit word from TX FIFO into serializer and pop FIFO (engage SBB-02 Manchester coder)
+    shift_load, tx_pop, line_mod_en
 
 tx_monitor_loop:
     // In-flight Collision Detection: if RD event_latch (signal 10) is set while TD is busy,
@@ -109,8 +109,8 @@ tx_monitor_loop:
     nop
 
 tx_load_next:
-    // Chain next word from TX FIFO into holding register and pop FIFO
-    shift_load, tx_pop
+    // Chain next word from TX FIFO into holding register and pop FIFO (keep SBB-02 Manchester engaged)
+    shift_load, tx_pop, line_mod_en
     branch_abs tx_monitor_loop always
     nop
 

@@ -573,6 +573,63 @@ module tb_eth_10baset;
     end
     $display("  [PASS] Core back in idle after collision (FIFO drained, NLP resumed).");
 
+    // ------------------------------------------------------------------------
+    // Step 8: Bit-Exact IEEE 802.3 Manchester Waveform Check on 0xCAFE_BABE
+    //         (Catches missing line_mod_en; 0x5555_5555 aliases NRZ & Manchester)
+    // ------------------------------------------------------------------------
+    $display("[Step 8] Verifying IEEE 802.3 Manchester encoding on non-0x55555555 payload (0xCAFEBABE)...");
+    check_tx_busy = 1'b0;
+    host_write_csr(CSR_IRQ_STATUS, 8'h10);
+    begin : check_manchester_cafebabe
+      logic [31:0] payload;
+      integer bit_idx, half_mism;
+      reg h0, h1, exp_h0, exp_h1;
+      payload = 32'hCAFE_BABE;
+      half_mism = 0;
+
+      fork
+        host_push_tx(payload);
+        begin
+          wait (dut.tx_frame_busy);
+          // Bit 0 begins on shift_load (timer0 already free-running); lock onto
+          // timer0_zero edges to verify all 31 full bits (62 half-bits) bit-exact,
+          // plus verify bit 0's initial Manchester half-bit.
+          @(posedge clk); #1;
+          if (td_plus !== ~payload[0]) begin
+            $display("  [FAIL] Manchester bit 0 h0 (val=%b): got %b, want %b",
+                     payload[0], td_plus, ~payload[0]);
+            half_mism = half_mism + 1;
+          end
+          for (bit_idx = 1; bit_idx < 32; bit_idx = bit_idx + 1) begin
+            while (!dut.timer0_zero) @(posedge clk);
+            // timer0_zero is active before posedge +1 (sbb02 loads h0);
+            // sbb04 pad register outputs h0 after posedge +2, and h1 after posedge +4.
+            @(posedge clk);
+            @(posedge clk); #1;
+            h0 = td_plus;
+            @(posedge clk);
+            @(posedge clk); #1;
+            h1 = td_plus;
+            exp_h0 = ~payload[bit_idx]; // IEEE 802.3: 0 -> [1,0], 1 -> [0,1]
+            exp_h1 =  payload[bit_idx];
+            if (h0 !== exp_h0 || h1 !== exp_h1) begin
+              $display("  [FAIL] Manchester bit %0d (val=%b): got [%b,%b], want [%b,%b]",
+                       bit_idx, payload[bit_idx], h0, h1, exp_h0, exp_h1);
+              half_mism = half_mism + 1;
+            end
+          end
+        end
+      join
+
+      if (half_mism != 0) begin
+        $display("FAIL: 0xCAFEBABE Manchester waveform had %0d bit mismatches (line_mod_en missing?)", half_mism);
+        $finish(1);
+      end
+      wait (dut.u_sbb07.u_csr_bank.csr_irq_status[4] == 1'b1);
+      host_write_csr(CSR_IRQ_STATUS, 8'h10);
+      $display("  [PASS] 0xCAFEBABE verified bit-exact across IEEE 802.3 Manchester half-bits (0 mismatches).");
+    end
+
     $display("\n==================================================================");
     $display("  REGRESS PASS: tb_eth_10baset");
     $display("==================================================================");

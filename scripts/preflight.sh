@@ -166,7 +166,19 @@ else
   skip_stage "cocotb_gl" "PDK not found at $PDK_ROOT/ihp-sg13cmos5l"
 fi
 
-# 7. Isolated RTL Mutation Testing (12 targeted faults across SBB-01..07)
+# 7. Formal Unbounded RTL <-> Post-P&R Gate-Level Sequential Equivalence (Yosys + ABC dprove)
+if [ "$MODE" = "fast" ]; then
+  skip_stage "rtl_gl_equiv" "--fast mode"
+elif [ -d "$PDK_ROOT/ihp-sg13cmos5l" ] && command -v yosys >/dev/null 2>&1 && command -v yosys-abc >/dev/null 2>&1; then
+  run_stage "rtl_gl_equiv" env "PDK_ROOT=$PDK_ROOT" ./formal/equiv/check_equiv.sh
+elif [ "$MODE" = "full" ]; then
+  echo "yosys/yosys-abc or PDK_ROOT ($PDK_ROOT/ihp-sg13cmos5l) not found in --full mode"
+  run_stage "rtl_gl_equiv" false
+else
+  skip_stage "rtl_gl_equiv" "yosys/yosys-abc or PDK not found"
+fi
+
+# 8. Isolated RTL Mutation Testing (12 targeted faults across SBB-01..07)
 if [ "$MODE" = "fast" ]; then
   skip_stage "rtl_mutations" "--fast mode"
 else
