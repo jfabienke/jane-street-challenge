@@ -104,7 +104,7 @@ export:
 		exit 1; \
 	fi
 	@echo "Exporting submission tree to $(DEST)..."
-	rsync -av --exclude='.git' --exclude='runs' --exclude='sim_build' --exclude='tt' ./ $(DEST)/
+	rsync -av --exclude='.git' --exclude='runs' --exclude='sim_build' --exclude='tt' --exclude='.venv' --exclude='tt_submission' ./ $(DEST)/
 	@echo "Export completed."
 
 clean:

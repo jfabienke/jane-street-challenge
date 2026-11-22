@@ -4,7 +4,9 @@
 *.fst
 *.fst.hier
 runs
-tt_submission
+.venv
+# Track final Tiny Tapeout submission GDS/OAS/LEF/netlist & metadata; keep large SPEF local-only
+tt_submission/*.spef
 src/user_config.json
 src/config_merged.json
 test/sim_build

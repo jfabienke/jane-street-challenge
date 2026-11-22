@@ -8,7 +8,7 @@ with `make export DEST=<checkout>` and push; the template's GitHub Actions
 
 | Path | What it is |
 |------|------------|
-| `info.yaml` | 6x4 tiles, 50 MHz, top `tt_um_jfabienke_proto_emu`, source list, pinout |
+| `info.yaml` | 8x4 tiles, 50 MHz, top `tt_um_jfabienke_proto_emu`, source list, pinout |
 | `src/tt_um_proto_emu.sv` | TT top (`module tt_um_jfabienke_proto_emu`): reset synchronizer, `proto_core`, IHP 256x64 SRAM instance `u_sram` |
 | `src/sram_256x64_bb.v` | SRAM black box for synthesis, lint and the TT port check (empty under `SIM`) |
 | `src/*.sv`, `src/proto_defs.svh` | Copies of `../rtl` made by `make sync`; do not edit here |
@@ -17,7 +17,9 @@ with `make export DEST=<checkout>` and push; the template's GitHub Actions
 | `src/base.sdc` | 50 MHz constraints with the TT-mux IO model |
 | `librelane_plugin_proto_emu.py` | Project steps: SRAM power stripes, SRAM pin diodes, netgen JSON fix |
 | `odb_stripes.py`, `odb_sram_diodes.py` | OpenDB scripts for those steps (vendored, see Credits) |
-| `test/` | cocotb smoke tests (host bus and SRAM, microcode fetch, SBB-04 pins), RTL and gate level; PDK SRAM model vendored in `test/ihp_sram/` |
+| `test/` | 32 black-box cocotb tests (12 baseline + 20 post-freeze census protocols), RTL and gate level; PDK SRAM model vendored in `test/ihp_sram/` |
+| `tt_submission/` | Tracked Tiny Tapeout submission outputs (`tt_um_jfabienke_proto_emu.{gds,oas,lef,v}`, `commit_id.json`, `pdk.json`, `resolved.json`, `stats/`) |
+| `signoff/` | Tracked Tiny Tapeout 9/9 precheck report (`precheck_results.{md,xml}`), LibreLane `metrics.json`, and KLayout die render (`tt_um_jfabienke_proto_emu_8x4.png`) |
 | `docs/info.md` | Datasheet text |
 
 The three plugin files must stay at the repository root: LibreLane imports
@@ -26,13 +28,13 @@ action and `tt_tool.py --harden` run from the root.
 
 ## Floorplan
 
-- Die 1289.28 x 710.64 um (6x4), core from (2.88, 3.78). All 43 TT signal
+- Die 1724.16 x 710.64 um (8x4; upgraded from 1289.28 x 710.64 um 6x4 in the 12th harden), core from (2.88, 3.78). All 43 TT signal
   pins are Metal4 stubs on the top edge, x 29.76 to 191.04.
 - `u_sram` (784.48 x 118.78 um) sits flush left on the bottom rows at
   (3.36, 3.78), orientation `FS`, so its Metal2 pin row faces up into the
   logic at y = 122.56. The logic places above it; about 590 um of rows
-  separate the SRAM pins from the TT pins, and the right 500 um of the
-  bottom band stays free for SBB-02/04/06.
+  separate the SRAM pins from the TT pins, and the right 936 um of the
+  bottom band stays free.
 - Halo 2.0 um horizontal (KLayout NW.b n-well spacing where cells abut the
   macro), 0.48 um vertical. Metal2 to Metal4 routing obstructions cover the
   macro interior, leaving 2.6 um free below the pin face.
@@ -420,9 +422,32 @@ Built from the frozen Gate G1 RTL (Milestone F7): Layer 1 33-bit tagged RX statu
 | TT precheck | all 9 checks pass (0 KLayout DRC errors on `tt_submission/tt_um_jfabienke_proto_emu.gds`, renamed from `tt_um_proto_emu.gds`) |
 | GL test | **6/6 pass** on `tt_submission/tt_um_jfabienke_proto_emu.v` (including microcoded CAN 2.0B frame reception with hardware CRC-15 append and tagged Layer 1 RX status word `0x04078010`) |
 
+## Twelfth harden (2026-11-21, `8x4` competition tile allocation — frozen Gate G1 RTL, `32/32` GL cocotb & `9/9` TT precheck)
+
+Re-hardened the exact same frozen Gate G1 RTL (`git diff 18493a2 HEAD -- rtl/` empty) on the confirmed **`8x4`** competition tile allocation (`1724.16 × 710.64 µm`, `tt_block_8x4_pgvdd.def`), keeping identical `u_sram` placement `[3.36, 3.78]`, PDN stripe alignment, and `50 MHz` (`20 ns`) TT-mux IO constraints. Flow and PDK versions: `IHP-Open-PDK` @ `2bbec75`, LibreLane `3.1.0.dev3` in Docker.
+
+| Check | Result |
+|-------|--------|
+| Die footprint | **`8x4`** (`1724.16 × 710.64 µm`, `tt_block_8x4_pgvdd.def`) |
+| Setup, typ | +5.19 ns (reg-to-reg **+9.81 ns**, 0 violations) |
+| Setup, slow | **+3.61 ns**, 0 violations ($F_{\max} = 61.02\text{ MHz}$ at 1.08 V, 125 °C; reg-to-reg +3.61 ns — up from +1.20 ns on 6x4) |
+| Setup, fast | +5.70 ns (reg-to-reg +13.24 ns, 0 violations) |
+| Hold | +0.284 ns typ, +0.106 ns fast, +0.459 ns slow, 0 violations |
+| Standard cells | 18,045 (was 18,029), 1,580 sequential cells, **27.94 %** utilisation with the macro (21.92 % stdcell) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean (0 net/device/pin diffs) / 0 (315 antenna cells, 12 inserted diodes) |
+| Wirelength | **777.98 mm** (was 908.38 mm on 6x4, −14.4 %) |
+| Worst IR drop | 0.134 mV (avg 0.0144 mV at 1.2 V) |
+| Max cap / max slew | 1 pin per corner (warning only) / 6 pins slow corner (was 57 on 6x4, warning only) |
+| TT precheck | **all 9/9 checks pass** (full KLayout SG13CMOS5L DRC deck 0 errors in 249.74 s; reports saved in `signoff/precheck_results.{md,xml}`) |
+| RTL ↔ GL equivalence | **PROVED (unbounded)** via Yosys + ABC `dprove` (`../formal/equiv/check_equiv.sh`, `3,166` latches / `39,343` nodes → equivalent in `17.25 s`) |
+| GL test | **32/32 pass** on `tt_submission/tt_um_jfabienke_proto_emu.v` in `142.13 s` (12 baseline + 20/20 post-freeze census protocols) |
+
+Expanding from `6x4` to `8x4` relieved placement congestion around the SRAM-to-sequencer paths, cutting total routed wirelength by 14.4 % (908.38 mm → 777.98 mm), reducing slow-corner max-slew warnings from 57 to 6, and tripling slow-corner setup margin from `+1.20 ns` (`53.20 MHz`) to **`+3.61 ns` (`61.02 MHz`)**. The passing `8x4` submission artifacts (`tt_submission/tt_um_jfabienke_proto_emu.{gds,oas,lef,v}`, `commit_id.json`, `pdk.json`, `resolved.json`, `stats/`) and precheck reports (`signoff/precheck_results.{md,xml}`, `signoff/metrics.json`, `signoff/tt_um_jfabienke_proto_emu_8x4.png`) are committed directly to the repository.
+
 ## Before submission
 
 - **COMPLETED:** Top module renamed to `tt_um_jfabienke_proto_emu` in `info.yaml`, `src/tt_um_proto_emu.sv`, and `test/tb.v`.
+- **COMPLETED:** Upgraded `info.yaml` to `tiles: "8x4"`, re-hardened cleanly, passed 9/9 Tiny Tapeout prechecks, proved unbounded RTL↔GL equivalence, passed 32/32 black-box gate-level cocotb tests, and committed the submission GDS/OAS/netlist + precheck reports.
 - If the TT GDS action moves to another LibreLane version, re-derive
   `src/pdn_cfg.tcl` from that version's `scripts/openroad/common/pdn_cfg.tcl`
   (delete the `define_pdn_grid -macro` block and its `add_pdn_connect`).

@@ -8,7 +8,7 @@ project:
   clock_hz:     50000000       # Clock frequency in Hz (or 0 if not applicable)
 
   # How many tiles your design occupies? A single tile is about 167x108 uM.
-  tiles: "6x4"          # Jane Street protocol-emulator competition allocation (1289.28 x 710.64 um on IHP SG13CMOS5L)
+  tiles: "8x4"          # Jane Street protocol-emulator competition allocation (1724.16 x 710.64 um on IHP SG13CMOS5L)
 
   # Your top module name must start with "tt_um_". Make it unique by including your github username:
   top_module:  "tt_um_jfabienke_proto_emu"

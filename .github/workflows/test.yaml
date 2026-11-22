@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   rtl-sync-and-regress:
-    name: RTL Sync & 35 SV Regressions
+    name: RTL Sync & 56 SV Regressions
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -24,7 +24,7 @@ jobs:
       - name: Check Tiny Tapeout RTL sync
         run: make -C tinytapeout check-sync
 
-      - name: Run 35-bench RTL & protocol regression suite
+      - name: Run 56-bench RTL & protocol regression suite
         run: ./sim/run_regress.sh
 
   rust-toolchain:
@@ -48,7 +48,7 @@ jobs:
         run: cargo check --manifest-path firmware/host-bus/Cargo.toml --no-default-features --target thumbv6m-none-eabi
 
   ocaml-proto-dsl:
-    name: OCaml proto-dsl, Hardcaml & Timing Certifier (181 checks)
+    name: OCaml proto-dsl, Hardcaml & Timing Certifier (201 checks)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -66,18 +66,18 @@ jobs:
       - name: Install dune
         run: opam install -y dune
 
-      - name: Run 181 C1-C6 + Timing_cert checks
+      - name: Run 201 C1-C6 + Timing_cert checks
         run: |
           cd compiler/proto-dsl
           opam exec -- dune test
 
-      - name: Verify whole-program timing certificates (13/13 .hex)
+      - name: Verify whole-program timing certificates (33/33 .hex)
         run: |
           cd compiler/proto-dsl
           opam exec -- dune exec proto-dsl -- --certify-all --repo-root ../..
 
   cocotb-rtl-and-gl:
-    name: Tiny Tapeout Black-Box Cocotb (RTL + Post-P&R GL)
+    name: Tiny Tapeout Black-Box Cocotb (32 RTL + 32 Post-P&R GL)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -89,7 +89,7 @@ jobs:
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Run 12/12 black-box RTL cocotb tests
+      - name: Run 32/32 black-box RTL cocotb tests
         run: uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test
 
       - name: Check out pinned IHP SG13CMOS5L stdcell & IO Verilog (2bbec75)
@@ -102,7 +102,7 @@ jobs:
             '/ihp-sg13cmos5l/libs.ref/sg13cmos5l_io/verilog/'
           git checkout -q 2bbec755dc67ca3db0261c3d6163e15735d66710
 
-      - name: Run 12/12 black-box Post-P&R Gate-Level cocotb tests (GATES=yes)
+      - name: Run 32/32 black-box Post-P&R Gate-Level cocotb tests (GATES=yes)
         if: hashFiles('tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v') != ''
         run: |
           cp tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v tinytapeout/test/gate_level_netlist.v

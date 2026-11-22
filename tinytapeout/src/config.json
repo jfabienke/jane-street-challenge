@@ -1,5 +1,5 @@
 {
-  "//": "tt_um_proto_emu on a 6x4 IHP SG13CMOS5L tile: proto_core + one RM_IHPSG13_1P_256x64_c2_bm_bist.",
+  "//": "tt_um_proto_emu on an 8x4 IHP SG13CMOS5L tile: proto_core + one RM_IHPSG13_1P_256x64_c2_bm_bist.",
   "//": "Starts from the ttihp-verilog-template@cmos5l defaults; every change from the template is commented.",
   "//": "tt_tool --create-user-config writes DESIGN_NAME, VERILOG_FILES, DIE_AREA, FP_DEF_TEMPLATE, VDD/GND pins and RT_MAX_LAYER (Metal4) into src/user_config.json.",
 
