@@ -1,0 +1,95 @@
+{
+  "verdict": "PASS",
+  "protocol": "ws2812b",
+  "mode": "rigol_flux_intervals",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "interval_sequence_match",
+      "passed": true,
+      "detail": "matched 23/23 intervals at offset 0"
+    },
+    {
+      "name": "timing_tolerance",
+      "passed": true,
+      "detail": "max_err=0.79 ns (rms=0.53 ns, tol=40.0 ns)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 4.1880341900000003e-07,
+    "nominal_bit_period_s": 4.1880341900000003e-07,
+    "measured_rate_hz": 2387755.100920033,
+    "nominal_rate_hz": 2387755.100920033,
+    "rate_error_pct": 0.0,
+    "jitter_pp_s": 1.3931620000000749e-09,
+    "jitter_rms_s": 5.346790240405181e-10,
+    "max_edge_error_s": 7.863240000001497e-10,
+    "rms_edge_error_s": 5.346790240405181e-10,
+    "worst_edge_index": 1,
+    "edge_error_count": 23,
+    "per_edge_errors_s": [
+      -6.068379999999252e-10,
+      7.863240000001497e-10,
+      -6.068379999999252e-10,
+      -2.136760000000777e-10,
+      3.9316200000007484e-10,
+      7.863240000001497e-10,
+      -6.068379999999252e-10,
+      -4.102569999997741e-10,
+      7.863240000001497e-10,
+      -6.068379999999252e-10,
+      7.863240000001497e-10,
+      -6.068379999999252e-10,
+      -2.136760000000777e-10,
+      3.9316200000007484e-10,
+      -2.136760000000777e-10,
+      3.9316200000007484e-10,
+      -4.102569999997741e-10,
+      -2.136760000000777e-10,
+      5.897429999999987e-10,
+      -6.068379999999252e-10,
+      5.897429999999987e-10,
+      -2.136760000000777e-10,
+      -4.102569999997741e-10
+    ]
+  },
+  "expected": {
+    "unit_ns": 418.803419,
+    "interval_count": 23,
+    "units": [
+      2,
+      4,
+      2,
+      4,
+      2,
+      4,
+      2,
+      3,
+      4,
+      2,
+      4,
+      2,
+      4,
+      2,
+      4,
+      2,
+      3,
+      4,
+      3,
+      2,
+      3,
+      4,
+      3
+    ],
+    "grb_hex": "0xAA5533",
+    "t0h_ns": 418.8,
+    "t1h_ns": 837.61,
+    "bit_rate_hz": 795918.37
+  },
+  "observed": {
+    "matched_offset": 0,
+    "interval_count": 23,
+    "max_error_ns": 0.79,
+    "rms_error_ns": 0.53
+  }
+}

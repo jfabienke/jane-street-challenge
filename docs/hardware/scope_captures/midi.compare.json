@@ -1,0 +1,63 @@
+{
+  "verdict": "PASS",
+  "protocol": "midi",
+  "mode": "rigol_decode",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "framing_errors",
+      "passed": true,
+      "detail": "framing_errors=0"
+    },
+    {
+      "name": "parity_errors",
+      "passed": true,
+      "detail": "parity_errors=0"
+    },
+    {
+      "name": "bytes_match",
+      "passed": true,
+      "detail": "observed=['0x90', '0x3C', '0x7F', '0x40'] vs expected=['0x90', '0x3C', '0x7F', '0x40']"
+    },
+    {
+      "name": "baud",
+      "passed": true,
+      "detail": "measured=31250.00 Hz vs nominal=31250.00 Hz (+0.000%, tol=\u00b11.00%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 3.2e-05,
+    "nominal_bit_period_s": 3.2e-05,
+    "measured_rate_hz": 31250.0,
+    "nominal_rate_hz": 31250.0,
+    "rate_error_pct": 0.0,
+    "jitter_pp_s": 1.9999999999881224e-08,
+    "jitter_rms_s": 9.428090415751866e-09,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "bytes": [
+      "0x90",
+      "0x3C",
+      "0x7F",
+      "0x40"
+    ],
+    "meaning": "Note-On Ch0 C4 (0x3C) vel=127 (0x7F) + Running Status E4 (0x40)"
+  },
+  "observed": {
+    "bytes": [
+      "0x90",
+      "0x3C",
+      "0x7F",
+      "0x40"
+    ],
+    "frames_total": 4,
+    "framing_errors": 0,
+    "parity_errors": 0,
+    "baud": 31250.0
+  }
+}

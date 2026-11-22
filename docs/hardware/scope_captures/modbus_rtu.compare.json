@@ -1,0 +1,64 @@
+{
+  "verdict": "PASS",
+  "protocol": "modbus_rtu",
+  "mode": "rigol_decode",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "framing_errors",
+      "passed": true,
+      "detail": "framing_errors=0"
+    },
+    {
+      "name": "parity_errors",
+      "passed": true,
+      "detail": "parity_errors=0"
+    },
+    {
+      "name": "bytes_match",
+      "passed": true,
+      "detail": "observed=['0x01', '0x03', '0x40', '0x21'] vs expected=['0x01', '0x03', '0x40', '0x21']"
+    },
+    {
+      "name": "baud",
+      "passed": true,
+      "detail": "measured=19200.00 Hz vs nominal=19200.00 Hz (+0.000%, tol=\u00b12.00%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 5.208333333333334e-05,
+    "nominal_bit_period_s": 5.208333333333334e-05,
+    "measured_rate_hz": 19200.0,
+    "nominal_rate_hz": 19200.0,
+    "rate_error_pct": 0.0,
+    "jitter_pp_s": 1.0000000000070716e-07,
+    "jitter_rms_s": 4.7140452079232086e-08,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "bytes": [
+      "0x01",
+      "0x03",
+      "0x40",
+      "0x21"
+    ],
+    "crc16_ibm": "0x2140",
+    "de_channel": "CH2 (GP26 / uio[1]) active HIGH during TX, LOW after T3.5"
+  },
+  "observed": {
+    "bytes": [
+      "0x01",
+      "0x03",
+      "0x40",
+      "0x21"
+    ],
+    "frames_total": 4,
+    "framing_errors": 0,
+    "parity_errors": 0,
+    "baud": 19200.0
+  }
+}

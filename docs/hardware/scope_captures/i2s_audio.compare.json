@@ -1,0 +1,54 @@
+{
+  "verdict": "PASS",
+  "protocol": "i2s_audio",
+  "mode": "rigol_decode_spi_17b",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "frame_count",
+      "passed": true,
+      "detail": "17-bit words=['0x5a3c', '0x1c3a5']"
+    },
+    {
+      "name": "left_sample_match",
+      "passed": true,
+      "detail": "Left=0x5A3C vs expected 0x5A3C"
+    },
+    {
+      "name": "right_sample_match",
+      "passed": true,
+      "detail": "Right=0xC3A5 vs expected 0xC3A5"
+    },
+    {
+      "name": "bclk_rate",
+      "passed": true,
+      "detail": "measured=987299.74 Hz vs nominal=1002857.14 Hz (-1.551%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 1.0128636363636364e-06,
+    "nominal_bit_period_s": 9.971509971509971e-07,
+    "measured_rate_hz": 987299.7352241618,
+    "nominal_rate_hz": 1002857.1428571428,
+    "rate_error_pct": -1.5513084534311616,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "left_hex": "0x5A3C",
+    "right_hex": "0xC3A5",
+    "philips_lead_bclks": 1
+  },
+  "observed": {
+    "mosi_17b_words": [
+      "0x5a3c",
+      "0x1c3a5"
+    ],
+    "bclk_hz": 987299.7352241618
+  }
+}

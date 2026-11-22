@@ -1,0 +1,37 @@
+{
+  "verdict": "PASS",
+  "protocol": "dht22",
+  "mode": "csv_pulse_width",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "host_start_pulse_20t",
+      "passed": true,
+      "detail": "measured -Width = 1000.00 us vs nominal 20T = 999.94 us (+0.06 us)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 0.001,
+    "nominal_bit_period_s": 0.00099994301994302,
+    "measured_rate_hz": null,
+    "nominal_rate_hz": null,
+    "rate_error_pct": 0.005698330389193262,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "host_start_ticks": 20,
+    "nominal_width_us": 999.94,
+    "sensor_attached": false,
+    "drive_mode": "push-pull (OE_SRC=4 SRAM patch; GP25 lacks external pull-up)"
+  },
+  "observed": {
+    "measured_nwid_us": 1000.0,
+    "error_us": 0.06
+  }
+}

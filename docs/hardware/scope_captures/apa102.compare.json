@@ -1,0 +1,81 @@
+{
+  "verdict": "PASS",
+  "protocol": "apa102",
+  "mode": "rigol_decode",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "mosi_match",
+      "passed": true,
+      "detail": "observed=['0x00', '0x00', '0x00', '0x00', '0xFF', '0x3C', '0x5A', '0xA5', '0xEF', '0x11', '0x22', '0x33', '0xFF', '0xFF', '0xFF', '0xFF'] vs expected=['0x00', '0x00', '0x00', '0x00', '0xFF', '0x3C', '0x5A', '0xA5', '0xEF', '0x11', '0x22', '0x33', '0xFF', '0xFF', '0xFF', '0xFF']"
+    },
+    {
+      "name": "sck_clock",
+      "passed": true,
+      "detail": "measured=3133867.98 Hz vs nominal=3133928.57 Hz (-0.002%, tol=\u00b12.00%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 3.190944881889764e-07,
+    "nominal_bit_period_s": 3.190883192337725e-07,
+    "measured_rate_hz": 3133867.982726712,
+    "nominal_rate_hz": 3133928.57,
+    "rate_error_pct": -0.001933269120044192,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "mosi": [
+      "0x00",
+      "0x00",
+      "0x00",
+      "0x00",
+      "0xFF",
+      "0x3C",
+      "0x5A",
+      "0xA5",
+      "0xEF",
+      "0x11",
+      "0x22",
+      "0x33",
+      "0xFF",
+      "0xFF",
+      "0xFF",
+      "0xFF"
+    ],
+    "miso": null,
+    "frames": [
+      "0x00000000",
+      "0xFF3C5AA5",
+      "0xEF112233",
+      "0xFFFFFFFF"
+    ]
+  },
+  "observed": {
+    "mosi": [
+      "0x00",
+      "0x00",
+      "0x00",
+      "0x00",
+      "0xFF",
+      "0x3C",
+      "0x5A",
+      "0xA5",
+      "0xEF",
+      "0x11",
+      "0x22",
+      "0x33",
+      "0xFF",
+      "0xFF",
+      "0xFF",
+      "0xFF"
+    ],
+    "miso": [],
+    "clock_hz": 3133867.982726712
+  }
+}

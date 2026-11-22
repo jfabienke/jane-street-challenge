@@ -1,0 +1,58 @@
+{
+  "verdict": "PASS",
+  "protocol": "jtag",
+  "mode": "rigol_decode_jtag",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "decoded",
+      "passed": true,
+      "detail": "rigold native jtag decoded cleanly"
+    },
+    {
+      "name": "shift_dr_32b",
+      "passed": true,
+      "detail": "shifts=[{'time_s': 3.7174e-05, 'register': 'data', 'bits': 32, 'tdi': [], 'tdo': []}]"
+    },
+    {
+      "name": "tck_rate",
+      "passed": true,
+      "detail": "tck_hz=993847.6100331282 vs nominal=1002857.14 (-0.898%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 1.0061904761904763e-06,
+    "nominal_bit_period_s": 9.971509971509971e-07,
+    "measured_rate_hz": 993847.6100331282,
+    "nominal_rate_hz": 1002857.1428571428,
+    "rate_error_pct": -0.8983864639330861,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "tck_edges": 43,
+    "shift_dr_bits": 32
+  },
+  "observed": {
+    "jtag": {
+      "shifts_total": 1,
+      "shifts": [
+        {
+          "time_s": 3.7174e-05,
+          "register": "data",
+          "bits": 32,
+          "tdi": [],
+          "tdo": []
+        }
+      ],
+      "clock_hz": 993847.6100331282,
+      "final_state": "run_test_idle",
+      "resets": 5
+    }
+  }
+}

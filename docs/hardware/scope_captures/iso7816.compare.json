@@ -1,0 +1,64 @@
+{
+  "verdict": "PASS",
+  "protocol": "iso7816",
+  "mode": "rigol_decode",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "framing_errors",
+      "passed": true,
+      "detail": "framing_errors=0"
+    },
+    {
+      "name": "parity_errors",
+      "passed": true,
+      "detail": "parity_errors=0"
+    },
+    {
+      "name": "bytes_match",
+      "passed": true,
+      "detail": "observed=['0x00', '0xA4', '0x04', '0x00'] vs expected=['0x00', '0xA4', '0x04', '0x00']"
+    },
+    {
+      "name": "baud",
+      "passed": true,
+      "detail": "measured=9600.00 Hz vs nominal=9600.00 Hz (+0.000%, tol=\u00b12.00%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 0.00010416666666666667,
+    "nominal_bit_period_s": 0.00010416666666666667,
+    "measured_rate_hz": 9600.0,
+    "nominal_rate_hz": 9600.0,
+    "rate_error_pct": 0.0,
+    "jitter_pp_s": 1.0000000000027348e-07,
+    "jitter_rms_s": 4.7140452079129867e-08,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "bytes": [
+      "0x00",
+      "0xA4",
+      "0x04",
+      "0x00"
+    ],
+    "parity": "even",
+    "drive_mode": "push-pull (OE_SRC=4 SRAM patch; GP25 lacks external pull-up)"
+  },
+  "observed": {
+    "bytes": [
+      "0x00",
+      "0xA4",
+      "0x04",
+      "0x00"
+    ],
+    "frames_total": 4,
+    "framing_errors": 0,
+    "parity_errors": 0,
+    "baud": 9600.0
+  }
+}

@@ -295,3 +295,113 @@ python3 sim/scope/compare.py --protocol i2c       --decode i2c400.json  --golden
 python3 sim/scope/compare.py --protocol ps2       --decode ps2.json     --expected-hex "1C F0 1C" --nominal-rate 12535.71 --rate-tol-pct 5
 python3 sim/scope/compare.py --protocol pulse     --edges docs/hardware/scope_captures/glitch_20ns.csv --threshold-v 1.65 --nominal-width-ns 19.943 --width-tol-ns 3.0
 ```
+
+---
+
+## 6. Post-Freeze Expansion & JTAG Hardware Verification (`2026-11-22`, Append-Only)
+
+On **2026-11-22**, the live hardware verification suite was extended on the exact same unmodified **Frozen Gate `G1`** FPGA bitstream (`fpga/build/proto_emu_tangnano20k.fs`, `50.142857 MHz` Gowin `rPLL`, `CSR_CHIP_ID_REV = 0x53`) and **Rigol MHO954** (`192.168.25.32`, `rigold` mutual-TLS gRPC gateway, `10X` RP3500A probes, CET clock synced) to cover **all 19 additional wire-driving protocols** — **#14 IEEE 1149.1 JTAG** plus **18/20 pre-registered post-freeze protocols** from [`docs/project/POST_FREEZE_CENSUS.md`](../project/POST_FREEZE_CENSUS.md) (Waves 1–3) — bringing the total live oscilloscope corpus to **`35` verified capture sets** (`35` `.png` + `35` `.csv` + `35` `.compare.json` in `scope_captures/`).
+
+> **Target-Only Scope Boundary (`#29 spi_target`, `#30 i2c_target`):** The remaining two census protocols (`spi_target.hex` and `i2c_target.hex`) are pure bus-responder targets that stay Hi-Z until driven by an external SPI/I²C master on GP26–GP28. Rather than synthesizing artificial captures without an external master wired, both remain verified bit-exact on RTL (`sim/regress/tb_{spi,i2c}_target.sv`) and hardened `8x4` post-P&R `GATES=yes` (`tinytapeout/test/test.py`).
+
+### 6.1 2026-11-22 Baseline Repeatability & Committed `eth_10baset.hex` Re-Verification
+
+Before and after the 19 new captures, representative baseline tests were repeated live on the same bench, including **re-verifying committed [`eth_10baset.hex`](../../compiler/proto-asm/examples/eth_10baset.hex)** now that `line_mod_en` (`bit 43`) is committed directly in `.pasm`/`.hex` (superseding the temporary SRAM patch noted in [§4.5](#45-latent-line_mod_en-bug-caught-in-eth_10basetpasm)):
+
+| Baseline Protocol | 2026-11-22 Live Repeat Result | Timing / Accuracy | Notes |
+| :--- | :--- | :--- | :--- |
+| **10BASE-T Ethernet** (`eth_10baset.hex`, committed `line_mod_en`) | `flux`: **`78/78`** exact Manchester intervals + `TP_IDL` (`4.0 GSa/s`, `1 Mpts`, `250M BWL`) | `10.029 Mbit/s`; **`max_err = 0.22 ns`**, `RMS = 0.10 ns` | **PASS** · **Zero `line_mod_en` SRAM patch** (only board-wiring `0x4B` RD `uio[2]→uio[1]` & `NLP=5`); updated [`eth_10baset.png`](scope_captures/eth_10baset.png), [csv](scope_captures/eth_10baset.csv), [json](scope_captures/eth_10baset.compare.json) |
+| **UART 115200 8N1** | `uart`: `[0x55, 0x41, 0x00, 0xFF]`, `0` framing/parity errs | `115,200.0 Hz` (`+0.000%`) | **PASS** (exact repeat of Row 6) |
+| **SAE J2716 SENT** (`sent_frame.hex`) | `sent`: `[1, 2, 3, 4, 5, 6]`, `crc_valid = true` | `tick = 3.0000 µs` (`+0.000%`) | **PASS** (exact repeat of Row 1) |
+| **20 ns Single-Cycle Glitcher** (`sbb05_glitch_gen.sv`) | Single-cycle `CSR_GLITCH_WIDTH = 1` pulse (`250M BWL`) | **`+Width = 20.20 ns`** (`+0.26 ns` vs. `19.943 ns`) | **PASS** (exact repeat of Row 16) |
+
+### 6.2 New Captures Summary (`#17`–`#35`, 19 Additional Protocols)
+
+All 19 captures below ran on **Tang Nano 20K (`50.142857 MHz`) + Rigol MHO954 (`100 kpts`, `NORM` armed single-shot)** with `0` SCPI errors (`:SYST:ERR:NEXT? == 0,"No error"`). Open-drain single-wire protocols (`iso7816`, `hdmi_cec`, `dht22`) patched `OE_SRC` (`0x31`) to push-pull (`0x04`) in SRAM because Tang Nano GP25 (`ext_uio[0]`) lacks an external pull-up resistor (measured true Hi-Z resting voltage = `-0.012 V`; see [§4.1](#41-open-drain-electrical-behavior-on-gp25--gp26)).
+
+| # | Protocol (`.hex`) | Drive Mode & Pins (`CH1=GP25`, `CH2=GP26`) | Scope Setup | Verification & Decoded Payload | Measured Rate / Timing Error | Sidecars |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **17** | **IEEE 1149.1 JTAG TAP** (`jtag.hex`) | `CH1=TCK`, `CH2=TMS`, Push-Pull | `1.0 GSa/s`, `20M`, `HiRes` | `jtag`: `5×` TLR reset, **`32`-bit `Shift-DR`**, `final_state = run_test_idle`, `43` TCK clocks | `993.85 kHz` (`-0.898%` vs. `1.003 MHz`) | **PASS** · [png](scope_captures/jtag.png) · [csv](scope_captures/jtag.csv) · [json](scope_captures/jtag.compare.json) |
+| **18** | **MDIO Clause 22** (`mdio.hex`) | `CH1=MDIO` (BiDi), `CH2=MDC`, PP | `1.0 GSa/s`, `20M`, `HiRes` | `mdio`: `32b` preamble + `ST=01, OP=10` (Read), `PHY=5, REG=2`, `64` MDC clocks (PHY detached) | `993.39 kHz` (`-0.944%` vs. `1.003 MHz`) | **PASS** · [png](scope_captures/mdio.png) · [csv](scope_captures/mdio.csv) · [json](scope_captures/mdio.compare.json) |
+| **19** | **HDLC / SDLC 5-Ones Stuffed** (`hdlc.hex`) | `CH1=TX`, Push-Pull | `1.0 GSa/s`, `20M`, `HiRes` | `flux`: **`15/15`** intervals match unstuffed `0x7E` flags + 5-ones-stuffed `0xA5FF_3C7E` + CRC-16-CCITT `0xD94C` | `1.003 Mbit/s`; `max_err = 19.94 ns`, `RMS = 5.17 ns` | **PASS** · [png](scope_captures/hdlc.png) · [csv](scope_captures/hdlc.csv) · [json](scope_captures/hdlc.compare.json) |
+| **20** | **WS2812B / SK6812 `800 kHz`** (`ws2812b.hex`) | `CH1=DIN`, Push-Pull (0 V idle) | `1.0 GSa/s`, `20M`, `HiRes` | `flux`: **`23/23`** intervals match 24b GRB `0xAA5533` (`T0H=418.8 ns`, `T1H=837.6 ns`) + `>50 µs` LOW latch | `795.92 kHz`; **`max_err = 0.79 ns`**, `RMS = 0.53 ns` | **PASS** · [png](scope_captures/ws2812b.png) · [csv](scope_captures/ws2812b.csv) · [json](scope_captures/ws2812b.compare.json) |
+| **21** | **DShot600 ESC** (`dshot600.hex`) | `CH1=ESC`, Push-Pull (0 V idle) | `2.0 GSa/s`, `20M`, `HiRes` | `flux`: **`15/15`** intervals match 16b `0x831A` (`throttle=1048, tel=1, CRC=0xA`) + `>=20 µs` dead time | `626.79 kbps` (`T0H=598.3 / T1H=1196.6 ns`); **`max_err = 0.77 ns`**, `RMS = 0.41 ns` | **PASS** · [png](scope_captures/dshot600.png) · [csv](scope_captures/dshot600.csv) · [json](scope_captures/dshot600.compare.json) |
+| **22** | **MDIO Clause 45** (`mdio_c45.hex`) | `CH1=MDIO`, `CH2=MDC`, Push-Pull | `500 MSa/s`, `20M`, `HiRes` | `mdio`: **`2/2`** back-to-back frames (`128` MDC): Addr `ST=00, OP=00, PRT=3, DEV=1, 0x1234` + Write `OP=01, 0xCAFE` | `996.88 kHz` (`-0.596%` vs. `1.003 MHz`) | **PASS** · [png](scope_captures/mdio_c45.png) · [csv](scope_captures/mdio_c45.csv) · [json](scope_captures/mdio_c45.compare.json) |
+| **23** | **MIL-STD-1553B** (`mil1553.hex`) | `CH1=BUS`, Push-Pull during TX | `2.0 GSa/s`, `20M`, `HiRes` | `flux`: `+1.5T/-1.5T` Command Sync (`2.61 µs`) + **`12/12`** Manchester II intervals for `0x2C61` + odd parity `1` | `1.003 Mbit/s`; **`max_err = 0.35 ns`**, `RMS = 0.24 ns` | **PASS** · [png](scope_captures/mil1553.png) · [csv](scope_captures/mil1553.csv) · [json](scope_captures/mil1553.compare.json) |
+| **24** | **Philips I²S Audio** (`i2s_audio.hex`) | `CH1=SDOUT`, `CH2=BCLK`, Push-Pull | `2.0 GSa/s`, `20M`, `HiRes` | `spi` (`17`-bit words incl. 1-BCLK Philips lead): `L = 0x5A3C`, `R = 0xC3A5`, `34` BCLK cycles | `987.30 kHz` (`-1.551%` vs. `1.003 MHz`) | **PASS** · [png](scope_captures/i2s_audio.png) · [csv](scope_captures/i2s_audio.csv) · [json](scope_captures/i2s_audio.compare.json) |
+| **25** | **NEC IR Remote** (`nec_ir.hex`) | `CH1=IR_TX`, Push-Pull (0 V idle) | `1.0 MSa/s`, `20M`, `HiRes` | `flux`: **`33/33`** intervals match `9.00 ms` mark + `4.50 ms` space + 32b `0xBA45_FF00` + `562.5 µs` stop | `T = 562.49 µs` (`-12 ppm`); `max_err = 1.03 µs`, `RMS = 0.40 µs` | **PASS** · [png](scope_captures/nec_ir.png) · [csv](scope_captures/nec_ir.csv) · [json](scope_captures/nec_ir.compare.json) |
+| **26** | **Philips RC-5 IR** (`rc5_ir.hex`) | `CH1=RC5_TX`, Push-Pull | `10 MSa/s`, `20M`, `HiRes` | `flux`: **`10/10`** intervals match 14b IEEE 802.3 Manchester `0x394C` (`S1=1, S2=1, T=1, Addr=0x05, Cmd=0x0C`) | `1.781 kbps` (`/128` prescaler, `280.8 µs` half-bit); **`max_err = 9.12 ns`**, `RMS = 6.41 ns` | **PASS** · [png](scope_captures/rc5_ir.png) · [csv](scope_captures/rc5_ir.csv) · [json](scope_captures/rc5_ir.compare.json) |
+| **27** | **ISO 7816-3 Smartcard T=0** (`iso7816.hex`) | `CH1=I/O`, Push-Pull (`OE=4` patch) | `10 MSa/s`, `20M`, `HiRes` | `uart` (`8E` even parity): `[0x00, 0xA4, 0x04, 0x00]` (`SELECT` APDU), `0` framing / `0` parity errs | **`9,600.0 Hz`** (`+0.000%`) | **PASS** · [png](scope_captures/iso7816.png) · [csv](scope_captures/iso7816.csv) · [json](scope_captures/iso7816.compare.json) |
+| **28** | **Modbus RTU RS-485** (`modbus_rtu.hex`) | `CH1=TXD`, `CH2=DE`, Push-Pull | `10 MSa/s`, `20M`, `HiRes` | `uart`: `[0x01, 0x03, 0x40, 0x21]` (valid CRC-16-IBM `0x2140`), `0` errs; `CH2 DE` gates exact 4-byte burst | **`19,200.0 Hz`** (`+0.000%`) | **PASS** · [png](scope_captures/modbus_rtu.png) · [csv](scope_captures/modbus_rtu.csv) · [json](scope_captures/modbus_rtu.compare.json) |
+| **29** | **MIDI `31.25 kbps`** (`midi.hex`) | `CH1=MIDI_OUT`, Push-Pull | `50 MSa/s`, `20M`, `HiRes` | `uart`: `[0x90, 0x3C, 0x7F, 0x40]` (Note-On Ch0 C4 vel 127 + Running Status E4), `0` errs | **`31,250.0 Hz`** (`+0.000%`, `N=1604, F=146`) | **PASS** · [png](scope_captures/midi.png) · [csv](scope_captures/midi.csv) · [json](scope_captures/midi.compare.json) |
+| **30** | **Arm SWD Read/Write + AP** (`swd_rw.hex`) | `CH1=SWDIO` (BiDi), `CH2=SWCLK`, PP | `2.0 GSa/s`, `20M`, `HiRes` | `spi` LSB-first: exact `0xA5` (`DPIDR` read request) + `13` SWCLK clocks (turnaround + 3 ACK clocks; target detached) | `956.63 kHz` (`-4.61%` incl. turnaround handoff) | **PASS (host TX)** · [png](scope_captures/swd_rw.png) · [csv](scope_captures/swd_rw.csv) · [json](scope_captures/swd_rw.compare.json) |
+| **31** | **HDMI-CEC** (`hdmi_cec.hex`) | `CH1=CEC`, Push-Pull (`OE=4` patch) | `2.0 MSa/s`, `20M`, `HiRes` | `flux` + CSV pulse decode: **`10/10`** bit periods (`45T + 9×24T`), `Start = 3.70 ms`, `Data = 0x40`, `EOM = 1`, `ACK = 0.60 ms` | `T = 99.99 µs`; `max_err = 0.86 µs`, `RMS = 0.40 µs` | **PASS** · [png](scope_captures/hdmi_cec.png) · [csv](scope_captures/hdmi_cec.csv) · [json](scope_captures/hdmi_cec.compare.json) |
+| **32** | **SIA Wiegand 26-Bit** (`wiegand26.hex`) | `CH1=DATA0`, `CH2=DATA1`, Push-Pull | `5.0 MSa/s`, `20M`, `HiRes` | Dual-channel `flux`: **`26/26`** pulses (`15` D0 + `11` D1) = `0x284266E` (`Fac=0x42, Card=0x1337`), **`0` collisions** | `50.0 µs` pulses / `400.0 µs` bit grid; `max_err = 0.91 µs` | **PASS** · [png](scope_captures/wiegand26.png) · [csv](scope_captures/wiegand26.csv) · [json](scope_captures/wiegand26.compare.json) |
+| **33** | **APA102 / DotStar** (`apa102.hex`) | `CH1=DATA`, `CH2=CLK`, Push-Pull | `2.0 GSa/s`, `20M`, `HiRes` | `spi`: **`16/16`** bytes (`128` continuous zero-gap clocks): `0x00000000`, `0xFF3C5AA5`, `0xEF112233`, `0xFFFFFFFF` | **`3,133,868 Hz`** (`-0.002%` vs. `3,133,929 Hz`) | **PASS** · [png](scope_captures/apa102.png) · [csv](scope_captures/apa102.csv) · [json](scope_captures/apa102.compare.json) |
+| **34** | **DHT22 / AM2302 Host Start** (`dht22.hex`) | `CH1=DATA`, Push-Pull (`OE=4` patch) | `10 MSa/s`, `20M`, `HiRes` | CSV pulse width: exact `20T` host start pulse + release HIGH awaiting sensor (sensor detached) | **`-Width = 1000.00 µs`** (`+0.06 µs` vs. `999.94 µs`) | **PASS (host start)** · [png](scope_captures/dht22.png) · [csv](scope_captures/dht22.csv) · [json](scope_captures/dht22.compare.json) |
+| **35** | **S/PDIF Bi-Phase Mark (BMC)** (`spdif_bmc.hex`) | `CH1=S/PDIF`, Push-Pull (0 V idle) | `2.0 GSa/s`, `250M`, `2 V/div` | `flux`: **`41/41`** intervals match 128-UI stereo subframes (`B` preamble + `0x5A3C1`, `W` preamble + `0xC3A52`, even parity) | **`6.268 MHz`** cell clock (`48.97 kHz` audio); **`max_err = 0.41 ns`**, `RMS = 0.22 ns` | **PASS** · [png](scope_captures/spdif_bmc.png) · [csv](scope_captures/spdif_bmc.csv) · [json](scope_captures/spdif_bmc.compare.json) |
+
+### 6.3 Post-Freeze & JTAG Oscilloscope Gallery
+
+#### Wave 1 & JTAG (`jtag`, `mdio`, `hdlc`, `ws2812b`, `dshot600`)
+
+![IEEE 1149.1 JTAG TAP oscilloscope capture](scope_captures/jtag.png)
+*JTAG (`jtag.hex`): 43 TCK clocks @ `993.85 kHz`, 5× TLR reset, 32-bit Shift-DR, final state `run_test_idle`.*
+
+![MDIO Clause 22 oscilloscope capture](scope_captures/mdio.png)
+*MDIO Clause 22 (`mdio.hex`): 32b preamble + Read `PHY=5, REG=2` across 64 MDC clocks @ `993.39 kHz`.*
+
+![HDLC 5-ones bit-stuffed oscilloscope capture](scope_captures/hdlc.png)
+*HDLC (`hdlc.hex`): unstuffed `0x7E` flags + 5-ones bit-stuffed `0xA5FF_3C7E` + hardware CRC-16-CCITT `0xD94C` (`15/15` intervals exact, `RMS = 5.17 ns`).*
+
+![WS2812B 800 kHz NeoPixel oscilloscope capture](scope_captures/ws2812b.png)
+*WS2812B (`ws2812b.hex`): 24-bit GRB `0xAA5533` (`418.8 / 837.6 ns` pulses, `max_err = 0.79 ns`) + `>50 µs` dead-flat `0.00 V` reset latch.*
+
+![DShot600 ESC oscilloscope capture](scope_captures/dshot600.png)
+*DShot600 (`dshot600.hex`): 16-bit ESC frame `0x831A` (`598.3 / 1196.6 ns` pulses, `max_err = 0.77 ns`) + `>= 20 µs` dead-flat `0.00 V` dead time.*
+
+#### Wave 2 (`mdio_c45`, `mil1553`, `i2s_audio`, `nec_ir`, `rc5_ir`, `iso7816`, `modbus_rtu`, `midi`)
+
+![MDIO Clause 45 Address + Write oscilloscope capture](scope_captures/mdio_c45.png)
+*MDIO Clause 45 (`mdio_c45.hex`): back-to-back 128-clock Address (`0x1234`) + Write (`0xCAFE`) to `PRT=3, DEV=1`.*
+
+![MIL-STD-1553B Command Word oscilloscope capture](scope_captures/mil1553.png)
+*MIL-STD-1553B (`mil1553.hex`): `+1.5T/-1.5T` invalid-Manchester Command Sync + 17-bit Manchester II (`0x2C61` + odd parity, `max_err = 0.35 ns`).*
+
+![Philips I2S Audio oscilloscope capture](scope_captures/i2s_audio.png)
+*Philips I²S Audio (`i2s_audio.hex`): `SDOUT` (CH1) + `BCLK` (CH2), 34 clocks with 1-BCLK Philips lead (`L = 0x5A3C`, `R = 0xC3A5`).*
+
+![NEC IR Remote oscilloscope capture](scope_captures/nec_ir.png)
+*NEC IR (`nec_ir.hex`): `9.00 ms` leader mark + `4.50 ms` space + 32-bit pulse-distance `0xBA45_FF00` + `562.5 µs` stop (`33/33` intervals exact).*
+
+![Philips RC-5 IR Manchester oscilloscope capture](scope_captures/rc5_ir.png)
+*Philips RC-5 (`rc5_ir.hex`): 14-bit IEEE 802.3 Manchester `0x394C` (`10/10` intervals exact, `max_err = 9.12 ns`).*
+
+![ISO 7816-3 Smartcard T=0 oscilloscope capture](scope_captures/iso7816.png)
+*ISO 7816-3 T=0 (`iso7816.hex`): `9,600.0 Hz` 8E2 even-parity `SELECT` APDU `[0x00, 0xA4, 0x04, 0x00]` (`0` parity/framing errors, push-pull `OE=4`).*
+
+![Modbus RTU RS-485 + DE oscilloscope capture](scope_captures/modbus_rtu.png)
+*Modbus RTU (`modbus_rtu.hex`): `19,200.0 Hz` `[0x01, 0x03, 0x40, 0x21]` (valid CRC-16-IBM `0x2140`) on CH1 framed cleanly by RS-485 `DE` on CH2.*
+
+![MIDI 31.25 kbps oscilloscope capture](scope_captures/midi.png)
+*MIDI (`midi.hex`): exact `31,250.0 Hz` (`+0.000%`, `N=1604, F=146`) Note-On `[0x90, 0x3C, 0x7F]` + Running Status `[0x40]`.*
+
+#### Wave 3 (`swd_rw`, `hdmi_cec`, `wiegand26`, `apa102`, `dht22`, `spdif_bmc`)
+
+![Arm SWD Read/Write Host TX oscilloscope capture](scope_captures/swd_rw.png)
+*Arm SWD (`swd_rw.hex`): `0xA5` LSB-first `DPIDR` request on CH1 (`SWDIO`) + 13 `SWCLK` clocks on CH2 (target detached).*
+
+![HDMI-CEC oscilloscope capture](scope_captures/hdmi_cec.png)
+*HDMI-CEC (`hdmi_cec.hex`): `3.70 ms / 0.80 ms` Start bit + `0x40` (`EOM = 1`) + `0.60 ms` ACK slot (`10/10` bit periods exact, push-pull `OE=4`).*
+
+![SIA Wiegand 26-bit dual-line oscilloscope capture](scope_captures/wiegand26.png)
+*Wiegand-26 (`wiegand26.hex`): 26 mutually exclusive `50.0 µs` pulses across `DATA0` (CH1, `15` pulses) and `DATA1` (CH2, `11` pulses) for `Facility=0x42, CardID=0x1337` (`0` collisions).*
+
+![APA102 / DotStar 128-clock burst oscilloscope capture](scope_captures/apa102.png)
+*APA102 (`apa102.hex`): `128` continuous zero-gap SPI clocks @ `3.134 MHz` (`-0.002%`) transferring `0x00000000`, `0xFF3C5AA5`, `0xEF112233`, `0xFFFFFFFF`.*
+
+![DHT22 host start pulse oscilloscope capture](scope_captures/dht22.png)
+*DHT22 (`dht22.hex`): exact `20T` (`1000.00 µs` vs. `999.94 µs`, `+0.06 µs`) host start pulse + release HIGH awaiting sensor (push-pull `OE=4`).*
+
+![S/PDIF Bi-Phase Mark 6.268 MHz oscilloscope capture](scope_captures/spdif_bmc.png)
+*S/PDIF BMC (`spdif_bmc.hex`): `6.268 MHz` cell clock (`48.97 kHz` stereo), `128` UI cells with `B` & `W` 3-cell invalid-BMC preambles (`41/41` intervals exact, `max_err = 0.41 ns`).*

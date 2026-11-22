@@ -1,0 +1,66 @@
+{
+  "verdict": "PASS",
+  "protocol": "mdio",
+  "mode": "rigol_decode_mdio",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "frame_count",
+      "passed": true,
+      "detail": "frames=1, unframed_preamble_bits=32"
+    },
+    {
+      "name": "clause_22_read",
+      "passed": true,
+      "detail": "start=1 (Clause 22), op=2 (Read)"
+    },
+    {
+      "name": "phy_reg_match",
+      "passed": true,
+      "detail": "observed phy=5, reg=2 vs expected phy=5, reg=2"
+    },
+    {
+      "name": "mdc_rate",
+      "passed": true,
+      "detail": "measured=993393.15 Hz vs nominal=1002857.14 Hz (-0.944%)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 1.0066507936507938e-06,
+    "nominal_bit_period_s": 9.971509971509971e-07,
+    "measured_rate_hz": 993393.1471640989,
+    "nominal_rate_hz": 1002857.1428571428,
+    "rate_error_pct": -0.9437032742351489,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "clause": 22,
+    "start": 1,
+    "op": 2,
+    "phy": 5,
+    "reg": 2
+  },
+  "observed": {
+    "frame": {
+      "time_s": 5.0069000000000005e-05,
+      "raw": 1653080064,
+      "start": 1,
+      "op": 2,
+      "phy": 5,
+      "reg": 2,
+      "data": 0
+    },
+    "mdc_hz": 993393.1471640989,
+    "unframed_bits": 32,
+    "fpga_rx_fifo": [
+      "0x0",
+      "0x10004010"
+    ]
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "verdict": "PASS",
+  "protocol": "hdmi_cec",
+  "mode": "rigol_flux_intervals",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "interval_sequence_match",
+      "passed": true,
+      "detail": "matched 10/10 intervals at offset 0"
+    },
+    {
+      "name": "timing_tolerance",
+      "passed": true,
+      "detail": "max_err=863.25 ns (rms=396.71 ns, tol=40000.0 ns)"
+    },
+    {
+      "name": "start_and_data_pulse_decode",
+      "passed": true,
+      "detail": "Start=3.70ms (37T), Data=0x40, EOM=1, ACK_pulse=0.60ms (6T)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 9.9994302e-05,
+    "nominal_bit_period_s": 9.9994302e-05,
+    "measured_rate_hz": 10000.569832469055,
+    "nominal_rate_hz": 10000.569832469055,
+    "rate_error_pct": 0.0,
+    "jitter_pp_s": 1.5e-06,
+    "jitter_rms_s": 3.9671149134308886e-07,
+    "max_edge_error_s": 8.632479999996722e-07,
+    "rms_edge_error_s": 3.9671149134308886e-07,
+    "worst_edge_index": 1,
+    "edge_error_count": 10,
+    "per_edge_errors_s": [
+      2.5641000000014903e-07,
+      -8.632479999996722e-07,
+      6.367520000003278e-07,
+      1.3675200000032783e-07,
+      -3.632480000001379e-07,
+      1.3675200000032783e-07,
+      1.3675200000032783e-07,
+      1.3675200000032783e-07,
+      -3.632480000001379e-07,
+      1.3675200000032783e-07
+    ]
+  },
+  "expected": {
+    "unit_ns": 99994.302,
+    "interval_count": 10,
+    "units": [
+      45,
+      24,
+      24,
+      24,
+      24,
+      24,
+      24,
+      24,
+      24,
+      24
+    ],
+    "header_byte": "0x40",
+    "eom": 1,
+    "drive_mode": "push-pull (OE_SRC=4 SRAM patch; GP25 lacks external pull-up)"
+  },
+  "observed": {
+    "matched_offset": 0,
+    "interval_count": 10,
+    "max_error_ns": 863.25,
+    "rms_error_ns": 396.71,
+    "low_pulses_ms": [
+      3.7,
+      1.5,
+      0.65,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      1.5,
+      0.6,
+      0.6
+    ]
+  }
+}

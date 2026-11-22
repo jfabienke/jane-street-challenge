@@ -1,0 +1,74 @@
+{
+  "verdict": "PASS",
+  "protocol": "rc5_ir",
+  "mode": "rigol_flux_intervals",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "interval_sequence_match",
+      "passed": true,
+      "detail": "matched 10/10 intervals at offset 0"
+    },
+    {
+      "name": "timing_tolerance",
+      "passed": true,
+      "detail": "max_err=9.12 ns (rms=6.41 ns, tol=10000.0 ns)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 0.00028079772100000005,
+    "nominal_bit_period_s": 0.00028079772100000005,
+    "measured_rate_hz": 3561.282464967014,
+    "nominal_rate_hz": 3561.282464967014,
+    "rate_error_pct": 0.0,
+    "jitter_pp_s": 4.5579999999608845e-09,
+    "jitter_rms_s": 6.405571317165687e-09,
+    "max_edge_error_s": 9.115999999921769e-09,
+    "rms_edge_error_s": 6.405571317165687e-09,
+    "worst_edge_index": 4,
+    "edge_error_count": 10,
+    "per_edge_errors_s": [
+      4.5579999999608845e-09,
+      4.5579999999608845e-09,
+      6.836999999941327e-09,
+      4.5579999999608845e-09,
+      9.115999999921769e-09,
+      9.115999999921769e-09,
+      4.5579999999608845e-09,
+      6.836999999941327e-09,
+      6.836999999941327e-09,
+      4.5579999999608845e-09
+    ]
+  },
+  "expected": {
+    "unit_ns": 280797.721,
+    "interval_count": 10,
+    "units": [
+      2,
+      2,
+      3,
+      2,
+      4,
+      4,
+      2,
+      3,
+      3,
+      2
+    ],
+    "rc5_14b_hex": "0x394C",
+    "fields": {
+      "S1": 1,
+      "S2": 1,
+      "toggle": 1,
+      "addr": "0x05",
+      "cmd": "0x0C"
+    },
+    "half_bit_us": 280.798
+  },
+  "observed": {
+    "matched_offset": 0,
+    "interval_count": 10,
+    "max_error_ns": 9.12,
+    "rms_error_ns": 6.41
+  }
+}
