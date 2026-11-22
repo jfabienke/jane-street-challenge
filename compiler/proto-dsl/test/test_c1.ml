@@ -347,7 +347,7 @@ let test_negative_checks () =
           ];
     }
   in
-  match Check.check_protocol bad_tla_spec with
+  (match Check.check_protocol bad_tla_spec with
   | Error errs ->
       let contract_errs =
         List.filter
@@ -357,7 +357,56 @@ let test_negative_checks () =
       check
         "§7.3 rejects TLA+ F1 (blind W1C), F2 (beat 6 < 7+D), and F3 (unpaced TX FIFO write)"
         (List.length contract_errs = 3)
-  | Ok () -> check "§7.3 should have failed" false
+  | Ok () -> check "§7.3 should have failed" false);
+
+  (* 3i. §7.1.7 Typed VLIW single-imm8 conflict, undefined target, and Wait_while strobe *)
+  let bad_vliw_spec =
+    {
+      Specs.uart_tx_spec with
+      wire =
+        {
+          Specs.uart_tx_spec.wire with
+          states =
+            [
+              state ~loc:"vliw:bad" "Init"
+                [
+                  vliw [ Op_csr (Isa_csr.CSR_TX_FRAME_LEN, 8); Op_loop_load 7 ];
+                  branch_if ~loc:"vliw:undef" Tx_fifo_empty "NoSuchTarget";
+                  wait_while ~loc:"vliw:strobe" (Cond_code Isa_csr.Timer1Zero);
+                ];
+            ];
+        };
+    }
+  in
+  match Check.check_protocol bad_vliw_spec with
+  | Error errs ->
+      let has_imm =
+        List.exists
+          (function
+            | Check.Tier_legality_error { msg; _ } ->
+                String.length msg >= 4
+                && String.sub msg 0 4 = "VLIW"
+            | _ -> false)
+          errs
+      in
+      let has_undef =
+        List.exists
+          (function
+            | Check.Tier_legality_error { msg; _ } ->
+                String.length msg >= 9
+                && String.sub msg 0 9 = "Undefined"
+            | _ -> false)
+          errs
+      in
+      let has_strobe =
+        List.exists
+          (function Check.Strobe_polling_error _ -> true | _ -> false)
+          errs
+      in
+      check "§7.1.7 rejects dual-imm8 VLIW bundle (Op_csr + Op_loop_load)" has_imm;
+      check "§7.1.7 rejects undefined Branch_if target" has_undef;
+      check "§7.1.3 rejects 1-clock Timer1Zero strobe in Wait_while" has_strobe
+  | Ok () -> check "§7.1.7 bad_vliw_spec should have failed" false
 
 (* Find proto-asm binary or build via cargo by walking up parent directories *)
 let find_proto_asm_cmd () =
@@ -441,6 +490,27 @@ let test_positive_lowering_and_assembly () =
       ("swd", "compiler/proto-asm/examples/swd.hex");
       ("jtag", "compiler/proto-asm/examples/jtag.hex");
       ("ps2", "compiler/proto-asm/examples/ps2.hex");
+      ("usb_fs", "compiler/proto-asm/examples/usb_fs.hex");
+      ("mdio", "compiler/proto-asm/examples/mdio.hex");
+      ("hdlc", "compiler/proto-asm/examples/hdlc.hex");
+      ("ws2812b", "compiler/proto-asm/examples/ws2812b.hex");
+      ("dshot600", "compiler/proto-asm/examples/dshot600.hex");
+      ("mdio_c45", "compiler/proto-asm/examples/mdio_c45.hex");
+      ("mil1553", "compiler/proto-asm/examples/mil1553.hex");
+      ("i2s_audio", "compiler/proto-asm/examples/i2s_audio.hex");
+      ("nec_ir", "compiler/proto-asm/examples/nec_ir.hex");
+      ("rc5_ir", "compiler/proto-asm/examples/rc5_ir.hex");
+      ("iso7816", "compiler/proto-asm/examples/iso7816.hex");
+      ("modbus_rtu", "compiler/proto-asm/examples/modbus_rtu.hex");
+      ("midi", "compiler/proto-asm/examples/midi.hex");
+      ("spi_target", "compiler/proto-asm/examples/spi_target.hex");
+      ("i2c_target", "compiler/proto-asm/examples/i2c_target.hex");
+      ("swd_rw", "compiler/proto-asm/examples/swd_rw.hex");
+      ("hdmi_cec", "compiler/proto-asm/examples/hdmi_cec.hex");
+      ("wiegand26", "compiler/proto-asm/examples/wiegand26.hex");
+      ("apa102", "compiler/proto-asm/examples/apa102.hex");
+      ("dht22", "compiler/proto-asm/examples/dht22.hex");
+      ("spdif_bmc", "compiler/proto-asm/examples/spdif_bmc.hex");
     ]
   in
   List.iter

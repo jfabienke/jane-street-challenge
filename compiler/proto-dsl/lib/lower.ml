@@ -945,6 +945,52 @@ tx_cleanup:
     nop
 |}
         else
+          let state_name_set : (string, unit) Hashtbl.t = Hashtbl.create 16 in
+          Array.iter (fun st -> Hashtbl.replace state_name_set st.state_name ()) states_arr;
+          let resolve_target t =
+            if Hashtbl.mem state_name_set t then "state_" ^ sanitize_label t
+            else "lbl_" ^ sanitize_label t
+          in
+          let render_vliw_op = function
+            | Op_nop -> "nop"
+            | Op_csr (c, v) -> Printf.sprintf "csr_write 0x%02X, 0x%02X" (Isa_csr.csr_addr c) (v land 0xFF)
+            | Op_pin_oe m -> Printf.sprintf "pin_oe 0x%X" (m land 0xF)
+            | Op_pin_out m -> Printf.sprintf "pin_out 0x%X" (m land 0xF)
+            | Op_shift_load -> "shift_load"
+            | Op_shift_load_left -> "shift_load left"
+            | Op_shift_left_zero -> "shift_left 0"
+            | Op_tx_pop -> "tx_pop"
+            | Op_rx_push -> "rx_push"
+            | Op_crc_reset -> "crc_reset"
+            | Op_crc_en -> "crc_en"
+            | Op_line_mod_en -> "line_mod_en"
+            | Op_stuff_en -> "stuff_en"
+            | Op_stuff_err_clr -> "stuff_err_clr"
+            | Op_irq_assert -> "irq_assert"
+            | Op_timer_start (Timer0, `Periodic) -> "timer0 start periodic"
+            | Op_timer_start (Timer0, `Oneshot) -> "timer0 start oneshot"
+            | Op_timer_start (Timer1, `Periodic) -> "timer1 start periodic"
+            | Op_timer_start (Timer1, `Oneshot) -> "timer1 start oneshot"
+            | Op_pace_wait Timer0 -> "pace_wait timer0"
+            | Op_pace_wait Timer1 -> "pace_wait timer1"
+            | Op_loop_load n -> Printf.sprintf "loop_load %d" (n land 0xFF)
+          in
+          let render_vliw_bundle ops =
+            match ops with
+            | [] -> "nop"
+            | _ -> String.concat ", " (List.map render_vliw_op ops)
+          in
+          let cond_to_pasm = function
+            | Tx_fifo_nonempty -> "!tx_fifo_empty"
+            | Tx_fifo_empty -> "tx_fifo_empty"
+            | Tx_done -> "!tx_frame_busy"
+            | Rx_done -> "rx_frame_done"
+            | Crc_ok -> "crc_valid"
+            | Pin_high_on _ -> "pin_high"
+            | Pin_low_on _ -> "pin_low"
+            | Cond_code cc -> Isa_csr.cond_code_to_pasm cc
+            | _ -> "pin_high"
+          in
           Array.iteri
           (fun idx (st : wire_state) ->
             let st_lbl = "state_" ^ sanitize_label st.state_name in
@@ -1067,17 +1113,7 @@ tx_cleanup:
                       (Isa_csr.csr_addr Isa_csr.CSR_EVENT_LATCH_CTRL)
                       latch_both
                 | Wait_until { cond; _ } ->
-                    let pasm_c =
-                      match cond with
-                      | Tx_fifo_nonempty -> "!tx_fifo_empty"
-                      | Tx_fifo_empty -> "tx_fifo_empty"
-                      | Tx_done -> "!tx_frame_busy"
-                      | Rx_done -> "rx_frame_done"
-                      | Crc_ok -> "crc_valid"
-                      | Cond_code cc -> Isa_csr.cond_code_to_pasm cc
-                      | _ -> "pin_high"
-                    in
-                    emitf "    wait until %s" pasm_c
+                    emitf "    wait until %s" (cond_to_pasm cond)
                 | On { cond = Tx_fifo_nonempty; action = Goto target; _ } ->
                     let t_san = sanitize_label target in
                     emitf "    branch_abs %s if tx_fifo_empty" st_lbl;
@@ -1164,6 +1200,37 @@ tx_cleanup:
                             && List.length st.stmts = 2)
                     then (
                       emitf "    branch_abs state_%s always" t_san;
+                      emit "    nop")
+                | Vliw ops ->
+                    emitf "    %s" (render_vliw_bundle ops)
+                | Label name ->
+                    emitf "lbl_%s:" (sanitize_label name)
+                | Branch_if { cond; target; slot; _ } ->
+                    emitf "    branch_abs %s if %s" (resolve_target target) (cond_to_pasm cond);
+                    emitf "    %s" (render_vliw_bundle slot)
+                | Goto_slot { target; slot } ->
+                    emitf "    branch_abs %s always" (resolve_target target);
+                    emitf "    %s" (render_vliw_bundle slot)
+                | Loop_decr_branch { target; slot } ->
+                    emitf "    loop_decr_branch %s" (resolve_target target);
+                    emitf "    %s" (render_vliw_bundle slot)
+                | Wait_while { cond; _ } ->
+                    let wlbl = fresh_label "wait_while" in
+                    emitf "%s:" wlbl;
+                    emitf "    branch_abs %s if %s" wlbl (cond_to_pasm cond);
+                    emit "    nop"
+                | Repeat_pace { count; timer } ->
+                    let tstr = match timer with Timer0 -> "timer0" | Timer1 -> "timer1" in
+                    if count <= 4 then
+                      for _ = 1 to count do
+                        emitf "    pace_wait %s" tstr
+                      done
+                    else (
+                      let rlbl = fresh_label "repeat_pace" in
+                      emitf "    loop_load %d" (count - 1);
+                      emitf "%s:" rlbl;
+                      emitf "    pace_wait %s" tstr;
+                      emitf "    loop_decr_branch %s" rlbl;
                       emit "    nop")
                 | Seq stmts -> List.iter emit_stmt stmts
                 | _ -> emit "    nop"

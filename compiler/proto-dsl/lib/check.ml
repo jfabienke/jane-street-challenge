@@ -272,6 +272,34 @@ let check_strobe_polling (spec : protocol_spec) : check_error list =
               :: !errs
         | None -> ());
         visit action
+    | Wait_while { cond; loc } ->
+        (match cond_polls_single_cycle_strobe cond with
+        | Some strobe_name ->
+            errs :=
+              Strobe_polling_error
+                {
+                  loc;
+                  msg =
+                    Printf.sprintf
+                      "1-clock strobe '%s' cannot be polled in wait_while (§7.1.3)"
+                      strobe_name;
+                }
+              :: !errs
+        | None -> ())
+    | Branch_if { cond; loc; _ } ->
+        (match cond_polls_single_cycle_strobe cond with
+        | Some strobe_name ->
+            errs :=
+              Strobe_polling_error
+                {
+                  loc;
+                  msg =
+                    Printf.sprintf
+                      "1-clock strobe '%s' cannot be polled in branch_if (§7.1.3)"
+                      strobe_name;
+                }
+              :: !errs
+        | None -> ())
     | Abort { then_; _ } -> List.iter visit then_
     | Seq stmts -> List.iter visit stmts
     | _ -> ()
@@ -700,6 +728,113 @@ let check_host_and_transport (spec : protocol_spec) : check_error list =
 
   List.rev !errs
 
+(* Check 7 (§7.1.7): Typed VLIW bundle encoding & branch target resolution *)
+let check_vliw_and_targets (spec : protocol_spec) : check_error list =
+  let errs = ref [] in
+  let valid_targets : (string, unit) Hashtbl.t = Hashtbl.create 32 in
+  let rec collect_labels = function
+    | Label name -> Hashtbl.replace valid_targets name ()
+    | Seq stmts -> List.iter collect_labels stmts
+    | Abort { then_; _ } -> List.iter collect_labels then_
+    | Poll_loop { body; _ } -> List.iter collect_labels body
+    | On { action; _ } -> collect_labels action
+    | _ -> ()
+  in
+  List.iter
+    (fun (st : wire_state) ->
+      Hashtbl.replace valid_targets st.state_name ();
+      List.iter collect_labels st.stmts)
+    spec.wire.states;
+
+  let check_bundle loc ops =
+    let imm_users =
+      List.fold_left
+        (fun acc op ->
+          match op with
+          | Op_csr _ | Op_loop_load _ -> acc + 1
+          | _ -> acc)
+        0 ops
+    in
+    if imm_users > 1 then
+      errs :=
+        Tier_legality_error
+          {
+            loc;
+            tier = "asic";
+            msg =
+              "VLIW bundle uses more than one immediate-bearing op (Op_csr / Op_loop_load); SBB-08 has one imm8 field (§7.1.7)";
+          }
+        :: !errs;
+    List.iter
+      (function
+        | Op_loop_load n when n < 0 || n > 255 ->
+            errs :=
+              Tier_legality_error
+                {
+                  loc;
+                  tier = "asic";
+                  msg = Printf.sprintf "Op_loop_load %d out of 8-bit range 0..255" n;
+                }
+              :: !errs
+        | Op_pin_oe m when m < 0 || m > 15 ->
+            errs :=
+              Tier_legality_error
+                {
+                  loc;
+                  tier = "asic";
+                  msg = Printf.sprintf "Op_pin_oe 0x%X out of 4-bit range 0..15" m;
+                }
+              :: !errs
+        | Op_pin_out m when m < 0 || m > 15 ->
+            errs :=
+              Tier_legality_error
+                {
+                  loc;
+                  tier = "asic";
+                  msg = Printf.sprintf "Op_pin_out 0x%X out of 4-bit range 0..15" m;
+                }
+              :: !errs
+        | _ -> ())
+      ops
+  in
+
+  let check_target loc target =
+    if not (Hashtbl.mem valid_targets target) then
+      errs :=
+        Tier_legality_error
+          {
+            loc;
+            tier = "asic";
+            msg = Printf.sprintf "Undefined branch target '%s' (§7.1.7)" target;
+          }
+        :: !errs
+  in
+
+  let rec visit loc = function
+    | Vliw ops -> check_bundle loc ops
+    | Branch_if { target; slot; loc = bloc; _ } ->
+        check_target bloc target;
+        check_bundle bloc slot
+    | Goto_slot { target; slot } ->
+        check_target loc target;
+        check_bundle loc slot
+    | Loop_decr_branch { target; slot } ->
+        check_target loc target;
+        check_bundle loc slot
+    | Repeat_pace { count; _ } when count < 1 ->
+        errs :=
+          Tier_legality_error
+            { loc; tier = "asic"; msg = "Repeat_pace count must be >= 1" }
+          :: !errs
+    | Seq stmts -> List.iter (visit loc) stmts
+    | Abort { then_; _ } -> List.iter (visit loc) then_
+    | Poll_loop { body; _ } -> List.iter (visit loc) body
+    | On { action; _ } -> visit loc action
+    | _ -> ()
+  in
+  List.iter (fun (st : wire_state) -> List.iter (visit st.loc) st.stmts) spec.wire.states;
+  List.rev !errs
+
 let check_protocol (spec : protocol_spec) : (unit, check_error list) result =
   let bit_period_clocks = infer_bit_period_clocks spec in
   let all_errors =
@@ -711,6 +846,7 @@ let check_protocol (spec : protocol_spec) : (unit, check_error list) result =
         check_shared_fields spec;
         check_init_on_entry spec;
         check_bounded_waits spec;
+        check_vliw_and_targets spec;
         check_deadlines spec bit_period_clocks;
         check_host_and_transport spec;
       ]

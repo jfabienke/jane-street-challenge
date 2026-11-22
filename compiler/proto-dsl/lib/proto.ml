@@ -108,6 +108,26 @@ let byte ?(loc = "byte") ?(scl_ch = 1) ?(sda_ch = 2) ?ack_abort_event
 let pin_drive_low (ch : int) : wire_stmt = Pin_drive_low ch
 let pin_release_high (ch : int) : wire_stmt = Pin_release_high ch
 
+let vliw (ops : vliw_op list) : wire_stmt = Vliw ops
+let csr_w (c : Isa_csr.csr) (v : int) : wire_stmt = Csr_write_stmt (c, v)
+let lbl (name : string) : wire_stmt = Label name
+
+let branch_if ?(loc = "branch_if") ?(slot = []) (cond : cond_expr)
+    (target : string) : wire_stmt =
+  Branch_if { cond; target; slot; loc }
+
+let goto_slot ?(slot = []) (target : string) : wire_stmt =
+  Goto_slot { target; slot }
+
+let loop_decr ?(slot = []) (target : string) : wire_stmt =
+  Loop_decr_branch { target; slot }
+
+let wait_while ?(loc = "wait_while") (cond : cond_expr) : wire_stmt =
+  Wait_while { cond; loc }
+
+let repeat_pace ?(timer = Timer0) (count : int) : wire_stmt =
+  Repeat_pace { count; timer }
+
 let onewire_reset_presence ?(ch = 0) ~(reset_ticks : int)
     ~(presence_ticks : int) () : wire_stmt =
   Onewire_reset_presence { ch; reset_ticks; presence_ticks }

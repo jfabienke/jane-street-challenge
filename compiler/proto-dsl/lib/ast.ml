@@ -99,6 +99,29 @@ type byte_source =
   | Byte_from_fifo
   | Byte_crc
 
+(** Typed, non-branching single-cycle SBB-08 VLIW micro-operations.
+    Because branch/loop instructions are NOT members of [vliw_op], delay-slot
+    branch hazards are unrepresentable by construction in the OCaml type system. *)
+type vliw_op =
+  | Op_nop
+  | Op_csr of Isa_csr.csr * int
+  | Op_pin_oe of int
+  | Op_pin_out of int
+  | Op_shift_load
+  | Op_shift_load_left
+  | Op_shift_left_zero
+  | Op_tx_pop
+  | Op_rx_push
+  | Op_crc_reset
+  | Op_crc_en
+  | Op_line_mod_en
+  | Op_stuff_en
+  | Op_stuff_err_clr
+  | Op_irq_assert
+  | Op_timer_start of timer_id * [ `Periodic | `Oneshot ]
+  | Op_pace_wait of timer_id
+  | Op_loop_load of int
+
 type wire_stmt =
   | On of {
       cond : cond_expr;
@@ -181,6 +204,30 @@ type wire_stmt =
   | Swd_transceiver
   | Jtag_transceiver
   | Ps2_transceiver
+  | Vliw of vliw_op list
+  | Label of string
+  | Branch_if of {
+      cond : cond_expr;
+      target : string;
+      slot : vliw_op list;
+      loc : string;
+    }
+  | Goto_slot of {
+      target : string;
+      slot : vliw_op list;
+    }
+  | Loop_decr_branch of {
+      target : string;
+      slot : vliw_op list;
+    }
+  | Wait_while of {
+      cond : cond_expr;
+      loc : string;
+    }
+  | Repeat_pace of {
+      count : int;
+      timer : timer_id;
+    }
   | Seq of wire_stmt list
 
 type wire_state = {
