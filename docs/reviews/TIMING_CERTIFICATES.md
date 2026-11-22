@@ -2,7 +2,7 @@
 
 > **Tool:** `compiler/proto-dsl/lib/timing_cert.ml` (`proto-dsl --certify-all`)  
 > **Scope:** Binary-level static CFG verification directly on the 64-bit VLIW `.hex` images loaded into the `256x64` IHP SRAM macro.  
-> **Verdict:** **25 / 25 programs CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches)
+> **Verdict:** **33 / 33 programs CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches)
 
 ## Guarantee
 
@@ -35,4 +35,12 @@ Because `SBB-03` executes every non-stalling instruction in exact 1 clock cycle 
 | `iso7816` | `43/256` | `16 clks` | `4` / `1` | `1` | `PC 23 -> 24` (**1** clks) | **`+15 clks`** | `8` | **CERTIFIED** |
 | `modbus_rtu` | `56/256` | `16 clks` | `2` / `1` | `1` | `PC 29 -> 29` (**3** clks) | **`+13 clks`** | `12` | **CERTIFIED** |
 | `midi` | `33/256` | `1600 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+1600 clks`** | `9` | **CERTIFIED** |
+| `spi_target` | `36/256` | `16 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+16 clks`** | `9` | **CERTIFIED** |
+| `i2c_target` | `106/256` | `16 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+16 clks`** | `24` | **CERTIFIED** |
+| `swd_rw` | `140/256` | `16 clks` | `0` / `18` | `0` | HW-autonomous (`0` sw) | **`+16 clks`** | `33` | **CERTIFIED** |
+| `hdmi_cec` | `98/256` | `16 clks` | `38` / `1` | `42` | `PC 20 -> 28` (**8** clks) | **`+8 clks`** | `11` | **CERTIFIED** |
+| `wiegand26` | `42/256` | `16 clks` | `9` / `1` | `8` | `PC 22 -> 29` (**5** clks) | **`+11 clks`** | `5` | **CERTIFIED** |
+| `apa102` | `17/256` | `8 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+8 clks`** | `3` | **CERTIFIED** |
+| `dht22` | `55/256` | `16 clks` | `3` / `0` | `1` | `PC 13 -> 13` (**3** clks) | **`+13 clks`** | `14` | **CERTIFIED** |
+| `spdif_bmc` | `20/256` | `8 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+8 clks`** | `3` | **CERTIFIED** |
 

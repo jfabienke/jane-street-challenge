@@ -2512,6 +2512,637 @@ async def test_midi_gl(dut):
     dut._log.info(f"MIDI GL OK: full-duplex OUT={[hex(x) for x in cap_tx]}, IN={[hex(x) for x in got_rx]}")
 
 
+CSR_HFT_HASH_LO = 0x48
+CSR_HFT_HASH_HI = 0x49
+CSR_HFT_CFG = 0x4A
+
+
+@cocotb.test()
+async def test_spi_target_gl(dut):
+    """Post-freeze Wave 3A (#29) SPI Mode 0 Target Responder black-box test
+    (RTL + GATES=yes): verifies Hi-Z MISO when CS#=1, 2-byte external-SCLK
+    full-duplex burst (MISO=0xA5,0x3C / MOSI=0x9F,0x55), and status 0x10."""
+    t_half = 8
+    await reset(dut)
+    dut.uio_in.value = 0x05  # CS#=1, SCLK=0, MOSI=0
+
+    prog = load_hex_program("compiler/proto-asm/examples/spi_target.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await tx_push(dut, 0xA5 << 24)
+    await tx_push(dut, 0x3C << 24)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    def miso_oe_out():
+        oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+        out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 1
+        return (oe & 1), (out & 1)
+
+    assert miso_oe_out()[0] == 0, "SPI Target MISO not Hi-Z while CS#=1"
+
+    async def xfer_byte(tx_b):
+        rx_b = 0
+        for b in range(7, -1, -1):
+            mosi = (tx_b >> b) & 1
+            dut.uio_in.value = (mosi << 3) | 0x01  # CS#=0, SCLK=0
+            await ClockCycles(dut.clk, t_half)
+            oe, out = miso_oe_out()
+            miso = out if oe else 1
+            rx_b = ((rx_b << 1) | miso) & 0xFF
+            dut.uio_in.value = (mosi << 3) | (1 << 1) | miso  # CS#=0, SCLK=1
+            await ClockCycles(dut.clk, t_half)
+        dut.uio_in.value = 0x01  # SCLK=0, CS#=0
+        return rx_b
+
+    dut.uio_in.value = 0x01  # Assert CS#=0
+    await ClockCycles(dut.clk, 20)
+    m0 = await xfer_byte(0x9F)
+    await ClockCycles(dut.clk, 20)
+    m1 = await xfer_byte(0x55)
+    await ClockCycles(dut.clk, 12)
+    dut.uio_in.value = 0x05  # Deassert CS#=1
+    await ClockCycles(dut.clk, 30)
+
+    assert miso_oe_out()[0] == 0, "SPI Target MISO did not return to Hi-Z on CS#↑"
+    assert (m0, m1) == (0xA5, 0x3C), f"SPI Target MISO ({hex(m0)}, {hex(m1)}) != (0xA5, 0x3C)"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    r0 = await rx_pop(dut)
+    r1 = await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert (r0, r1) == (0x9F, 0x55) and st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"SPI Target GL OK: MISO=(0x{m0:02X},0x{m1:02X}), MOSI=(0x{r0:02X},0x{r1:02X}), st=0x{st:08X}")
+
+
+@cocotb.test()
+async def test_i2c_target_gl(dut):
+    """Post-freeze Wave 3A (#30) 7-Bit I2C Target with HW Address Match
+    black-box test (RTL + GATES=yes): verifies 0x33 NACK (0x02), 0x50(W)->0xA7
+    ACK (0x10), 0x50(R)->0xD7 open-drain Read (0x11), and 0 OD violations."""
+    tq = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFF
+
+    prog = load_hex_program("compiler/proto-asm/examples/i2c_target.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_CH0_OE_SRC, 0x01)
+    await csr_write(dut, CSR_HFT_HASH_LO, 0x50)
+    await csr_write(dut, CSR_HFT_HASH_HI, 0x00)
+    await csr_write(dut, CSR_HFT_CFG, 0x00)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await tx_push(dut, 0xD7 << 24)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    async def drive_i2c(mst_sda_low, mst_scl_low, clks):
+        sda_last = 1
+        for _ in range(clks):
+            oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+            assert not ((oe & 1) and (out & 1)), "I2C Target open-drain violation: drove push-pull HIGH!"
+            tgt_low = (oe & 1) and ((out & 1) == 0)
+            sda = 0 if (mst_sda_low or tgt_low) else 1
+            scl = 0 if mst_scl_low else 1
+            dut.uio_in.value = 0xFC | (scl << 1) | sda
+            sda_last = sda
+            await ClockCycles(dut.clk, 1)
+        return sda_last
+
+    async def i2c_start():
+        await drive_i2c(False, False, tq)
+        await drive_i2c(True, False, tq)
+        await drive_i2c(True, True, tq)
+
+    async def i2c_stop():
+        await drive_i2c(True, True, tq)
+        await drive_i2c(True, False, tq)
+        await drive_i2c(False, False, 2 * tq)
+
+    async def i2c_write(byte_val):
+        for b in range(7, -1, -1):
+            lo = ((byte_val >> b) & 1) == 0
+            await drive_i2c(lo, True, tq)
+            await drive_i2c(lo, False, 2 * tq)
+            await drive_i2c(lo, True, tq)
+        await drive_i2c(False, True, tq)
+        sda_mid = await drive_i2c(False, False, tq)
+        await drive_i2c(False, False, tq)
+        await drive_i2c(False, True, tq)
+        return sda_mid == 0
+
+    async def i2c_read():
+        val = 0
+        for b in range(7, -1, -1):
+            await drive_i2c(False, True, tq)
+            sda_mid = await drive_i2c(False, False, tq)
+            val = (val << 1) | sda_mid
+            await drive_i2c(False, False, tq)
+            await drive_i2c(False, True, tq)
+        await drive_i2c(False, True, tq)
+        await drive_i2c(False, False, 2 * tq)
+        await drive_i2c(False, True, tq)
+        return val
+
+    # 1. Non-matching 0x33(W) -> NACK + status 0x02
+    await i2c_start()
+    ack1 = await i2c_write((0x33 << 1) | 0)
+    await i2c_stop()
+    await ClockCycles(dut.clk, 30)
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    a1 = await rx_pop(dut)
+    st1 = await rx_pop_status(dut)
+    assert not ack1 and a1 == 0x33 and st1 is not None and ((st1 >> 24) & 0xFF) == 0x02
+
+    # 2. Matching 0x50(W) + 0xA7 -> ACK + status 0x10
+    await i2c_start()
+    ack2a = await i2c_write((0x50 << 1) | 0)
+    ack2d = await i2c_write(0xA7)
+    await i2c_stop()
+    await ClockCycles(dut.clk, 30)
+    a2 = await rx_pop(dut)
+    _ = await rx_pop(dut)
+    d2 = await rx_pop(dut)
+    st2 = await rx_pop_status(dut)
+    assert ack2a and ack2d and a2 == 0x50 and d2 == 0xA7 and st2 is not None and ((st2 >> 24) & 0xFF) == 0x10
+
+    # 3. Matching 0x50(R) -> ACK + Target drives 0xD7 open-drain + status 0x11
+    await i2c_start()
+    ack3 = await i2c_write((0x50 << 1) | 1)
+    rd3 = await i2c_read()
+    await i2c_stop()
+    await ClockCycles(dut.clk, 30)
+    _ = await rx_pop(dut)
+    _ = await rx_pop(dut)
+    st3 = await rx_pop_status(dut)
+    assert ack3 and rd3 == 0xD7 and st3 is not None and ((st3 >> 24) & 0xFF) == 0x11
+    dut._log.info(f"I2C Target GL OK: 0x33 NACK, 0x50(W)=0x{d2:02X}, 0x50(R)=0x{rd3:02X}, 0 OD violations")
+
+
+@cocotb.test()
+async def test_swd_rw_gl(dut):
+    """Post-freeze Wave 3A (#31) ARM SWD ADIv5.2 Full Read + Write + AP Access
+    black-box test (RTL + GATES=yes): verifies DP Read IDCODE, DP Write SELECT
+    and AP Write TAR with autonomous HW even parity, plus AP ACK_WAIT."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFD
+
+    prog = load_hex_program("compiler/proto-asm/examples/swd_rw.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 50)
+
+    async def run_swd_bfm(ack_code, rdata_val):
+        req = 0
+        wdata = 0
+        wpar = 0
+        edges = 0
+        tgt_drv = False
+        tgt_val = 1
+        prev_clk = 0
+        total = 13 if ack_code != 0b001 else 46
+        while edges < total:
+            await ClockCycles(dut.clk, 1)
+            oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+            swclk = ((out >> 1) & 1) if ((oe >> 1) & 1) else 0
+            swdio = (out & 1) if (oe & 1) else (tgt_val if tgt_drv else 1)
+            dut.uio_in.value = 0xFC | (swclk << 1) | swdio
+            if prev_clk == 0 and swclk == 1:
+                if edges < 8:
+                    req |= (swdio << edges)
+                elif edges == 8:
+                    tgt_drv = True
+                    tgt_val = ack_code & 1
+                elif edges == 9:
+                    tgt_val = (ack_code >> 1) & 1
+                elif edges == 10:
+                    tgt_val = (ack_code >> 2) & 1
+                elif ack_code != 0b001:
+                    if edges == 11:
+                        tgt_drv = False
+                        tgt_val = 1
+                elif (req >> 2) & 1:  # Read
+                    if 11 <= edges < 43:
+                        tgt_val = (rdata_val >> (edges - 11)) & 1
+                    elif edges == 43:
+                        tgt_val = bin(rdata_val).count("1") & 1
+                    elif edges == 44:
+                        tgt_drv = False
+                        tgt_val = 1
+                else:  # Write
+                    if edges == 11:
+                        tgt_drv = False
+                        tgt_val = 1
+                    elif 12 <= edges < 44:
+                        wdata |= (swdio << (edges - 12))
+                    elif edges == 44:
+                        wpar = swdio
+                edges += 1
+            prev_clk = swclk
+        for _ in range(t):
+            await ClockCycles(dut.clk, 1)
+            dut.uio_in.value = 0xFD
+        return req, wdata, wpar, edges
+
+    # 1. DP Read IDCODE (0xA5) -> 0x0BC12477
+    await csr_write(dut, CSR_COND_PIN_SEL, 0x20)
+    bfm = cocotb.start_soon(run_swd_bfm(0b001, 0x0BC1_2477))
+    await tx_push(dut, 0xA5)
+    req1, _, _, e1 = await bfm
+    await ClockCycles(dut.clk, 40)
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    idcode = await rx_pop(dut)
+    st1 = await rx_pop_status(dut)
+    assert req1 == 0xA5 and e1 == 46 and idcode == 0x0BC1_2477
+    assert st1 is not None and ((st1 >> 24) & 0xFF) == 0x01 and ((st1 >> 14) & 1) == 1
+
+    # 2. DP Write SELECT (0xB1, 0x0100_00F0) with HW parity
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_COND_PIN_SEL, 0x60)
+    bfm = cocotb.start_soon(run_swd_bfm(0b001, 0))
+    await tx_push(dut, 0xB1)
+    await tx_push(dut, 0x0100_00F0)
+    req2, wd2, wp2, e2 = await bfm
+    await ClockCycles(dut.clk, 40)
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st2 = await rx_pop_status(dut)
+    assert req2 == 0xB1 and wd2 == 0x0100_00F0 and wp2 == (bin(0x0100_00F0).count("1") & 1) and e2 == 46
+    assert st2 is not None and ((st2 >> 24) & 0xFF) == 0x11
+
+    # 3. AP Read DRW ACK_WAIT (0x9F) -> status 0x02
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_COND_PIN_SEL, 0x20)
+    bfm = cocotb.start_soon(run_swd_bfm(0b010, 0))
+    await tx_push(dut, 0x9F)
+    req3, _, _, e3 = await bfm
+    await ClockCycles(dut.clk, 40)
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st3 = await rx_pop_status(dut)
+    assert req3 == 0x9F and e3 == 13 and st3 is not None and ((st3 >> 24) & 0xFF) == 0x02
+    dut._log.info(f"SWD RW GL OK: DP_RD=0x{idcode:08X}, DP_WR=0x{wd2:08X} (par={wp2}), AP_WAIT=0x02")
+
+
+@cocotb.test()
+async def test_hdmi_cec_gl(dut):
+    """Post-freeze Wave 3A (#32) HDMI-CEC Open-Drain Arbitrated Control Bus
+    black-box test (RTL + GATES=yes): verifies 37T/8T Start, Block ACK (0x10),
+    SBB-04 hardware multi-master arb_lost (0x04), and 0 OD violations."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFF
+
+    prog = load_hex_program("compiler/proto-asm/examples/hdmi_cec.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_CH0_OE_SRC, 0x01)
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    def cec_step(peer_low=False):
+        oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+        out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+        assert not ((oe & 1) and (out & 1)), "HDMI-CEC open-drain violation!"
+        bus = 0 if (peer_low or ((oe & 1) and ((out & 1) == 0))) else 1
+        dut.uio_in.value = 0xFE | bus
+        return bus
+
+    async def run_cec_peer(send_ack, force_arb_bit=-1):
+        while cec_step(False) != 0:
+            await ClockCycles(dut.clk, 1)
+        slo = 0
+        while cec_step(False) == 0:
+            slo += 1
+            await ClockCycles(dut.clk, 1)
+        shi = 0
+        while cec_step(False) == 1:
+            shi += 1
+            await ClockCycles(dut.clk, 1)
+        cap = 0
+        for b in range(9):
+            if b > 0:
+                while cec_step(False) != 0:
+                    await ClockCycles(dut.clk, 1)
+            if b == force_arb_bit:
+                for _ in range(15 * t):
+                    cec_step(True)
+                    await ClockCycles(dut.clk, 1)
+                for _ in range(10 * t):
+                    cec_step(False)
+                    await ClockCycles(dut.clk, 1)
+                return slo // t, shi // t, cap
+            lo = 0
+            while cec_step(False) == 0:
+                lo += 1
+                await ClockCycles(dut.clk, 1)
+            if 13 * t <= lo <= 17 * t:
+                cap = (cap << 1) | 0
+            elif 4 * t <= lo <= 8 * t:
+                cap = (cap << 1) | 1
+            else:
+                raise AssertionError(f"CEC bit {b} illegal low width {lo}")
+        while cec_step(False) != 0:
+            await ClockCycles(dut.clk, 1)
+        if send_ack:
+            for _ in range(15 * t):
+                cec_step(True)
+                await ClockCycles(dut.clk, 1)
+        for _ in range(20 * t):
+            cec_step(False)
+            await ClockCycles(dut.clk, 1)
+        return (slo + t // 2) // t, (shi + t // 2) // t, cap
+
+    # 1. Block ACK (0x40, EOM=1) -> status 0x10
+    peer = cocotb.start_soon(run_cec_peer(True, -1))
+    await tx_push(dut, (0x40 << 24) | (1 << 23))
+    slo, shi, cap = await peer
+    assert 36 <= slo <= 38 and 7 <= shi <= 9 and cap == ((0x40 << 1) | 1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st1 = await rx_pop_status(dut)
+    assert st1 is not None and ((st1 >> 24) & 0xFF) == 0x10
+
+    # 2. Multi-master Arbitration Loss on bit 1 -> status 0x04
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    peer = cocotb.start_soon(run_cec_peer(False, 1))
+    await tx_push(dut, (0x40 << 24) | (1 << 23))
+    await peer
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st2 = await rx_pop_status(dut)
+    assert st2 is not None and ((st2 >> 24) & 0xFF) == 0x04
+    dut._log.info(f"HDMI-CEC GL OK: Start={slo}T/{shi}T, ACK=0x{st1:08X}, ARB_LOST=0x{st2:08X}")
+
+
+@cocotb.test()
+async def test_wiegand26_gl(dut):
+    """Post-freeze Wave 3B (#33) SIA Wiegand 26-Bit Dual-Line Access Control
+    black-box test (RTL + GATES=yes): verifies Facility=0x42, CardID=0x1337,
+    Even/Odd parity, exact 1T pulses, and 0 D0/D1 mutual-exclusion violations."""
+    t = 16
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/wiegand26.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    pay24 = (0x42 << 16) | 0x1337
+    even_p = bin((pay24 >> 12) & 0xFFF).count("1") & 1
+    odd_p = 1 ^ (bin(pay24 & 0xFFF).count("1") & 1)
+    exp_w26 = (even_p << 25) | (pay24 << 1) | odd_p
+    cap = [0]
+
+    async def cap_wiegand():
+        for idx in range(26):
+            while True:
+                out = dut.uio_out.value.to_unsigned() & 0x3
+                assert out != 0, "Wiegand-26 mutual exclusion violation: D0=0 and D1=0!"
+                if out != 3:
+                    break
+                await ClockCycles(dut.clk, 1)
+            bit = 0 if (out == 2) else 1
+            cap[0] = (cap[0] << 1) | bit
+            w = 0
+            while (dut.uio_out.value.to_unsigned() & 0x3) != 3:
+                out = dut.uio_out.value.to_unsigned() & 0x3
+                assert out != 0, "Wiegand-26 mutual exclusion violation!"
+                w += 1
+                await ClockCycles(dut.clk, 1)
+            assert t - 4 <= w <= t + 4, f"Wiegand pulse {idx} width {w} != {t}"
+
+    task = cocotb.start_soon(cap_wiegand())
+    await tx_push(dut, exp_w26 << 6)
+    await task
+    await ClockCycles(dut.clk, 10 * t)
+    assert cap[0] == exp_w26, f"Wiegand-26 decoded 0x{cap[0]:07X} != 0x{exp_w26:07X}"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"Wiegand-26 GL OK: Facility=0x42, CardID=0x1337, 26/26 pulses exact, st=0x{st:08X}")
+
+
+@cocotb.test()
+async def test_apa102_gl(dut):
+    """Post-freeze Wave 3B (#34) APA102 / DotStar 6.25 MHz Auto-Chained RGB LED
+    Strip black-box test (RTL + GATES=yes): verifies 128 continuous CLK edges
+    (Start + LED0 + LED1 + End) and Layer-1 status 0x10."""
+    t = 8
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/apa102.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    words = [0x0000_0000, 0xFF3C_5AA5, 0xEF11_2233, 0xFFFF_FFFF]
+    for w in words:
+        await tx_push(dut, w)
+
+    cap = []
+
+    async def cap_apa():
+        prev_clk = 0
+        cur = 0
+        bits = 0
+        while len(cap) < 4:
+            await ClockCycles(dut.clk, 1)
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+            sclk = (out >> 1) & 1
+            sdat = out & 1
+            if prev_clk == 0 and sclk == 1:
+                cur = ((cur << 1) | sdat) & 0xFFFF_FFFF
+                bits += 1
+                if bits == 32:
+                    cap.append(cur)
+                    cur = 0
+                    bits = 0
+            prev_clk = sclk
+
+    task = cocotb.start_soon(cap_apa())
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await task
+    await ClockCycles(dut.clk, 40)
+    assert cap == words, f"APA102 burst {[hex(x) for x in cap]} != {[hex(x) for x in words]}"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"APA102 GL OK: 128-bit auto-chained burst exact, st=0x{st:08X}")
+
+
+@cocotb.test()
+async def test_dht22_gl(dut):
+    """Post-freeze Wave 3B (#35) AOSONG DHT22 / AM2302 Single-Wire Open-Drain
+    Sensor Reader black-box test (RTL + GATES=yes): verifies 20T Start pulse,
+    40-bit RH=65.2% / Temp=23.5C / Checksum=0x79 RX, and 0 OD violations."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFF
+    prog = load_hex_program("compiler/proto-asm/examples/dht22.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_CH0_OE_SRC, 0x01)
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, 4 * t + t // 2)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    def dht_step(sensor_low=False):
+        oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+        out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+        assert not ((oe & 1) and (out & 1)), "DHT22 open-drain violation!"
+        bus = 0 if (sensor_low or ((oe & 1) and ((out & 1) == 0))) else 1
+        dut.uio_in.value = 0xFE | bus
+        return bus
+
+    rh, temp = 0x028C, 0x00EB
+    csum = (0x02 + 0x8C + 0x00 + 0xEB) & 0xFF
+    data40 = (rh << 24) | (temp << 8) | csum
+
+    async def sensor_bfm():
+        while dht_step(False) != 0:
+            await ClockCycles(dut.clk, 1)
+        start_c = 0
+        while dht_step(False) == 0:
+            start_c += 1
+            await ClockCycles(dut.clk, 1)
+        for _ in range(3 * t):
+            dht_step(False)
+            await ClockCycles(dut.clk, 1)
+        for low_f, dur in ((True, 8 * t), (False, 8 * t)):
+            for _ in range(dur):
+                dht_step(low_f)
+                await ClockCycles(dut.clk, 1)
+        for b in range(39, -1, -1):
+            for _ in range(5 * t):
+                dht_step(True)
+                await ClockCycles(dut.clk, 1)
+            hi_dur = (7 * t) if ((data40 >> b) & 1) else (2 * t + t // 2)
+            for _ in range(hi_dur):
+                dht_step(False)
+                await ClockCycles(dut.clk, 1)
+        for _ in range(5 * t):
+            dht_step(True)
+            await ClockCycles(dut.clk, 1)
+        for _ in range(4 * t):
+            dht_step(False)
+            await ClockCycles(dut.clk, 1)
+        return start_c
+
+    bfm = cocotb.start_soon(sensor_bfm())
+    await tx_push(dut, 1)
+    start_c = await bfm
+    assert 19 * t <= start_c <= 22 * t, f"DHT22 start pulse {start_c} clks"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    w32 = await rx_pop(dut)
+    w8 = await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert w32 == ((rh << 16) | temp) and w8 == csum and st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"DHT22 GL OK: RH=65.2%, T=23.5C, csum=0x{w8:02X}, st=0x{st:08X}")
+
+
+@cocotb.test()
+async def test_spdif_bmc_gl(dut):
+    """Post-freeze Wave 3B (#36) IEC 60958 / S/PDIF Bi-Phase Mark Code (BMC)
+    Audio Subframe TX black-box test (RTL + GATES=yes): verifies stereo B & W
+    subframes (128 UI cells, 3-cell preambles, BMC transitions, even parity)."""
+    t_cell = 8
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/spdif_bmc.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t_cell)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    def enc_sf(pre, pay28, prev):
+        cells = ((pre ^ 0xFF) if prev else pre) << 56
+        lvl = (cells >> 56) & 1
+        for b in range(28):
+            lvl ^= 1
+            cells |= lvl << (55 - 2 * b)
+            if (pay28 >> b) & 1:
+                lvl ^= 1
+            cells |= lvl << (54 - 2 * b)
+        return cells
+
+    def dec_sf(cells):
+        pre = (cells >> 56) & 0xFF
+        pre_norm = pre if (pre & 0x80) else (pre ^ 0xFF)
+        prev = (cells >> 56) & 1
+        pay = 0
+        for b in range(28):
+            c0 = (cells >> (55 - 2 * b)) & 1
+            c1 = (cells >> (54 - 2 * b)) & 1
+            assert c0 != prev, f"S/PDIF missing bit-boundary transition at bit {b}"
+            if c0 != c1:
+                pay |= (1 << b)
+            prev = c1
+        return pre_norm, pay
+
+    pl = (1 << 26) | (0x5A3C1 << 4)
+    pl |= (bin(pl).count("1") & 1) << 27
+    pr = (0xC3A52 << 4)
+    pr |= (bin(pr).count("1") & 1) << 27
+    sf_l = enc_sf(0b1110_1000, pl, 0)
+    sf_r = enc_sf(0b1110_0100, pr, sf_l & 1)
+
+    cap = [0, 0]
+
+    async def cap_bmc():
+        while not ((dut.uio_oe.value.to_unsigned() & 1) and (dut.uio_out.value.to_unsigned() & 1)):
+            await ClockCycles(dut.clk, 1)
+        await ClockCycles(dut.clk, t_cell // 2)
+        for si in range(2):
+            val = 0
+            for _ in range(64):
+                val = (val << 1) | (dut.uio_out.value.to_unsigned() & 1)
+                await ClockCycles(dut.clk, t_cell)
+            cap[si] = val
+
+    task = cocotb.start_soon(cap_bmc())
+    for w in (sf_l >> 32, sf_l & 0xFFFF_FFFF, sf_r >> 32, sf_r & 0xFFFF_FFFF):
+        await tx_push(dut, w)
+    await task
+    await ClockCycles(dut.clk, 40)
+
+    pre_l, dec_l = dec_sf(cap[0])
+    pre_r, dec_r = dec_sf(cap[1])
+    assert pre_l == 0b1110_1000 and dec_l == pl and (bin(dec_l).count("1") & 1) == 0
+    assert pre_r == 0b1110_0100 and dec_r == pr and (bin(dec_r).count("1") & 1) == 0
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"S/PDIF BMC GL OK: Left B=0x{(dec_l>>4)&0xFFFFF:05X}, Right W=0x{(dec_r>>4)&0xFFFFF:05X}, st=0x{st:08X}")
+
+
+
 
 
 

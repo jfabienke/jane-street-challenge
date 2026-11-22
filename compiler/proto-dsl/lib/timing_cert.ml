@@ -605,6 +605,62 @@ let all_committed_programs : program_entry list =
       entry_clock_hz = 50_000_000;
       timing_note = "Post-freeze #28: MIDI 1.0 31.25 kbps Exact (50MHz/1600 = 0 ppm) Full-Duplex Running-Status";
     };
+    {
+      entry_name = "spi_target";
+      rel_hex = "compiler/proto-asm/examples/spi_target.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #29: SPI Mode 0 Target Responder (external SCLK, Hi-Z MISO on CS#=1)";
+    };
+    {
+      entry_name = "i2c_target";
+      rel_hex = "compiler/proto-asm/examples/i2c_target.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #30: 7-Bit I2C Target with HW Address Match (sbb01_hft_filter) + Open-Drain ACK";
+    };
+    {
+      entry_name = "swd_rw";
+      rel_hex = "compiler/proto-asm/examples/swd_rw.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #31: Arm SWD ADIv5.2 Full Read + Write + AP Access with HW Even Parity TX/RX";
+    };
+    {
+      entry_name = "hdmi_cec";
+      rel_hex = "compiler/proto-asm/examples/hdmi_cec.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #32: HDMI-CEC Open-Drain Control Bus + SBB-04 Multi-Master Arb-Lost (T=16 clks/tick)";
+    };
+    {
+      entry_name = "wiegand26";
+      rel_hex = "compiler/proto-asm/examples/wiegand26.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #33: SIA Wiegand 26-Bit Dual-Line D0/D1 Access Control (T=16 clks/pulse)";
+    };
+    {
+      entry_name = "apa102";
+      rel_hex = "compiler/proto-asm/examples/apa102.hex";
+      entry_budget = 8;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #34: APA102 / DotStar 6.25 MHz Auto-Chained Sync RGB Strip (T=8 clks/bit)";
+    };
+    {
+      entry_name = "dht22";
+      rel_hex = "compiler/proto-asm/examples/dht22.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #35: AOSONG DHT22 / AM2302 Open-Drain 40-Bit Sensor Reader (T=16 clks/tick)";
+    };
+    {
+      entry_name = "spdif_bmc";
+      rel_hex = "compiler/proto-asm/examples/spdif_bmc.hex";
+      entry_budget = 8;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #36: IEC 60958 S/PDIF Bi-Phase Mark Audio Subframe TX (6.25 MHz UI cell)";
+    };
   ]
 
 let certify_all ~(repo_root : string) : (program_entry * cert_result) list =

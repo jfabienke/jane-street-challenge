@@ -65,15 +65,15 @@ A census entry moves from **Pre-Registered** to **Verified** only when **all fiv
 | 27 | **Modbus RTU (CRC-16-IBM)** | Industrial RS-485 | `SBB-04` RS-485 `DE` gating + `3.5`-char silent delimiter (`T3.5`) + `SBB-01` hardware CRC-16-IBM (`0x8005`/`0xA001`) data-only auto-step RX (`0x10`/`0x02`) | **Verified** (`modbus_rtu.hex` `56/256` words, `Timing_cert` `+13 clks`, `tb_modbus_rtu`, `8x4` `GATES=yes` `test_modbus_rtu_gl`) |
 | 28 | **MIDI (`31.25 kbps` Current Loop)** | Musical Instrument Bus | `SBB-05` exact `50 MHz / 1600 = 31.250 kbps` (`0.000 ppm`, `/16 * 100`) + full-duplex simultaneous MIDI OUT (Running Status) & MIDI IN | **Verified** (`midi.hex` `33/256` words, `Timing_cert` `+1600 clks`, `tb_midi`, `8x4` `GATES=yes` `test_midi_gl`) |
 
-### Wave 3 — Target Modes, Sensors & Multi-Bit Serial (8 Protocols)
+### Wave 3 — Target Modes, Sensors & Multi-Bit Serial (8 Protocols — **8/8 Verified**)
 
-| # | Protocol | Domain | Key `proto_core` Hardware Features Exercised | Status |
+| # | Protocol | Domain | Key `proto_core` Hardware Features Exercised | Status & Verified Evidence |
 |---:|---|---|---|---|
-| 29 | **SPI Target (Mode 0 Responder)** | Sync Target | `SBB-01` `SHIFT_CLK_EXT_PIN` clocked by external `SCLK`, chip-select gating via `COND_PIN_LOW` | Pre-Registered |
-| 30 | **I²C Target (7-bit Address Responder)** | Open-Drain Target | `SBB-04` open-drain ACK drive + START/STOP detection on `SCL`/`SDA` | Pre-Registered |
-| 31 | **SWD Write + AP Register Access** | Full Bidirectional Debug | Extends `swd.pasm` with host WDATA + hardware parity TX (`ACK_OK`/`WAIT`/`FAULT`) | Pre-Registered |
-| 32 | **HDMI-CEC (Single-Wire Arbitrated)** | Consumer Control | `SBB-04` open-drain + `arb_lost` + `SBB-05` start/data bit pulse timing (`2.4 ms` bit) | Pre-Registered |
-| 33 | **Wiegand 26-bit Access Control** | Security / RFID | Dual-line `D0`/`D1` active-low `50 µs` pulses (`2 ms` interval) via `SBB-04` `pin_out`/`pin_oe` | Pre-Registered |
-| 34 | **APA102 / DotStar (`2–10 MHz`)** | Sync LED Strip | `SBB-01` auto-chained 32-bit SPI frames (`0x00000000` start + RGB + end frame) | Pre-Registered |
-| 35 | **DHT22 / AM2302 Sensor Read** | Single-Wire Sensor | `SBB-05` host `1 ms` start pulse + edge-timed 40-bit RX + checksum | Pre-Registered |
-| 36 | **S/PDIF Bi-Phase Mark (BMC)** | Digital Audio Link | `SBB-02` Manchester/BMC encoding + preamble `B`/`M`/`W` violations + even parity | Pre-Registered |
+| 29 | **SPI Target (Mode 0 Responder)** | Sync Target | `SBB-01` `SHIFT_CLK_PIN=1` external `SCLK`, `CS#` gating via `COND_PIN_LOW`, tri-state Hi-Z `MISO` on `CS#=1` | **Verified** (`spi_target.hex` `36/256` words, `Timing_cert` `+16 clks`, `tb_spi_target`, `8x4` `GATES=yes` `test_spi_target_gl`) |
+| 30 | **I²C Target (7-bit Address Responder)** | Open-Drain Target | `SBB-01` `sbb01_hft_filter` hardware 7-bit address match (`0x50` ACK / `0x33` NACK), falling-SCL SDA drive, strict open-drain Write & Read | **Verified** (`i2c_target.hex` `106/256` words, `Timing_cert` `+16 clks`, `tb_i2c_target`, `8x4` `GATES=yes` `test_i2c_target_gl`) |
+| 31 | **SWD Write + AP Register Access** | Full Bidirectional Debug | `SBB-01` 1-bit Galois LFSR autonomous hardware even-parity TX & RX across DP Read `IDCODE`, DP Write `SELECT`, AP Write `TAR`, AP `ACK_WAIT` | **Verified** (`swd_rw.hex` `140/256` words, `Timing_cert` `+16 clks`, `tb_swd_rw`, `8x4` `GATES=yes` `test_swd_rw_gl`) |
+| 32 | **HDMI-CEC (Single-Wire Arbitrated)** | Consumer Control | `SBB-04` strict open-drain + hardware `arb_lost` (`0x04`) + `37T/8T` Start + `15T/6T` data + Follower ACK (`0x10`) / NACK (`0x02`) | **Verified** (`hdmi_cec.hex` `98/256` words, `Timing_cert` `+8 clks`, `tb_hdmi_cec`, `8x4` `GATES=yes` `test_hdmi_cec_gl`) |
+| 33 | **Wiegand 26-bit Access Control** | Security / RFID | Dual-line `D0`/`D1` mutually exclusive active-low pulses (`0` collisions), internal 1-bit LFSR `tx_serial_out` tap + SIA Even/Odd parity | **Verified** (`wiegand26.hex` `42/256` words, `Timing_cert` `+11 clks`, `tb_wiegand26`, `8x4` `GATES=yes` `test_wiegand26_gl`) |
+| 34 | **APA102 / DotStar (`6.25 MHz`)** | Sync LED Strip | `SBB-01` zero-gap auto-chained 32-bit SPI frames (`Start` + LED0 + LED1 + `End` = 128 continuous clocks) | **Verified** (`apa102.hex` `17/256` words, `Timing_cert` `+8 clks`, `tb_apa102`, `8x4` `GATES=yes` `test_apa102_gl`) |
+| 35 | **DHT22 / AM2302 Sensor Read** | Single-Wire Sensor | `SBB-04` strict open-drain `20T` host start + presence handshake + `Timer1` `4.5T` one-shot 40-bit `{RH, Temp, Checksum}` hardware RX | **Verified** (`dht22.hex` `55/256` words, `Timing_cert` `+13 clks`, `tb_dht22`, `8x4` `GATES=yes` `test_dht22_gl`) |
+| 36 | **S/PDIF Bi-Phase Mark (BMC)** | Digital Audio Link | `SBB-01` 4×32b auto-chained 64-UI subframes (`6.25 MHz` cell clock), `B`/`W` 3-cell invalid-BMC preambles + even parity + CH0+CH1 idle LOW | **Verified** (`spdif_bmc.hex` `20/256` words, `Timing_cert` `+8 clks`, `tb_spdif_bmc`, `8x4` `GATES=yes` `test_spdif_bmc_gl`) |
