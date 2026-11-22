@@ -9,10 +9,10 @@
 
 The Tiny Tapeout submission validates a specific hardware/software co-design thesis under tight physical constraints: **a 64-bit horizontal VLIW microcode sequencer (`SBB-03`) orchestrating decoupled, domain-specific hardware engine-lets (`SBB-01` shifter/CRC, `SBB-02` line coder/stuffer/SYNC, `SBB-04` I/O crossbar, `SBB-05` edge-resynchronized timers), programmed through a typed OCaml EDSL (`proto-dsl`).**
 
-Measured in the **LibreLane IHP SG13CMOS5L post-P&R flow**:
-- **Footprint:** `6×4` tiles (`1289.28 × 710.64 µm`), `1×` foundry `256×64` SRAM macro (`RM_IHPSG13_1P_256x64_c2_bm_bist`), `18,029` standard cells (`1,580` DFFs), `37.29%` core utilization.
-- **Timing:** Closed at `50 MHz` (`+1.204 ns` slow-corner setup slack, `68.71 MHz` typical).
-- **Post-Freeze Flexibility Proof:** `15` verified protocol specifications across serial, packet, differential, and debug domains — including USB 1.1/2.0 Full-Speed (`12 Mbit/s` @ `48 MHz`), authored *after* the Gate G1 RTL freeze and verified bit-exact against the frozen RTL with zero RTL edits.
+Measured in the **LibreLane IHP SG13CMOS5L post-P&R flow** (Twelfth Harden `8x4` final submission, superseding the earlier `6x4` Eleventh Harden at `18,029` cells / `37.29%` util / `+1.204 ns` slow):
+- **Footprint:** `8×4` tiles (`1724.16 × 710.64 µm`), `1×` foundry `256×64` SRAM macro (`RM_IHPSG13_1P_256x64_c2_bm_bist`), `18,045` standard cells (`1,580` DFFs), `27.94%` core utilization (`21.92%` stdcell, `777.98 mm` wirelength).
+- **Timing:** Closed at `50 MHz` (**`+3.613 ns`** slow-corner setup slack / `61.02 MHz` slow Fmax, `+5.19 ns` typical, `+5.70 ns` fast, `0` hold violations).
+- **Post-Freeze Flexibility Proof:** **`36` verified protocols** (`36/36` OCaml compiler specifications, `33/33` bit-exact `.hex` binaries & `Timing_cert` CERTIFIED) across serial, packet, differential, debug, industrial, audio, and target-responder domains — including USB 1.1/2.0 Full-Speed (`12 Mbit/s` @ `48 MHz`) and a **20/20** pre-registered post-freeze census ([`POST_FREEZE_CENSUS.md`](../project/POST_FREEZE_CENSUS.md)), all verified against the frozen Gate `G1` RTL (`18493a2`) with zero RTL edits.
 
 ### Envelope Constraints vs. Architectural Limits
 

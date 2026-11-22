@@ -14,6 +14,17 @@ After we froze the ASIC RTL at Gate `G1` (`18493a2`), we first added USB 1.1 low
 
 [Reproduce the RTL and offline HTTPS tests](#6-reproduce-everything-locally) · [Protocol evidence](#2-verified-protocols-and-line-coding-modes) · [Tiny Tapeout 8x4 signoff record](tinytapeout/README.md#twelfth-harden-2026-11-21-8x4-competition-tile-allocation--frozen-gate-g1-rtl-3232-gl-cocotb--99-tt-precheck)
 
+### Submission Deliverables & Verification Index
+
+| Competition Criterion | Verified Result | Primary Artifact | Verify Locally |
+| :--- | :--- | :--- | :--- |
+| **Post-Freeze Flexibility** | **36 protocols** on frozen Gate `G1` RTL (`18493a2`, `0` post-freeze RTL edits), incl. **20/20** pre-registered post-freeze census | [`POST_FREEZE_CENSUS.md`](docs/project/POST_FREEZE_CENSUS.md) · [`rtl/`](rtl/) | `git diff 18493a2 HEAD -- rtl/` |
+| **Passing GDS & Precheck (`8x4`)** | **`+3.613 ns`** slow setup (`61.02 MHz`), `18,045` cells (`27.94%` util), `0` DRC/LVS/antenna, **9/9 TT prechecks** | [`tt_submission/`](tinytapeout/tt_submission/) · [`precheck_results.md`](tinytapeout/signoff/precheck_results.md) | `make -C tinytapeout check-sync` |
+| **Gate-Level & Formal Proofs** | **32/32** `8x4` `GATES=yes` cocotb, **unbounded** Yosys+ABC `dprove` RTL↔GL (`3,166` latches), TLA+ (`68/68`), Kani (`307/307`), Yosys `sat` | [`formal/`](formal/README.md) · [`tinytapeout/test/test.py`](tinytapeout/test/test.py) | `./formal/equiv/check_equiv.sh` |
+| **Compiler, ISA & Static Certifier** | **36/36** OCaml specs (`33/33` bit-exact `.hex`), **`33/33` `Timing_cert`** CFG/delay-slot proofs, Hardcaml `SBB-03` (`330/330`), Rust `proto-asm` (`19/19`) | [`compiler/proto-dsl/`](compiler/proto-dsl/README.md) · [`TIMING_CERTIFICATES.md`](docs/reviews/TIMING_CERTIFICATES.md) · [`spec/isa_csr.toml`](spec/isa_csr.toml) | `(cd compiler/proto-dsl && dune test)` |
+| **Regression & Mutation Rigor** | **56/56** SV benches (`tb_proto_core_crv` `36/36` bins), **`162/162` (`100%`)** non-equiv mutants killed (`A114` proved equiv by `dprove`) | [`sim/`](sim/README.md) · [`MUTATION_REPORT.md`](docs/reviews/MUTATION_REPORT.md) · [`prove_a114_equiv.sh`](formal/equiv/prove_a114_equiv.sh) | `./scripts/preflight.sh --full` |
+| **Full-Stack & Live Hardware** | Offline/live **TLS 1.3 over 10BASE-T**, `pemctl` CLI/JSON/TUI (`9/9`), live RP2350 Arm SWD (`8.36 MHz`), **35/35** Rigol MHO954 scope captures | [`SCOPE-VERIFICATION.md`](docs/hardware/SCOPE-VERIFICATION.md) · [`SWD-RP2350-BRINGUP.md`](docs/hardware/SWD-RP2350-BRINGUP.md) · [`tools/pemctl/`](tools/pemctl/README.md) | `cargo test --manifest-path firmware/host-bus/Cargo.toml` |
+
 <table>
   <tr>
     <td width="44%" valign="middle">
@@ -260,10 +271,10 @@ python3 scripts/run_mutations.py --fw-mutants
 ## 7. Judge's 5-Minute Code Reading Tour
 
 1. **Architecture & Microcode ISA:** [`docs/architecture/ADD.md`](docs/architecture/ADD.md) and [`spec/isa_csr.toml`](spec/isa_csr.toml) (single source of truth generating `.svh`, `.ml`, and `.rs` definitions)
-2. **Core Silicon:** [`rtl/proto_core.sv`](rtl/proto_core.sv) → [`rtl/sbb03_seq/sbb03_seq.sv`](rtl/sbb03_seq/sbb03_seq.sv) (VLIW engine) → [`rtl/sbb01_shift/`](rtl/sbb01_shift/) & [`rtl/sbb02_line/`](rtl/sbb02_line/)
-3. **OCaml 3-Layer Compiler & Hardcaml Model:** [`compiler/proto-dsl/lib/specs.ml`](compiler/proto-dsl/lib/specs.ml), [`lower.ml`](compiler/proto-dsl/lib/lower.ml), and [`sbb03_hardcaml.ml`](compiler/proto-dsl/lib/sbb03_hardcaml.ml)
-4. **Generated Typestates & Kani Proofs:** [`firmware/host-bus/src/generated_host.rs`](firmware/host-bus/src/generated_host.rs) & [`firmware/host-bus/tests/e2e_tls13_10baset.rs`](firmware/host-bus/tests/e2e_tls13_10baset.rs)
-5. **Formal TLA+ & Physical Hardening Reports:** [`docs/claude/TLA_VALIDATION.md`](docs/claude/TLA_VALIDATION.md) & [`tinytapeout/README.md`](tinytapeout/README.md)
+2. **Core Silicon & Post-Freeze Proof:** [`rtl/proto_core.sv`](rtl/proto_core.sv) → [`rtl/sbb03_seq/sbb03_seq.sv`](rtl/sbb03_seq/sbb03_seq.sv) (VLIW engine) → [`rtl/sbb01_shift/`](rtl/sbb01_shift/) & [`rtl/sbb02_line/`](rtl/sbb02_line/) · [`docs/project/POST_FREEZE_CENSUS.md`](docs/project/POST_FREEZE_CENSUS.md) (`20/20` protocols on frozen `18493a2`)
+3. **OCaml 3-Layer Compiler, Static Timing Certifier & Hardcaml Model:** [`compiler/proto-dsl/lib/specs.ml`](compiler/proto-dsl/lib/specs.ml), [`specs_wave1..3.ml`](compiler/proto-dsl/lib/), [`lower.ml`](compiler/proto-dsl/lib/lower.ml), [`timing_cert.ml`](compiler/proto-dsl/lib/timing_cert.ml) ([`TIMING_CERTIFICATES.md`](docs/reviews/TIMING_CERTIFICATES.md)), and [`sbb03_hardcaml.ml`](compiler/proto-dsl/lib/sbb03_hardcaml.ml)
+4. **Generated Typestates, Kani Proofs, TLS 1.3 & CLI Inspector:** [`firmware/host-bus/src/generated_host.rs`](firmware/host-bus/src/generated_host.rs), [`e2e_tls13_10baset.rs`](firmware/host-bus/tests/e2e_tls13_10baset.rs), and [`tools/pemctl/`](tools/pemctl/README.md)
+5. **Formal Proofs, Mutation Audit & Physical Signoff:** [`formal/README.md`](formal/README.md), [`docs/reviews/MUTATION_REPORT.md`](docs/reviews/MUTATION_REPORT.md) (`162/162 = 100%` non-equiv), [`tinytapeout/README.md`](tinytapeout/README.md), and [`docs/hardware/SCOPE-VERIFICATION.md`](docs/hardware/SCOPE-VERIFICATION.md) (`35/35` live MHO954 captures)
 6. **Scaling Up the Architecture:** [`docs/architecture/SCALING_UP.md`](docs/architecture/SCALING_UP.md) (from the Tiny Tapeout prototype to production board-management and line-rate framing ASICs)
 
 <details>
@@ -271,17 +282,18 @@ python3 scripts/run_mutations.py --fw-mutants
 
 | Path | Contents |
 |---|---|
-| [`rtl/`](rtl/) | Frozen Gate `G1` SystemVerilog: `proto_core.sv` and `sbb01`–`sbb07` |
-| [`tinytapeout/`](tinytapeout/) | Top module `tt_um_jfabienke_proto_emu`, LibreLane SRAM plugin, GDS build instructions, signoff results, cocotb tests |
-| [`compiler/proto-dsl/`](compiler/proto-dsl/) | OCaml 5 EDSL compiling 15 specs to VLIW `.pasm`/`.hex`, PIO, Rust typestates, Kani proofs + Hardcaml `SBB-03` |
-| [`compiler/proto-asm/`](compiler/proto-asm/) | Rust 64-bit VLIW assembler/disassembler with branch-delay checking & 14 protocol `.pasm` sources |
-| [`firmware/host-bus/`](firmware/host-bus/) | `#![no_std]` RP2040/RP2350 PIO bus driver, `Layer1Driver`, CAN fault confinement, generated typestates, TLS 1.3 e2e test |
-| [`formal/`](formal/) | TLA+ host-bus/FIFO/IRQ models + RTL trace replay (`formal/tla/`), `yosys sat` formal scripts (`sbb02/`, `sbb06/`) |
-| [`sim/`](sim/) | 35 self-checking SystemVerilog regression & constrained-random coverage benches + `run_regress.sh` |
-| [`fpga/`](fpga/) | Tang Nano 20K (`50.143 MHz`) wrapper, Gowin constraints, SPI oracle BIST |
-| [`hardware/tt-proto-wing/`](hardware/tt-proto-wing/) | 2×6 PMOD transceiver & target wing schematics, netlist, and BOM |
-| [`spec/`](spec/) & [`tests/`](tests/) | Single-source `isa_csr.toml` spec & golden protocol vector suites |
-| [`docs/`](docs/) | `ARS.md`, `ADD.md`, [`SCALING_UP.md`](docs/architecture/SCALING_UP.md), `SBB-01..09`, hardware bring-up reports (`hardware/`), TLA+ validation, hardening notes, `ROADMAP.md`, `TIMELOG.md` |
+| [`rtl/`](rtl/) | Frozen Gate `G1` SystemVerilog (`18493a2`, `git diff 18493a2 HEAD -- rtl/` empty): `proto_core.sv` and `sbb01`–`sbb07` |
+| [`tinytapeout/`](tinytapeout/README.md) | `8x4` IHP SG13CMOS5L submission `tt_um_jfabienke_proto_emu`, LibreLane SRAM plugin, committed GDS/OAS/LEF/netlist, `9/9` prechecks, `32/32` black-box cocotb tests |
+| [`compiler/proto-dsl/`](compiler/proto-dsl/README.md) | OCaml 5 EDSL compiling `36/36` specs (`33/33` bit-exact `.hex`), `Timing_cert` static CFG certifier, PIO/Rust typestates, Kani proofs + Hardcaml `SBB-03` (`330/330` checks) |
+| [`compiler/proto-asm/`](compiler/proto-asm/README.md) | Rust 64-bit VLIW assembler/disassembler with branch-delay checking & `34` `.pasm` / `33` `.hex` protocol images (`19/19` tests) |
+| [`firmware/host-bus/`](firmware/host-bus/README.md) | `#![no_std]` RP2040/RP2350 PIO bus driver, `Layer1Driver`, CAN fault confinement, generated ZST typestates, Kani (`307/307`), offline/live TLS 1.3 e2e test |
+| [`tools/pemctl/`](tools/pemctl/README.md) | Rust CLI, `--agent-json`, and Ratatui TUI capture decoder & verifier for SPI flash telemetry (`9/9` tests) |
+| [`formal/`](formal/README.md) | TLA+ host-bus/FIFO/IRQ models + `68/68` RTL trace replay (`formal/tla/`), `yosys sat` (`sbb02/`, `sbb06/`), unbounded Yosys+ABC `dprove` RTL↔`8x4` GL & `A114` proofs (`formal/equiv/`) |
+| [`sim/`](sim/README.md) | `56` self-checking SystemVerilog regression, constrained-random coverage (`36/36` bins), RP2040/RP2350 PIO, and Hardcaml equivalence benches + `run_regress.sh` & `sim/scope/` |
+| [`fpga/`](fpga/README.md) | Tang Nano 20K (`50.143 MHz`) wrapper, Gowin constraints, SPI oracle BIST, live SWD & `35/35` MHO954 scope verification |
+| [`hardware/tt-proto-wing/`](hardware/tt-proto-wing/README.md) | 2×6 PMOD transceiver & target wing KiCad schematics, 4-layer PCB, fabrication ZIP, netlist, and BOM |
+| [`spec/`](spec/README.md) & [`tests/`](tests/) | Single-source `isa_csr.toml` spec & golden protocol vector suites |
+| [`docs/`](docs/README.md) | `ARS.md`, `ADD.md`, `SCALING_UP.md`, `SBB-01..09`, `POST_FREEZE_CENSUS.md`, `TIMING_CERTIFICATES.md`, `MUTATION_REPORT.md`, hardware bring-up & scope reports (`hardware/`), TLA+ & hardening notes, `ROADMAP.md`, `TIMELOG.md` |
 
 </details>
 

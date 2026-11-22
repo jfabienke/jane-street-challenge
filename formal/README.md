@@ -1,0 +1,30 @@
+# Formal Verification Suite (`formal/`)
+
+Layered formal methods covering asynchronous host-bus protocols, datapath bit-stuffing/FIFO invariants, unbounded RTL-to-post-P&R gate-level equivalence, and mutation equivalence.
+
+## Verification Layers
+
+| Layer | Location | Tooling | Verified Result |
+|---|---|---|---|
+| **Host-Bus, IRQ & FIFO TLA+ Models** | [`formal/tla/`](tla/README.md) | TLA+ / TLC + RTL trace replay | `SBB07Irq`, `SBB07TxStream`, `SBB07RxStream` (`68/68` RTL trace replay pass); uncovered hazards `F1`–`F6` prior to Gate `G1` freeze |
+| **Line-Coder & FIFO Bounded Proofs** | [`formal/sbb02/`](sbb02/), [`formal/sbb06/`](sbb06/) | Yosys `sat` BMC | Proves `sbb02` stuffer/destuffer, round-trip, and SYNC hunter (`fv_sbb02_*`) + `sbb06` Gray/FIFO pointer safety |
+| **Unbounded RTL ↔ `8x4` Post-P&R GL Equivalence** | [`formal/equiv/check_equiv.sh`](equiv/check_equiv.sh) | Yosys + ABC `dprove` | **PROVED (unbounded, `32 s`)** — frozen Gate `G1` RTL vs. extracted `8x4` netlist `tt_um_jfabienke_proto_emu.v` (`3,166` latches, `39,343` nodes → `Networks are equivalent`) |
+| **Mutation Equivalence Proof (`A114`)** | [`formal/equiv/prove_a114_equiv.sh`](equiv/prove_a114_equiv.sh) | Yosys + ABC `dprove` | **PROVED (unbounded, `0.04 s`)** — proves sole surviving RTL mutant `A114` (`sbb02_rx_decode.sv:287`) is sequentially equivalent, bringing full non-equivalent mutation kill rate to **`162/162` (`100.0%`)** |
+| **Rust Codec & Typestate CBMC Proofs** | [`firmware/host-bus/src/generated_host.rs`](../firmware/host-bus/src/generated_host.rs) | Kani `0.68.0` / CBMC | **5/5 harnesses (`307/307` CBMC checks)** including `K5` arbitrary 32-bit `RxStatus` round-trip proof |
+| **Whole-Program Static CFG Timing Certifier** | [`compiler/proto-dsl/lib/timing_cert.ml`](../compiler/proto-dsl/lib/timing_cert.ml) | OCaml `Timing_cert` | **`33/33` committed `.hex` images CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches — [`TIMING_CERTIFICATES.md`](../docs/reviews/TIMING_CERTIFICATES.md)) |
+
+## Reproduce Commands
+
+```sh
+# Unbounded RTL <-> 8x4 post-P&R gate-level sequential equivalence
+./formal/equiv/check_equiv.sh
+
+# Unbounded equivalence proof of sole surviving RTL mutant A114
+./formal/equiv/prove_a114_equiv.sh
+
+# Bounded Yosys SAT proofs for SBB-02 and SBB-06
+./formal/sbb02/run_formal.sh 24
+./formal/sbb06/run_formal.sh
+```
+
+See [`docs/claude/TLA_VALIDATION.md`](../docs/claude/TLA_VALIDATION.md) and [`docs/reviews/MUTATION_REPORT.md`](../docs/reviews/MUTATION_REPORT.md) for full proof logs and honest scope boundaries.

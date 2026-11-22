@@ -281,6 +281,28 @@ Built from the frozen Gate G1 RTL (Milestone F7): Layer 1 33-bit tagged RX statu
   - **FPGA (Tang Nano 20K Gowin GW2AR-LV18QN88C8/I7):** Upgraded system clock from 27 MHz to **50.143 MHz** ($27\text{ MHz} \times 13 / 7$) via on-chip `rPLL`, closing static timing above the 90.0 MHz signoff floor across all 3 placement seeds: **114.44 MHz** (Seed 1), **93.96 MHz** (Seed 2), and **103.31 MHz** (Seed 3), averaging **103.90 MHz** ($2.07\times$ margin over the 50.143 MHz operating clock).
 - **Physical & Gate-Level Verification:** Zero routing DRC errors, zero KLayout DRC errors, zero antenna violations, clean LVS. All 9 Tiny Tapeout prechecks passed cleanly on `tt_submission/tt_um_jfabienke_proto_emu.gds`, and all 6 cocotb gate-level simulation tests pass on `tt_submission/tt_um_jfabienke_proto_emu.v`.
 
+---
+
+## 14. Twelfth Harden Run (2026-11-21, Final `8x4` Competition Tile Allocation — Frozen Gate `G1` RTL Signoff)
+
+Built from the **exact same unmodified frozen Gate `G1` RTL** (`18493a2`, `git diff 18493a2 HEAD -- rtl/` empty) after expanding `tinytapeout/info.yaml` from `6x4` to the confirmed competition `8x4` tile allocation (`1724.16 × 710.64 µm`, `tt_block_8x4_pgvdd.def`). Flow and PDK versions: `IHP-Open-PDK` @ `2bbec75`, LibreLane `3.1.0.dev3` in Docker (`tt_um_jfabienke_proto_emu`).
+
+| Check | Result (`8x4` Final Submission — Supersedes §13 `6x4`) |
+|---|---|
+| Setup, typ / slow / fast (`50 MHz`) | **`+5.19 / +3.613 / +5.70 ns`** (`Fmax = 61.02 MHz` at slow `1.08 V, 125 °C`; 0 setup violations across all 3 corners) |
+| Reg-to-reg setup, typ / slow / fast | `+9.81 / +3.613 / +13.08 ns` |
+| Hold, typ / slow / fast | **`+0.28 / +0.41 / +0.106 ns`** (`0` hold violations) |
+| Standard cells & utilization | `18,045` stdcells, `1,580` sequential cells, **`27.94%`** utilization with macro (`21.92%` stdcell) |
+| Routing DRC / KLayout DRC / LVS / antenna | **`0 / 0 / clean (0 net/device diffs) / 0`** (`0.134 mV` worst IR drop) |
+| Wirelength | **`777.98 mm`** (`−14.4%` vs. `908.38 mm` on `6x4`) |
+| Max slew warnings (slow corner) | **`6`** pins (down from `57` pins on `6x4`) |
+| TT precheck | **`9/9` PASS** ([`tinytapeout/signoff/precheck_results.md`](../../tinytapeout/signoff/precheck_results.md)) on committed [`tt_um_jfabienke_proto_emu.gds`](../../tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.gds) |
+| Unbounded RTL ↔ GL Equivalence | **PROVED** via Yosys + ABC `dprove` ([`formal/equiv/check_equiv.sh`](../../formal/equiv/check_equiv.sh), `3,166` latches, `39,343` nodes in `32 s`) |
+| Black-Box GL Cocotb | **`32/32` PASS** on [`tt_um_jfabienke_proto_emu.v`](../../tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v) (`142.13 s`, covering all baseline protocols + all 20/20 post-freeze census protocols) |
+
+**Analysis:** Expanding from `6x4` to `8x4` decongested placement around the `256×64` SRAM-to-sequencer paths, cutting total wirelength by `14.4%`, reducing slow-corner slew warnings from `57` to `6`, and **tripling worst-case slow-corner setup margin** (`+1.204 ns` → **`+3.613 ns`**). Committed submission artifacts and machine-readable metrics live in [`tinytapeout/tt_submission/`](../../tinytapeout/tt_submission/) and [`tinytapeout/signoff/metrics.json`](../../tinytapeout/signoff/metrics.json).
+
+
 
 
 
