@@ -19,11 +19,16 @@ import proto_pkg::*;
 
 module tb_usb_ls;
   bit wing_mode;
+  bit rev_b;
+  bit attached = 1;
+  wire [2:0] dm_pin = rev_b ? 3'd4 : 3'd0;
+  wire [2:0] dp_pin = rev_b ? 3'd5 : 3'd1;
+  localparam int CLOCKS_PER_MS = 24_000;
 
   localparam int T = 16; // 16 clocks per bit (1.5 Mbit/s @ 24 MHz)
 
   reg clk = 1'b0;
-  always #10 clk = ~clk;
+  always #20.833 clk = ~clk; // 24 MHz nominal
 
   reg rst_n = 1'b0;
   reg [7:0] ui_in = 8'h00;
@@ -70,18 +75,17 @@ module tb_usb_ls;
   );
 
   // USB Differential Bus Model:
-  // uio[0] = D- (idles High = J in Low-Speed)
-  // uio[1] = D+ (idles Low  = J in Low-Speed)
+  // The host pulldowns produce SE0. An attached LS device pulls D- high.
   reg dev_drive = 1'b0;
   reg dev_dm    = 1'b1;
   reg dev_dp    = 1'b0;
 
-  wire bus_dm = uio_oe[0] ? uio_out[0] : (dev_drive ? dev_dm : 1'b1);
+  wire bus_dm = uio_oe[dm_pin] ? uio_out[dm_pin] : (dev_drive ? dev_dm : attached);
   // U12 selects the inverted data leg only while the physical TX_ACTIVE pad is high.
   wire wing_active = uio_oe[7] && uio_out[7];
-  wire bus_dp = (wing_mode && wing_active) ? !bus_dm : uio_oe[1] ? uio_out[1] : (dev_drive ? dev_dp : 1'b0);
+  wire bus_dp = (wing_mode && wing_active) ? !bus_dm : uio_oe[dp_pin] ? uio_out[dp_pin] : (dev_drive ? dev_dp : 1'b0);
 
-  assign uio_in = {6'h3F, bus_dp, bus_dm};
+  assign uio_in = rev_b ? {2'b11, bus_dp, bus_dm, 4'b1111} : {6'h3F, bus_dp, bus_dm};
 
   // Host Bus Tasks
   task automatic host_beat(input logic cmd_data_n, input logic [5:0] payload, output logic [5:0] resp);
@@ -202,17 +206,17 @@ module tb_usb_ls;
       end
 
       // Wait for SE0 start (D- driven low after tx_frame_busy drops)
-      while (!(uio_oe[0] == 1'b1 && bus_dm == 1'b0 && !tx_frame_busy &&
+      while (!(uio_oe[dm_pin] == 1'b1 && bus_dm == 1'b0 && !tx_frame_busy &&
                (!wing_mode || (!wing_active && bus_dp == 1'b0)))) @(posedge clk);
       se0_clocks = 0;
-      while (uio_oe[0] == 1'b1 && bus_dm == 1'b0 && bus_dp == 1'b0) begin
+      while (uio_oe[dm_pin] == 1'b1 && bus_dm == 1'b0 && bus_dp == 1'b0) begin
         se0_clocks = se0_clocks + 1;
         @(posedge clk);
       end
 
-      // Measure driven J state (uio_oe[0]==1'b1, bus_dm==1, bus_dp==0)
+      // Measure driven J state (uio_oe[dm_pin]==1'b1, bus_dm==1, bus_dp==0)
       j_clocks = 0;
-      while (uio_oe[0] == 1'b1 && bus_dm == 1'b1 && bus_dp == 1'b0) begin
+      while (uio_oe[dm_pin] == 1'b1 && bus_dm == 1'b1 && bus_dp == 1'b0) begin
         j_clocks = j_clocks + 1;
         @(posedge clk);
       end
@@ -220,7 +224,9 @@ module tb_usb_ls;
   endtask
 
   // Drive a simulated USB Device packet (6-ones stuffer + NRZI + 2-bit SE0 + 1-bit J) onto bus
-  task automatic drive_device_usb_packet(input logic [15:0] raw_bits, input int n_bits);
+  task automatic drive_device_usb_packet(input logic [15:0] raw_bits,
+                                         input int n_bits,
+                                         input bit unplug_at_eop = 0);
     int k, ones_run;
     logic nrzi_lvl, bit_val;
     begin
@@ -253,11 +259,40 @@ module tb_usb_ls;
       dev_dm = 1'b0;
       dev_dp = 1'b0;
       repeat (2 * T) @(posedge clk);
-      // 1-bit J idle
-      dev_dm = 1'b1;
-      dev_dp = 1'b0;
-      repeat (T) @(posedge clk);
+      if (unplug_at_eop) begin
+        attached = 0;
+      end else begin
+        // 1-bit J idle
+        dev_dm = 1'b1;
+        dev_dp = 1'b0;
+        repeat (T) @(posedge clk);
+      end
       dev_drive = 1'b0;
+    end
+  endtask
+
+  task automatic check_port_reset;
+    int cycles;
+    begin
+      cycles = 0;
+      while (!uio_oe[dm_pin]) begin
+        @(negedge clk);
+        cycles++;
+      end
+      check(cycles >= 100 * CLOCKS_PER_MS, "stable LS attach for at least 100 ms before reset");
+      cycles = 0;
+      while (uio_oe[dm_pin]) begin
+        if (!uio_oe[dp_pin] || bus_dm || bus_dp || wing_active)
+          $fatal(1, "port reset must actively drive SE0 on both pads");
+        @(negedge clk);
+        cycles++;
+      end
+      check(cycles >= 10 * CLOCKS_PER_MS, "host drove SE0 for at least 10 ms");
+      repeat (10 * CLOCKS_PER_MS) begin
+        @(negedge clk);
+        if (uio_oe[dm_pin] || uio_oe[dp_pin] || wing_active || !bus_dm || bus_dp)
+          $fatal(1, "bus left J during reset recovery");
+      end
     end
   endtask
 
@@ -268,7 +303,11 @@ module tb_usb_ls;
 
     for (i = 0; i < 256; i = i + 1) sram[i] = 64'h0;
     wing_mode = $test$plusargs("TT_PROTO_WING");
-    if (wing_mode)
+    rev_b = wing_mode && !$test$plusargs("TT_PROTO_WING_A");
+    attached = !rev_b;
+    if (rev_b)
+      $readmemh("../hardware/tt-proto-wing/profiles/usb_ls_revb.hex", sram);
+    else if (wing_mode)
       $readmemh("../hardware/tt-proto-wing/profiles/usb_ls.hex", sram);
     else
       $readmemh("../compiler/proto-asm/examples/usb_ls.hex", sram);
@@ -303,10 +342,24 @@ module tb_usb_ls;
     // ------------------------------------------------------------------------
     $display("[Step 1] Transmitting 32-bit USB SETUP Token Packet + SE0 EOP...");
     setup_word = 32'hBA01_2D80;
+    if (rev_b) begin
+      repeat (200) begin
+        @(negedge clk);
+        if (uio_oe[dm_pin] || uio_oe[dp_pin]) $fatal(1, "host drove empty port");
+      end
+      attached = 1;
+      repeat (3 * CLOCKS_PER_MS) @(negedge clk);
+      attached = 0;
+      repeat (CLOCKS_PER_MS) @(negedge clk);
+      attached = 1;
+      // Queue work now so early transmission would violate recovery.
+      host_push_tx(setup_word);
+      check_port_reset();
+    end
     build_expected_usb_wire({64'h0, setup_word}, 32, n_exp_wire);
 
     fork
-      host_push_tx(setup_word);
+      begin if (!rev_b) host_push_tx(setup_word); end
       monitor_usb_tx_packet(n_exp_wire, se0_clks, j_clks);
     join
 
@@ -390,19 +443,53 @@ module tb_usb_ls;
     check(is_st && status_word[31:24] == 8'h10 && !status_word[1],
           $sformatf("RX FIFO status word confirms stuff_err=0 (0x%08X)", status_word));
 
+    if (rev_b) begin
+      // Lose the cable after the first K symbol, before a complete SYNC.
+      @(negedge clk);
+      dev_drive = 1;
+      dev_dm = 0;
+      dev_dp = 1;
+      repeat (T) @(negedge clk);
+      attached = 0;
+      dev_drive = 0;
+      repeat (3000) @(negedge clk);
+      attached = 1;
+      check_port_reset();
+      build_expected_usb_wire({64'h0, setup_word}, 32, n_exp_wire);
+      fork
+        begin host_push_tx(setup_word); end
+        begin monitor_usb_tx_packet(n_exp_wire, se0_clks, j_clks); end
+      join
+      for (i = 0; i < n_exp_wire; i++)
+        if (cap_wire[i] !== exp_wire[i]) $fatal(1, "bad SETUP after reattach, bit %0d", i);
+      check(se0_clks == 2*T && j_clks == T, "packet after unplug and reattach");
+
+      // A complete byte without the final J must carry an error status.
+      repeat (20) @(negedge clk);
+      drive_device_usb_packet(16'hD280, 16, 1);
+      repeat (3000) @(negedge clk);
+      host_pop_rx_tagged(rx_word, is_st);
+      check(!is_st && rx_word == 32'hD2, "interrupted ACK holding register drained");
+      host_pop_rx_tagged(status_word, is_st);
+      check(is_st && status_word[31:24] == 8'h11,
+            $sformatf("missing EOP J flagged as invalid (status=%08x tag=%0b)", status_word, is_st));
+    end
+
     if (errors == 0) begin
       $display("REGRESS PASS: tb_usb_ls");
       $finish(0);
     end else begin
       $display("REGRESS FAIL: tb_usb_ls (%0d errors)", errors);
-      $finish(1);
+      $fatal(1);
     end
   end
 
   initial begin
-    #5000000;
+    if ($test$plusargs("TT_PROTO_WING")) begin
+      repeat (330 * CLOCKS_PER_MS) @(posedge clk);
+    end else #5000000;
     $display("REGRESS FAIL: tb_usb_ls (timeout)");
-    $finish(1);
+    $fatal(1);
   end
 
 endmodule

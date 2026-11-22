@@ -49,7 +49,9 @@ endmodule
                     ROOT / f"sim/regress/{name}.sv", tap], capture_output=True, text=True, cwd=work)
     if build.returncode:
         raise RuntimeError(f"{name} compilation failed:\n{build.stderr}")
-    run = subprocess.run(["vvp", "-N", binary, "+TT_PROTO_WING", *plusargs], cwd=ROOT / "sim",
+    # The published USB scope trace uses the Rev A UIO0 output-enable probe.
+    board_profile = "+TT_PROTO_WING_A" if name == "tb_usb_ls" else "+TT_PROTO_WING"
+    run = subprocess.run(["vvp", "-N", binary, board_profile, *plusargs], cwd=ROOT / "sim",
                          capture_output=True, text=True, timeout=180)
     if run.returncode or f"REGRESS PASS: {name}" not in run.stdout or "FAIL" in run.stdout:
         raise RuntimeError(f"{name} failed:\n{run.stdout[-2000:]}\n{run.stderr}")
@@ -122,8 +124,12 @@ def get_rows():
     assert all(v[1:] == "001" for v in packet[192:])  # pad released, J maintained by the pull resistors
 
     eth = section(logs["tb_eth_10baset"], "[Step 5]", "[Step 5b]")
-    start = first(eth, lambda bits: bits[:2] == "11")
-    ethernet = samples(eth, start + 4, 64)
+    # UIO7 enables the line driver during the serializer handoff. Anchor on
+    # the first falling TD+ edge with the driver already active. The next
+    # preamble cell begins two clocks after that Manchester mid-bit edge.
+    falling = next(t for (_, prev), (t, bits) in zip(eth, eth[1:])
+                   if prev == "111" and bits == "110")
+    ethernet = samples(eth, falling + 2, 64)
     assert all(v[:2] == "11" for v in ethernet)
     td = take_column(ethernet, 2)
     # The queued 0x55555555 preamble alternates rising and falling mid-bit edges.

@@ -32,7 +32,7 @@ R7,1,18,Resistor_SMD:R_0603_1608Metric,Yageo,RC0603FR-0718RL,Fit
 R8,1,18,Resistor_SMD:R_0603_1608Metric,Yageo,RC0603FR-0718RL,Fit
 R9,1,100,Resistor_SMD:R_0603_1608Metric,Yageo,RC0603FR-07100RL,Fit
 R10,1,1k,Resistor_SMD:R_0603_1608Metric,Yageo,RC0603FR-071KL,Fit
-R11,1,47k,Resistor_SMD:R_0603_1608Metric,Yageo,RC0603FR-0747KL,Fit
+R11,1,10k,Resistor_SMD:R_0603_1608Metric,Yageo,RC0603FR-0710KL,Fit
 R12,1,10k,Resistor_SMD:R_0603_1608Metric,Yageo,RC0603FR-0710KL,Fit
 R13,1,10k,Resistor_SMD:R_0603_1608Metric,Yageo,RC0603FR-0710KL,Fit
 C7,1,100n,Capacitor_SMD:C_0603_1608Metric,Murata,GRM188R71H104KA93D,Fit
@@ -70,4 +70,10 @@ R25,1,120,Resistor_SMD:R_0603_1608Metric,Yageo,RC0603FR-07120RL,Fit
 TP3,1,Field ground,TestPoint:TestPoint_THTPad_D2.0mm_Drill1.0mm,,,Plated test pad
 H1,1,M3,MountingHole:MountingHole_3.2mm_M3,,,NPTH mounting hole
 H2,1,M3,MountingHole:MountingHole_3.2mm_M3,,,NPTH mounting hole
+U14,1,SN74LVC2G66DCUR,Package_SO:VSSOP-8_2.3x2mm_P0.5mm,Texas Instruments,SN74LVC2G66DCUR,Fit
+R26,1,10k,Resistor_SMD:R_0603_1608Metric,Yageo,RC0603FR-0710KL,Fit
+C17,1,100n,Capacitor_SMD:C_0603_1608Metric,Murata,GRM188R71H104KA93D,Fit
+U15,1,SN74LVC1G04DBVR,Package_TO_SOT_SMD:SOT-23-5,Texas Instruments,SN74LVC1G04DBVR,Fit
+C18,1,100n,Capacitor_SMD:C_0603_1608Metric,Murata,GRM188R71H104KA93D,Fit
+TP4,1,ETH_COMP,TestPoint:TestPoint_Pad_D1.0mm,,,Bare copper test pad
 JP1-JP4 shunts,5,2.54 mm removable shorting shunt,,Samtec,SNT-100-BK-G,Loose accessory

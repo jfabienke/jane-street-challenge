@@ -1,4 +1,4 @@
 (version 1)
 (rule "VSSOP half-millimetre pitch pad gap"
-  (condition "A.Type == 'Pad' && B.Type == 'Pad' && A.Reference == B.Reference && (A.Reference == 'U4' || A.Reference == 'U13')")
+  (condition "A.Type == 'Pad' && B.Type == 'Pad' && A.Reference == B.Reference && (A.Reference == 'U4' || A.Reference == 'U13' || A.Reference == 'U14')")
   (constraint clearance (min 0.15mm)))

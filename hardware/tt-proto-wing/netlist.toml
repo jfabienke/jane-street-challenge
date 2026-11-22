@@ -1,9 +1,9 @@
-# Rev A connectivity, cross-checked against the KiCad schematic XML export.
+# Rev B connectivity, cross-checked against the KiCad schematic XML export.
 # The native schematic is the design source. NC means intentionally open.
 
 [board]
 name = "TT-Proto-Wing"
-revision = "A"
+revision = "B"
 dimensions_mm = [65.0, 55.0]
 layers = 4
 supply_voltage_v = 3.3
@@ -32,7 +32,7 @@ pad_2 = "USB_ON" # USB
 pad_3 = "CAN_OFF" # CAN
 pad_4 = "DMX_ON" # DMX
 pad_5 = "FLASH_CS" # SPI
-pad_6 = "I2C_PU" # I2CPU
+pad_6 = "I2C_EN" # I2CEN
 pad_7 = "OW_DQ" # ONEW
 pad_8 = "TERM_CAN" # CAN120
 pad_9 = "CANL" # B8
@@ -107,8 +107,8 @@ pad_1 = "GND" # A0
 pad_2 = "GND" # A1
 pad_3 = "GND" # A2
 pad_4 = "GND" # VSS
-pad_5 = "UIO3" # SDA
-pad_6 = "UIO2" # SCL
+pad_5 = "LOCAL_SDA" # SDA
+pad_6 = "LOCAL_SCL" # SCL
 pad_7 = "GND" # WP
 pad_8 = "VCC_3V3" # VCC
 
@@ -121,8 +121,8 @@ pad_2 = "GND" # 2
 [parts.U3]
 value = "TMP1075DR"
 footprint = "Package_SO:SOIC-8_3.9x4.9mm_P1.27mm"
-pad_1 = "UIO3" # SDA
-pad_2 = "UIO2" # SCL
+pad_1 = "LOCAL_SDA" # SDA
+pad_2 = "LOCAL_SCL" # SCL
 pad_3 = "NC" # ALERT
 pad_4 = "GND" # GND
 pad_5 = "GND" # A2
@@ -139,22 +139,22 @@ pad_2 = "GND" # 2
 [parts.R3]
 value = "4.7k"
 footprint = "Resistor_SMD:R_0603_1608Metric"
-pad_1 = "I2C_PU" # 1
-pad_2 = "UIO2" # 2
+pad_1 = "VCC_3V3" # 1
+pad_2 = "LOCAL_SCL" # 2
 
 [parts.R4]
 value = "4.7k"
 footprint = "Resistor_SMD:R_0603_1608Metric"
-pad_1 = "I2C_PU" # 1
-pad_2 = "UIO3" # 2
+pad_1 = "VCC_3V3" # 1
+pad_2 = "LOCAL_SDA" # 2
 
 [parts.J5]
 value = "SM04B-SRSS-TB"
 footprint = "Connector_JST:JST_SH_SM04B-SRSS-TB_1x04-1MP_P1.00mm_Horizontal"
 pad_1 = "GND" # GND
 pad_2 = "VCC_3V3" # 3V3
-pad_3 = "UIO3" # SDA
-pad_4 = "UIO2" # SCL
+pad_3 = "LOCAL_SDA" # SDA
+pad_4 = "LOCAL_SCL" # SCL
 pad_MP = "GND" # Mount
 
 [parts.U8]
@@ -282,7 +282,7 @@ pad_1 = "ETH_RX_N" # 1
 pad_2 = "RX_REF" # 2
 
 [parts.R11]
-value = "47k"
+value = "10k"
 footprint = "Resistor_SMD:R_0603_1608Metric"
 pad_1 = "VCC_3V3" # 1
 pad_2 = "RX_REF" # 2
@@ -368,9 +368,9 @@ pad_2 = "GND" # 2
 [parts.U12]
 value = "SN74LVC1G3157DBVR"
 footprint = "Package_TO_SOT_SMD:SOT-23-6"
-pad_1 = "DATA_INV" # B2
+pad_1 = "USB_INV" # B2
 pad_2 = "GND" # GND
-pad_3 = "UIO1" # B1
+pad_3 = "UIO5" # B1
 pad_4 = "DP_SOURCE" # A
 pad_5 = "VCC_3V3" # VCC
 pad_6 = "UIO7" # S
@@ -384,7 +384,7 @@ pad_2 = "GND" # 2
 [parts.JP2]
 value = "USB data pair"
 footprint = "Connector_PinHeader_2.54mm:PinHeader_2x02_P2.54mm_Vertical"
-pad_1 = "UIO0" # DM_IN
+pad_1 = "UIO4" # DM_IN
 pad_2 = "DM_SER" # DM_OUT
 pad_3 = "DP_SOURCE" # DP_IN
 pad_4 = "DP_SER" # DP_OUT
@@ -535,3 +535,47 @@ footprint = "MountingHole:MountingHole_3.2mm_M3"
 [parts.H2]
 value = "M3"
 footprint = "MountingHole:MountingHole_3.2mm_M3"
+
+[parts.U14]
+value = "SN74LVC2G66DCUR"
+footprint = "Package_SO:VSSOP-8_2.3x2mm_P0.5mm"
+pad_1 = "UIO2" # 1A
+pad_2 = "LOCAL_SCL" # 1B
+pad_3 = "I2C_EN" # 2C
+pad_4 = "GND" # GND
+pad_5 = "UIO3" # 2A
+pad_6 = "LOCAL_SDA" # 2B
+pad_7 = "I2C_EN" # 1C
+pad_8 = "VCC_3V3" # VCC
+
+[parts.R26]
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "I2C_EN" # 1
+pad_2 = "GND" # 2
+
+[parts.C17]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
+
+[parts.U15]
+value = "SN74LVC1G04DBVR"
+footprint = "Package_TO_SOT_SMD:SOT-23-5"
+pad_1 = "NC" # NC
+pad_2 = "UIO4" # A
+pad_3 = "GND" # GND
+pad_4 = "USB_INV" # Y
+pad_5 = "VCC_3V3" # VCC
+
+[parts.C18]
+value = "100n"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "VCC_3V3" # 1
+pad_2 = "GND" # 2
+
+[parts.TP4]
+value = "ETH_COMP"
+footprint = "TestPoint:TestPoint_Pad_D1.0mm"
+pad_1 = "ETH_COMP" # RX
