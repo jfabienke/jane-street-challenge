@@ -1767,6 +1767,408 @@ async def test_dshot600_gl(dut):
     dut._log.info(f"DShot600 GL OK: 16/16 pulses exact, frame=0x{decoded[0]:04X}, dead_time={low_clks} clks ({low_clks*0.02:.2f} us)")
 
 
+@cocotb.test()
+async def test_mdio_c45_gl(dut):
+    """Post-freeze Wave 2A (#21) IEEE 802.3 Clause 45 Extended MMD PHY black-box
+    test (RTL + GATES=yes): verifies 3-frame Clause 45 Address (0x1234) -> Write
+    (0xCAFE) -> Read (TA=Z0 -> 0xCAFE) over exact 64 MDC clocks/frame."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFD
+
+    prog = load_hex_program("compiler/proto-asm/examples/mdio_c45.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 60)
+
+    mmd_state = {"addr": 0, "data": 0}
+
+    async def run_c45_mmd():
+        cap_pre = 0
+        cap_hdr = 0
+        cap_ta = 0
+        cap_data = 0
+        ta1_hiz = False
+        edges = 0
+        phy_drive = False
+        phy_mdio = 1
+        prev_mdc = 0
+        pending = None
+
+        while edges < 64:
+            await ClockCycles(dut.clk, 1)
+            if pending is not None:
+                phy_drive, phy_mdio = pending
+                pending = None
+            oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+            mdc = ((out >> 1) & 1) if ((oe >> 1) & 1) else 0
+            mdio = (out & 1) if (oe & 1) else (phy_mdio if phy_drive else 1)
+            dut.uio_in.value = 0xFC | (mdc << 1) | mdio
+
+            if prev_mdc == 0 and mdc == 1:
+                if edges < 32:
+                    cap_pre = ((cap_pre << 1) | mdio) & 0xFFFF_FFFF
+                elif edges < 46:
+                    cap_hdr = ((cap_hdr << 1) | mdio) & 0x3FFF
+                else:
+                    op = (cap_hdr >> 10) & 0x3
+                    if op in (0, 1):
+                        if edges < 48:
+                            cap_ta = ((cap_ta << 1) | mdio) & 0x3
+                        else:
+                            cap_data = ((cap_data << 1) | mdio) & 0xFFFF
+                    else:
+                        if edges == 46:
+                            ta1_hiz = ((oe & 1) == 0)
+                            pending = (True, 0)
+                        elif edges == 47:
+                            pending = (True, (mmd_state["data"] >> 15) & 1)
+                        else:
+                            bidx = edges - 48
+                            if bidx < 15:
+                                pending = (True, (mmd_state["data"] >> (14 - bidx)) & 1)
+                            else:
+                                pending = (False, 1)
+                edges += 1
+            prev_mdc = mdc
+
+        op = (cap_hdr >> 10) & 0x3
+        if op == 0:
+            mmd_state["addr"] = cap_data
+        elif op == 1:
+            mmd_state["data"] = cap_data
+
+        for _ in range(t):
+            await ClockCycles(dut.clk, 1)
+            if pending is not None:
+                phy_drive, phy_mdio = pending
+                pending = None
+            oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+            mdc = ((out >> 1) & 1) if ((oe >> 1) & 1) else 0
+            mdio = (out & 1) if (oe & 1) else 1
+            dut.uio_in.value = 0xFC | (mdc << 1) | mdio
+        return cap_pre, cap_hdr, cap_ta, ta1_hiz, edges
+
+    # 1. Clause 45 Address (ST=00, OP=00, PRTAD=3, DEVAD=1, TA=10, ADDR=0x1234)
+    await csr_write(dut, CSR_COND_PIN_SEL, 0x20)
+    mmd_task = cocotb.start_soon(run_c45_mmd())
+    await tx_push(dut, 0xFFFF_FFFF)
+    await tx_push(dut, (0b00 << 30) | (0b00 << 28) | (3 << 23) | (1 << 18) | (0b10 << 16) | 0x1234)
+    pre1, hdr1, ta1, _, e1 = await mmd_task
+    await ClockCycles(dut.clk, 40)
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st1 = await rx_pop_status(dut)
+    assert pre1 == 0xFFFF_FFFF and hdr1 == 0x0061 and ta1 == 0b10 and mmd_state["addr"] == 0x1234 and e1 == 64
+    assert st1 is not None and ((st1 >> 24) & 0xFF) == 0x11
+
+    # 2. Clause 45 Write (ST=00, OP=01, PRTAD=3, DEVAD=1, TA=10, DATA=0xCAFE)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    mmd_task = cocotb.start_soon(run_c45_mmd())
+    await tx_push(dut, 0xFFFF_FFFF)
+    await tx_push(dut, (0b00 << 30) | (0b01 << 28) | (3 << 23) | (1 << 18) | (0b10 << 16) | 0xCAFE)
+    _, hdr2, _, _, e2 = await mmd_task
+    await ClockCycles(dut.clk, 40)
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st2 = await rx_pop_status(dut)
+    assert hdr2 == 0x0461 and mmd_state["data"] == 0xCAFE and e2 == 64
+    assert st2 is not None and ((st2 >> 24) & 0xFF) == 0x11
+
+    # 3. Clause 45 Read (ST=00, OP=11, PRTAD=3, DEVAD=1, TA=Z0 -> RDATA=0xCAFE)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_COND_PIN_SEL, 0x60)
+    mmd_task = cocotb.start_soon(run_c45_mmd())
+    await tx_push(dut, 0xFFFF_FFFF)
+    await tx_push(dut, (0b00 << 30) | (0b11 << 28) | (3 << 23) | (1 << 18))
+    _, hdr3, _, hiz3, e3 = await mmd_task
+    await ClockCycles(dut.clk, 40)
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    rdata = await rx_pop(dut)
+    st3 = await rx_pop_status(dut)
+    assert hdr3 == 0x0C61 and hiz3 and e3 == 64 and rdata == 0x0000_CAFE
+    assert st3 is not None and ((st3 >> 24) & 0xFF) == 0x10
+    dut._log.info(f"MDIO Clause 45 GL OK: ADDR=0x1234 -> WR/RD=0x{rdata:04X}, st=0x{st3:08X}")
+
+
+@cocotb.test()
+async def test_mil1553_gl(dut):
+    """Post-freeze Wave 2A (#22) MIL-STD-1553B Avionics Bus black-box test
+    (RTL + GATES=yes): verifies Command Word (+1.5T/-1.5T sync + 17b Manchester II
+    0x2C61 + odd parity) and Data Word (-1.5T/+1.5T sync + 0xA55A + odd parity)."""
+    t = 16
+    t_sync = 24
+    await reset(dut)
+
+    prog = load_hex_program("compiler/proto-asm/examples/mil1553.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t_sync)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    def oe_out():
+        oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+        out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+        return (oe & 1), (out & 1)
+
+    assert oe_out()[0] == 0, "MIL-STD-1553B idle bus must be Hi-Z"
+
+    async def capture_1553():
+        trace = []
+        for _ in range(2000):
+            oe, out = oe_out()
+            if oe:
+                break
+            await ClockCycles(dut.clk, 1)
+        else:
+            raise AssertionError("MIL-STD-1553B TX timeout")
+        while True:
+            oe, out = oe_out()
+            if not oe:
+                break
+            trace.append(out)
+            await ClockCycles(dut.clk, 1)
+        pol = trace[0]
+        h1 = 0
+        while h1 < len(trace) and trace[h1] == pol:
+            h1 += 1
+        t_start = len(trace) - 17 * t
+        bits = 0
+        for b in range(17):
+            s1 = trace[t_start + b * t + t // 4]
+            s2 = trace[t_start + b * t + 3 * t // 4]
+            if s1 == 1 and s2 == 0:
+                bits = (bits << 1) | 1
+            elif s1 == 0 and s2 == 1:
+                bits = (bits << 1) | 0
+            else:
+                raise AssertionError(f"MIL-STD-1553B Manchester II violation at bit {b}: ({s1},{s2})")
+        return pol, h1, bits
+
+    for is_data, word16 in ((False, 0x2C61), (True, 0xA55A)):
+        odd_par = 1 ^ (bin(word16).count("1") & 1)
+        await csr_write(dut, CSR_COND_PIN_SEL, 0x60 if is_data else 0x20)
+        cap_task = cocotb.start_soon(capture_1553())
+        await tx_push(dut, (word16 << 16) | (odd_par << 15))
+        pol, h1, bits17 = await cap_task
+        exp_pol = 0 if is_data else 1
+        assert pol == exp_pol and t_sync <= h1 <= t_sync + 3, f"1553B sync pol={pol} h1={h1}"
+        assert bits17 == ((word16 << 1) | odd_par), f"1553B word 0x{bits17:05X} != 0x{(word16<<1)|odd_par:05X}"
+        await ClockCycles(dut.clk, 30)
+
+    assert oe_out()[0] == 0, "MIL-STD-1553B bus did not return to Hi-Z"
+    dut._log.info("MIL-STD-1553B GL OK: Command 0x2C61 (+1.5T/-1.5T) & Data 0xA55A (-1.5T/+1.5T) Manchester II exact")
+
+
+@cocotb.test()
+async def test_i2s_audio_gl(dut):
+    """Post-freeze Wave 2A (#23) Philips I2S Full-Duplex Stereo Audio black-box
+    test (RTL + GATES=yes): verifies 1-BCLK LRCK/WS lead, 16-bit Left/Right TX
+    (0x5A3C, 0xC3A5), full-duplex SDIN RX (0xDEAD, 0xFACE), and status 0x10."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0x00
+
+    prog = load_hex_program("compiler/proto-asm/examples/i2s_audio.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 50)
+
+    async def run_codec_stereo(rx_l_val, rx_r_val):
+        caps = []
+        lrck_ok = True
+        prev_bclk = 0
+        sdin = 0
+        pending_sdin = None
+        for exp_lrck, rx_val in ((0, rx_l_val), (1, rx_r_val)):
+            cap = 0
+            edges = 0
+            while edges < 17:
+                await ClockCycles(dut.clk, 1)
+                if pending_sdin is not None:
+                    sdin = pending_sdin
+                    pending_sdin = None
+                oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+                out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+                sdout = (out & 1) if (oe & 1) else 0
+                bclk = ((out >> 1) & 1) if ((oe >> 1) & 1) else 0
+                lrck = ((out >> 2) & 1) if ((oe >> 2) & 1) else 0
+                dut.uio_in.value = (sdin << 3) | (lrck << 2) | (bclk << 1) | sdout
+                if prev_bclk == 0 and bclk == 1:
+                    if lrck != exp_lrck:
+                        lrck_ok = False
+                    if edges == 0:
+                        pending_sdin = (rx_val >> 15) & 1
+                    else:
+                        cap = ((cap << 1) | sdout) & 0xFFFF
+                        pending_sdin = ((rx_val >> (15 - edges)) & 1) if edges < 16 else 0
+                    edges += 1
+                prev_bclk = bclk
+            caps.append(cap)
+        for _ in range(t):
+            await ClockCycles(dut.clk, 1)
+            oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+            dut.uio_in.value = (out & oe) & 0x07
+        return caps[0], caps[1], lrck_ok
+
+    codec_task = cocotb.start_soon(run_codec_stereo(0xDEAD, 0xFACE))
+    await tx_push(dut, 0x5A3C << 16)
+    await tx_push(dut, 0xC3A5 << 16)
+    tx_l, tx_r, lrck_ok = await codec_task
+    await ClockCycles(dut.clk, 40)
+
+    assert lrck_ok, "I2S Philips 1-BCLK LRCK lead check failed"
+    assert tx_l == 0x5A3C and tx_r == 0xC3A5, f"I2S TX mismatch: L=0x{tx_l:04X}, R=0x{tx_r:04X}"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    rx_l = await rx_pop(dut)
+    rx_r = await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert rx_l == 0x0000_DEAD and rx_r == 0x0000_FACE, f"I2S RX mismatch: L=0x{rx_l:04X}, R=0x{rx_r:04X}"
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"I2S Audio GL OK: TX=(0x{tx_l:04X},0x{tx_r:04X}), RX=(0x{rx_l:04X},0x{rx_r:04X}), st=0x{st:08X}")
+
+
+@cocotb.test()
+async def test_nec_ir_gl(dut):
+    """Post-freeze Wave 2A (#24) NEC IR Pulse-Distance TX & RX black-box test
+    (RTL + GATES=yes): verifies 16T/8T leader + 32 pulse-distance bits (0xBA45FF00)
+    + 1T stop with 0 timing errors on TX, and active-low VS1838B hardware-
+    deserialized RX of 0x6E91D52A + Layer-1 status 0x10."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFE  # Active-low IR receiver on uio[1] idle HIGH
+
+    prog = load_hex_program("compiler/proto-asm/examples/nec_ir.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t + t // 2)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    def ir_tx():
+        oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+        out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+        return 1 if ((oe & 1) and (out & 1)) else 0
+
+    def enc_nec(frame):
+        slots = [1] * 16 + [0] * 8
+        for b in range(32):
+            slots.append(1)
+            slots.extend([0, 0, 0] if ((frame >> b) & 1) else [0])
+        slots.append(1)
+        slots.extend([0] * (128 - len(slots)))
+        words = []
+        for wi in range(4):
+            w = 0
+            for bi in range(32):
+                w |= slots[wi * 32 + bi] << bi
+            words.append(w)
+        return words
+
+    # Step 1: NEC TX 0xBA45_FF00
+    tx_frame = 0xBA45_FF00
+    dec_tx = [0]
+
+    async def cap_nec_tx():
+        for _ in range(3000):
+            if ir_tx():
+                break
+            await ClockCycles(dut.clk, 1)
+        else:
+            raise AssertionError("NEC TX leader timeout")
+        lm = 0
+        while ir_tx():
+            lm += 1
+            await ClockCycles(dut.clk, 1)
+        ls = 0
+        while not ir_tx():
+            ls += 1
+            await ClockCycles(dut.clk, 1)
+        assert lm == 16 * t and ls == 8 * t, f"NEC leader mismatch: mark={lm}, space={ls}"
+        for b in range(32):
+            m = 0
+            while ir_tx():
+                m += 1
+                await ClockCycles(dut.clk, 1)
+            s = 0
+            while not ir_tx():
+                s += 1
+                await ClockCycles(dut.clk, 1)
+            assert m == t, f"NEC bit {b} mark={m} != {t}"
+            if s == t:
+                pass
+            elif s == 3 * t:
+                dec_tx[0] |= (1 << b)
+            else:
+                raise AssertionError(f"NEC bit {b} illegal space={s}")
+        sm = 0
+        while ir_tx():
+            sm += 1
+            await ClockCycles(dut.clk, 1)
+        assert sm == t, f"NEC stop mark={sm} != {t}"
+
+    cap_task = cocotb.start_soon(cap_nec_tx())
+    for w in enc_nec(tx_frame):
+        await tx_push(dut, w)
+    await cap_task
+    await ClockCycles(dut.clk, 10 * t)
+    assert dec_tx[0] == tx_frame, f"NEC TX decoded 0x{dec_tx[0]:08X} != 0x{tx_frame:08X}"
+
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st_tx = await rx_pop_status(dut)
+    assert st_tx is not None and ((st_tx >> 24) & 0xFF) == 0x11
+
+    # Step 2: NEC RX active-low 0x6E91_D52A
+    rx_frame = 0x6E91_D52A
+    dut.uio_in.value = 0xFE
+    await ClockCycles(dut.clk, 4 * t)
+    dut.uio_in.value = 0xFC
+    await ClockCycles(dut.clk, 16 * t)
+    dut.uio_in.value = 0xFE
+    await ClockCycles(dut.clk, 8 * t)
+    for b in range(32):
+        dut.uio_in.value = 0xFC
+        await ClockCycles(dut.clk, t)
+        dut.uio_in.value = 0xFE
+        await ClockCycles(dut.clk, (3 * t) if ((rx_frame >> b) & 1) else t)
+    dut.uio_in.value = 0xFC
+    await ClockCycles(dut.clk, t)
+    dut.uio_in.value = 0xFE
+    await ClockCycles(dut.clk, 6 * t)
+
+    rx_got = await rx_pop(dut)
+    st_rx = await rx_pop_status(dut)
+    assert rx_got == rx_frame, f"NEC RX decoded 0x{rx_got:08X} != 0x{rx_frame:08X}"
+    assert st_rx is not None and ((st_rx >> 24) & 0xFF) == 0x10
+    dut._log.info(f"NEC IR GL OK: TX=0x{dec_tx[0]:08X} (0 errs), RX=0x{rx_got:08X} (st=0x{st_rx:08X})")
+
+
+
 
 
 

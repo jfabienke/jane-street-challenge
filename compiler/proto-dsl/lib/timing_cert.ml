@@ -549,6 +549,34 @@ let all_committed_programs : program_entry list =
       entry_clock_hz = 50_000_000;
       timing_note = "Post-freeze #20: DShot600 600 kbps ESC @ 50 MHz (T=10 clks/200ns sub-slot + >20us dead time)";
     };
+    {
+      entry_name = "mdio_c45";
+      rel_hex = "compiler/proto-asm/examples/mdio_c45.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #21: IEEE 802.3 Clause 45 Extended MMD MDIO (Addr/Wr/Rd, T=16 clks/bit)";
+    };
+    {
+      entry_name = "mil1553";
+      rel_hex = "compiler/proto-asm/examples/mil1553.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #22: MIL-STD-1553B Avionics (1.5T+1.5T Sync + 17b Manchester II, T=16 clks/bit)";
+    };
+    {
+      entry_name = "i2s_audio";
+      rel_hex = "compiler/proto-asm/examples/i2s_audio.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #23: Philips I2S Full-Duplex Stereo Audio (1-BCLK WS lead, T=16 clks/bit)";
+    };
+    {
+      entry_name = "nec_ir";
+      rel_hex = "compiler/proto-asm/examples/nec_ir.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #24: NEC IR Pulse-Distance TX + Hardware-Deserialized RX (T=16 clks/tick)";
+    };
   ]
 
 let certify_all ~(repo_root : string) : (program_entry * cert_result) list =
