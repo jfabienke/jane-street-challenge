@@ -178,11 +178,11 @@ else
   skip_stage "rtl_gl_equiv" "yosys/yosys-abc or PDK not found"
 fi
 
-# 8. Isolated RTL Mutation Testing (12 targeted faults across SBB-01..07)
+# 8. Isolated RTL + Firmware Mutation Testing (12 curated RTL + 31 .hex firmware mutants)
 if [ "$MODE" = "fast" ]; then
-  skip_stage "rtl_mutations" "--fast mode"
+  skip_stage "rtl_fw_mutations" "--fast mode"
 else
-  run_stage "rtl_mutations" python3 scripts/run_mutations.py
+  run_stage "rtl_fw_mutations" python3 scripts/run_mutations.py --fw-mutants --timeout 10 --min-kill-pct 95.0
 fi
 
 TOTAL_DT=$(( $(date +%s) - TOTAL_T0 ))

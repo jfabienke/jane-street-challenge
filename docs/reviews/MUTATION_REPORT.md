@@ -42,3 +42,156 @@
 | `M11` | `SBB-06` | `rtl/sbb06_fifo/sbb06_fifo.sv` | `tb_sbb06_fifos` | Off-by-one FIFO empty flag (empty when count <= 1) | **KILLED** | `0.34s` |
 | `M12` | `SBB-07` | `rtl/sbb07_host/sbb07_framer.sv` | `tb_swd` | Drop Layer-1 status tag bit 5 on RX egress nibble | **KILLED** | `0.19s` |
 
+## Run — 2026-11-21 20:38 UTC (`HEAD e0c2e0a`, Scaled Parallel RTL + Firmware, Icarus Verilog, `12` workers)
+
+- **RTL Mutation Kill Score:** **114/132 (86.4%)** (`12` curated + `120` auto-generated, seed `0x532026`)
+- **Firmware (`.hex`) Mutation Kill Score:** **21/27 (77.8%)**
+- **Combined Kill Score:** **135/159 (84.9%)** in `47.19s`
+
+### Per-Block RTL Kill Breakdown
+
+| Block | Killed | Total | Kill Rate |
+| :--- | ---: | ---: | ---: |
+| `SBB-01` | `15` | `20` | **`75.0%`** |
+| `SBB-02` | `19` | `20` | **`95.0%`** |
+| `SBB-03` | `19` | `19` | **`100.0%`** |
+| `SBB-04` | `19` | `19` | **`100.0%`** |
+| `SBB-05` | `14` | `18` | **`77.8%`** |
+| `SBB-06` | `17` | `18` | **`94.4%`** |
+| `SBB-07` | `11` | `18` | **`61.1%`** |
+
+### Surviving RTL Mutants (Explicitly Triaged)
+
+| ID | Block | Location | Description |
+| :--- | :--- | :--- | :--- |
+| `A007` | `SBB-07` | `rtl/sbb07_host/sbb07_host.sv:429` | `(host_dreq && !dma_dir) |-> tx_space);` -> `(host_dreq || !dma_dir) |-> tx_space);` |
+| `A012` | `SBB-05` | `rtl/sbb05_time/sbb05_time.sv:93` | `wire rx_rise_edge = (rx_resync_pin_d == 1'b0) && (rx_resync_pin == 1'b1);` -> `wire rx_rise_edge = (rx_resync_pin_d != 1'b0) && (rx_resync_pin == 1'b1);` |
+| `A014` | `SBB-07` | `rtl/sbb07_host/sbb07_csr_bank.sv:407` | `trap_ack        <= 1'b1;` -> `trap_ack        <= 1'b0;` |
+| `A021` | `SBB-07` | `rtl/sbb07_host/sbb07_csr_bank.sv:174` | `wire       irq_status_read = host_csr_rd_take && (host_csr_raddr == CSR_IRQ_STAT` -> `wire       irq_status_read = host_csr_rd_take && (host_csr_raddr != CSR_IRQ_STAT` |
+| `A028` | `SBB-07` | `rtl/sbb07_host/sbb07_framer.sv:428` | `end else if (state == ST_ADDR_HI && host_cmd_data_n && cmd_rnw) begin` -> `end else if (state != ST_ADDR_HI && host_cmd_data_n && cmd_rnw) begin` |
+| `A033` | `SBB-05` | `rtl/sbb05_time/sbb05_down_counter.sv:48` | `timer_zero  <= 1'b0;` -> `timer_zero  <= 1'b1;` |
+| `A048` | `SBB-06` | `rtl/sbb06_fifo/sbb06_fifos.sv:160` | `tx_underrun <= 1'b0;` -> `tx_underrun <= 1'b1;` |
+| `A054` | `SBB-05` | `rtl/sbb05_time/sbb05_time.sv:365` | `eff_event_trig = (ev_mode0 && timer0_zero) || (ev_mode1 && timer1_zero);` -> `eff_event_trig = (ev_mode0 || timer0_zero) || (ev_mode1 && timer1_zero);` |
+| `A064` | `SBB-01` | `rtl/sbb01_shift/sbb01_hft_filter.sv:21` | `assign hft_symbol_match = (candidate_slice == target_hash);` -> `assign hft_symbol_match = (candidate_slice != target_hash);` |
+| `A068` | `SBB-05` | `rtl/sbb05_time/sbb05_time.sv:102` | `(edge_sel == 2'b01) ? rx_rise_edge : rx_both_edge;` -> `(edge_sel != 2'b01) ? rx_rise_edge : rx_both_edge;` |
+| `A071` | `SBB-01` | `rtl/sbb01_shift/sbb01_rx_deserializer.sv:168` | `if (rx_stream && (state == RX_RECEIVING)) begin` -> `if (rx_stream && (state != RX_RECEIVING)) begin` |
+| `A078` | `SBB-01` | `rtl/sbb01_shift/sbb01_tx_serializer.sv:261` | `tx_data_phase <= 1'b0;` -> `tx_data_phase <= 1'b1;` |
+| `A085` | `SBB-01` | `rtl/sbb01_shift/sbb01_rx_deserializer.sv:232` | `timer1_abort_halt <= 1'b1;` -> `timer1_abort_halt <= 1'b0;` |
+| `A092` | `SBB-01` | `rtl/sbb01_shift/sbb01_rx_deserializer.sv:264` | `timer1_abort_halt <= 1'b1;` -> `timer1_abort_halt <= 1'b0;` |
+| `A098` | `SBB-07` | `rtl/sbb07_host/sbb07_framer.sv:312` | `target_addr    <= target_addr + 8'd1;` -> `target_addr    <= target_addr - 8'd1;` |
+| `A105` | `SBB-07` | `rtl/sbb07_host/sbb07_host.sv:431` | `(host_dreq && dma_dir) |-> rx_avail);` -> `(host_dreq || dma_dir) |-> rx_avail);` |
+| `A114` | `SBB-02` | `rtl/sbb02_line/sbb02_rx_decode.sv:287` | `rval <= 1'b1;` -> `rval <= 1'b0;` |
+| `A119` | `SBB-07` | `rtl/sbb07_host/sbb07_framer.sv:276` | `if (host_payload[4:0] == CMD_TX_FIFO) state <= ST_DATA_WRITE;` -> `if (host_payload[4:0] != CMD_TX_FIFO) state <= ST_DATA_WRITE;` |
+
+### Firmware (`.hex`) Mutation Results
+
+| ID | Protocol | Bench | Injected Fault | Outcome |
+| :--- | :--- | :--- | :--- | :---: |
+| `F01` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 31]: clear line_mod_en on shift_load | **KILLED** |
+| `F02` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 31]: drop tx_pop on shift_load | **KILLED** |
+| `F03` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 0]: corrupt CSR init data LSB (addr 0x40) | **KILLED** |
+| `F04` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 89]: invert pin_out[0] on paced pin-drive word | **KILLED** |
+| `F05` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 28]: clear line_mod_en on shift_load | **KILLED** |
+| `F06` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 28]: clear stuff_en on shift_load | SURVIVED |
+| `F07` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 28]: drop tx_pop on shift_load | **KILLED** |
+| `F08` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 0]: corrupt CSR init data LSB (addr 0x18) | **KILLED** |
+| `F09` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 28]: clear line_mod_en on shift_load | **KILLED** |
+| `F10` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 28]: clear stuff_en on shift_load | SURVIVED |
+| `F11` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 28]: drop tx_pop on shift_load | **KILLED** |
+| `F12` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 0]: corrupt CSR init data LSB (addr 0x18) | **KILLED** |
+| `F13` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 34]: invert pin_out[0] on paced pin-drive word | SURVIVED |
+| `F14` | `swd` | `tb_swd` | swd.hex[PC 18]: drop tx_pop on shift_load | **KILLED** |
+| `F15` | `swd` | `tb_swd` | swd.hex[PC 0]: corrupt CSR init data LSB (addr 0x10) | **KILLED** |
+| `F16` | `jtag` | `tb_jtag` | jtag.hex[PC 16]: drop tx_pop on shift_load | **KILLED** |
+| `F17` | `jtag` | `tb_jtag` | jtag.hex[PC 0]: corrupt CSR init data LSB (addr 0x10) | **KILLED** |
+| `F18` | `spi_flash` | `tb_spi_flash` | spi_flash.hex[PC 3]: drop tx_pop on shift_load | **KILLED** |
+| `F19` | `spi_flash` | `tb_spi_flash` | spi_flash.hex[PC 0]: corrupt branch condition code | **KILLED** |
+| `F20` | `onewire` | `tb_onewire` | onewire_master.hex[PC 3]: invert pin_out[0] on paced pin-drive word | **KILLED** |
+| `F21` | `onewire` | `tb_onewire` | onewire_master.hex[PC 68]: corrupt branch condition code | **KILLED** |
+| `F22` | `smbus` | `tb_smbus` | smbus_pec.hex[PC 2]: invert pin_out[0] on paced pin-drive word | SURVIVED |
+| `F23` | `smbus` | `tb_smbus` | smbus_pec.hex[PC 30]: corrupt branch condition code | **KILLED** |
+| `F24` | `sent` | `tb_sent` | sent_frame.hex[PC 2]: invert pin_out[0] on paced pin-drive word | SURVIVED |
+| `F25` | `ps2` | `tb_ps2` | ps2.hex[PC 29]: drop tx_pop on shift_load | **KILLED** |
+| `F26` | `ps2` | `tb_ps2` | ps2.hex[PC 0]: corrupt CSR init data LSB (addr 0x07) | SURVIVED |
+| `F27` | `ps2` | `tb_ps2` | ps2.hex[PC 26]: invert pin_out[0] on paced pin-drive word | **KILLED** |
+
+## Run — 2026-11-21 20:42 UTC (`HEAD e0c2e0a`, Scaled Parallel RTL + Firmware, Icarus Verilog, `12` workers)
+
+- **RTL Mutation Kill Score:** **111/132 (84.1%)** (`12` curated + `120` auto-generated, seed `0x532026`)
+- **Firmware (`.hex`) Mutation Kill Score:** **30/31 (96.8%)**
+- **Combined Kill Score:** **141/163 (86.5%)** in `99.54s`
+
+### Per-Block RTL Kill Breakdown
+
+| Block | Killed | Total | Kill Rate |
+| :--- | ---: | ---: | ---: |
+| `SBB-01` | `16` | `20` | **`80.0%`** |
+| `SBB-02` | `19` | `20` | **`95.0%`** |
+| `SBB-03` | `19` | `19` | **`100.0%`** |
+| `SBB-04` | `19` | `19` | **`100.0%`** |
+| `SBB-05` | `14` | `18` | **`77.8%`** |
+| `SBB-06` | `13` | `18` | **`72.2%`** |
+| `SBB-07` | `11` | `18` | **`61.1%`** |
+
+### Surviving RTL Mutants (Explicitly Triaged)
+
+| ID | Block | Location | Description |
+| :--- | :--- | :--- | :--- |
+| `A012` | `SBB-05` | `rtl/sbb05_time/sbb05_time.sv:93` | `wire rx_rise_edge = (rx_resync_pin_d == 1'b0) && (rx_resync_pin == 1'b1);` -> `wire rx_rise_edge = (rx_resync_pin_d != 1'b0) && (rx_resync_pin == 1'b1);` |
+| `A014` | `SBB-07` | `rtl/sbb07_host/sbb07_framer.sv:312` | `target_addr    <= target_addr + 8'd1;` -> `target_addr    <= target_addr - 8'd1;` |
+| `A021` | `SBB-07` | `rtl/sbb07_host/sbb07_csr_bank.sv:174` | `wire       irq_status_read = host_csr_rd_take && (host_csr_raddr == CSR_IRQ_STAT` -> `wire       irq_status_read = host_csr_rd_take && (host_csr_raddr != CSR_IRQ_STAT` |
+| `A033` | `SBB-05` | `rtl/sbb05_time/sbb05_down_counter.sv:48` | `timer_zero  <= 1'b0;` -> `timer_zero  <= 1'b1;` |
+| `A034` | `SBB-06` | `rtl/sbb06_fifo/sbb06_fifos.sv:219` | `watch_v   <= 1'b0;` -> `watch_v   <= 1'b1;` |
+| `A035` | `SBB-07` | `rtl/sbb07_host/sbb07_framer.sv:276` | `if (host_payload[4:0] == CMD_TX_FIFO) state <= ST_DATA_WRITE;` -> `if (host_payload[4:0] != CMD_TX_FIFO) state <= ST_DATA_WRITE;` |
+| `A041` | `SBB-06` | `rtl/sbb06_fifo/sbb06_fifos.sv:215` | `watch_v   <= 1'b1;` -> `watch_v   <= 1'b0;` |
+| `A049` | `SBB-07` | `rtl/sbb07_host/sbb07_csr_bank.sv:301` | `clear_glitch_trig    <= 1'b0;` -> `clear_glitch_trig    <= 1'b1;` |
+| `A054` | `SBB-05` | `rtl/sbb05_time/sbb05_time.sv:365` | `eff_event_trig = (ev_mode0 && timer0_zero) || (ev_mode1 && timer1_zero);` -> `eff_event_trig = (ev_mode0 || timer0_zero) || (ev_mode1 && timer1_zero);` |
+| `A064` | `SBB-01` | `rtl/sbb01_shift/sbb01_hft_filter.sv:21` | `assign hft_symbol_match = (candidate_slice == target_hash);` -> `assign hft_symbol_match = (candidate_slice != target_hash);` |
+| `A068` | `SBB-05` | `rtl/sbb05_time/sbb05_time.sv:102` | `(edge_sel == 2'b01) ? rx_rise_edge : rx_both_edge;` -> `(edge_sel != 2'b01) ? rx_rise_edge : rx_both_edge;` |
+| `A069` | `SBB-06` | `rtl/sbb06_fifo/sbb06_fifos.sv:211` | `watch_v   <= 1'b1;` -> `watch_v   <= 1'b0;` |
+| `A078` | `SBB-01` | `rtl/sbb01_shift/sbb01_tx_serializer.sv:261` | `tx_data_phase <= 1'b0;` -> `tx_data_phase <= 1'b1;` |
+| `A083` | `SBB-06` | `rtl/sbb06_fifo/sbb06_fifos.sv:251` | `if (watch_pos == 3'(DEPTH)) begin` -> `if (watch_pos != 3'(DEPTH)) begin` |
+| `A084` | `SBB-07` | `rtl/sbb07_host/sbb07_csr_bank.sv:188` | `((csr_rx_frame_len == 5'd0) ? 8'd32 : {3'b000, csr_rx_frame_len});` -> `((csr_rx_frame_len != 5'd0) ? 8'd32 : {3'b000, csr_rx_frame_len});` |
+| `A085` | `SBB-01` | `rtl/sbb01_shift/sbb01_rx_deserializer.sv:232` | `timer1_abort_halt <= 1'b1;` -> `timer1_abort_halt <= 1'b0;` |
+| `A092` | `SBB-01` | `rtl/sbb01_shift/sbb01_rx_deserializer.sv:264` | `timer1_abort_halt <= 1'b1;` -> `timer1_abort_halt <= 1'b0;` |
+| `A097` | `SBB-06` | `rtl/sbb06_fifo/sbb06_fifos.sv:190` | `wire       ref_s_keep    = cand_s && (ref_after_d < 3'(DEPTH + 1));` -> `wire       ref_s_keep    = cand_s || (ref_after_d < 3'(DEPTH + 1));` |
+| `A105` | `SBB-07` | `rtl/sbb07_host/sbb07_csr_bank.sv:145` | `(host_csr_we && (host_csr_addr == CSR_EVENT_LATCH_CTRL) && host_csr_wdata[7]);` -> `(host_csr_we && (host_csr_addr != CSR_EVENT_LATCH_CTRL) && host_csr_wdata[7]);` |
+| `A114` | `SBB-02` | `rtl/sbb02_line/sbb02_rx_decode.sv:287` | `rval <= 1'b1;` -> `rval <= 1'b0;` |
+| `A119` | `SBB-07` | `rtl/sbb07_host/sbb07_framer.sv:219` | `if (host_cmd_data_n && (host_payload[4:0] <= 5'b00011)) begin` -> `if (host_cmd_data_n || (host_payload[4:0] <= 5'b00011)) begin` |
+
+### Firmware (`.hex`) Mutation Results
+
+| ID | Protocol | Bench | Injected Fault | Outcome |
+| :--- | :--- | :--- | :--- | :---: |
+| `F01` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 31]: clear line_mod_en on shift_load | **KILLED** |
+| `F02` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 31]: drop tx_pop on shift_load | **KILLED** |
+| `F03` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 0]: corrupt CSR init data LSB (addr 0x40) | **KILLED** |
+| `F04` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 9]: corrupt branch condition code | **KILLED** |
+| `F05` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 28]: clear line_mod_en on shift_load | **KILLED** |
+| `F06` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 1]: zero CSR_STUFFER_CONFIG (disable bit stuffing) | **KILLED** |
+| `F07` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 28]: drop tx_pop on shift_load | **KILLED** |
+| `F08` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 0]: corrupt CSR init data LSB (addr 0x18) | **KILLED** |
+| `F09` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 22]: corrupt branch condition code | **KILLED** |
+| `F10` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 28]: clear line_mod_en on shift_load | **KILLED** |
+| `F11` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 1]: zero CSR_STUFFER_CONFIG (disable bit stuffing) | **KILLED** |
+| `F12` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 28]: drop tx_pop on shift_load | **KILLED** |
+| `F13` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 0]: corrupt CSR init data LSB (addr 0x18) | **KILLED** |
+| `F14` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 22]: corrupt branch condition code | **KILLED** |
+| `F15` | `swd` | `tb_swd` | swd.hex[PC 18]: drop tx_pop on shift_load | **KILLED** |
+| `F16` | `swd` | `tb_swd` | swd.hex[PC 0]: corrupt CSR init data LSB (addr 0x10) | **KILLED** |
+| `F17` | `swd` | `tb_swd` | swd.hex[PC 13]: corrupt branch condition code | **KILLED** |
+| `F18` | `jtag` | `tb_jtag` | jtag.hex[PC 16]: drop tx_pop on shift_load | **KILLED** |
+| `F19` | `jtag` | `tb_jtag` | jtag.hex[PC 0]: corrupt CSR init data LSB (addr 0x10) | **KILLED** |
+| `F20` | `jtag` | `tb_jtag` | jtag.hex[PC 12]: corrupt branch condition code | **KILLED** |
+| `F21` | `spi_flash` | `tb_spi_flash` | spi_flash.hex[PC 3]: drop tx_pop on shift_load | **KILLED** |
+| `F22` | `spi_flash` | `tb_spi_flash` | spi_flash.hex[PC 0]: corrupt branch condition code | **KILLED** |
+| `F23` | `onewire` | `tb_onewire` | onewire_master.hex[PC 68]: corrupt branch condition code | **KILLED** |
+| `F24` | `onewire` | `tb_onewire` | onewire_master.hex[PC 10]: invert pin_out[0] on paced pin-drive word | **KILLED** |
+| `F25` | `smbus` | `tb_smbus` | smbus_pec.hex[PC 30]: corrupt branch condition code | **KILLED** |
+| `F26` | `smbus` | `tb_smbus` | smbus_pec.hex[PC 6]: invert pin_out[0] on paced pin-drive word | SURVIVED |
+| `F27` | `i2c_eeprom` | `tb_i2c_eeprom` | i2c_eeprom_looped.hex[PC 7]: drop tx_pop on shift_load | **KILLED** |
+| `F28` | `i2c_eeprom` | `tb_i2c_eeprom` | i2c_eeprom_looped.hex[PC 5]: corrupt branch condition code | **KILLED** |
+| `F29` | `ps2` | `tb_ps2` | ps2.hex[PC 29]: drop tx_pop on shift_load | **KILLED** |
+| `F30` | `ps2` | `tb_ps2` | ps2.hex[PC 1]: corrupt CSR init data LSB (addr 0x10) | **KILLED** |
+| `F31` | `ps2` | `tb_ps2` | ps2.hex[PC 19]: corrupt branch condition code | **KILLED** |
+
