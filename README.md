@@ -60,7 +60,7 @@ A pin can change every 20 ns at 50 MHz. The engine-lets handle those edges, the 
 
 [![RTL replay of spi_flash.pasm. The program counter highlights each issued instruction. At PC 03, three control lines light up together to load the shifter, pop the FIFO and start timer 0.](docs/architecture/vliw-execution.svg)](docs/architecture/vliw-execution.svg)
 
-Watch **PC 03**. On one rising core-clock edge, the shifter takes `0x9F000000` from the FIFO, the FIFO drops from one word to zero, and timer 0 starts counting. The sequencer then loops through **PC 04 and 05** while the flash samples the eight command bits on MOSI. When the shifter finishes, **PC 08** branches back to PC 03 through its delay slot to launch the next byte. The replay pauses on selected clocks from the SPI RTL bench. [Microcode](compiler/proto-asm/examples/spi_flash.pasm) · [Rebuild the replay](sim/scope/#replaying-the-vliw-sequencer)
+Watch **PC 03**. On one rising core-clock edge, the shifter takes `0x9F000000` from the FIFO, the FIFO drops from one word to zero, and timer 0 starts counting. The sequencer then loops through **PC 04 and 05** while the flash samples the eight command bits on MOSI. PC 05 is the branch delay slot imposed by the one-cycle SRAM fetch. While it executes, timer 0 and the shifter keep clocking out the byte. When the shifter finishes, **PC 08** branches back to PC 03 through its delay slot to launch the next byte. The replay pauses on selected clocks from the SPI RTL bench. [Microcode](compiler/proto-asm/examples/spi_flash.pasm) · [Rebuild the replay](sim/scope/#replaying-the-vliw-sequencer)
 
 ### Watch pad 0 switch from UART to SPI
 
