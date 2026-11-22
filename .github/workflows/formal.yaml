@@ -1,0 +1,85 @@
+name: formal
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  yosys-sat-bmc:
+    name: Yosys SAT BMC (SBB-02 & SBB-06)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install OSS CAD Suite (Yosys + ABC)
+        run: |
+          TAG=$(curl -sS https://api.github.com/repos/YosysHQ/oss-cad-suite-build/releases/latest \
+            | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'])")
+          STAMP="${TAG//-/}"
+          curl -sSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${TAG}/oss-cad-suite-linux-x64-${STAMP}.tgz" \
+            | tar -xz -C "$HOME"
+          echo "$HOME/oss-cad-suite/bin" >> "$GITHUB_PATH"
+
+      - name: Prove SBB-02 stuffer, roundtrip, and SYNC hunter properties
+        run: ./formal/sbb02/run_formal.sh
+
+      - name: Prove SBB-06 dual-FIFO occupancy and staging properties
+        run: ./formal/sbb06/run_formal.sh
+
+  rtl-gl-equivalence:
+    name: Unbounded RTL <-> Post-P&R Equivalence (Yosys + ABC dprove)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check netlist availability
+        id: check
+        run: |
+          if [ -s tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v ]; then
+            echo "has_netlist=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_netlist=false" >> "$GITHUB_OUTPUT"
+            echo "Notice: tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v not committed yet; skipping."
+          fi
+
+      - name: Install OSS CAD Suite (Yosys + yosys-abc)
+        if: steps.check.outputs.has_netlist == 'true'
+        run: |
+          TAG=$(curl -sS https://api.github.com/repos/YosysHQ/oss-cad-suite-build/releases/latest \
+            | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'])")
+          STAMP="${TAG//-/}"
+          curl -sSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${TAG}/oss-cad-suite-linux-x64-${STAMP}.tgz" \
+            | tar -xz -C "$HOME"
+          echo "$HOME/oss-cad-suite/bin" >> "$GITHUB_PATH"
+
+      - name: Check out pinned IHP SG13CMOS5L liberty (2bbec75)
+        if: steps.check.outputs.has_netlist == 'true'
+        run: |
+          git clone -q --filter=blob:none --no-checkout https://github.com/IHP-GmbH/IHP-Open-PDK "$HOME/.pdk"
+          cd "$HOME/.pdk"
+          git sparse-checkout set --no-cone '/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/'
+          git checkout -q 2bbec755dc67ca3db0261c3d6163e15735d66710
+
+      - name: Prove unbounded sequential equivalence (RTL <-> Post-P&R netlist)
+        if: steps.check.outputs.has_netlist == 'true'
+        run: PDK_ROOT="$HOME/.pdk" ./formal/equiv/check_equiv.sh
+
+  tla-host-bus:
+    name: TLA+ Host-Bus & IRQ Model Checking (TLC)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Run TLA+ current-RTL (G3 / F2) safety & liveness properties
+        run: python3 formal/tla/run_tlc.py --only '^(irq_G3|tx_d1_b44_s2_F2|tx_d4_wm0_F2|rx_current)$'

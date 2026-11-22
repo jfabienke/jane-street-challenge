@@ -1,0 +1,79 @@
+# Post-Freeze Protocol Census & Hold-Out Registry
+
+> **RTL Freeze Anchor:** Gate `G1` frozen at commit `18493a2` (`git diff 18493a2 HEAD -- rtl/` must remain empty for every protocol below).  
+> **Hardened Silicon Target:** `tt_um_jfabienke_proto_emu` (`8x4` IHP SG13CMOS5L, `50 MHz` signoff / `61.02 MHz` slow-corner Fmax, `1× 256×64` foundry SRAM).  
+> **Purpose:** Pre-register post-freeze protocols *before* authoring their `.pasm`/`.hex` microcode and benches, demonstrating genuine post-tapeout architectural flexibility on unmodified silicon.
+
+---
+
+## Acceptance Bar (Per Protocol)
+
+A census entry moves from **Pre-Registered** to **Verified** only when **all five** artifacts pass with zero edits to `rtl/`:
+
+1. Committed `.pasm` source and `.hex` image (`<= 256` words) in `compiler/proto-asm/examples/`.
+2. Binary-level static timing & delay-slot certification (**CERTIFIED**, `0` violations, `slack >= 0`) via `compiler/proto-dsl/lib/timing_cert.ml`.
+3. Self-checking SystemVerilog regression bench (`sim/regress/tb_<proto>.sv`) verifying wire-level waveforms against an independent reference model / BFM and wired into `sim/run_regress.sh`.
+4. Black-box Tiny Tapeout pin test in `tinytapeout/test/test.py` passing on **both RTL and post-P&R `GATES=yes`** (`tt_um_jfabienke_proto_emu.v`).
+5. `git diff 18493a2 HEAD -- rtl/` remains empty.
+
+---
+
+## 1. Pre-Freeze & Early Post-Freeze Baseline (16 Protocols — Verified)
+
+| # | Protocol | Category | Verified Evidence |
+|---:|---|---|---|
+| 1 | **UART (8N1)** | Async Serial | RTL + FPGA MHO954 scope + RX loopback |
+| 2 | **SPI Mode 0–3** | Sync Serial | RTL + FPGA MHO954 scope |
+| 3 | **I²C Master (100/400 kHz)** | Open-Drain Bus | RTL + FPGA MHO954 scope |
+| 4 | **SMBus 2.0 + PEC (CRC-8)** | Board Mgmt | RTL + FPGA MHO954 scope |
+| 5 | **1-Wire Master** | Single-Wire | RTL + FPGA MHO954 scope |
+| 6 | **DMX512-A** | Lighting / RS-485 | RTL + FPGA MHO954 scope |
+| 7 | **LIN 2.2A** | Automotive | RTL + FPGA MHO954 scope |
+| 8 | **SAE J2716 SENT** | Automotive Sensor | RTL + FPGA MHO954 scope |
+| 9 | **IrDA SIR (3/16-bit)** | Optical / Line-Coded | RTL + `GATES=yes` GL + FPGA MHO954 scope |
+| 10 | **CAN 2.0A / 2.0B (Unified + Bus-Off)** | Differential Packet | RTL + `GATES=yes` GL + FPGA MHO954 scope |
+| 11 | **10BASE-T Ethernet MAC** | 10 Mbps Manchester | RTL + `GATES=yes` GL + FPGA MHO954 scope + TLS 1.3 e2e |
+| 12 | **USB 1.1 Low-Speed (1.5 Mbps)** | Differential NRZI | Post-G1 · RTL + `GATES=yes` GL + FPGA MHO954 scope |
+| 13 | **Arm SWD (`ADIv5.2`/`ADIv6`)** | Bidirectional Debug | Post-G1 · RTL + `GATES=yes` GL + Live Metro RP2350 (8.36 MHz) |
+| 14 | **IEEE 1149.1 JTAG TAP** | 4-Wire Debug | Post-G1 · RTL + `GATES=yes` GL |
+| 15 | **PS/2 Bidirectional** | Open-Drain Sync | Post-G1 · RTL + FPGA MHO954 scope |
+| 16 | **USB 1.1/2.0 Full-Speed (12 Mbps)** | Differential NRZI | Post-G1 · RTL + `GATES=yes` GL + FPGA MHO954 scope |
+
+---
+
+## 2. Pre-Registered Post-Freeze Expansion Census (20 Target Protocols)
+
+### Wave 1 — Board Management, High-Speed Line-Coded & Precision PWM (4 Protocols)
+
+| # | Protocol | Domain | Key `proto_core` Hardware Features Exercised | Status |
+|---:|---|---|---|---|
+| 17 | **IEEE 802.3 MDIO (Clause 22)** | Ethernet PHY / Trading NIC Mgmt | `SBB-01` MSB-first 32b preamble + 16b header, `SBB-04` `spi_sck` MDC + Hi-Z turnaround (`uio_oe=0`), `SBB-01` 16b RX | Pre-Registered |
+| 18 | **HDLC / SDLC Frame Transceiver** | Telecom / Industrial Link | `SBB-02` NRZI + **5-ones** bit stuffing/destuffing + `0x7E` SYNC hunter + `SBB-01` CRC-16-CCITT | Pre-Registered |
+| 19 | **WS2812B / SK6812 (`800 kHz`)** | Asymmetric Sub-µs PWM | `SBB-05` `pace_wait` sub-µs asymmetric `0`/`1` pulse widths (`400/850 ns` vs `800/450 ns`) + `>50 µs` reset | Pre-Registered |
+| 20 | **DShot600 ESC Frame (`600 kbps`)** | Robotics / Drone Control | `SBB-05` 3-slot duty-cycle PWM (`37.5%` vs `75%` high), 16-bit frame (11b throttle + 1b tel + 4b CRC) | Pre-Registered |
+
+### Wave 2 — Additional Industrial, Telecom & Debug Protocols (8 Protocols)
+
+| # | Protocol | Domain | Key `proto_core` Hardware Features Exercised | Status |
+|---:|---|---|---|---|
+| 21 | **MDIO Clause 45 (Extended PHY)** | 10G/25G/100G Optical Mgmt | `ST=00` address + read/write frames, 16-bit DEVAD/REGAD turnaround | Pre-Registered |
+| 22 | **MIL-STD-1553B Command/Data** | Avionics Differential Bus | `SBB-02` Manchester II biphase + `3`-bit invalid-Manchester sync pulse (`1.5T+1.5T`) + odd parity | Pre-Registered |
+| 23 | **I2S / Left-Justified Audio** | Sync Audio Streaming | `SBB-04` BCLK (`spi_sck`) + LRCK (`pin_latch`) + `SBB-01` 32-bit auto-chained MSB-first TX/RX | Pre-Registered |
+| 24 | **NEC IR Remote (`38 kHz` / Pulse-Dist)** | Consumer IR | `SBB-05` `9 ms` leader + `4.5 ms` space + pulse-distance `0`/`1` framing | Pre-Registered |
+| 25 | **Philips RC-5 IR (Manchester)** | Consumer IR | `SBB-02` Manchester biphase (`14`-bit frame: 2 start + toggle + 5 addr + 6 cmd) | Pre-Registered |
+| 26 | **ISO 7816-3 Smartcard (`T=0`)** | Contact Smartcard | `SBB-01` half-duplex single-wire I/O with even parity + guard time + `NACK` retry | Pre-Registered |
+| 27 | **Modbus RTU (CRC-16-IBM)** | Industrial RS-485 | `SBB-01` UART framing + autonomous hardware CRC-16 (`0x8005` reflected) + `3.5`-char silent delimiter | Pre-Registered |
+| 28 | **MIDI (`31.25 kbps` Current Loop)** | Musical Instrument Bus | `SBB-05` fractional baud (`50 MHz / 31250 = 1600`) + `SBB-01` 8N1 TX/RX running status | Pre-Registered |
+
+### Wave 3 — Target Modes, Sensors & Multi-Bit Serial (8 Protocols)
+
+| # | Protocol | Domain | Key `proto_core` Hardware Features Exercised | Status |
+|---:|---|---|---|---|
+| 29 | **SPI Target (Mode 0 Responder)** | Sync Target | `SBB-01` `SHIFT_CLK_EXT_PIN` clocked by external `SCLK`, chip-select gating via `COND_PIN_LOW` | Pre-Registered |
+| 30 | **I²C Target (7-bit Address Responder)** | Open-Drain Target | `SBB-04` open-drain ACK drive + START/STOP detection on `SCL`/`SDA` | Pre-Registered |
+| 31 | **SWD Write + AP Register Access** | Full Bidirectional Debug | Extends `swd.pasm` with host WDATA + hardware parity TX (`ACK_OK`/`WAIT`/`FAULT`) | Pre-Registered |
+| 32 | **HDMI-CEC (Single-Wire Arbitrated)** | Consumer Control | `SBB-04` open-drain + `arb_lost` + `SBB-05` start/data bit pulse timing (`2.4 ms` bit) | Pre-Registered |
+| 33 | **Wiegand 26-bit Access Control** | Security / RFID | Dual-line `D0`/`D1` active-low `50 µs` pulses (`2 ms` interval) via `SBB-04` `pin_out`/`pin_oe` | Pre-Registered |
+| 34 | **APA102 / DotStar (`2–10 MHz`)** | Sync LED Strip | `SBB-01` auto-chained 32-bit SPI frames (`0x00000000` start + RGB + end frame) | Pre-Registered |
+| 35 | **DHT22 / AM2302 Sensor Read** | Single-Wire Sensor | `SBB-05` host `1 ms` start pulse + edge-timed 40-bit RX + checksum | Pre-Registered |
+| 36 | **S/PDIF Bi-Phase Mark (BMC)** | Digital Audio Link | `SBB-02` Manchester/BMC encoding + preamble `B`/`M`/`W` violations + even parity | Pre-Registered |

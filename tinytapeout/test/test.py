@@ -733,8 +733,16 @@ def usb_nrzi_stuffed_model(raw_bits, n_raw_bits, stuff_from_bit=0):
 
 
 def load_hex_program(rel_path):
-    """Load 64-bit hex microcode words from a repo-relative .hex file."""
-    path = Path(__file__).resolve().parents[2] / rel_path
+    """Load 64-bit hex microcode words from a repo-relative .hex file
+    (works both from tinytapeout/test/ and staged root test/)."""
+    here = Path(__file__).resolve()
+    for base in (here.parents[2], here.parents[1]):
+        cand = base / rel_path
+        if cand.is_file():
+            path = cand
+            break
+    else:
+        raise FileNotFoundError(f"Hex program not found: {rel_path}")
     words = []
     for line in path.read_text().splitlines():
         s = line.strip()

@@ -1,0 +1,43 @@
+name: mutation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'rtl/**'
+      - 'sim/**'
+      - 'compiler/proto-asm/examples/**'
+      - 'scripts/run_mutations.py'
+      - '.github/workflows/mutation.yaml'
+  workflow_dispatch:
+    inputs:
+      auto_rtl:
+        description: 'Number of auto-generated stratified RTL mutants (0 = curated 12 + 31 FW)'
+        required: false
+        default: '120'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  mutation-campaign:
+    name: Isolated RTL & Firmware (.hex) Mutation Testing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Icarus Verilog
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq iverilog
+
+      - name: Run parallel RTL + Firmware mutation campaign
+        run: |
+          AUTO_N="${{ github.event.inputs.auto_rtl || '0' }}"
+          if [ "$AUTO_N" -gt 0 ] 2>/dev/null; then
+            python3 scripts/run_mutations.py --auto-rtl "$AUTO_N" --fw-mutants --timeout 15 --min-kill-pct 85.0
+          else
+            python3 scripts/run_mutations.py --fw-mutants --timeout 15 --min-kill-pct 95.0
+          fi

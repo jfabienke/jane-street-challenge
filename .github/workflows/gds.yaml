@@ -1,0 +1,42 @@
+name: gds
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tinytapeout/info.yaml'
+      - 'tinytapeout/src/**'
+      - 'tinytapeout/*.py'
+      - '.github/workflows/gds.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gds-and-precheck:
+    name: Tiny Tapeout IHP SG13CMOS5L 8x4 GDS & Precheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verify RTL freshness before hardening
+        run: make -C tinytapeout check-sync
+
+      - name: Stage Tiny Tapeout submission layout at workspace root
+        run: |
+          cp tinytapeout/info.yaml ./info.yaml
+          cp tinytapeout/librelane_plugin_proto_emu.py ./librelane_plugin_proto_emu.py
+          cp tinytapeout/odb_stripes.py ./odb_stripes.py
+          cp tinytapeout/odb_sram_diodes.py ./odb_sram_diodes.py
+          rm -rf ./src ./test ./docs_tt
+          cp -r tinytapeout/src ./src
+          cp -r tinytapeout/test ./test
+
+      - name: Build GDS (TinyTapeout/tt-gds-action, IHP SG13CMOS5L)
+        uses: TinyTapeout/tt-gds-action@e7a50f8f46f9f8df4b2c9935bfeb1cbc6b6ae4f6
+        with:
+          pdk: ihp-sg13cmos5l
+          tools-ref: 9d13ff3e3e6202090740110438c6a10c1d62ca0f
+          librelane-version: 3.1.0.dev4
