@@ -137,7 +137,7 @@ module tb_sbb07_host;
   wire [1:0] csr_io_glitch_cfg;
   wire [3:0] csr_io_arb_ctrl;
   wire [1:0] csr_io_spi_mode;
-  wire [5:0] rx_last_bit_cnt = 6'd32;
+  reg  [5:0] rx_last_bit_cnt = 6'd32;
 
   // Instantiate DUT
   sbb07_host dut (.*);
@@ -220,6 +220,13 @@ module tb_sbb07_host;
   integer      tb_b;
   logic [1:0]  tb_tag;
   logic [3:0]  tb_nib;
+  integer      ev_clr_pulses;
+  integer      ev_clr_before;
+
+  always @(posedge clk) begin
+    if (!rst_n) ev_clr_pulses <= 0;
+    else if (clear_event_latch) ev_clr_pulses <= ev_clr_pulses + 1;
+  end
 
   // Testbench Main Execution
   initial begin
@@ -500,6 +507,50 @@ module tb_sbb07_host;
       $finish;
     end
     $display("  -> HOST_DREQ flow control strictly obeys CSR_DMA_CTRL semantics OK");
+
+    // ------------------------------------------------------------------------
+    // Test 8: clear_glitch_trig idle, clear_event_latch decode, status_last_bits fallback
+    // ------------------------------------------------------------------------
+    $display("[Test 8] Verifying clear_glitch_trig, clear_event_latch decode, and status_last_bits...");
+    repeat (2) @(posedge clk); #1;
+    if (clear_glitch_trig !== 1'b0) begin
+      $display("FAIL tb_sbb07_host: clear_glitch_trig must be 0 when idle!");
+      $finish;
+    end
+
+    // Writing bit 7 to an unrelated CSR must NOT assert clear_event_latch
+    ev_clr_before = ev_clr_pulses;
+    host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h80);
+    repeat (2) @(posedge clk); #1;
+    if (ev_clr_pulses !== ev_clr_before) begin
+      $display("FAIL tb_sbb07_host: clear_event_latch pulsed on unrelated CSR write!");
+      $finish;
+    end
+    // Writing bit 7 to CSR_EVENT_LATCH_CTRL MUST assert clear_event_latch once
+    ev_clr_before = ev_clr_pulses;
+    host_write_csr(CSR_EVENT_LATCH_CTRL, 8'h80);
+    repeat (2) @(posedge clk); #1;
+    if (ev_clr_pulses !== ev_clr_before + 1) begin
+      $display("FAIL tb_sbb07_host: clear_event_latch did not pulse on CSR_EVENT_LATCH_CTRL[7] write!");
+      $finish;
+    end
+
+    // status_last_bits fallback when rx_last_bit_cnt == 0:
+    // csr_rx_frame_len == 0 -> 32; csr_rx_frame_len == 8 -> 8
+    rx_last_bit_cnt = 6'd0;
+    host_write_csr(CSR_RX_FRAME_LEN, 8'd0);
+    repeat (2) @(posedge clk); #1;
+    if (status_rx_wdata[7:0] !== 8'd32) begin
+      $display("FAIL tb_sbb07_host: status_last_bits expected 32 when rx_last_bit_cnt=0 & rx_frame_len=0, got %0d", status_rx_wdata[7:0]);
+      $finish;
+    end
+    host_write_csr(CSR_RX_FRAME_LEN, 8'd8);
+    repeat (2) @(posedge clk); #1;
+    if (status_rx_wdata[7:0] !== 8'd8) begin
+      $display("FAIL tb_sbb07_host: status_last_bits expected 8 when rx_last_bit_cnt=0 & rx_frame_len=8, got %0d", status_rx_wdata[7:0]);
+      $finish;
+    end
+    $display("  -> clear_glitch_trig, clear_event_latch decode, and status_last_bits fallback OK");
 
     $display("REGRESS PASS: tb_sbb07_host");
     $finish;

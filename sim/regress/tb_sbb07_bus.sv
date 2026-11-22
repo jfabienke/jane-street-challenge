@@ -571,6 +571,12 @@ module tb_sbb07_bus;
     end
     @(posedge clk); #1; ucode_irq_assert = 1'b1; @(posedge clk); #1; ucode_irq_assert = 1'b0;  // event 2
     repeat (2) @(posedge clk);
+    // Reading an unrelated CSR must NOT clear irq_since_read (F1 address decode check)
+    host_read_csr_paced(CSR_CHIP_ID_REV, tb_rd_val, 4, 4);
+    if (tb_rd_val !== 8'h53) begin
+      $display("FAIL tb_sbb07_bus: CSR_CHIP_ID_REV readback mismatch! Got 0x%02h", tb_rd_val);
+      $finish;
+    end
     host_write_csr_paced(CSR_IRQ_STATUS, 8'h10, 4, 4);       // W1C event 1
     repeat (2) @(posedge clk);
     host_read_csr_paced(CSR_IRQ_STATUS, tb_rd_val, 4, 4);
@@ -706,11 +712,72 @@ module tb_sbb07_bus;
     host_beat_paced(1'b1, 6'b100000, tb_dummy, 4, 4); // RNW=1, CMD_CSR
     host_beat_paced(1'b1, 6'b001111, tb_dummy, 4, 4); // Addr low 0xF
     host_beat_paced(1'b1, 6'b010111, tb_dummy, 4, 4); // Addr high 0x7
-    // Read 2 beats
+    // Read 2 beats and verify 0x53 (CSR_CHIP_ID_REV)
     host_beat_paced(1'b0, 6'h00, tb_dummy, 4, 4);
+    tb_rd_val[3:0] = tb_dummy[3:0];
     host_beat_paced(1'b0, 6'h00, tb_dummy, 4, 4);
+    tb_rd_val[7:4] = tb_dummy[3:0];
+    if (tb_rd_val !== 8'h53) begin
+      $display("FAIL tb_sbb07_bus: Mid-transaction CMD_CSR resync readback mismatch! Got 0x%02h, expected 0x53", tb_rd_val);
+      $finish;
+    end
 
     $display("  -> Tag error rejection and command resync verified OK");
+
+    // ========================================================================
+    // Test 7: Streaming Multi-Byte CSR Write Auto-Increment & Idle Stray Data Rejection
+    // ========================================================================
+    $display("[Test 7] Verifying Streaming CSR Write Auto-Increment & Idle Stray Data Rejection...");
+    // Write 2 consecutive CSRs (CSR_TIMER0_RELOAD_LO=0x08 -> 0xA5, HI=0x09 -> 0x5A) in one CMD_CSR burst
+    host_beat_paced(1'b1, 6'b000000, tb_dummy, 4, 4);               // CMD_CSR write
+    host_beat_paced(1'b1, {2'b00, CSR_TIMER0_RELOAD_LO[3:0]}, tb_dummy, 4, 4);
+    host_beat_paced(1'b1, {2'b01, 1'b0, CSR_TIMER0_RELOAD_LO[6:4]}, tb_dummy, 4, 4);
+    host_beat_paced(1'b0, 6'b00_0101, tb_dummy, 4, 4);              // byte 0 lo = 0x5
+    host_beat_paced(1'b0, 6'b01_1010, tb_dummy, 4, 4);              // byte 0 hi = 0xA -> 0xA5 @ 0x08
+    host_beat_paced(1'b0, 6'b00_1010, tb_dummy, 4, 4);              // byte 1 lo = 0xA
+    host_beat_paced(1'b0, 6'b01_0101, tb_dummy, 4, 4);              // byte 1 hi = 0x5 -> 0x5A @ 0x09
+    repeat (2) @(posedge clk);
+    host_read_csr_paced(CSR_TIMER0_RELOAD_LO, tb_rd_val, 4, 4);
+    if (tb_rd_val !== 8'hA5) begin
+      $display("FAIL tb_sbb07_bus: Streaming CSR write byte 0 mismatch! Got 0x%02h, expected 0xA5", tb_rd_val);
+      $finish;
+    end
+    host_read_csr_paced(CSR_TIMER0_RELOAD_HI, tb_rd_val, 4, 4);
+    if (tb_rd_val !== 8'h5A) begin
+      $display("FAIL tb_sbb07_bus: Streaming CSR write auto-inc byte 1 mismatch! Got 0x%02h, expected 0x5A", tb_rd_val);
+      $finish;
+    end
+
+    // Egress bus stability check on CMD_CSR READ header falling edge (state == ST_ADDR_WAIT):
+    // Start a CSR read of 0x09 (0x5A) and read only beat 0 (low nibble) so uo_out[5:4] == 2'b01 (high nibble).
+    // Aborting mid-read with a new CMD_CSR READ header enters ST_ADDR_WAIT and must NOT overwrite uo_out[5:4] to 2'b00.
+    host_beat_paced(1'b1, 6'b100000, tb_dummy, 4, 4);
+    host_beat_paced(1'b1, {2'b00, CSR_TIMER0_RELOAD_HI[3:0]}, tb_dummy, 4, 4);
+    host_beat_paced(1'b1, {2'b01, 1'b0, CSR_TIMER0_RELOAD_HI[6:4]}, tb_dummy, 4, 4);
+    host_beat_paced(1'b0, 6'h00, tb_dummy, 4, 4);    // beat 0 -> falling edge loads high nibble (tag 2'b01)
+    if (uo_out[5:4] !== 2'b01) begin
+      $display("FAIL tb_sbb07_bus: Expected tag 2'b01 after beat 0 of CSR read! Got tag=%b", uo_out[5:4]);
+      $finish;
+    end
+    host_beat_paced(1'b1, 6'b100000, tb_dummy, 4, 4); // CMD_CSR read header -> enters ST_ADDR_WAIT
+    if (uo_out[5:4] !== 2'b01) begin
+      $display("FAIL tb_sbb07_bus: uo_out[5:4] overwritten prematurely on CMD_CSR READ header! Got tag=%b", uo_out[5:4]);
+      $finish;
+    end
+
+    // Abort to ST_IDLE with an invalid tag, then send a stray DATA beat (cmd_data_n=0, payload=CMD_TX_FIFO)
+    host_beat_paced(1'b1, 6'b000000, tb_dummy, 4, 4);
+    host_beat_paced(1'b1, 6'b110000, tb_dummy, 4, 4); // Invalid tag -> ST_IDLE
+    if (dut.u_framer.state !== 3'd0) begin
+      $display("FAIL tb_sbb07_bus: Expected ST_IDLE before stray data test!");
+      $finish;
+    end
+    host_beat_paced(1'b0, 6'b000010, tb_dummy, 4, 4); // Stray DATA beat with payload=CMD_TX_FIFO
+    if (dut.u_framer.state !== 3'd0) begin
+      $display("FAIL tb_sbb07_bus: Framer left ST_IDLE on stray DATA beat! state=%0d", dut.u_framer.state);
+      $finish;
+    end
+    $display("  -> Streaming CSR write auto-increment & idle stray-data rejection verified OK");
 
     $display("REGRESS PASS: tb_sbb07_bus");
     $finish;

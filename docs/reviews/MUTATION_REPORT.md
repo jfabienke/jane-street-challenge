@@ -209,3 +209,68 @@
   - **RTL Unmodified:** `git diff 18493a2 HEAD -- rtl/` empty (frozen Gate `G1` preserved).
 
 
+## Run — 2026-11-22 14:41 UTC (`HEAD 7a866d1`, Scaled Parallel RTL + Firmware, Icarus Verilog, `12` workers)
+
+- **RTL Mutation Kill Score:** **131/132 (99.2%)** (`12` curated + `120` auto-generated, seed `0x532026`)
+- **Firmware (`.hex`) Mutation Kill Score:** **31/31 (100.0%)**
+- **Combined Kill Score:** **162/163 (99.4%)** in `60.13s`
+
+### Per-Block RTL Kill Breakdown
+
+| Block | Killed | Total | Kill Rate |
+| :--- | ---: | ---: | ---: |
+| `SBB-01` | `20` | `20` | **`100.0%`** |
+| `SBB-02` | `19` | `20` | **`95.0%`** |
+| `SBB-03` | `19` | `19` | **`100.0%`** |
+| `SBB-04` | `19` | `19` | **`100.0%`** |
+| `SBB-05` | `18` | `18` | **`100.0%`** |
+| `SBB-06` | `18` | `18` | **`100.0%`** |
+| `SBB-07` | `18` | `18` | **`100.0%`** |
+
+### Surviving RTL Mutants (Explicitly Triaged)
+
+| ID | Block | Location | Description |
+| :--- | :--- | :--- | :--- |
+| `A114` | `SBB-02` | `rtl/sbb02_line/sbb02_rx_decode.sv:287` | `rval <= 1'b1;` -> `rval <= 1'b0;` *(Provably equivalent mutant — see triage below)* |
+
+#### Triage Note (`131/132` RTL = `100.0%` of Non-Equivalent Mutants)
+- **Harness Fix (`FORMAL_SBB06`):** Earlier `111/132` runs mutated 5 uncompiled `` `ifdef FORMAL_SBB06 `` formal scoreboard lines in `sbb06_fifos.sv` because `scripts/run_mutations.py` matched `FORMAL\b` instead of `FORMAL\w*\b`. Fixing the regex replaced those 5 dead lines with 5 real synthesizable `SBB-06` mutants (all 18/18 `SBB-06` mutants now killed).
+- **Targeted Bench Strengthening (Zero `rtl/` Edits):** Added self-checking assertions across `tb_sbb01_spi_crc.sv` (HFT lower/upper slice match & post-CRC `tx_data_phase` clear), `tb_sbb01_uart.sv` (`timer1_abort_halt` on false-start glitch & stop-bit completion), `tb_sbb05_modes.sv` (`abort_halt` `timer1_zero == 0`, rising-edge `csr_timer_resync`, and Timer-0 `csr_event_latch_ctrl`), `tb_sbb06_fifos.sv` (`tx_underrun` latch & `csr_error_clear`), `tb_sbb07_host.sv` (`clear_glitch_trig` idle, `clear_event_latch` address decode, `status_last_bits` fallback when `rx_last_bit_cnt == 0`), and `tb_sbb07_bus.sv` (F1 non-IRQ CSR read preservation, `CMD_CSR` burst write auto-increment, mid-transaction resync readback, egress `uo_out` stability on `CMD_CSR` READ header, and idle stray-DATA rejection).
+- **Sole Survivor `A114` (`sbb02_rx_decode.sv:287`, Provably Equivalent):** Line 286–287 executes `rcnt <= 4'd0; rval <= 1'b1;` on `resync || sof || sync_hold`. Because `ds_on = csr_stuffer_config[4] && (n != 4'd0)` (line 159), `at_stuff` (`rcnt == n`, line 190) is identically `0` whenever `rcnt == 4'd0`, guarding every read of `rval` in `stuff_exp` (line 193) and `eof` (line 198). Line 295 short-circuits `b_pre != rval` via `rcnt == 4'd0`, and lines 290/293 unconditionally overwrite `rval <= b_pre` on the very first bit before `rcnt` can become non-zero. Hence `A114` has identical I/O behavior for all possible input sequences (**`162/162 = 100.0%`** kill rate across all non-equivalent RTL + firmware mutants).
+
+### Firmware (`.hex`) Mutation Results
+
+| ID | Protocol | Bench | Injected Fault | Outcome |
+| :--- | :--- | :--- | :--- | :---: |
+| `F01` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 31]: clear line_mod_en on shift_load | **KILLED** |
+| `F02` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 31]: drop tx_pop on shift_load | **KILLED** |
+| `F03` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 0]: corrupt CSR init data LSB (addr 0x40) | **KILLED** |
+| `F04` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 9]: corrupt branch condition code | **KILLED** |
+| `F05` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 28]: clear line_mod_en on shift_load | **KILLED** |
+| `F06` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 1]: zero CSR_STUFFER_CONFIG (disable bit stuffing) | **KILLED** |
+| `F07` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 28]: drop tx_pop on shift_load | **KILLED** |
+| `F08` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 0]: corrupt CSR init data LSB (addr 0x18) | **KILLED** |
+| `F09` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 22]: corrupt branch condition code | **KILLED** |
+| `F10` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 28]: clear line_mod_en on shift_load | **KILLED** |
+| `F11` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 1]: zero CSR_STUFFER_CONFIG (disable bit stuffing) | **KILLED** |
+| `F12` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 28]: drop tx_pop on shift_load | **KILLED** |
+| `F13` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 0]: corrupt CSR init data LSB (addr 0x18) | **KILLED** |
+| `F14` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 22]: corrupt branch condition code | **KILLED** |
+| `F15` | `swd` | `tb_swd` | swd.hex[PC 18]: drop tx_pop on shift_load | **KILLED** |
+| `F16` | `swd` | `tb_swd` | swd.hex[PC 0]: corrupt CSR init data LSB (addr 0x10) | **KILLED** |
+| `F17` | `swd` | `tb_swd` | swd.hex[PC 13]: corrupt branch condition code | **KILLED** |
+| `F18` | `jtag` | `tb_jtag` | jtag.hex[PC 16]: drop tx_pop on shift_load | **KILLED** |
+| `F19` | `jtag` | `tb_jtag` | jtag.hex[PC 0]: corrupt CSR init data LSB (addr 0x10) | **KILLED** |
+| `F20` | `jtag` | `tb_jtag` | jtag.hex[PC 12]: corrupt branch condition code | **KILLED** |
+| `F21` | `spi_flash` | `tb_spi_flash` | spi_flash.hex[PC 3]: drop tx_pop on shift_load | **KILLED** |
+| `F22` | `spi_flash` | `tb_spi_flash` | spi_flash.hex[PC 0]: corrupt branch condition code | **KILLED** |
+| `F23` | `onewire` | `tb_onewire` | onewire_master.hex[PC 68]: corrupt branch condition code | **KILLED** |
+| `F24` | `onewire` | `tb_onewire` | onewire_master.hex[PC 10]: invert pin_out[0] on paced pin-drive word | **KILLED** |
+| `F25` | `smbus` | `tb_smbus` | smbus_pec.hex[PC 30]: corrupt branch condition code | **KILLED** |
+| `F26` | `smbus` | `tb_smbus` | smbus_pec.hex[PC 6]: invert pin_out[1] on paced pin-drive word | **KILLED** |
+| `F27` | `i2c_eeprom` | `tb_i2c_eeprom` | i2c_eeprom_looped.hex[PC 7]: drop tx_pop on shift_load | **KILLED** |
+| `F28` | `i2c_eeprom` | `tb_i2c_eeprom` | i2c_eeprom_looped.hex[PC 5]: corrupt branch condition code | **KILLED** |
+| `F29` | `ps2` | `tb_ps2` | ps2.hex[PC 29]: drop tx_pop on shift_load | **KILLED** |
+| `F30` | `ps2` | `tb_ps2` | ps2.hex[PC 1]: corrupt CSR init data LSB (addr 0x10) | **KILLED** |
+| `F31` | `ps2` | `tb_ps2` | ps2.hex[PC 19]: corrupt branch condition code | **KILLED** |
+

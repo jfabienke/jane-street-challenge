@@ -37,6 +37,7 @@ module tb_sbb05_modes;
   reg [7:0]  csr_glitch_trigger;
   reg [7:0]  csr_timestamp_cfg;
   reg [7:0]  csr_timer_resync;
+  reg [6:0]  csr_event_latch_ctrl;
   reg [3:0]  csr_cond_pin_sel;
   reg [2:0]  csr_deser_in_pin;
   reg [7:0]  sync_uio_in;
@@ -46,12 +47,16 @@ module tb_sbb05_modes;
   reg        hft_match;
   reg        glitch_arm_strobe;
   reg        clear_glitch_trig;
+  reg        clear_event_latch;
 
   wire        timer0_zero;
   wire        timer1_zero;
   wire        timer0_sample_strobe;
   wire        glitch_pulse_out;
   wire        glitch_trig;
+  wire        event_latch;
+  wire        timer0_running;
+  wire        timer1_running;
   wire [7:0]  csr_timestamp_b0;
   wire [7:0]  csr_timestamp_b1;
   wire [7:0]  csr_timestamp_b2;
@@ -79,7 +84,7 @@ module tb_sbb05_modes;
       .csr_glitch_trigger   (csr_glitch_trigger),
       .csr_timestamp_cfg    (csr_timestamp_cfg),
       .csr_timer_resync     (csr_timer_resync),
-      .csr_event_latch_ctrl (7'd0),
+      .csr_event_latch_ctrl (csr_event_latch_ctrl),
       .csr_cond_pin_sel     (csr_cond_pin_sel),
       .csr_deser_in_pin     (csr_deser_in_pin),
       .sync_uio_in          (sync_uio_in),
@@ -91,15 +96,15 @@ module tb_sbb05_modes;
       .hft_match            (hft_match),
       .glitch_arm_strobe    (glitch_arm_strobe),
       .clear_glitch_trig    (clear_glitch_trig),
-      .clear_event_latch    (1'b0),
+      .clear_event_latch    (clear_event_latch),
       .timer0_zero          (timer0_zero),
       .timer1_zero          (timer1_zero),
       .timer0_sample_strobe (timer0_sample_strobe),
       .glitch_pulse_out     (glitch_pulse_out),
       .glitch_trig          (glitch_trig),
-      .event_latch          (),
-      .timer0_running       (),
-      .timer1_running       (),
+      .event_latch          (event_latch),
+      .timer0_running       (timer0_running),
+      .timer1_running       (timer1_running),
       .csr_timestamp_b0     (csr_timestamp_b0),
       .csr_timestamp_b1     (csr_timestamp_b1),
       .csr_timestamp_b2     (csr_timestamp_b2),
@@ -158,6 +163,7 @@ module tb_sbb05_modes;
     csr_glitch_trigger   = 8'd0;
     csr_timestamp_cfg    = 8'd0;
     csr_timer_resync     = 8'd0;
+    csr_event_latch_ctrl = 7'd0;
     csr_cond_pin_sel     = 4'd0;
     csr_deser_in_pin     = 3'd0;
     sync_uio_in          = 8'd0;
@@ -167,6 +173,7 @@ module tb_sbb05_modes;
     hft_match            = 0;
     glitch_arm_strobe    = 0;
     clear_glitch_trig    = 0;
+    clear_event_latch    = 0;
     cycle_count          = 0;
 
     repeat (3) cyc;
@@ -485,6 +492,66 @@ module tb_sbb05_modes;
     while (!timer1_zero) cyc;
     t_done = cycle_count;
     check(t_done - t_start == 20, "RX half-bit arm prescaler synchronized: 5 ticks @ /4 = exactly 20 cycles");
+
+    // ========================================================================
+    // Test 8: Timer 1 abort_halt must NOT pulse timer1_zero
+    // ========================================================================
+    $display("[Test 8] Timer 1 abort_halt clears active with timer1_zero == 0");
+    csr_prescaler_div    = 8'd0;
+    csr_timer1_reload_lo = 8'd10;
+    timer1_arm_full_bit  = 1'b1; cyc; timer1_arm_full_bit = 1'b0;
+    repeat (2) cyc;
+    timer1_abort_halt    = 1'b1; cyc; timer1_abort_halt = 1'b0;
+    check(timer1_zero == 1'b0, "abort_halt deasserts timer1_zero (no spurious zero strobe)");
+    check(timer1_running == 1'b0, "abort_halt halts Timer 1");
+
+    // ========================================================================
+    // Test 9: Rising-edge Timer 1 resync (edge_sel = 2'b01)
+    // ========================================================================
+    $display("[Test 9] Rising-edge Timer 1 resync ignores steady-high and falling edges");
+    csr_deser_in_pin     = 3'd0;
+    csr_timer1_reload_lo = 8'd12;
+    csr_timer_resync     = 8'b0000_0000;
+    sync_uio_in[0]       = 1'b1; repeat (2) cyc;
+    // Enable rising-edge resync (resync_en=1, edge_sel=2'b01 -> 8'b0000_0011)
+    csr_timer_resync     = 8'b0000_0011;
+    // Steady-high must NOT arm Timer 1
+    repeat (4) cyc;
+    check(timer1_running == 1'b0, "steady-high pin does not trigger rising-edge resync");
+    // Falling edge (1 -> 0) must NOT arm Timer 1
+    sync_uio_in[0] = 1'b0; repeat (3) cyc;
+    check(timer1_running == 1'b0, "falling edge does not trigger rising-edge resync");
+    // Rising edge (0 -> 1) MUST arm Timer 1 (half-bit = 6 cycles)
+    sync_uio_in[0] = 1'b1; cyc;
+    t_start = cycle_count;
+    check(timer1_running == 1'b1, "rising edge arms Timer 1");
+    while (!timer1_zero && (cycle_count - t_start < 12)) cyc;
+    check(timer1_zero == 1'b1, "rising-edge armed Timer 1 fires terminal zero");
+    csr_timer_resync = 8'd0;
+    timer1_abort_halt = 1'b1; cyc; timer1_abort_halt = 1'b0;
+
+    // ========================================================================
+    // Test 10: Dedicated event latch in Timer-zero mode (ev_src=2'b10, ev_mode=2'b01)
+    // ========================================================================
+    $display("[Test 10] Event latch Timer-0 terminal zero trigger");
+    csr_timer0_reload_lo = 8'd8;
+    ucode_timer_sel      = 1'b0;
+    ucode_timer_mode     = TIMER_MODE_ONESHOT;
+    ucode_timer_start    = 1'b1; cyc; ucode_timer_start = 1'b0;
+    // Configure event latch: ev_src=2'b10 (timer zero), ev_mode=2'b01 (timer0_zero)
+    csr_event_latch_ctrl = 7'b10_01_000;
+    clear_event_latch    = 1'b1; cyc; clear_event_latch = 1'b0;
+    // While Timer 0 is still counting down (timer0_zero == 0), event_latch MUST stay 0!
+    cyc;
+    check(timer0_zero == 1'b0 && event_latch == 1'b0, "event_latch stays 0 while Timer 0 counts down");
+    t_start = cycle_count;
+    while (!timer0_zero && (cycle_count - t_start < 15)) cyc;
+    check(timer0_zero == 1'b1, "Timer 0 reached zero");
+    cyc;
+    check(event_latch == 1'b1, "event_latch latches 1 after timer0_zero pulse");
+    clear_event_latch = 1'b1; cyc; clear_event_latch = 1'b0;
+    check(event_latch == 1'b0, "clear_event_latch clears event_latch");
+    csr_event_latch_ctrl = 7'd0;
 
     // ========================================================================
     // Summary

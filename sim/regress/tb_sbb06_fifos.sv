@@ -35,6 +35,7 @@ module tb_sbb06_fifos;
   logic        status_rx_push = 1'b0;
   logic [31:0] status_rx_wdata = 32'h0;
   logic        host_rx_pop = 1'b0;
+  logic        ucode_tx_pop = 1'b0;
   logic        csr_error_clear = 1'b0;
 
   wire [31:0] rx_head;
@@ -50,7 +51,7 @@ module tb_sbb06_fifos;
       .rst_n            (rst_n),
       .tx_push          (1'b0),
       .tx_wdata         (32'h0),
-      .ucode_tx_pop     (1'b0),
+      .ucode_tx_pop     (ucode_tx_pop),
       .tx_head          (tx_head),
       .tx_empty         (tx_empty),
       .tx_full          (tx_full),
@@ -303,6 +304,25 @@ module tb_sbb06_fifos;
              cov_pd, cov_pds, cov_sdrop, cov_sdrain, cov_ddrop_p, cov_ds2);
     if (cov_pd == 0 || cov_pds == 0 || cov_sdrop == 0 || cov_sdrain == 0 || cov_ddrop_p == 0 || cov_ds2 == 0) begin
       $display("FAIL tb_sbb06_fifos: a corner case was not exercised");
+      errors++;
+    end
+
+    // Directed check: TX underrun latches on empty pop and clears on csr_error_clear
+    @(negedge clk);
+    ucode_tx_pop = 1'b1;
+    @(posedge clk); #1;
+    ucode_tx_pop = 1'b0;
+    @(posedge clk); #1;
+    if (tx_underrun !== 1'b1) begin
+      $display("FAIL tb_sbb06_fifos: tx_underrun did not latch on empty TX pop");
+      errors++;
+    end
+    @(negedge clk);
+    csr_error_clear = 1'b1;
+    @(posedge clk); #1;
+    csr_error_clear = 1'b0;
+    if (tx_underrun !== 1'b0) begin
+      $display("FAIL tb_sbb06_fifos: tx_underrun did not clear on csr_error_clear");
       errors++;
     end
 

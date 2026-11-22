@@ -112,6 +112,26 @@ module tb_sbb01_uart;
     check(ovr == 1 && rx_hold == 32'h0000_0011, "overrun latched, first word preserved");
     errclr = 1; cyc; errclr = 0; push;
 
+    // ---------------- RX timer1_abort_halt on stop-bit completion & false-start glitch ----------------
+    $display("[RX] timer1_abort_halt pulses on stop-bit completion and false-start glitch abort");
+    rx_len = 10;
+    uio_in[1] = 1; cyc;
+    uio_in[1] = 0; cyc;          // falling edge -> half-bit arm
+    check(arm_h == 1'b1, "half-bit arm asserted on start-bit falling edge");
+    uio_in[1] = 1; strobe1;      // glitch: line returned HIGH before mid-start-bit sample!
+    check(abort == 1'b1, "timer1_abort_halt pulsed on false-start glitch");
+    check(rx_done == 1'b0, "false-start glitch did not complete a frame");
+    cyc;
+    // Valid 8N1 frame checking abort pulse on terminal stop-bit strobe
+    uio_in[1] = 0; cyc;
+    strobe1;                     // valid start bit (0)
+    for (i = 0; i < 8; i = i + 1) begin uio_in[1] = (i[0]); strobe1; end
+    uio_in[1] = 1;               // stop bit = 1
+    timer1_strobe = 1; cyc; timer1_strobe = 0;
+    check(abort == 1'b1, "timer1_abort_halt pulsed on terminal stop-bit strobe");
+    check(rx_done == 1'b1 && rx_hold == 32'h0000_00AA, "frame completed cleanly with timer1_abort_halt");
+    push;
+
     // ---------------- USB CRC-5 over SETUP token (addr 0, endp 0, crc 0x08) ----------------
     $display("[CRC] USB token CRC-5: wire order 7 addr + 4 endp (LSB first) + 5 crc (MSB first)");
     poly0 = 8'h05; cfg = 8'd4; seed0 = 8'h1F; exp0 = 8'h0C;   // width-1 = 4

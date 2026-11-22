@@ -114,6 +114,7 @@ def rtl_groups(rtl: Path) -> dict[str, list[str]]:
         "tb_smbus": core,
         "tb_sent": core,
         "tb_i2c_eeprom": core,
+        "tb_i2c_target": core,
         "tb_lin": core,
         "tb_dmx512": core,
         "tb_fpga_shim": sbb06 + sbb07 + [str(REPO_ROOT / "fpga/rtl/fpga_spi_shim.sv")],
@@ -123,7 +124,7 @@ def rtl_groups(rtl: Path) -> dict[str, list[str]]:
 BLOCK_BENCHES: dict[str, list[str]] = {
     "SBB-01": [
         "tb_sbb01_crc_widths", "tb_sbb01_uart", "tb_sbb01_spi_crc",
-        "tb_usb_fs", "tb_swd", "tb_lin", "tb_dmx512", "tb_proto_core", "tb_proto_core_crv",
+        "tb_i2c_target", "tb_usb_fs", "tb_swd", "tb_lin", "tb_dmx512", "tb_proto_core", "tb_proto_core_crv",
     ],
     "SBB-02": [
         "tb_sbb02_line", "tb_sbb02_golden", "tb_usb_fs", "tb_eth_10baset", "tb_proto_core_crv",
@@ -281,7 +282,7 @@ def generate_auto_rtl_mutants(limit: int, seed: int) -> list[RtlMutant]:
             in_reset_branch = False
             for idx, line in enumerate(lines, start=1):
                 stripped = line.strip()
-                if re.match(r"^\s*`ifdef\s+(FORMAL|ASSERT|SVA|VERILATOR)\b", stripped):
+                if re.match(r"^\s*`ifdef\s+(FORMAL\w*|ASSERT|SVA|VERILATOR)\b", stripped):
                     in_formal = True
                     continue
                 if in_formal:

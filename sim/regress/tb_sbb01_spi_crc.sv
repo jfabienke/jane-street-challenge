@@ -18,7 +18,9 @@ module tb_sbb01_spi_crc;
   reg [4:0] tx_len=8, rx_len=8;
   reg [7:0] txc=8'h00, rxc=8'h00, hlo=0, hhi=0, hcfg=0;
   reg [2:0] clkpin=0, dpin=1; reg clkedge=0;
-  wire tx_out, tx_busy, tx_done, rx_done, crc_valid, hft, ovr, ferr, arm_h, arm_f, abort, push_req;
+  reg tx_fifo_empty=1'b1, tx_crc_chain_req=1'b0;
+  reg [4:0] tx_chain_len=5'd0;
+  wire tx_out, tx_busy, tx_done, rx_done, crc_valid, hft, ovr, ferr, arm_h, arm_f, abort, push_req, auto_tx_pop;
   wire [31:0] rx_hold, crc_out;
 
   // SBB-02 is not part of this bench: pass-through RX path, no TX stuffing
@@ -34,7 +36,7 @@ module tb_sbb01_spi_crc;
     .csr_tx_frame_len(tx_len),.csr_rx_frame_len(rx_len),.csr_tx_shifter_ctrl(txc),.csr_rx_shifter_ctrl(rxc),
     .csr_shift_clk_pin(clkpin),.csr_shift_clk_edge(clkedge),.csr_deser_in_pin(dpin),.csr_error_clear(errclr),
     .csr_hft_hash_lo(hlo),.csr_hft_hash_hi(hhi),.csr_hft_cfg(hcfg),
-    .arb_lost(1'b0),.tx_fifo_empty(1'b1),.tx_crc_chain_req(1'b0),.tx_tail_chain_req(1'b0),.tx_chain_len(5'd0),.auto_tx_pop(),
+    .arb_lost(1'b0),.tx_fifo_empty(tx_fifo_empty),.tx_crc_chain_req(tx_crc_chain_req),.tx_tail_chain_req(1'b0),.tx_chain_len(tx_chain_len),.auto_tx_pop(auto_tx_pop),
     .tx_serial_out(tx_out),.tx_frame_busy(tx_busy),.tx_frame_done(tx_done),.tx_last_bit(),.rx_frame_done(rx_done),
     .crc_valid(crc_valid),.hft_symbol_match(hft),.rx_overrun(ovr),.rx_framing_err(ferr),.rx_last_bit_cnt(),.crc_out(crc_out),
     .stuff_insert(1'b0),.stuff_bit(1'b0),.tx_prev_stuff(1'b0),.tx_ev_any(),.tx_ev_auto(),.tx_ev_term(),.tx_next_out(),.tx_next_auto(),
@@ -92,6 +94,47 @@ module tb_sbb01_spi_crc;
     exp0 = swcrc; #1;
     check(tx_busy == 0, "TX frame complete");
     check(crc_valid == 1, "hardware CRC-8 over transmitted bits equals software CRC");
+
+    // ---------------- HFT Symbol Hash Match (lower & upper slice) ----------------
+    $display("[HFT] Symbol hash match lower/upper slice & non-match");
+    // rx_hold currently holds 32'h0000_00F0 from the last RX byte
+    hlo = 8'hF0; hhi = 8'h00; hcfg = 8'h00; #1;
+    check(hft == 1'b1, "HFT lower-slice exact match asserts hft_symbol_match");
+    hlo = 8'hF1; #1;
+    check(hft == 1'b0, "HFT lower-slice mismatch deasserts hft_symbol_match");
+    hlo = 8'h00; hhi = 8'h00; hcfg = 8'h01; #1;
+    check(hft == 1'b1, "HFT upper-slice match (0x0000) asserts hft_symbol_match");
+    hhi = 8'h12; #1;
+    check(hft == 1'b0, "HFT upper-slice mismatch deasserts hft_symbol_match");
+
+    // ---------------- Post-CRC tx_data_phase clear (no spurious auto_tx_pop) ----------------
+    $display("[TX-Chain] in_flight_crc_load clears tx_data_phase so post-CRC word does not auto-chain");
+    // Enable Timer0 (01), MSB-first (bit2), tx_crc_step (bit5), tx_chain (bit6), auto_fifo_chain (bit7)
+    txc = 8'b1110_0101; tx_len = 4; tx_chain_len = 5'd4;
+    tx_fifo_head = 32'hA000_0000; tx_fifo_empty = 1'b1;
+    crc_reset = 1; cyc; crc_reset = 0;
+    // Start 4-bit data word (tx_data_phase <= 1)
+    shift_load = 1; cyc; shift_load = 0;
+    // Queue in-flight CRC word -> sets tx_bit_cnt <= 1 and clears tx_data_phase <= 0
+    tx_crc_chain_req = 1; cyc; tx_crc_chain_req = 0;
+    // 1 strobe transfers queued 4-bit CRC word (tx_crc_word <= 1, tx_bit_cnt <= 4)
+    timer0_strobe = 1; cyc; timer0_strobe = 0; cyc;
+    // While shifting CRC word, manually chain a non-CRC 4-bit trailer word (hold_crc=0)
+    tx_fifo_head = 32'hF000_0000;
+    shift_load = 1; cyc; shift_load = 0;
+    // Shift 4 CRC bits -> on 4th strobe, chain_xfer loads manual non-CRC trailer (tx_crc_word <= 0, tx_bit_cnt <= 4)
+    repeat (4) begin timer0_strobe = 1; cyc; timer0_strobe = 0; cyc; end
+    // Now make TX FIFO non-empty and step down to bit 1 of the post-CRC trailer word
+    tx_fifo_empty = 1'b0;
+    repeat (3) begin timer0_strobe = 1; cyc; timer0_strobe = 0; end
+    #1;
+    // At tx_bit_cnt == 1, !tx_crc_word, !tx_hold_full, !tx_fifo_empty, !is_auto_shift:
+    // tx_data_phase MUST be 0, so auto_tx_pop MUST remain 0!
+    check(auto_tx_pop == 1'b0, "auto_tx_pop suppressed after in_flight_crc_load cleared tx_data_phase");
+    cyc;
+    timer0_strobe = 1; cyc; timer0_strobe = 0; cyc;
+    check(tx_busy == 1'b0, "TX frame terminates cleanly after post-CRC trailer without extra FIFO chain");
+    tx_fifo_empty = 1'b1;
 
     if (errors == 0) $display("REGRESS PASS: tb_sbb01_spi_crc");
     else             $display("REGRESS FAIL: tb_sbb01_spi_crc (%0d errors)", errors);
