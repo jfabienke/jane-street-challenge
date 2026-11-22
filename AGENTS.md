@@ -23,6 +23,7 @@
 - `make -C tinytapeout check-sync` checks RTL synchronization; `uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test` (and with `GATES=yes`) runs all `32/32` black-box cocotb tests.
 - `./formal/equiv/check_equiv.sh` proves unbounded RTL↔`8x4` GL sequential equivalence; `./formal/equiv/prove_a114_equiv.sh` proves `A114` unbounded equivalence.
 - `python3 scripts/run_mutations.py --fw-mutants` runs the isolated preflight mutation suite (`12/12` RTL + `31/31` FW = `43/43 = 100.0%`); `--all --fw-mutants` runs the full suite (`131/132` RTL + `31/31` FW = `162/163`, `162/162 = 100.0%` non-equivalent).
+- `python3 scripts/gen_evidence_manifest.py --check` verifies [`docs/project/EVIDENCE_MANIFEST.json`](docs/project/EVIDENCE_MANIFEST.json) against live repo artifacts (RTL freeze diff, `8x4` signoff metrics/SHA-256s, `36` OCaml specs, `33` `.hex`/cert entries, `56` SV benches, `32` cocotb tests, `35` scope capture triplets, and formal proofs).
 - `./scripts/preflight.sh` (`--fast` or `--full`) runs the unified release preflight gate across every flow above.
 
 ## Coding Style & Naming Conventions

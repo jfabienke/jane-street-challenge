@@ -1,0 +1,1324 @@
+{
+  "schema_version": "1.0",
+  "generator": "scripts/gen_evidence_manifest.py",
+  "project": {
+    "name": "Protocol Emulator ASIC (tt_um_jfabienke_proto_emu)",
+    "competition": "Jane Street Protocol Emulator ASIC Competition",
+    "license": "MIT",
+    "readme": "README.md",
+    "post_freeze_census": "docs/project/POST_FREEZE_CENSUS.md",
+    "preflight_command": "./scripts/preflight.sh --full"
+  },
+  "summary": {
+    "rtl_frozen_at_18493a2": true,
+    "ocaml_protocol_specs": 36,
+    "committed_pasm_programs": 34,
+    "committed_hex_images": 33,
+    "timing_cert_certified_hex": 33,
+    "sv_regression_benches": 56,
+    "blackbox_cocotb_tests_rtl_and_gl": 32,
+    "tinytapeout_prechecks_passed": 9,
+    "tinytapeout_prechecks_total": 9,
+    "asic_tiles": "8x4",
+    "asic_slow_setup_slack_ns": 3.613,
+    "asic_slow_fmax_mhz": 61.02,
+    "live_scope_captures_passed": 35,
+    "live_scope_captures_total": 35,
+    "kani_proof_harnesses": 5,
+    "mutation_non_equivalent_kill_rate_pct": 100.0
+  },
+  "rtl_freeze": {
+    "freeze_commit": "18493a2",
+    "rtl_diff_lines_since_freeze": 0,
+    "rtl_frozen": true,
+    "rtl_file_count": 28,
+    "rtl_files": [
+      "rtl/include/proto_defs.svh",
+      "rtl/include/proto_pkg.sv",
+      "rtl/proto_core.sv",
+      "rtl/sbb01_shift/sbb01_galois_crc.sv",
+      "rtl/sbb01_shift/sbb01_hft_filter.sv",
+      "rtl/sbb01_shift/sbb01_rx_deserializer.sv",
+      "rtl/sbb01_shift/sbb01_shift.sv",
+      "rtl/sbb01_shift/sbb01_tx_serializer.sv",
+      "rtl/sbb02_line/sbb02_line.sv",
+      "rtl/sbb02_line/sbb02_line_coder.sv",
+      "rtl/sbb02_line/sbb02_rx_decode.sv",
+      "rtl/sbb02_line/sbb02_tx_stuffer.sv",
+      "rtl/sbb03_seq/sbb03_cond_eval.sv",
+      "rtl/sbb03_seq/sbb03_loop_engine.sv",
+      "rtl/sbb03_seq/sbb03_pc_gen.sv",
+      "rtl/sbb03_seq/sbb03_seq.sv",
+      "rtl/sbb04_io/sbb04_io.sv",
+      "rtl/sbb05_time/sbb05_down_counter.sv",
+      "rtl/sbb05_time/sbb05_frac_baud.sv",
+      "rtl/sbb05_time/sbb05_glitch_gen.sv",
+      "rtl/sbb05_time/sbb05_time.sv",
+      "rtl/sbb05_time/sbb05_timestamp.sv",
+      "rtl/sbb06_fifo/sbb06_fifo.sv",
+      "rtl/sbb06_fifo/sbb06_fifos.sv",
+      "rtl/sbb07_host/sbb07_csr_bank.sv",
+      "rtl/sbb07_host/sbb07_framer.sv",
+      "rtl/sbb07_host/sbb07_host.sv",
+      "rtl/sbb07_host/sbb07_sram_boot.sv"
+    ],
+    "verify_command": "git diff 18493a2 HEAD -- rtl/"
+  },
+  "asic_signoff": {
+    "flow": "LibreLane 3.1.0.dev3 on IHP 130nm SG13CMOS5L (PDK 2bbec75)",
+    "top_module": "tt_um_jfabienke_proto_emu",
+    "tiles": "8x4",
+    "clock_hz": 50000000,
+    "die_bbox_um": "0.0 0.0 1724.16 710.64",
+    "sram_macro": "RM_IHPSG13_1P_256x64_c2_bm_bist",
+    "stdcell_count": 18045,
+    "sequential_cell_count": 1580,
+    "utilization_total_pct": 27.94,
+    "utilization_stdcell_pct": 21.92,
+    "wirelength_mm": 777.98,
+    "timing_50mhz_ns": {
+      "setup_ws_slow_1p08v_125c": 3.613,
+      "setup_ws_typ_1p20v_25c": 5.188,
+      "setup_ws_fast_1p32v_m40c": 5.703,
+      "hold_ws_min": 0.106,
+      "setup_violations": 0,
+      "hold_violations": 0,
+      "slow_corner_fmax_mhz": 61.02,
+      "slow_max_slew_warnings": 6
+    },
+    "physical_checks": {
+      "route_drc_errors": 0,
+      "klayout_drc_errors": 0,
+      "lvs_errors": 0,
+      "antenna_violations": 0,
+      "worst_ir_drop_mv": 0.134
+    },
+    "tinytapeout_precheck": {
+      "passed": 9,
+      "total": 9,
+      "report_md": "tinytapeout/signoff/precheck_results.md",
+      "report_xml": "tinytapeout/signoff/precheck_results.xml",
+      "checks": [
+        {
+          "name": "KLayout pin label overlapping drawing",
+          "passed": true,
+          "time_s": 2.7
+        },
+        {
+          "name": "KLayout SG13CMOS5L DRC",
+          "passed": true,
+          "time_s": 252.12
+        },
+        {
+          "name": "KLayout zero area",
+          "passed": true,
+          "time_s": 2.7
+        },
+        {
+          "name": "KLayout Checks",
+          "passed": true,
+          "time_s": 0.1
+        },
+        {
+          "name": "Pin check",
+          "passed": true,
+          "time_s": 0.24
+        },
+        {
+          "name": "Boundary check",
+          "passed": true,
+          "time_s": 0.31
+        },
+        {
+          "name": "Layer check",
+          "passed": true,
+          "time_s": 0.22
+        },
+        {
+          "name": "Cell name check",
+          "passed": true,
+          "time_s": 0.17
+        },
+        {
+          "name": "Analog pin check",
+          "passed": true,
+          "time_s": 0.0
+        }
+      ]
+    },
+    "submission_artifacts": {
+      "gds": {
+        "path": "tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.gds",
+        "bytes": 18851540,
+        "sha256": "8da9307a4e6f98a4568b5e4910734c957cb05e61d12077f0faec8a8dbd7a384b"
+      },
+      "oas": {
+        "path": "tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.oas",
+        "bytes": 660831,
+        "sha256": "043e947732db6e28cdbdda44c0a95757e4bded4b86587fd4ab755128d94c4bb3"
+      },
+      "lef": {
+        "path": "tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.lef",
+        "bytes": 19552,
+        "sha256": "1354145294cccca718575e6f5f6db8286f6019dc406089422b595501be4a4163"
+      },
+      "v": {
+        "path": "tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v",
+        "bytes": 4970185,
+        "sha256": "125efbd8f69b77dbf014f37ebde2160299dd55ff8e5768077eead0a1309b1a2d"
+      }
+    },
+    "metrics_json": "tinytapeout/signoff/metrics.json"
+  },
+  "compiler_and_specs": {
+    "single_source_isa_csr": "spec/isa_csr.toml",
+    "isa_codegen_check": "python3 scripts/gen_isa_csr.py --check",
+    "ocaml_compiler_dir": "compiler/proto-dsl",
+    "ocaml_spec_count": 36,
+    "ocaml_specs": [
+      {
+        "name": "uart_tx",
+        "symbol": "uart_tx_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "i2c_eeprom",
+        "symbol": "i2c_eeprom_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "i2c_eeprom_looped",
+        "symbol": "i2c_eeprom_looped_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "smbus_pec_write",
+        "symbol": "smbus_pec_write_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "rd",
+        "symbol": "eth_10baset_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "can_2_0b",
+        "symbol": "can_2_0b_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "spi_flash",
+        "symbol": "spi_flash_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "onewire_master",
+        "symbol": "onewire_master_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "sent_frame",
+        "symbol": "sent_frame_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "dmx512",
+        "symbol": "dmx512_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "lin_2_2",
+        "symbol": "lin_2_2_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "usb_ls",
+        "symbol": "usb_ls_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "swd",
+        "symbol": "swd_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "jtag",
+        "symbol": "jtag_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "ps2",
+        "symbol": "ps2_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "dp",
+        "symbol": "usb_fs_spec",
+        "group": "wave1",
+        "source": "compiler/proto-dsl/lib/specs_wave1.ml"
+      },
+      {
+        "name": "mdio",
+        "symbol": "mdio_spec",
+        "group": "wave1",
+        "source": "compiler/proto-dsl/lib/specs_wave1.ml"
+      },
+      {
+        "name": "sync_locked",
+        "symbol": "hdlc_spec",
+        "group": "wave1",
+        "source": "compiler/proto-dsl/lib/specs_wave1.ml"
+      },
+      {
+        "name": "ws2812b",
+        "symbol": "ws2812b_spec",
+        "group": "wave1",
+        "source": "compiler/proto-dsl/lib/specs_wave1.ml"
+      },
+      {
+        "name": "dshot600",
+        "symbol": "dshot600_spec",
+        "group": "wave1",
+        "source": "compiler/proto-dsl/lib/specs_wave1.ml"
+      },
+      {
+        "name": "mdio_c45",
+        "symbol": "mdio_c45_spec",
+        "group": "wave2",
+        "source": "compiler/proto-dsl/lib/specs_wave2.ml"
+      },
+      {
+        "name": "mil1553",
+        "symbol": "mil1553_spec",
+        "group": "wave2",
+        "source": "compiler/proto-dsl/lib/specs_wave2.ml"
+      },
+      {
+        "name": "i2s_audio",
+        "symbol": "i2s_audio_spec",
+        "group": "wave2",
+        "source": "compiler/proto-dsl/lib/specs_wave2.ml"
+      },
+      {
+        "name": "nec_ir",
+        "symbol": "nec_ir_spec",
+        "group": "wave2",
+        "source": "compiler/proto-dsl/lib/specs_wave2.ml"
+      },
+      {
+        "name": "rc5_ir",
+        "symbol": "rc5_ir_spec",
+        "group": "wave2",
+        "source": "compiler/proto-dsl/lib/specs_wave2.ml"
+      },
+      {
+        "name": "iso7816",
+        "symbol": "iso7816_spec",
+        "group": "wave2",
+        "source": "compiler/proto-dsl/lib/specs_wave2.ml"
+      },
+      {
+        "name": "modbus_rtu",
+        "symbol": "modbus_rtu_spec",
+        "group": "wave2",
+        "source": "compiler/proto-dsl/lib/specs_wave2.ml"
+      },
+      {
+        "name": "midi",
+        "symbol": "midi_spec",
+        "group": "wave2",
+        "source": "compiler/proto-dsl/lib/specs_wave2.ml"
+      },
+      {
+        "name": "spi_target",
+        "symbol": "spi_target_spec",
+        "group": "wave3",
+        "source": "compiler/proto-dsl/lib/specs_wave3.ml"
+      },
+      {
+        "name": "i2c_target",
+        "symbol": "i2c_target_spec",
+        "group": "wave3",
+        "source": "compiler/proto-dsl/lib/specs_wave3.ml"
+      },
+      {
+        "name": "swd_rw",
+        "symbol": "swd_rw_spec",
+        "group": "wave3",
+        "source": "compiler/proto-dsl/lib/specs_wave3.ml"
+      },
+      {
+        "name": "hdmi_cec",
+        "symbol": "hdmi_cec_spec",
+        "group": "wave3",
+        "source": "compiler/proto-dsl/lib/specs_wave3.ml"
+      },
+      {
+        "name": "wiegand26",
+        "symbol": "wiegand26_spec",
+        "group": "wave3",
+        "source": "compiler/proto-dsl/lib/specs_wave3.ml"
+      },
+      {
+        "name": "apa102",
+        "symbol": "apa102_spec",
+        "group": "wave3",
+        "source": "compiler/proto-dsl/lib/specs_wave3.ml"
+      },
+      {
+        "name": "dht22",
+        "symbol": "dht22_spec",
+        "group": "wave3",
+        "source": "compiler/proto-dsl/lib/specs_wave3.ml"
+      },
+      {
+        "name": "spdif_bmc",
+        "symbol": "spdif_bmc_spec",
+        "group": "wave3",
+        "source": "compiler/proto-dsl/lib/specs_wave3.ml"
+      }
+    ],
+    "hardcaml_sbb03_model": "compiler/proto-dsl/lib/sbb03_hardcaml.ml",
+    "rust_assembler_dir": "compiler/proto-asm",
+    "microcode": {
+      "pasm_count": 34,
+      "hex_count": 33,
+      "timing_cert_certified": 33,
+      "timing_cert_report": "docs/reviews/TIMING_CERTIFICATES.md",
+      "images": [
+        {
+          "name": "apa102",
+          "hex": "compiler/proto-asm/examples/apa102.hex",
+          "pasm": "compiler/proto-asm/examples/apa102.pasm",
+          "words": 17,
+          "timing_cert": {
+            "words": 17,
+            "bit_budget": "8 clks",
+            "min_slack": "+8 clks",
+            "delay_slots_ok": 3,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "can",
+          "hex": "compiler/proto-asm/examples/can.hex",
+          "pasm": "compiler/proto-asm/examples/can.pasm",
+          "words": 254,
+          "timing_cert": {
+            "words": 254,
+            "bit_budget": "50 clks",
+            "min_slack": "+37 clks",
+            "delay_slots_ok": 70,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "dht22",
+          "hex": "compiler/proto-asm/examples/dht22.hex",
+          "pasm": "compiler/proto-asm/examples/dht22.pasm",
+          "words": 55,
+          "timing_cert": {
+            "words": 55,
+            "bit_budget": "16 clks",
+            "min_slack": "+13 clks",
+            "delay_slots_ok": 14,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "dshot600",
+          "hex": "compiler/proto-asm/examples/dshot600.hex",
+          "pasm": "compiler/proto-asm/examples/dshot600.pasm",
+          "words": 23,
+          "timing_cert": {
+            "words": 23,
+            "bit_budget": "10 clks",
+            "min_slack": "+7 clks",
+            "delay_slots_ok": 4,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "eth_10baset",
+          "hex": "compiler/proto-asm/examples/eth_10baset.hex",
+          "pasm": "compiler/proto-asm/examples/eth_10baset.pasm",
+          "words": 111,
+          "timing_cert": {
+            "words": 111,
+            "bit_budget": "4 clks",
+            "min_slack": "+1 clks",
+            "delay_slots_ok": 18,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "hdlc",
+          "hex": "compiler/proto-asm/examples/hdlc.hex",
+          "pasm": "compiler/proto-asm/examples/hdlc.pasm",
+          "words": 74,
+          "timing_cert": {
+            "words": 74,
+            "bit_budget": "16 clks",
+            "min_slack": "+13 clks",
+            "delay_slots_ok": 14,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "hdmi_cec",
+          "hex": "compiler/proto-asm/examples/hdmi_cec.hex",
+          "pasm": "compiler/proto-asm/examples/hdmi_cec.pasm",
+          "words": 98,
+          "timing_cert": {
+            "words": 98,
+            "bit_budget": "16 clks",
+            "min_slack": "+8 clks",
+            "delay_slots_ok": 11,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "i2c_eeprom",
+          "hex": "compiler/proto-asm/examples/i2c_eeprom.hex",
+          "pasm": "compiler/proto-asm/examples/i2c_eeprom.pasm",
+          "words": 198,
+          "timing_cert": {
+            "words": 198,
+            "bit_budget": "125 clks",
+            "min_slack": "+124 clks",
+            "delay_slots_ok": 1,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "i2c_eeprom_looped",
+          "hex": "compiler/proto-asm/examples/i2c_eeprom_looped.hex",
+          "pasm": "compiler/proto-asm/examples/i2c_eeprom_looped.pasm",
+          "words": 81,
+          "timing_cert": {
+            "words": 81,
+            "bit_budget": "125 clks",
+            "min_slack": "+123 clks",
+            "delay_slots_ok": 15,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "i2c_target",
+          "hex": "compiler/proto-asm/examples/i2c_target.hex",
+          "pasm": "compiler/proto-asm/examples/i2c_target.pasm",
+          "words": 106,
+          "timing_cert": {
+            "words": 106,
+            "bit_budget": "16 clks",
+            "min_slack": "+16 clks",
+            "delay_slots_ok": 24,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "i2s_audio",
+          "hex": "compiler/proto-asm/examples/i2s_audio.hex",
+          "pasm": "compiler/proto-asm/examples/i2s_audio.pasm",
+          "words": 46,
+          "timing_cert": {
+            "words": 46,
+            "bit_budget": "16 clks",
+            "min_slack": "+16 clks",
+            "delay_slots_ok": 7,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "iso7816",
+          "hex": "compiler/proto-asm/examples/iso7816.hex",
+          "pasm": "compiler/proto-asm/examples/iso7816.pasm",
+          "words": 43,
+          "timing_cert": {
+            "words": 43,
+            "bit_budget": "16 clks",
+            "min_slack": "+15 clks",
+            "delay_slots_ok": 8,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "jtag",
+          "hex": "compiler/proto-asm/examples/jtag.hex",
+          "pasm": "compiler/proto-asm/examples/jtag.pasm",
+          "words": 38,
+          "timing_cert": {
+            "words": 38,
+            "bit_budget": "16 clks",
+            "min_slack": "+16 clks",
+            "delay_slots_ok": 7,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "mdio",
+          "hex": "compiler/proto-asm/examples/mdio.hex",
+          "pasm": "compiler/proto-asm/examples/mdio.pasm",
+          "words": 53,
+          "timing_cert": {
+            "words": 53,
+            "bit_budget": "16 clks",
+            "min_slack": "+16 clks",
+            "delay_slots_ok": 11,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "mdio_c45",
+          "hex": "compiler/proto-asm/examples/mdio_c45.hex",
+          "pasm": "compiler/proto-asm/examples/mdio_c45.pasm",
+          "words": 68,
+          "timing_cert": {
+            "words": 68,
+            "bit_budget": "16 clks",
+            "min_slack": "+16 clks",
+            "delay_slots_ok": 14,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "midi",
+          "hex": "compiler/proto-asm/examples/midi.hex",
+          "pasm": "compiler/proto-asm/examples/midi.pasm",
+          "words": 33,
+          "timing_cert": {
+            "words": 33,
+            "bit_budget": "1600 clks",
+            "min_slack": "+1600 clks",
+            "delay_slots_ok": 9,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "mil1553",
+          "hex": "compiler/proto-asm/examples/mil1553.hex",
+          "pasm": "compiler/proto-asm/examples/mil1553.pasm",
+          "words": 39,
+          "timing_cert": {
+            "words": 39,
+            "bit_budget": "16 clks",
+            "min_slack": "+16 clks",
+            "delay_slots_ok": 5,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "modbus_rtu",
+          "hex": "compiler/proto-asm/examples/modbus_rtu.hex",
+          "pasm": "compiler/proto-asm/examples/modbus_rtu.pasm",
+          "words": 56,
+          "timing_cert": {
+            "words": 56,
+            "bit_budget": "16 clks",
+            "min_slack": "+13 clks",
+            "delay_slots_ok": 12,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "nec_ir",
+          "hex": "compiler/proto-asm/examples/nec_ir.hex",
+          "pasm": "compiler/proto-asm/examples/nec_ir.pasm",
+          "words": 47,
+          "timing_cert": {
+            "words": 47,
+            "bit_budget": "16 clks",
+            "min_slack": "+16 clks",
+            "delay_slots_ok": 11,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "onewire_master",
+          "hex": "compiler/proto-asm/examples/onewire_master.hex",
+          "pasm": "compiler/proto-asm/examples/onewire_master.pasm",
+          "words": 74,
+          "timing_cert": {
+            "words": 74,
+            "bit_budget": "100 clks",
+            "min_slack": "+96 clks",
+            "delay_slots_ok": 5,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "ps2",
+          "hex": "compiler/proto-asm/examples/ps2.hex",
+          "pasm": "compiler/proto-asm/examples/ps2.pasm",
+          "words": 46,
+          "timing_cert": {
+            "words": 46,
+            "bit_budget": "2500 clks",
+            "min_slack": "+2497 clks",
+            "delay_slots_ok": 6,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "rc5_ir",
+          "hex": "compiler/proto-asm/examples/rc5_ir.hex",
+          "pasm": "compiler/proto-asm/examples/rc5_ir.pasm",
+          "words": 27,
+          "timing_cert": {
+            "words": 27,
+            "bit_budget": "16 clks",
+            "min_slack": "+16 clks",
+            "delay_slots_ok": 5,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "sent_frame",
+          "hex": "compiler/proto-asm/examples/sent_frame.hex",
+          "pasm": "compiler/proto-asm/examples/sent_frame.pasm",
+          "words": 191,
+          "timing_cert": {
+            "words": 191,
+            "bit_budget": "150 clks",
+            "min_slack": "+149 clks",
+            "delay_slots_ok": 1,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "smbus_pec",
+          "hex": "compiler/proto-asm/examples/smbus_pec.hex",
+          "pasm": "compiler/proto-asm/examples/smbus_pec.pasm",
+          "words": 131,
+          "timing_cert": {
+            "words": 131,
+            "bit_budget": "125 clks",
+            "min_slack": "+122 clks",
+            "delay_slots_ok": 6,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "spdif_bmc",
+          "hex": "compiler/proto-asm/examples/spdif_bmc.hex",
+          "pasm": "compiler/proto-asm/examples/spdif_bmc.pasm",
+          "words": 20,
+          "timing_cert": {
+            "words": 20,
+            "bit_budget": "8 clks",
+            "min_slack": "+8 clks",
+            "delay_slots_ok": 3,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "spi_flash",
+          "hex": "compiler/proto-asm/examples/spi_flash.hex",
+          "pasm": "compiler/proto-asm/examples/spi_flash.pasm",
+          "words": 13,
+          "timing_cert": {
+            "words": 13,
+            "bit_budget": "4 clks",
+            "min_slack": "+4 clks",
+            "delay_slots_ok": 5,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "spi_target",
+          "hex": "compiler/proto-asm/examples/spi_target.hex",
+          "pasm": "compiler/proto-asm/examples/spi_target.pasm",
+          "words": 36,
+          "timing_cert": {
+            "words": 36,
+            "bit_budget": "16 clks",
+            "min_slack": "+16 clks",
+            "delay_slots_ok": 9,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "swd",
+          "hex": "compiler/proto-asm/examples/swd.hex",
+          "pasm": "compiler/proto-asm/examples/swd.pasm",
+          "words": 106,
+          "timing_cert": {
+            "words": 106,
+            "bit_budget": "6 clks",
+            "min_slack": "+6 clks",
+            "delay_slots_ok": 26,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "swd_rw",
+          "hex": "compiler/proto-asm/examples/swd_rw.hex",
+          "pasm": "compiler/proto-asm/examples/swd_rw.pasm",
+          "words": 140,
+          "timing_cert": {
+            "words": 140,
+            "bit_budget": "16 clks",
+            "min_slack": "+16 clks",
+            "delay_slots_ok": 33,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "usb_fs",
+          "hex": "compiler/proto-asm/examples/usb_fs.hex",
+          "pasm": "compiler/proto-asm/examples/usb_fs.pasm",
+          "words": 52,
+          "timing_cert": {
+            "words": 52,
+            "bit_budget": "4 clks",
+            "min_slack": "+4 clks",
+            "delay_slots_ok": 5,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "usb_ls",
+          "hex": "compiler/proto-asm/examples/usb_ls.hex",
+          "pasm": "compiler/proto-asm/examples/usb_ls.pasm",
+          "words": 48,
+          "timing_cert": {
+            "words": 48,
+            "bit_budget": "16 clks",
+            "min_slack": "+15 clks",
+            "delay_slots_ok": 5,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "wiegand26",
+          "hex": "compiler/proto-asm/examples/wiegand26.hex",
+          "pasm": "compiler/proto-asm/examples/wiegand26.pasm",
+          "words": 42,
+          "timing_cert": {
+            "words": 42,
+            "bit_budget": "16 clks",
+            "min_slack": "+11 clks",
+            "delay_slots_ok": 5,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "ws2812b",
+          "hex": "compiler/proto-asm/examples/ws2812b.hex",
+          "pasm": "compiler/proto-asm/examples/ws2812b.pasm",
+          "words": 30,
+          "timing_cert": {
+            "words": 30,
+            "bit_budget": "21 clks",
+            "min_slack": "+18 clks",
+            "delay_slots_ok": 7,
+            "status": "CERTIFIED"
+          }
+        }
+      ]
+    }
+  },
+  "firmware_and_tools": {
+    "host_bus_crate": "firmware/host-bus/Cargo.toml",
+    "tls13_10baset_e2e_test": "firmware/host-bus/tests/e2e_tls13_10baset.rs",
+    "pemctl_crate": "tools/pemctl/Cargo.toml",
+    "companion_pcb_dir": "hardware/tt-proto-wing"
+  },
+  "simulation_and_gate_level": {
+    "sv_regression_benches": {
+      "count": 56,
+      "runner": "sim/run_regress.sh",
+      "crv_bench": "sim/regress/tb_proto_core_crv.sv",
+      "crv_coverage_bins": 36,
+      "hardcaml_equiv_bench": "sim/regress/tb_sbb03_hardcaml_equiv.sv",
+      "rp2350_pio_can_bench": "sim/regress/tb_rp2350_pio_can.sv",
+      "benches": [
+        "sim/regress/tb_apa102.sv",
+        "sim/regress/tb_dht22.sv",
+        "sim/regress/tb_dmx512.sv",
+        "sim/regress/tb_dshot600.sv",
+        "sim/regress/tb_eth_10baset.sv",
+        "sim/regress/tb_eth_10baset_16ms.sv",
+        "sim/regress/tb_fpga_bist.sv",
+        "sim/regress/tb_fpga_shim.sv",
+        "sim/regress/tb_fpga_uart_loopback.sv",
+        "sim/regress/tb_hdlc.sv",
+        "sim/regress/tb_hdmi_cec.sv",
+        "sim/regress/tb_i2c_eeprom.sv",
+        "sim/regress/tb_i2c_target.sv",
+        "sim/regress/tb_i2s_audio.sv",
+        "sim/regress/tb_iso7816.sv",
+        "sim/regress/tb_jtag.sv",
+        "sim/regress/tb_layer1_stream.sv",
+        "sim/regress/tb_lin.sv",
+        "sim/regress/tb_mdio.sv",
+        "sim/regress/tb_mdio_c45.sv",
+        "sim/regress/tb_midi.sv",
+        "sim/regress/tb_mil1553.sv",
+        "sim/regress/tb_modbus_rtu.sv",
+        "sim/regress/tb_nec_ir.sv",
+        "sim/regress/tb_onewire.sv",
+        "sim/regress/tb_pico_host_bus_latency.sv",
+        "sim/regress/tb_proto_core.sv",
+        "sim/regress/tb_proto_core_crv.sv",
+        "sim/regress/tb_ps2.sv",
+        "sim/regress/tb_rc5_ir.sv",
+        "sim/regress/tb_rp2350_pio_can.sv",
+        "sim/regress/tb_sbb01_crc_widths.sv",
+        "sim/regress/tb_sbb01_spi_crc.sv",
+        "sim/regress/tb_sbb01_uart.sv",
+        "sim/regress/tb_sbb02_golden.sv",
+        "sim/regress/tb_sbb02_line.sv",
+        "sim/regress/tb_sbb03_hardcaml_equiv.sv",
+        "sim/regress/tb_sbb03_pace_trap.sv",
+        "sim/regress/tb_sbb03_pause.sv",
+        "sim/regress/tb_sbb04_io.sv",
+        "sim/regress/tb_sbb05_modes.sv",
+        "sim/regress/tb_sbb05_time.sv",
+        "sim/regress/tb_sbb06_fifos.sv",
+        "sim/regress/tb_sbb07_bus.sv",
+        "sim/regress/tb_sbb07_host.sv",
+        "sim/regress/tb_sent.sv",
+        "sim/regress/tb_smbus.sv",
+        "sim/regress/tb_spdif_bmc.sv",
+        "sim/regress/tb_spi_flash.sv",
+        "sim/regress/tb_spi_target.sv",
+        "sim/regress/tb_swd.sv",
+        "sim/regress/tb_swd_rw.sv",
+        "sim/regress/tb_usb_fs.sv",
+        "sim/regress/tb_usb_ls.sv",
+        "sim/regress/tb_wiegand26.sv",
+        "sim/regress/tb_ws2812b.sv"
+      ]
+    },
+    "tinytapeout_blackbox_cocotb": {
+      "count": 32,
+      "test_file": "tinytapeout/test/test.py",
+      "tests": [
+        "test_host_bus_and_sram",
+        "test_microcode_fetch",
+        "test_io_crossbar",
+        "test_line_coding",
+        "test_irda",
+        "test_can_frame_engine",
+        "test_usb_fs_post_freeze",
+        "test_host_bus_fuzz",
+        "test_jtag_gl",
+        "test_swd_gl",
+        "test_usb_ls_gl",
+        "test_eth_10baset_gl",
+        "test_mdio_gl",
+        "test_hdlc_gl",
+        "test_ws2812b_gl",
+        "test_dshot600_gl",
+        "test_mdio_c45_gl",
+        "test_mil1553_gl",
+        "test_i2s_audio_gl",
+        "test_nec_ir_gl",
+        "test_rc5_ir_gl",
+        "test_iso7816_gl",
+        "test_modbus_rtu_gl",
+        "test_midi_gl",
+        "test_spi_target_gl",
+        "test_i2c_target_gl",
+        "test_swd_rw_gl",
+        "test_hdmi_cec_gl",
+        "test_wiegand26_gl",
+        "test_apa102_gl",
+        "test_dht22_gl",
+        "test_spdif_bmc_gl"
+      ],
+      "verify_rtl_command": "uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test",
+      "verify_gl_command": "uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test GATES=yes PDK_ROOT=\"${PDK_ROOT:-$HOME/.pdk}\""
+    }
+  },
+  "formal_verification": {
+    "tla_plus": {
+      "models": [
+        "formal/tla/SBB07Irq.tla",
+        "formal/tla/SBB07RxStream.tla",
+        "formal/tla/SBB07TxStream.tla"
+      ],
+      "readme": "formal/tla/README.md",
+      "rtl_trace_replay_checks": 68
+    },
+    "yosys_sat_bmc": {
+      "sbb02_runner": "formal/sbb02/run_formal.sh",
+      "sbb06_runner": "formal/sbb06/run_formal.sh"
+    },
+    "unbounded_equiv_dprove": {
+      "rtl_vs_8x4_gl_script": "formal/equiv/check_equiv.sh",
+      "a114_mutant_equiv_script": "formal/equiv/prove_a114_equiv.sh"
+    },
+    "kani_cbmc": {
+      "source": "firmware/host-bus/src/generated_host.rs",
+      "harness_count": 5,
+      "harnesses": [
+        "kani_k1_bijective_codecs_roundtrip",
+        "kani_k2_single_bit_hamming_error_detection",
+        "kani_k3_sbb01_lfsr_vs_ps2_parity_equiv",
+        "kani_k4_can_iso11898_fault_confinement",
+        "kani_k5_backoff_and_layer1_status_invariants"
+      ],
+      "verify_command": "cargo kani --manifest-path firmware/host-bus/Cargo.toml --tests"
+    },
+    "index_doc": "formal/README.md"
+  },
+  "mutation_testing": {
+    "harness": "scripts/run_mutations.py",
+    "report": "docs/reviews/MUTATION_REPORT.md",
+    "preflight_curated_rtl_mutants": 12,
+    "preflight_fw_mutants": 31,
+    "preflight_total": 43,
+    "full_rtl_mutants": 132,
+    "full_rtl_killed": 131,
+    "full_rtl_equivalent_proved": [
+      "A114"
+    ],
+    "full_rtl_equivalent_proof": "formal/equiv/prove_a114_equiv.sh",
+    "full_fw_mutants": 31,
+    "full_fw_killed": 31,
+    "non_equivalent_kill_rate_pct": 100.0,
+    "verify_preflight_command": "python3 scripts/run_mutations.py --fw-mutants --timeout 10 --min-kill-pct 100.0"
+  },
+  "live_hardware_verification": {
+    "instrument": "Rigol MHO954 (4 GSa/s) + Tang Nano 20K (50.143 MHz frozen Gate G1 bitstream)",
+    "report": "docs/hardware/SCOPE-VERIFICATION.md",
+    "swd_bringup_report": "docs/hardware/SWD-RP2350-BRINGUP.md",
+    "compare_tool": "sim/scope/compare.py",
+    "passed": 35,
+    "total": 35,
+    "captures": [
+      {
+        "name": "apa102",
+        "protocol": "apa102",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/apa102.png",
+        "csv": "docs/hardware/scope_captures/apa102.csv",
+        "compare_json": "docs/hardware/scope_captures/apa102.compare.json"
+      },
+      {
+        "name": "can",
+        "protocol": "can",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/can.png",
+        "csv": "docs/hardware/scope_captures/can.csv",
+        "compare_json": "docs/hardware/scope_captures/can.compare.json"
+      },
+      {
+        "name": "dht22",
+        "protocol": "dht22",
+        "mode": "csv_pulse_width",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/dht22.png",
+        "csv": "docs/hardware/scope_captures/dht22.csv",
+        "compare_json": "docs/hardware/scope_captures/dht22.compare.json"
+      },
+      {
+        "name": "dmx512",
+        "protocol": "dmx512",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/dmx512.png",
+        "csv": "docs/hardware/scope_captures/dmx512.csv",
+        "compare_json": "docs/hardware/scope_captures/dmx512.compare.json"
+      },
+      {
+        "name": "dshot600",
+        "protocol": "dshot600",
+        "mode": "rigol_flux_intervals",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/dshot600.png",
+        "csv": "docs/hardware/scope_captures/dshot600.csv",
+        "compare_json": "docs/hardware/scope_captures/dshot600.compare.json"
+      },
+      {
+        "name": "eth_10baset",
+        "protocol": "eth_10baset",
+        "mode": "rigol_flux_intervals",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/eth_10baset.png",
+        "csv": "docs/hardware/scope_captures/eth_10baset.csv",
+        "compare_json": "docs/hardware/scope_captures/eth_10baset.compare.json"
+      },
+      {
+        "name": "glitch_20ns",
+        "protocol": "pulse",
+        "mode": "edge_list",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/glitch_20ns.png",
+        "csv": "docs/hardware/scope_captures/glitch_20ns.csv",
+        "compare_json": "docs/hardware/scope_captures/glitch_20ns.compare.json"
+      },
+      {
+        "name": "hdlc",
+        "protocol": "hdlc",
+        "mode": "rigol_flux_intervals",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/hdlc.png",
+        "csv": "docs/hardware/scope_captures/hdlc.csv",
+        "compare_json": "docs/hardware/scope_captures/hdlc.compare.json"
+      },
+      {
+        "name": "hdmi_cec",
+        "protocol": "hdmi_cec",
+        "mode": "rigol_flux_intervals",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/hdmi_cec.png",
+        "csv": "docs/hardware/scope_captures/hdmi_cec.csv",
+        "compare_json": "docs/hardware/scope_captures/hdmi_cec.compare.json"
+      },
+      {
+        "name": "i2c_400khz",
+        "protocol": "i2c",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/i2c_400khz.png",
+        "csv": "docs/hardware/scope_captures/i2c_400khz.csv",
+        "compare_json": "docs/hardware/scope_captures/i2c_400khz.compare.json"
+      },
+      {
+        "name": "i2s_audio",
+        "protocol": "i2s_audio",
+        "mode": "rigol_decode_spi_17b",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/i2s_audio.png",
+        "csv": "docs/hardware/scope_captures/i2s_audio.csv",
+        "compare_json": "docs/hardware/scope_captures/i2s_audio.compare.json"
+      },
+      {
+        "name": "irda_sir",
+        "protocol": "sir",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/irda_sir.png",
+        "csv": "docs/hardware/scope_captures/irda_sir.csv",
+        "compare_json": "docs/hardware/scope_captures/irda_sir.compare.json"
+      },
+      {
+        "name": "iso7816",
+        "protocol": "iso7816",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/iso7816.png",
+        "csv": "docs/hardware/scope_captures/iso7816.csv",
+        "compare_json": "docs/hardware/scope_captures/iso7816.compare.json"
+      },
+      {
+        "name": "jtag",
+        "protocol": "jtag",
+        "mode": "rigol_decode_jtag",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/jtag.png",
+        "csv": "docs/hardware/scope_captures/jtag.csv",
+        "compare_json": "docs/hardware/scope_captures/jtag.compare.json"
+      },
+      {
+        "name": "lin",
+        "protocol": "lin",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/lin.png",
+        "csv": "docs/hardware/scope_captures/lin.csv",
+        "compare_json": "docs/hardware/scope_captures/lin.compare.json"
+      },
+      {
+        "name": "mdio",
+        "protocol": "mdio",
+        "mode": "rigol_decode_mdio",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/mdio.png",
+        "csv": "docs/hardware/scope_captures/mdio.csv",
+        "compare_json": "docs/hardware/scope_captures/mdio.compare.json"
+      },
+      {
+        "name": "mdio_c45",
+        "protocol": "mdio_c45",
+        "mode": "rigol_decode_mdio",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/mdio_c45.png",
+        "csv": "docs/hardware/scope_captures/mdio_c45.csv",
+        "compare_json": "docs/hardware/scope_captures/mdio_c45.compare.json"
+      },
+      {
+        "name": "midi",
+        "protocol": "midi",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/midi.png",
+        "csv": "docs/hardware/scope_captures/midi.csv",
+        "compare_json": "docs/hardware/scope_captures/midi.compare.json"
+      },
+      {
+        "name": "mil1553",
+        "protocol": "mil1553",
+        "mode": "rigol_flux_intervals",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/mil1553.png",
+        "csv": "docs/hardware/scope_captures/mil1553.csv",
+        "compare_json": "docs/hardware/scope_captures/mil1553.compare.json"
+      },
+      {
+        "name": "modbus_rtu",
+        "protocol": "modbus_rtu",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/modbus_rtu.png",
+        "csv": "docs/hardware/scope_captures/modbus_rtu.csv",
+        "compare_json": "docs/hardware/scope_captures/modbus_rtu.compare.json"
+      },
+      {
+        "name": "nec_ir",
+        "protocol": "nec_ir",
+        "mode": "rigol_flux_intervals",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/nec_ir.png",
+        "csv": "docs/hardware/scope_captures/nec_ir.csv",
+        "compare_json": "docs/hardware/scope_captures/nec_ir.compare.json"
+      },
+      {
+        "name": "onewire",
+        "protocol": "onewire",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/onewire.png",
+        "csv": "docs/hardware/scope_captures/onewire.csv",
+        "compare_json": "docs/hardware/scope_captures/onewire.compare.json"
+      },
+      {
+        "name": "ps2",
+        "protocol": "ps2",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/ps2.png",
+        "csv": "docs/hardware/scope_captures/ps2.csv",
+        "compare_json": "docs/hardware/scope_captures/ps2.compare.json"
+      },
+      {
+        "name": "rc5_ir",
+        "protocol": "rc5_ir",
+        "mode": "rigol_flux_intervals",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/rc5_ir.png",
+        "csv": "docs/hardware/scope_captures/rc5_ir.csv",
+        "compare_json": "docs/hardware/scope_captures/rc5_ir.compare.json"
+      },
+      {
+        "name": "sent",
+        "protocol": "sent",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/sent.png",
+        "csv": "docs/hardware/scope_captures/sent.csv",
+        "compare_json": "docs/hardware/scope_captures/sent.compare.json"
+      },
+      {
+        "name": "smbus",
+        "protocol": "smbus",
+        "mode": "rigol_decode_i2c",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/smbus.png",
+        "csv": "docs/hardware/scope_captures/smbus.csv",
+        "compare_json": "docs/hardware/scope_captures/smbus.compare.json"
+      },
+      {
+        "name": "spdif_bmc",
+        "protocol": "spdif_bmc",
+        "mode": "rigol_flux_intervals",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/spdif_bmc.png",
+        "csv": "docs/hardware/scope_captures/spdif_bmc.csv",
+        "compare_json": "docs/hardware/scope_captures/spdif_bmc.compare.json"
+      },
+      {
+        "name": "spi_mode0",
+        "protocol": "spi",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/spi_mode0.png",
+        "csv": "docs/hardware/scope_captures/spi_mode0.csv",
+        "compare_json": "docs/hardware/scope_captures/spi_mode0.compare.json"
+      },
+      {
+        "name": "swd_rw",
+        "protocol": "swd_rw",
+        "mode": "rigol_decode_spi_lsb",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/swd_rw.png",
+        "csv": "docs/hardware/scope_captures/swd_rw.csv",
+        "compare_json": "docs/hardware/scope_captures/swd_rw.compare.json"
+      },
+      {
+        "name": "swd_tx",
+        "protocol": "spi",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/swd_tx.png",
+        "csv": "docs/hardware/scope_captures/swd_tx.csv",
+        "compare_json": "docs/hardware/scope_captures/swd_tx.compare.json"
+      },
+      {
+        "name": "uart",
+        "protocol": "uart",
+        "mode": "rigol_decode",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/uart.png",
+        "csv": "docs/hardware/scope_captures/uart.csv",
+        "compare_json": "docs/hardware/scope_captures/uart.compare.json"
+      },
+      {
+        "name": "usb_fs",
+        "protocol": "usb_fs",
+        "mode": "rigol_flux_intervals",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/usb_fs.png",
+        "csv": "docs/hardware/scope_captures/usb_fs.csv",
+        "compare_json": "docs/hardware/scope_captures/usb_fs.compare.json"
+      },
+      {
+        "name": "usb_ls",
+        "protocol": "usb_ls",
+        "mode": "rigol_flux_intervals",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/usb_ls.png",
+        "csv": "docs/hardware/scope_captures/usb_ls.csv",
+        "compare_json": "docs/hardware/scope_captures/usb_ls.compare.json"
+      },
+      {
+        "name": "wiegand26",
+        "protocol": "wiegand26",
+        "mode": "dual_channel_flux_wiegand26",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/wiegand26.png",
+        "csv": "docs/hardware/scope_captures/wiegand26.csv",
+        "compare_json": "docs/hardware/scope_captures/wiegand26.compare.json"
+      },
+      {
+        "name": "ws2812b",
+        "protocol": "ws2812b",
+        "mode": "rigol_flux_intervals",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/ws2812b.png",
+        "csv": "docs/hardware/scope_captures/ws2812b.csv",
+        "compare_json": "docs/hardware/scope_captures/ws2812b.compare.json"
+      }
+    ]
+  }
+}

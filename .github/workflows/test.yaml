@@ -15,17 +15,24 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Install Icarus Verilog
+      - name: Install Icarus Verilog and Verilator
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq iverilog
+          sudo apt-get install -y -qq iverilog verilator
 
-      - name: Check Tiny Tapeout RTL sync
-        run: make -C tinytapeout check-sync
+      - name: Check Tiny Tapeout RTL sync & evidence manifest
+        run: |
+          make -C tinytapeout check-sync
+          python3 scripts/gen_evidence_manifest.py --check
 
       - name: Run 56-bench RTL & protocol regression suite
         run: ./sim/run_regress.sh
+
+      - name: Assemble and test the Wing board profiles
+        run: ./hardware/tt-proto-wing/test-profiles.sh
 
   rust-toolchain:
     name: Rust Assembler, Host Driver & Bare-Metal Check

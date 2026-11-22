@@ -126,9 +126,10 @@ echo "========================================================================"
 echo "  tt_um_jfabienke_proto_emu — Release Preflight Gate (mode: $MODE)"
 echo "========================================================================"
 
-# 1. RTL sync & Tiny Tapeout submission artifact freshness
+# 1. RTL sync, Tiny Tapeout submission artifact freshness & machine-readable evidence manifest
 run_stage "rtl_sync" make -C tinytapeout check-sync
 run_stage "submission_artifacts" check_submission_artifacts
+run_stage "evidence_manifest" python3 scripts/gen_evidence_manifest.py --check
 
 # 2. Rust toolchain (assembler, host-bus driver, desktop telemetry CLI, bare-metal RP2040/RP2350 check)
 run_stage "rust_proto_asm" cargo test --manifest-path compiler/proto-asm/Cargo.toml

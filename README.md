@@ -14,7 +14,7 @@ The chip’s **engine-lets** shift bits, encode signals, calculate CRCs, and tim
 
 After we froze the ASIC RTL at Gate `G1` (`18493a2`), we first added USB 1.1 low-speed, USB full-speed (`12 Mbit/s` at `48 MHz`), Arm SWD, JTAG, and PS/2, and then completed a **20/20 pre-registered post-freeze protocol census** (MDIO C22/C45, HDLC, WS2812B, DShot600, MIL-STD-1553B, I²S, NEC/RC-5 IR, ISO 7816-3, Modbus RTU, MIDI, SPI/I²C targets, full SWD R/W+AP, HDMI-CEC, Wiegand-26, APA102, DHT22, S/PDIF BMC — **36 protocols total**) on the exact same silicon. To verify the core against the freeze commit, run `git diff 18493a2 HEAD -- rtl/` from the repository root: the diff is empty. [Post-freeze 20/20 census](docs/project/POST_FREEZE_CENSUS.md) · [Changes since the freeze](https://github.com/jfabienke/jane-street-challenge/compare/18493a2...main) · [USB implementation](https://github.com/jfabienke/jane-street-challenge/commit/639e51c) · [SWD, JTAG, and PS/2 implementation](https://github.com/jfabienke/jane-street-challenge/commit/914fd09) · [USB Full-Speed implementation](https://github.com/jfabienke/jane-street-challenge/commit/4d3cee6)
 
-[Reproduce the RTL and offline HTTPS tests](#6-reproduce-everything-locally) · [Protocol evidence](#2-verified-protocols-and-line-coding-modes) · [Tiny Tapeout 8x4 signoff record](tinytapeout/README.md#twelfth-harden-2026-11-21-8x4-competition-tile-allocation--frozen-gate-g1-rtl-3232-gl-cocotb--99-tt-precheck)
+[Reproduce the RTL and offline HTTPS tests](#6-reproduce-everything-locally) · [Protocol evidence](#2-verified-protocols-and-line-coding-modes) · [Tiny Tapeout 8x4 signoff record](tinytapeout/README.md#twelfth-harden-2026-11-21-8x4-competition-tile-allocation--frozen-gate-g1-rtl-3232-gl-cocotb--99-tt-precheck) · [Machine-readable evidence manifest](docs/project/EVIDENCE_MANIFEST.json)
 
 ### Submission Deliverables & Verification Index
 
@@ -25,7 +25,7 @@ After we froze the ASIC RTL at Gate `G1` (`18493a2`), we first added USB 1.1 low
 | **Gate-Level & Formal Proofs** | **32/32** `8x4` `GATES=yes` cocotb, **unbounded** Yosys+ABC `dprove` RTL↔GL (`3,166` latches), TLA+ (`68/68`), Kani (`307/307`), Yosys `sat` | [`formal/`](formal/README.md) · [`tinytapeout/test/test.py`](tinytapeout/test/test.py) | `./formal/equiv/check_equiv.sh` |
 | **Compiler, ISA & Static Certifier** | **36/36** OCaml specs (`33/33` bit-exact `.hex`), **`33/33` `Timing_cert`** CFG/delay-slot proofs, Hardcaml `SBB-03` (`330/330`), Rust `proto-asm` (`19/19`) | [`compiler/proto-dsl/`](compiler/proto-dsl/README.md) · [`TIMING_CERTIFICATES.md`](docs/reviews/TIMING_CERTIFICATES.md) · [`spec/isa_csr.toml`](spec/isa_csr.toml) | `(cd compiler/proto-dsl && dune test)` |
 | **Regression & Mutation Rigor** | **56/56** SV benches (`tb_proto_core_crv` `36/36` bins), **`162/162` (`100%`)** non-equiv mutants killed (`A114` proved equiv by `dprove`) | [`sim/`](sim/README.md) · [`MUTATION_REPORT.md`](docs/reviews/MUTATION_REPORT.md) · [`prove_a114_equiv.sh`](formal/equiv/prove_a114_equiv.sh) | `./scripts/preflight.sh --full` |
-| **Full-Stack & Live Hardware** | Offline/live **TLS 1.3 over 10BASE-T**, `pemctl` CLI/JSON/TUI (`9/9`), live RP2350 Arm SWD (`8.36 MHz`), **35/35** Rigol MHO954 scope captures | [`SCOPE-VERIFICATION.md`](docs/hardware/SCOPE-VERIFICATION.md) · [`SWD-RP2350-BRINGUP.md`](docs/hardware/SWD-RP2350-BRINGUP.md) · [`tools/pemctl/`](tools/pemctl/README.md) | `cargo test --manifest-path firmware/host-bus/Cargo.toml` |
+| **Full-Stack & Live Hardware** | Offline/live **TLS 1.3 over 10BASE-T**, `pemctl` CLI/JSON/TUI (`9/9`), live RP2350 Arm SWD (`8.36 MHz` DP read + live ADIv6 MEM-AP write/readback/restore w/ CH1/CH2 scope), **35/35** MHO954 host-TX captures | [`SCOPE-VERIFICATION.md`](docs/hardware/SCOPE-VERIFICATION.md) · [`SWD-RP2350-BRINGUP.md`](docs/hardware/SWD-RP2350-BRINGUP.md) · [`tools/pemctl/`](tools/pemctl/README.md) | `cargo test --manifest-path firmware/host-bus/Cargo.toml` |
 
 <table>
   <tr>
@@ -47,11 +47,11 @@ After we froze the ASIC RTL at Gate `G1` (`18493a2`), we first added USB 1.1 low
   </tr>
 </table>
 
-## ProtoSeq Wing Rev A
+## ProtoSeq Wing Rev B
 
 [![3D view of the ProtoSeq Wing showing its RJ45 jack, USB-A socket, four-position CAN/DMX terminal and eight-position DIP switch](hardware/tt-proto-wing/TT-Proto-Wing.png)](hardware/tt-proto-wing/TT-Proto-Wing.png)
 
-The 65 × 55 mm, four-layer Wing plugs into the Tiny Tapeout demo board’s bidirectional Pmod. Load a protocol into the ASIC, then use the DIP switch and jumpers to connect its eight pins to the matching interface. The board also carries a temperature sensor, EEPROM, SPI flash and a 1-Wire serial ID for experiments without an external device. These are CAD renders of Rev A. Physical bring-up is pending.
+The 65 × 55 mm, four-layer Wing plugs into the Tiny Tapeout demo board’s bidirectional Pmod. Load a protocol into the ASIC, then use the DIP switch and jumpers to connect its eight pins to the matching interface. The board also carries a temperature sensor, EEPROM, SPI flash and a 1-Wire serial ID for experiments without an external device. Rev B moves low-speed USB to UIO4/5, isolates both I²C lines with one switch, and adds a probe pad for the Ethernet receive comparator. Physical bring-up is pending.
 
 [Board guide and switch settings](hardware/tt-proto-wing/README.md) · [More board views and design files](#wing-renders-and-design-files)
 
@@ -97,7 +97,7 @@ Before the freeze, we removed the fixed-function CAN frame controller. Its repla
 
 ## 2. Verified protocols and line-coding modes
 
-All **36 protocols** (**36 OCaml compiler specifications** in [`specs.ml`](compiler/proto-dsl/lib/specs.ml), [`specs_wave1.ml`](compiler/proto-dsl/lib/specs_wave1.ml), [`specs_wave2.ml`](compiler/proto-dsl/lib/specs_wave2.ml), and [`specs_wave3.ml`](compiler/proto-dsl/lib/specs_wave3.ml), reproducing **33/33 committed `.hex` binaries bit-for-bit**) are verified on the unmodified **Frozen Gate `G1`** RTL (`18493a2`). IrDA SIR is a selectable line-coding mode for UART frames. Rates below describe the protocol or design target; the last column summarizes RTL, `8x4` post-P&R `GATES=yes` gate-level, and live Tang Nano 20K (`50.143 MHz`) + Rigol MHO954 hardware evidence. USB and Ethernet pin tests use digital models of the Wing; physical interoperability on Rev A awaits board bring-up. [OCaml specifications](compiler/proto-dsl/lib/specs.ml) · [Post-freeze 20/20 census](docs/project/POST_FREEZE_CENSUS.md) · [Scope verification (35/35 PASS)](docs/hardware/SCOPE-VERIFICATION.md) · [Wing test setup](hardware/tt-proto-wing/README.md)
+All **36 protocols** (**36 OCaml compiler specifications** in [`specs.ml`](compiler/proto-dsl/lib/specs.ml), [`specs_wave1.ml`](compiler/proto-dsl/lib/specs_wave1.ml), [`specs_wave2.ml`](compiler/proto-dsl/lib/specs_wave2.ml), and [`specs_wave3.ml`](compiler/proto-dsl/lib/specs_wave3.ml), reproducing **33/33 committed `.hex` binaries bit-for-bit**) are verified on the unmodified **Frozen Gate `G1`** RTL (`18493a2`). IrDA SIR is a selectable line-coding mode for UART frames. Rates below describe the protocol or design target; the last column summarizes RTL, `8x4` post-P&R `GATES=yes` gate-level, and live Tang Nano 20K (`50.143 MHz`) + Rigol MHO954 hardware evidence. USB and Ethernet pin tests use digital models of the Wing; physical interoperability on Rev B awaits board bring-up. [OCaml specifications](compiler/proto-dsl/lib/specs.ml) · [Post-freeze 20/20 census](docs/project/POST_FREEZE_CENSUS.md) · [Scope verification (35/35 PASS)](docs/hardware/SCOPE-VERIFICATION.md) · [Wing test setup](hardware/tt-proto-wing/README.md)
 
 ### Baseline protocols (1–16)
 
@@ -141,7 +141,7 @@ All 20 pre-registered post-freeze protocols below were added with **zero edits t
 | 28 | **MIDI (`31.25 kbps`)** | 31,250.0 bps (`0 ppm`) | 33 | RTL + `8x4` GL (full-duplex MIDI OUT/IN + Running Status); MHO954 `uart`: `[0x90, 0x3C, 0x7F, 0x40]` @ exact `31,250.0 Hz` (`+0.000%`). [RTL](sim/regress/tb_midi.sv) · [Scope](docs/hardware/scope_captures/midi.png) |
 | 29 | **SPI Target (Mode 0 Responder)** | External `SCLK` + `CS#` | 36 | RTL + `8x4` GL (`SHIFT_CLK_PIN` external clock, Hi-Z `MISO` when `CS#=1`; target-only responder requires external master). [RTL](sim/regress/tb_spi_target.sv) |
 | 30 | **I²C Target (7-bit Responder)** | External `SCL` + HFT match | 106 | RTL + `8x4` GL (`sbb01_hft_filter` address match `0x50` ACK / `0x33` NACK, open-drain Write & Read; target-only responder). [RTL](sim/regress/tb_i2c_target.sv) |
-| 31 | **Arm SWD Read/Write + AP** | Full DP/AP R/W + parity | 140 | RTL + `8x4` GL (1-bit Galois LFSR hardware parity across DP Read `IDCODE`, DP Write `SELECT`, AP Write `TAR`, `ACK_WAIT`); MHO954 host `0xA5` + `13` SWCLK (target detached; live RP2350 read-only DP bring-up to `8.36 MHz` documented under #12). [RTL](sim/regress/tb_swd_rw.sv) · [Scope](docs/hardware/scope_captures/swd_rw.png) · [RP2350 (read-only DP)](docs/hardware/SWD-RP2350-BRINGUP.md) |
+| 31 | **Arm SWD Read/Write + AP** | Full DP/AP R/W + parity | 140 | RTL + `8x4` GL (54-clock write w/ 1-bit Galois LFSR HW parity); **live Tang Nano → Metro RP2350 ADIv6 Core 0 AHB5 MEM-AP write (`0xCAFEBABE → 0x1337C0DF → 0xCAFEBABE`)** independently confirmed over target USB CDC + MHO954 CH1/CH2 54-clock wire decode (`REQ=0xBB`, `ACK=001`, `PAR=1`). [RTL](sim/regress/tb_swd_rw.sv) · [RP2350 AP R/W](docs/hardware/SWD-RP2350-BRINGUP.md#7-addendum-2026-11-22-live-adiv6-ahb5-mem-ap-write-independent-target-verification-readback--restoration) · [Scope PNG](docs/hardware/scope_captures/swd_rp2350_ap_write.png) · [Target FW](firmware/swd-target-rp2350/README.md) |
 | 32 | **HDMI-CEC (Arbitrated)** | `100 µs` tick (`37T/8T` Start) | 98 | RTL + `8x4` GL (open-drain + SBB-04 `arb_lost` + ACK/NACK); MHO954: `10/10` bit periods, `Start=3.70 ms`, `Data=0x40`, `EOM=1` (PP `OE=4`). [RTL](sim/regress/tb_hdmi_cec.sv) · [Scope](docs/hardware/scope_captures/hdmi_cec.png) |
 | 33 | **SIA Wiegand-26** | `50 µs` dual-line `D0`/`D1` | 42 | RTL + `8x4` GL (LFSR bit tap + SIA Even/Odd parity); MHO954 dual-channel `flux`: `26/26` pulses (`Fac=0x42, Card=0x1337`), **`0` collisions**. [RTL](sim/regress/tb_wiegand26.sv) · [Scope](docs/hardware/scope_captures/wiegand26.png) |
 | 34 | **APA102 / DotStar** | 3.13–6.25 MHz SPI burst | 17 | RTL + `8x4` GL (128 zero-gap auto-chained clocks); MHO954 `spi`: `16/16` bytes (`0x00000000`, `0xFF3C5AA5`, `0xEF112233`, `0xFFFFFFFF`) @ `3.134 MHz` (`-0.002%`). [RTL](sim/regress/tb_apa102.sv) · [Scope](docs/hardware/scope_captures/apa102.png) |
@@ -221,7 +221,7 @@ A received frame ends with a status word. Its low byte says how many bits are va
 | :---: | :---: | :---: |
 | [![Top view of the components](hardware/tt-proto-wing/renders/component-side.png)](hardware/tt-proto-wing/renders/component-side.png) | [![Oblique view from the Pmod header](hardware/tt-proto-wing/renders/pmod-side.png)](hardware/tt-proto-wing/renders/pmod-side.png) | [![Underside showing connector and switch legends](hardware/tt-proto-wing/renders/underside.png)](hardware/tt-proto-wing/renders/underside.png) |
 
-[Board guide and switch settings](hardware/tt-proto-wing/README.md) · [KiCad project](hardware/tt-proto-wing/TT-Proto-Wing.kicad_pro) · [Schematic PDF](hardware/tt-proto-wing/TT-Proto-Wing.pdf) · [BOM](hardware/tt-proto-wing/bom.csv) · [Fabrication and assembly ZIP](hardware/tt-proto-wing/TT-Proto-Wing-Rev-A.zip)
+[Board guide and switch settings](hardware/tt-proto-wing/README.md) · [KiCad project](hardware/tt-proto-wing/TT-Proto-Wing.kicad_pro) · [Schematic PDF](hardware/tt-proto-wing/TT-Proto-Wing.pdf) · [BOM](hardware/tt-proto-wing/bom.csv) · [Fabrication and assembly ZIP](hardware/tt-proto-wing/TT-Proto-Wing-Rev-B.zip)
 
 ---
 
