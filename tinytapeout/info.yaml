@@ -1,6 +1,6 @@
 # Tiny Tapeout project information
 project:
-  title:        "Jane Street Protocol Emulator"      # Project title
+  title:        "ProtoSeq"      # Project title
   author:       "John Fabienke"      # Your name
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
   description:  "Microcoded serial-protocol emulator: 64-bit VLIW sequencer, shift/CRC datapath, frac-N timers, 256x64 SRAM microcode store"      # One line description of what your project does

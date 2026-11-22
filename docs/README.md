@@ -1,4 +1,4 @@
-# Documentation
+# ProtoSeq documentation
 
 | Folder | Contents |
 |---|---|

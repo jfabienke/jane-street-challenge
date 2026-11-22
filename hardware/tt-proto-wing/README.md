@@ -1,8 +1,8 @@
-# TT-Proto-Wing Rev A
+# ProtoSeq Wing Rev A
 
-The wing connects the eight 3.3 V Tiny Tapeout UIO signals to Ethernet, USB low-speed, CAN, DMX and on-board targets. J1 plugs into the demo board's bidirectional Pmod. On a Tang Nano 20K, use the [FPGA pin assignments](../../fpga/constraints/tangnano20k_pico.cst) and wire all eight signals, 3.3 V and a common ground.
+ProtoSeq Wing connects the ASIC’s eight 3.3 V Tiny Tapeout UIO signals to Ethernet, USB low-speed, CAN, DMX and on-board targets. J1 plugs into the demo board's bidirectional Pmod. On a Tang Nano 20K, use the [FPGA pin assignments](../../fpga/constraints/tangnano20k_pico.cst) and wire all eight signals, 3.3 V and a common ground.
 
-Open [the KiCad project](TT-Proto-Wing.kicad_pro) for the editable schematic and routed 65 × 55 mm board. F.Cu and B.Cu carry signals. In1.Cu carries ground and In2.Cu carries 3.3 V. Both planes pull back under the MagJack. The two M3 holes are unplated. The board targets a 1.6 mm four-layer FR-4 prototype.
+The PCB silkscreen, KiCad project and fabrication files use the board identifier `TT-Proto-Wing`. Open [the KiCad project](TT-Proto-Wing.kicad_pro) for the editable schematic and routed 65 × 55 mm board. F.Cu and B.Cu carry signals. In1.Cu carries ground and In2.Cu carries 3.3 V. Both planes pull back under the MagJack. The two M3 holes are unplated. The board targets a 1.6 mm four-layer FR-4 prototype.
 
 [Board preview](TT-Proto-Wing.png) · [Schematic PDF](TT-Proto-Wing.pdf) · [Prototype fabrication and assembly files](TT-Proto-Wing-Rev-A.zip) · [BOM](bom.csv) · [Pad-to-net table](netlist.toml)
 

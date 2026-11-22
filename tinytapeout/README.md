@@ -1,4 +1,4 @@
-# Tiny Tapeout submission tree: `tt_um_jfabienke_proto_emu`
+# ProtoSeq Tiny Tapeout submission
 
 This directory is laid out as the root of a repository generated from
 [TinyTapeout/ttihp-verilog-template](https://github.com/TinyTapeout/ttihp-verilog-template/tree/cmos5l)

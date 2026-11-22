@@ -9,7 +9,7 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
-A microcoded, software-defined serial protocol emulator implemented in `8x4` tiles (1724.16 µm × 710.64 µm) on IHP 130nm SG13CMOS5L. Instead of hardwiring individual peripheral controllers, a **64-bit horizontal VLIW sequencer (`SBB-03`)** fetches one instruction per clock cycle at 50 MHz from an on-chip **`256 x 64` single-port SRAM macro** (`RM_IHPSG13_1P_256x64_c2_bm_bist`) and orchestrates six composable datapath engines in lockstep:
+ProtoSeq is a microcoded serial protocol emulator implemented in `8x4` tiles (1724.16 µm × 710.64 µm) on IHP 130nm SG13CMOS5L. Instead of hardwiring individual peripheral controllers, a **64-bit horizontal VLIW sequencer (`SBB-03`)** fetches one instruction per clock cycle at 50 MHz from an on-chip **`256 x 64` single-port SRAM macro** (`RM_IHPSG13_1P_256x64_c2_bm_bist`) and orchestrates six composable datapath engines in lockstep:
 
 - **`SBB-01` (Shift, Galois CRC & Symbol Filter):** 32-bit TX serializer (with auto-chaining and in-flight CRC/tail append), 32-bit RX deserializer, programmable 1-to-32-bit Galois LFSR CRC/parity engine, and 16-bit symbol match filter.
 - **`SBB-02` (Line Coding, Bit-Stuffing & Sync Hunter):** Hardware NRZ, NRZI, Manchester (IEEE 802.3), and IrDA SIR (3/16 pulse) encoder/decoder, programmable run-length bit stuffer/destuffer (CAN 5-identical and USB 6-ones rules), and 16-bit sync-word hunter.
@@ -57,4 +57,4 @@ Hold `rst_n` low for at least 2 clocks with a 50 MHz clock running. Over the 8-b
 
 ## External hardware
 
-The RP2350 on the Tiny Tapeout demo board (driving the 8-bit strobed host bus via the verified 15-instruction `ParallelHostBus` PIO program), plus the optional **TT-Proto-Wing** PMOD/carrier board (providing a prototype 10BASE-T MagJack front end, SN65HVD230 CAN transceiver, transmit-only RS-485, externally powered USB low-speed Type-A host port, on-board targets, and logic-level headers).
+The RP2350 on the Tiny Tapeout demo board (driving the 8-bit strobed host bus via the verified 15-instruction `ParallelHostBus` PIO program), plus the optional **ProtoSeq Wing** PMOD/carrier board (providing a prototype 10BASE-T MagJack front end, SN65HVD230 CAN transceiver, transmit-only RS-485, externally powered USB low-speed Type-A host port, on-board targets, and logic-level headers).
