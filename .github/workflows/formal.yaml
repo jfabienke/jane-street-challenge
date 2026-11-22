@@ -31,6 +31,9 @@ jobs:
       - name: Prove SBB-06 dual-FIFO occupancy and staging properties
         run: ./formal/sbb06/run_formal.sh
 
+      - name: Prove RTL mutant A114 unbounded sequential equivalence (non-vacuous miter)
+        run: ./formal/equiv/prove_a114_equiv.sh
+
   rtl-gl-equivalence:
     name: Unbounded RTL <-> Post-P&R Equivalence (Yosys + ABC dprove)
     runs-on: ubuntu-24.04

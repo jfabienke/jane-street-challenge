@@ -37,7 +37,7 @@ jobs:
         run: |
           AUTO_N="${{ github.event.inputs.auto_rtl || '0' }}"
           if [ "$AUTO_N" -gt 0 ] 2>/dev/null; then
-            python3 scripts/run_mutations.py --auto-rtl "$AUTO_N" --fw-mutants --timeout 15 --min-kill-pct 85.0
+            python3 scripts/run_mutations.py --auto-rtl "$AUTO_N" --fw-mutants --timeout 15 --min-kill-pct 95.0
           else
-            python3 scripts/run_mutations.py --fw-mutants --timeout 15 --min-kill-pct 95.0
+            python3 scripts/run_mutations.py --fw-mutants --timeout 15 --min-kill-pct 100.0
           fi

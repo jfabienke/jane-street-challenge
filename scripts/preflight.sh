@@ -130,9 +130,10 @@ echo "========================================================================"
 run_stage "rtl_sync" make -C tinytapeout check-sync
 run_stage "submission_artifacts" check_submission_artifacts
 
-# 2. Rust toolchain (assembler, host-bus driver, bare-metal RP2040/RP2350 check)
+# 2. Rust toolchain (assembler, host-bus driver, desktop telemetry CLI, bare-metal RP2040/RP2350 check)
 run_stage "rust_proto_asm" cargo test --manifest-path compiler/proto-asm/Cargo.toml
 run_stage "rust_host_bus" cargo test --manifest-path firmware/host-bus/Cargo.toml
+run_stage "rust_pemctl" cargo test --locked --manifest-path tools/pemctl/Cargo.toml
 run_stage "rust_bare_metal" cargo check --manifest-path firmware/host-bus/Cargo.toml --no-default-features --target thumbv6m-none-eabi
 
 # 3. OCaml 3-layer compiler & Hardcaml Cyclesim equivalence
@@ -144,7 +145,7 @@ else
   skip_stage "ocaml_proto_dsl" "dune not found"
 fi
 
-# 4. Full 35-bench SystemVerilog RTL regression
+# 4. Full 56-bench SystemVerilog RTL regression
 if [ "$MODE" = "fast" ]; then
   skip_stage "rtl_regress" "--fast mode"
 else
@@ -166,23 +167,27 @@ else
   skip_stage "cocotb_gl" "PDK not found at $PDK_ROOT/ihp-sg13cmos5l"
 fi
 
-# 7. Formal Unbounded RTL <-> Post-P&R Gate-Level Sequential Equivalence (Yosys + ABC dprove)
+# 7. Formal Unbounded Equivalence (RTL <-> Post-P&R GL + Mutant A114 Equivalence)
 if [ "$MODE" = "fast" ]; then
   skip_stage "rtl_gl_equiv" "--fast mode"
+  skip_stage "a114_mutant_equiv" "--fast mode"
 elif [ -d "$PDK_ROOT/ihp-sg13cmos5l" ] && command -v yosys >/dev/null 2>&1 && command -v yosys-abc >/dev/null 2>&1; then
   run_stage "rtl_gl_equiv" env "PDK_ROOT=$PDK_ROOT" ./formal/equiv/check_equiv.sh
+  run_stage "a114_mutant_equiv" ./formal/equiv/prove_a114_equiv.sh
 elif [ "$MODE" = "full" ]; then
   echo "yosys/yosys-abc or PDK_ROOT ($PDK_ROOT/ihp-sg13cmos5l) not found in --full mode"
   run_stage "rtl_gl_equiv" false
+  run_stage "a114_mutant_equiv" false
 else
   skip_stage "rtl_gl_equiv" "yosys/yosys-abc or PDK not found"
+  skip_stage "a114_mutant_equiv" "yosys/yosys-abc not found"
 fi
 
-# 8. Isolated RTL + Firmware Mutation Testing (12 curated RTL + 31 .hex firmware mutants)
+# 8. Isolated RTL + Firmware Mutation Testing (12 curated RTL + 31 .hex firmware mutants = 43/43)
 if [ "$MODE" = "fast" ]; then
   skip_stage "rtl_fw_mutations" "--fast mode"
 else
-  run_stage "rtl_fw_mutations" python3 scripts/run_mutations.py --fw-mutants --timeout 10 --min-kill-pct 95.0
+  run_stage "rtl_fw_mutations" python3 scripts/run_mutations.py --fw-mutants --timeout 10 --min-kill-pct 100.0
 fi
 
 TOTAL_DT=$(( $(date +%s) - TOTAL_T0 ))
