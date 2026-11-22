@@ -194,6 +194,7 @@ def collect_microcode_images() -> dict:
             {
                 "name": stem,
                 "hex": rel(hp),
+                "hex_sha256": sha256_file(hp),
                 "pasm": rel(pasm) if pasm.exists() else None,
                 "words": len(lines),
                 "timing_cert": cert,
@@ -309,14 +310,71 @@ def collect_scope_captures() -> dict:
             }
         )
     passed = sum(1 for c in captures if c["verdict"] == "PASS")
+
+    swd_ap_json = cap_dir / "swd_rp2350_ap_write.json"
+    swd_ap_png = cap_dir / "swd_rp2350_ap_write.png"
+    swd_ap_csv = cap_dir / "swd_rp2350_ap_write.csv"
+    swd_ap_rw = None
+    if swd_ap_json.exists():
+        if not swd_ap_png.exists() or not swd_ap_csv.exists():
+            raise FileNotFoundError("Incomplete swd_rp2350_ap_write artifact triplet")
+        ap_data = json.loads(swd_ap_json.read_text())
+        sc = ap_data.get("scope_capture", {})
+        swd_ap_rw = {
+            "script": "scripts/demo_swd_ap_rw_hardware.py",
+            "target_firmware": "firmware/swd-target-rp2350/Cargo.toml",
+            "report_json": rel(swd_ap_json),
+            "png": rel(swd_ap_png),
+            "csv": rel(swd_ap_csv),
+            "dpidr": ap_data.get("dpidr"),
+            "ap0_idr": ap_data.get("ap0_idr"),
+            "sysinfo_chip_id": ap_data.get("sysinfo_chip_id"),
+            "written_val": ap_data.get("written_val"),
+            "restored_val": ap_data.get("swd_after_restore"),
+            "swclk_edges": sc.get("swclk_edges"),
+            "req_hex": sc.get("req_hex"),
+            "wdata_hex": sc.get("wdata_hex"),
+            "wpar_ok": sc.get("wpar_ok"),
+            "result": ap_data.get("result"),
+        }
+
     return {
         "instrument": "Rigol MHO954 (4 GSa/s) + Tang Nano 20K (50.143 MHz frozen Gate G1 bitstream)",
         "report": "docs/hardware/SCOPE-VERIFICATION.md",
         "swd_bringup_report": "docs/hardware/SWD-RP2350-BRINGUP.md",
+        "swd_ap_rw_hardware": swd_ap_rw,
         "compare_tool": "sim/scope/compare.py",
         "passed": passed,
         "total": len(captures),
         "captures": captures,
+    }
+
+
+def collect_companion_pcb() -> dict:
+    wing_dir = REPO_ROOT / "hardware/tt-proto-wing"
+    rev_b_zip = wing_dir / "TT-Proto-Wing-Rev-B.zip"
+    usb_revb_hex = wing_dir / "profiles/usb_ls_revb.hex"
+    usb_revb_lines = (
+        [ln.strip() for ln in usb_revb_hex.read_text().splitlines() if ln.strip()]
+        if usb_revb_hex.exists()
+        else []
+    )
+    return {
+        "name": "ProtoSeq Wing Rev B",
+        "dir": "hardware/tt-proto-wing",
+        "readme": "hardware/tt-proto-wing/README.md",
+        "fab_package_zip": {
+            "path": rel(rev_b_zip),
+            "bytes": rev_b_zip.stat().st_size,
+            "sha256": sha256_file(rev_b_zip),
+        },
+        "usb_ls_revb_profile": {
+            "pasm": "hardware/tt-proto-wing/profiles/usb_ls_revb.pasm",
+            "hex": rel(usb_revb_hex),
+            "words": len(usb_revb_lines),
+            "sha256": sha256_file(usb_revb_hex),
+        },
+        "profile_test_runner": "hardware/tt-proto-wing/test-profiles.sh",
     }
 
 
@@ -331,10 +389,10 @@ def build_manifest() -> dict:
     mutations = collect_mutation_testing()
 
     return {
-        "schema_version": "1.0",
+        "schema_version": "1.1",
         "generator": "scripts/gen_evidence_manifest.py",
         "project": {
-            "name": "Protocol Emulator ASIC (tt_um_jfabienke_proto_emu)",
+            "name": "ProtoSeq (tt_um_jfabienke_proto_emu)",
             "competition": "Jane Street Protocol Emulator ASIC Competition",
             "license": "MIT",
             "readme": "README.md",
@@ -356,6 +414,7 @@ def build_manifest() -> dict:
             "asic_slow_fmax_mhz": asic["timing_50mhz_ns"]["slow_corner_fmax_mhz"],
             "live_scope_captures_passed": scope["passed"],
             "live_scope_captures_total": scope["total"],
+            "live_swd_ap_rw_verified": bool(scope["swd_ap_rw_hardware"] and scope["swd_ap_rw_hardware"]["result"] == "PASS"),
             "kani_proof_harnesses": formal["kani_cbmc"]["harness_count"],
             "mutation_non_equivalent_kill_rate_pct": mutations["non_equivalent_kill_rate_pct"],
         },
@@ -374,8 +433,9 @@ def build_manifest() -> dict:
         "firmware_and_tools": {
             "host_bus_crate": "firmware/host-bus/Cargo.toml",
             "tls13_10baset_e2e_test": "firmware/host-bus/tests/e2e_tls13_10baset.rs",
+            "swd_target_rp2350_crate": "firmware/swd-target-rp2350/Cargo.toml",
             "pemctl_crate": "tools/pemctl/Cargo.toml",
-            "companion_pcb_dir": "hardware/tt-proto-wing",
+            "companion_pcb": collect_companion_pcb(),
         },
         "simulation_and_gate_level": sim_cocotb,
         "formal_verification": formal,

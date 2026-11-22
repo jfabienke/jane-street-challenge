@@ -1,8 +1,8 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "1.1",
   "generator": "scripts/gen_evidence_manifest.py",
   "project": {
-    "name": "Protocol Emulator ASIC (tt_um_jfabienke_proto_emu)",
+    "name": "ProtoSeq (tt_um_jfabienke_proto_emu)",
     "competition": "Jane Street Protocol Emulator ASIC Competition",
     "license": "MIT",
     "readme": "README.md",
@@ -24,6 +24,7 @@
     "asic_slow_fmax_mhz": 61.02,
     "live_scope_captures_passed": 35,
     "live_scope_captures_total": 35,
+    "live_swd_ap_rw_verified": true,
     "kani_proof_harnesses": 5,
     "mutation_non_equivalent_kill_rate_pct": 100.0
   },
@@ -404,6 +405,7 @@
         {
           "name": "apa102",
           "hex": "compiler/proto-asm/examples/apa102.hex",
+          "hex_sha256": "371d70931421e32274d7aa938204f9fc760b430ce88d888f4bb92f59886547a8",
           "pasm": "compiler/proto-asm/examples/apa102.pasm",
           "words": 17,
           "timing_cert": {
@@ -417,6 +419,7 @@
         {
           "name": "can",
           "hex": "compiler/proto-asm/examples/can.hex",
+          "hex_sha256": "a60900195b1df5093228a4a42267486c21b059895d2507846a5bbdd0b775cbe4",
           "pasm": "compiler/proto-asm/examples/can.pasm",
           "words": 254,
           "timing_cert": {
@@ -430,6 +433,7 @@
         {
           "name": "dht22",
           "hex": "compiler/proto-asm/examples/dht22.hex",
+          "hex_sha256": "940a813810e157cfcf8e3445c9e51dcda2439367e9eae915a2c450f7ac901aa0",
           "pasm": "compiler/proto-asm/examples/dht22.pasm",
           "words": 55,
           "timing_cert": {
@@ -443,6 +447,7 @@
         {
           "name": "dshot600",
           "hex": "compiler/proto-asm/examples/dshot600.hex",
+          "hex_sha256": "b0c978bc3e18e24f3c084cdc3580ebf9681ecb2b2f467c5baf71c4ceb7849f88",
           "pasm": "compiler/proto-asm/examples/dshot600.pasm",
           "words": 23,
           "timing_cert": {
@@ -456,6 +461,7 @@
         {
           "name": "eth_10baset",
           "hex": "compiler/proto-asm/examples/eth_10baset.hex",
+          "hex_sha256": "bd990b67d3a42b73f28858810d8fe24cc49407cf844b3b1efdd5a45cacd39c73",
           "pasm": "compiler/proto-asm/examples/eth_10baset.pasm",
           "words": 111,
           "timing_cert": {
@@ -469,6 +475,7 @@
         {
           "name": "hdlc",
           "hex": "compiler/proto-asm/examples/hdlc.hex",
+          "hex_sha256": "7f76938917d8391b90135345c066f9ecd394f1aad96d149ffcfeb0ee9c9c117b",
           "pasm": "compiler/proto-asm/examples/hdlc.pasm",
           "words": 74,
           "timing_cert": {
@@ -482,6 +489,7 @@
         {
           "name": "hdmi_cec",
           "hex": "compiler/proto-asm/examples/hdmi_cec.hex",
+          "hex_sha256": "be06a1077b03789adadd9cd32d503c5b2f8c108df07f1d49f22dc396599e98e7",
           "pasm": "compiler/proto-asm/examples/hdmi_cec.pasm",
           "words": 98,
           "timing_cert": {
@@ -495,6 +503,7 @@
         {
           "name": "i2c_eeprom",
           "hex": "compiler/proto-asm/examples/i2c_eeprom.hex",
+          "hex_sha256": "c0dfb0c72d6e222d542e978f7ff58c3c66def38e2eefe86b25c6da9247be7bdd",
           "pasm": "compiler/proto-asm/examples/i2c_eeprom.pasm",
           "words": 198,
           "timing_cert": {
@@ -508,6 +517,7 @@
         {
           "name": "i2c_eeprom_looped",
           "hex": "compiler/proto-asm/examples/i2c_eeprom_looped.hex",
+          "hex_sha256": "e8b197f5a38f31479a308e2fa7c12a6a74d393fc46d071d87f85cc20ccbdb9cc",
           "pasm": "compiler/proto-asm/examples/i2c_eeprom_looped.pasm",
           "words": 81,
           "timing_cert": {
@@ -521,6 +531,7 @@
         {
           "name": "i2c_target",
           "hex": "compiler/proto-asm/examples/i2c_target.hex",
+          "hex_sha256": "ecca1c340c514e587ff5b43da6ae473acb4e16926048eec71b96d17ae0313649",
           "pasm": "compiler/proto-asm/examples/i2c_target.pasm",
           "words": 106,
           "timing_cert": {
@@ -534,6 +545,7 @@
         {
           "name": "i2s_audio",
           "hex": "compiler/proto-asm/examples/i2s_audio.hex",
+          "hex_sha256": "6d2ce8a0f49c6e3741944bdb93fe0e31bee4c42c41bec98f70710afa93f12023",
           "pasm": "compiler/proto-asm/examples/i2s_audio.pasm",
           "words": 46,
           "timing_cert": {
@@ -547,6 +559,7 @@
         {
           "name": "iso7816",
           "hex": "compiler/proto-asm/examples/iso7816.hex",
+          "hex_sha256": "93040793dd769c397baf744a883a2574754dc2a698b6a819d10de20f30083c08",
           "pasm": "compiler/proto-asm/examples/iso7816.pasm",
           "words": 43,
           "timing_cert": {
@@ -560,6 +573,7 @@
         {
           "name": "jtag",
           "hex": "compiler/proto-asm/examples/jtag.hex",
+          "hex_sha256": "2b174c045d5b945776668a9b792b68373f7e73ac8b63e4bde1e5475c9a452878",
           "pasm": "compiler/proto-asm/examples/jtag.pasm",
           "words": 38,
           "timing_cert": {
@@ -573,6 +587,7 @@
         {
           "name": "mdio",
           "hex": "compiler/proto-asm/examples/mdio.hex",
+          "hex_sha256": "6d4139f2ed4f9fb8d35d627e7180f3126b2c3168d9d3bc6ec9f3c468b8a1c595",
           "pasm": "compiler/proto-asm/examples/mdio.pasm",
           "words": 53,
           "timing_cert": {
@@ -586,6 +601,7 @@
         {
           "name": "mdio_c45",
           "hex": "compiler/proto-asm/examples/mdio_c45.hex",
+          "hex_sha256": "428b5b6ea3939ce7c3bdc535dfa1edd9807a042e58b70610e0af3c855c524577",
           "pasm": "compiler/proto-asm/examples/mdio_c45.pasm",
           "words": 68,
           "timing_cert": {
@@ -599,6 +615,7 @@
         {
           "name": "midi",
           "hex": "compiler/proto-asm/examples/midi.hex",
+          "hex_sha256": "8f1904d9909027f0295b578300e18069683d00f70ae51ca9e1112fb5258fd7cb",
           "pasm": "compiler/proto-asm/examples/midi.pasm",
           "words": 33,
           "timing_cert": {
@@ -612,6 +629,7 @@
         {
           "name": "mil1553",
           "hex": "compiler/proto-asm/examples/mil1553.hex",
+          "hex_sha256": "9f82c988c6f5b8e293340e272788b339ed19d6317b682e99e9082eaabcecec6f",
           "pasm": "compiler/proto-asm/examples/mil1553.pasm",
           "words": 39,
           "timing_cert": {
@@ -625,6 +643,7 @@
         {
           "name": "modbus_rtu",
           "hex": "compiler/proto-asm/examples/modbus_rtu.hex",
+          "hex_sha256": "2c401c8e5ab9d3d8ca174ddd8c6d29bbf46ee30dd0af19aa46a7249278f6a788",
           "pasm": "compiler/proto-asm/examples/modbus_rtu.pasm",
           "words": 56,
           "timing_cert": {
@@ -638,6 +657,7 @@
         {
           "name": "nec_ir",
           "hex": "compiler/proto-asm/examples/nec_ir.hex",
+          "hex_sha256": "1e68f8fd564e2459d1f1b3914043aa2a22e944cea373754bd5aa80dbcd9f930d",
           "pasm": "compiler/proto-asm/examples/nec_ir.pasm",
           "words": 47,
           "timing_cert": {
@@ -651,6 +671,7 @@
         {
           "name": "onewire_master",
           "hex": "compiler/proto-asm/examples/onewire_master.hex",
+          "hex_sha256": "545f3c5698145f4de4dd086a3479fbc4bb9881e15ab3cc7ffdd01519c6639f44",
           "pasm": "compiler/proto-asm/examples/onewire_master.pasm",
           "words": 74,
           "timing_cert": {
@@ -664,6 +685,7 @@
         {
           "name": "ps2",
           "hex": "compiler/proto-asm/examples/ps2.hex",
+          "hex_sha256": "f943cbcf9adc3135a13cd5f66a1933a7f097f29ff81a24e8d8ef64f7a4bdf3c8",
           "pasm": "compiler/proto-asm/examples/ps2.pasm",
           "words": 46,
           "timing_cert": {
@@ -677,6 +699,7 @@
         {
           "name": "rc5_ir",
           "hex": "compiler/proto-asm/examples/rc5_ir.hex",
+          "hex_sha256": "aaec1d3b99624ceb44db59b199e4a447e03687a062b238d8738bce6894026833",
           "pasm": "compiler/proto-asm/examples/rc5_ir.pasm",
           "words": 27,
           "timing_cert": {
@@ -690,6 +713,7 @@
         {
           "name": "sent_frame",
           "hex": "compiler/proto-asm/examples/sent_frame.hex",
+          "hex_sha256": "16ffaf39b49bdf5c04f2131ff23b82e72b52422feb181e8a5033ab61ab23fd61",
           "pasm": "compiler/proto-asm/examples/sent_frame.pasm",
           "words": 191,
           "timing_cert": {
@@ -703,6 +727,7 @@
         {
           "name": "smbus_pec",
           "hex": "compiler/proto-asm/examples/smbus_pec.hex",
+          "hex_sha256": "14900bf0185aca3749f07676be2233730103f7033d731740873afb72d30e2074",
           "pasm": "compiler/proto-asm/examples/smbus_pec.pasm",
           "words": 131,
           "timing_cert": {
@@ -716,6 +741,7 @@
         {
           "name": "spdif_bmc",
           "hex": "compiler/proto-asm/examples/spdif_bmc.hex",
+          "hex_sha256": "e9071b6d8d2b423fec38456b33d8d6760ffea64e26c671858b7d96bb1f5fe7a0",
           "pasm": "compiler/proto-asm/examples/spdif_bmc.pasm",
           "words": 20,
           "timing_cert": {
@@ -729,6 +755,7 @@
         {
           "name": "spi_flash",
           "hex": "compiler/proto-asm/examples/spi_flash.hex",
+          "hex_sha256": "36ee972b4700f3908de06ccfbcf7603c6400fc47b52aed00685171048363a5d9",
           "pasm": "compiler/proto-asm/examples/spi_flash.pasm",
           "words": 13,
           "timing_cert": {
@@ -742,6 +769,7 @@
         {
           "name": "spi_target",
           "hex": "compiler/proto-asm/examples/spi_target.hex",
+          "hex_sha256": "025abc921e74648488b0684d8afbadb5fb1aec9bf77c611d6e9684775981ad64",
           "pasm": "compiler/proto-asm/examples/spi_target.pasm",
           "words": 36,
           "timing_cert": {
@@ -755,6 +783,7 @@
         {
           "name": "swd",
           "hex": "compiler/proto-asm/examples/swd.hex",
+          "hex_sha256": "85d2573104805f5bdafefc8e7034a1a4ee9e81a04fc83c5941aa76aad321add2",
           "pasm": "compiler/proto-asm/examples/swd.pasm",
           "words": 106,
           "timing_cert": {
@@ -768,6 +797,7 @@
         {
           "name": "swd_rw",
           "hex": "compiler/proto-asm/examples/swd_rw.hex",
+          "hex_sha256": "1005fcd29d9a6b3593794dbc301a89cbdcb1f30609543201ac3b0fed8cc87d83",
           "pasm": "compiler/proto-asm/examples/swd_rw.pasm",
           "words": 140,
           "timing_cert": {
@@ -781,6 +811,7 @@
         {
           "name": "usb_fs",
           "hex": "compiler/proto-asm/examples/usb_fs.hex",
+          "hex_sha256": "52a8b01e87eb1a92a4a2c25288e5b166f626ca17492ecbf966b855e886e74c5b",
           "pasm": "compiler/proto-asm/examples/usb_fs.pasm",
           "words": 52,
           "timing_cert": {
@@ -794,6 +825,7 @@
         {
           "name": "usb_ls",
           "hex": "compiler/proto-asm/examples/usb_ls.hex",
+          "hex_sha256": "a53babf7a0bf7cb2ecd2fef15a34d755567d236233bb70f358b5cb76245b1947",
           "pasm": "compiler/proto-asm/examples/usb_ls.pasm",
           "words": 48,
           "timing_cert": {
@@ -807,6 +839,7 @@
         {
           "name": "wiegand26",
           "hex": "compiler/proto-asm/examples/wiegand26.hex",
+          "hex_sha256": "a7bca3b89500463f332b10346a5d770dbe96c3eeb5657a5891baa4d4b7611a80",
           "pasm": "compiler/proto-asm/examples/wiegand26.pasm",
           "words": 42,
           "timing_cert": {
@@ -820,6 +853,7 @@
         {
           "name": "ws2812b",
           "hex": "compiler/proto-asm/examples/ws2812b.hex",
+          "hex_sha256": "d217e1bb96e3862f50f9d4aad2d623b46d8775cde5723012658c73bba3f78f7c",
           "pasm": "compiler/proto-asm/examples/ws2812b.pasm",
           "words": 30,
           "timing_cert": {
@@ -836,8 +870,25 @@
   "firmware_and_tools": {
     "host_bus_crate": "firmware/host-bus/Cargo.toml",
     "tls13_10baset_e2e_test": "firmware/host-bus/tests/e2e_tls13_10baset.rs",
+    "swd_target_rp2350_crate": "firmware/swd-target-rp2350/Cargo.toml",
     "pemctl_crate": "tools/pemctl/Cargo.toml",
-    "companion_pcb_dir": "hardware/tt-proto-wing"
+    "companion_pcb": {
+      "name": "ProtoSeq Wing Rev B",
+      "dir": "hardware/tt-proto-wing",
+      "readme": "hardware/tt-proto-wing/README.md",
+      "fab_package_zip": {
+        "path": "hardware/tt-proto-wing/TT-Proto-Wing-Rev-B.zip",
+        "bytes": 207537,
+        "sha256": "de9d95cc776e800e1c9bec1883dde5bc5ebce95b73f6ca6de929963dfcf0b399"
+      },
+      "usb_ls_revb_profile": {
+        "pasm": "hardware/tt-proto-wing/profiles/usb_ls_revb.pasm",
+        "hex": "hardware/tt-proto-wing/profiles/usb_ls_revb.hex",
+        "words": 128,
+        "sha256": "bf0f6616045bed20cb84d2b529508cafc95cc4b2f3d5d7593a28d49267cf3a9d"
+      },
+      "profile_test_runner": "hardware/tt-proto-wing/test-profiles.sh"
+    }
   },
   "simulation_and_gate_level": {
     "sv_regression_benches": {
@@ -1000,6 +1051,23 @@
     "instrument": "Rigol MHO954 (4 GSa/s) + Tang Nano 20K (50.143 MHz frozen Gate G1 bitstream)",
     "report": "docs/hardware/SCOPE-VERIFICATION.md",
     "swd_bringup_report": "docs/hardware/SWD-RP2350-BRINGUP.md",
+    "swd_ap_rw_hardware": {
+      "script": "scripts/demo_swd_ap_rw_hardware.py",
+      "target_firmware": "firmware/swd-target-rp2350/Cargo.toml",
+      "report_json": "docs/hardware/scope_captures/swd_rp2350_ap_write.json",
+      "png": "docs/hardware/scope_captures/swd_rp2350_ap_write.png",
+      "csv": "docs/hardware/scope_captures/swd_rp2350_ap_write.csv",
+      "dpidr": "0x4C013477",
+      "ap0_idr": "0x34770008",
+      "sysinfo_chip_id": "0x20004927",
+      "written_val": "0x1337C0DF",
+      "restored_val": "0xCAFEBABE",
+      "swclk_edges": 54,
+      "req_hex": "0xBB",
+      "wdata_hex": "0x1337C0DF",
+      "wpar_ok": true,
+      "result": "PASS"
+    },
     "compare_tool": "sim/scope/compare.py",
     "passed": 35,
     "total": 35,
