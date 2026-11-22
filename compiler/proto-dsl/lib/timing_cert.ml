@@ -521,6 +521,34 @@ let all_committed_programs : program_entry list =
       entry_clock_hz = 24_000_000;
       timing_note = "1.5 Mbit/s USB LS @ 24 MHz (T=16 clks/bit, HW SBB-02 NRZI + EOP pace_wait)";
     };
+    {
+      entry_name = "mdio";
+      rel_hex = "compiler/proto-asm/examples/mdio.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #17: IEEE 802.3 Clause 22 MDIO @ 3.125 MHz (T=16 clks/bit, HW SBB-01/04)";
+    };
+    {
+      entry_name = "hdlc";
+      rel_hex = "compiler/proto-asm/examples/hdlc.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #18: ISO/IEC 13239 HDLC 5-ones + CRC-16 @ 3.125 Mbit/s (T=16 clks/bit)";
+    };
+    {
+      entry_name = "ws2812b";
+      rel_hex = "compiler/proto-asm/examples/ws2812b.hex";
+      entry_budget = 21;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #19: WS2812B 800 kHz RGB LED @ 50 MHz (T=21 clks/420ns sub-slot + >50us latch)";
+    };
+    {
+      entry_name = "dshot600";
+      rel_hex = "compiler/proto-asm/examples/dshot600.hex";
+      entry_budget = 10;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #20: DShot600 600 kbps ESC @ 50 MHz (T=10 clks/200ns sub-slot + >20us dead time)";
+    };
   ]
 
 let certify_all ~(repo_root : string) : (program_entry * cert_result) list =

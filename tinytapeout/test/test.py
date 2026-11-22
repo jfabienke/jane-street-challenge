@@ -1384,5 +1384,389 @@ async def test_eth_10baset_gl(dut):
     )
 
 
+@cocotb.test()
+async def test_mdio_gl(dut):
+    """Post-freeze Wave 1 (#17) IEEE 802.3 Clause 22 MDIO/MDC black-box test
+    (RTL + GATES=yes): loads compiler/proto-asm/examples/mdio.hex via host-bus
+    SRAM writes and verifies 64-clock Clause 22 PHY Read (32b preamble, 14b header,
+    Hi-Z TA[1], PHY TA[0]=0 ACK, 16b RDATA=0x2000, status=0x10) and detached PHY
+    NO_ACK detection (status=0x02) strictly on the Tiny Tapeout pads."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFD  # MDIO=1 (pull-up), MDC=0
+
+    prog = load_hex_program("compiler/proto-asm/examples/mdio.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 60)
+
+    async def run_phy_bfm(phy_present, reg_val):
+        cap_pre = 0
+        cap_hdr = 0
+        ta1_hiz = False
+        edges = 0
+        phy_drive = False
+        phy_mdio = 1
+        prev_mdc = 0
+        pending_update = None  # (phy_drive, phy_mdio) applied 1 clock after posedge MDC
+
+        while edges < 64:
+            await ClockCycles(dut.clk, 1)
+            if pending_update is not None:
+                phy_drive, phy_mdio = pending_update
+                pending_update = None
+            oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+            mdc = ((out >> 1) & 1) if ((oe >> 1) & 1) else 0
+            mdio = (out & 1) if (oe & 1) else (phy_mdio if phy_drive else 1)
+            dut.uio_in.value = 0xFC | (mdc << 1) | mdio
+
+            if prev_mdc == 0 and mdc == 1:
+                if edges < 32:
+                    cap_pre = ((cap_pre << 1) | mdio) & 0xFFFF_FFFF
+                elif edges < 46:
+                    cap_hdr = ((cap_hdr << 1) | mdio) & 0x3FFF
+                elif edges == 46:
+                    ta1_hiz = ((oe & 1) == 0)
+                    if phy_present:
+                        pending_update = (True, 0)
+                elif edges == 47:
+                    if phy_present:
+                        pending_update = (True, (reg_val >> 15) & 1)
+                else:
+                    bit_idx = edges - 48
+                    if phy_present and bit_idx < 15:
+                        pending_update = (True, (reg_val >> (14 - bit_idx)) & 1)
+                    else:
+                        pending_update = (False, 1)
+                edges += 1
+            prev_mdc = mdc
+
+        # Finish last MDC low half-cycle cleanly
+        for _ in range(t):
+            await ClockCycles(dut.clk, 1)
+            if pending_update is not None:
+                phy_drive, phy_mdio = pending_update
+                pending_update = None
+            oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+            mdc = ((out >> 1) & 1) if ((oe >> 1) & 1) else 0
+            mdio = (out & 1) if (oe & 1) else 1
+            dut.uio_in.value = 0xFC | (mdc << 1) | mdio
+        return cap_pre, cap_hdr, ta1_hiz, edges
+
+    # Step 1: PHY Read PHYAD=5, REGAD=2 -> PHYIDR1 = 0x2000
+    hdr_word = ((0b01 << 12) | (0b10 << 10) | (5 << 5) | 2) << 18
+    phy_task = cocotb.start_soon(run_phy_bfm(True, 0x2000))
+    await tx_push(dut, 0xFFFF_FFFF)
+    await tx_push(dut, hdr_word)
+    cap_pre, cap_hdr, ta1_hiz, edges = await phy_task
+    await ClockCycles(dut.clk, 40)
+
+    assert cap_pre == 0xFFFF_FFFF, f"MDIO preamble 0x{cap_pre:08X} != 0xFFFFFFFF"
+    assert cap_hdr == 0x18A2, f"MDIO header 0x{cap_hdr:04X} != 0x18A2"
+    assert ta1_hiz, "MDIO host did not release uio_oe[0] during TA[1]"
+    assert edges == 64, f"MDIO MDC edge count {edges} != 64"
+
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    rx_word = await rx_pop(dut)
+    st_word = await rx_pop_status(dut)
+    assert rx_word == 0x0000_2000, f"MDIO PHYIDR1 0x{rx_word:08X} != 0x00002000"
+    assert st_word is not None and ((st_word >> 24) & 0xFF) == 0x10, f"MDIO OK status 0x{st_word!r}"
+
+    # Step 2: Detached PHY -> expect Layer-1 status 0x02 (MDIO_NO_ACK)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    phy_task = cocotb.start_soon(run_phy_bfm(False, 0x0000))
+    await tx_push(dut, 0xFFFF_FFFF)
+    await tx_push(dut, hdr_word)
+    _, _, _, edges2 = await phy_task
+    await ClockCycles(dut.clk, 40)
+    assert edges2 == 64, f"MDIO NO_ACK MDC edge count {edges2} != 64"
+
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st_noack = await rx_pop_status(dut)
+    assert st_noack is not None and ((st_noack >> 24) & 0xFF) == 0x02, f"MDIO NO_ACK status 0x{st_noack!r}"
+    dut._log.info(f"MDIO GL OK: PHYIDR1=0x{rx_word:04X} (st=0x{st_word:08X}), NO_ACK st=0x{st_noack:08X}")
+
+
+@cocotb.test()
+async def test_hdlc_gl(dut):
+    """Post-freeze Wave 1 (#18) ISO/IEC 13239 HDLC 5-Ones Stuffing + CRC-16
+    black-box test (RTL + GATES=yes): verifies unstuffed 0x7E flags, 5-ones
+    bit-stuffing expansion on TX, exact RX 0x7E SYNC hunting + 5-ones destuffing
+    + hardware CRC-16-CCITT zero-residue validation (0x10), and 1-bit-corrupted
+    frame rejection (0x02)."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFF  # Idle HIGH on uio[5] RX
+
+    prog = load_hex_program("compiler/proto-asm/examples/hdlc.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    # CRC-16-CCITT: poly=0x1021, seed=0xFFFF, expect=0x0000, refout=1 (0x4F)
+    await csr_write(dut, CSR_CRC_POLY_B0, 0x21)
+    await csr_write(dut, CSR_CRC_POLY_B1, 0x10)
+    await csr_write(dut, CSR_CRC_POLY_B2, 0x00)
+    await csr_write(dut, CSR_CRC_POLY_B3, 0x00)
+    await csr_write(dut, CSR_CRC_SEED_B0, 0xFF)
+    await csr_write(dut, CSR_CRC_SEED_B1, 0xFF)
+    await csr_write(dut, CSR_CRC_EXPECT_B0, 0x00)
+    await csr_write(dut, CSR_CRC_EXPECT_B1, 0x00)
+    await csr_write(dut, CSR_CRC_CONFIG, 0x4F)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 60)
+
+    payload = 0xA5FF_3C7E
+    wire_bits = []
+
+    def tx_pin():
+        oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+        out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 1
+        return (out & 1) if (oe & 1) else 1
+
+    async def capture_hdlc_tx():
+        # Wait for falling edge of opening 0x7E flag (LSB=0)
+        for _ in range(2000):
+            if tx_pin() == 0:
+                break
+            await ClockCycles(dut.clk, 1)
+        assert tx_pin() == 0, "HDLC TX opening flag never seen on uio_out[0]"
+        await ClockCycles(dut.clk, t // 2)
+        idle_ones = 0
+        for _ in range(96):
+            b = tx_pin()
+            wire_bits.append(b)
+            idle_ones = (idle_ones + 1) if b == 1 else 0
+            if len(wire_bits) >= 64 and idle_ones >= 10:
+                # Trim trailing idle 1s after closing 0x7E flag (ending in 0)
+                while wire_bits and wire_bits[-1] == 1:
+                    wire_bits.pop()
+                break
+            await ClockCycles(dut.clk, t)
+
+    cap_task = cocotb.start_soon(capture_hdlc_tx())
+    await tx_push(dut, 0x0000_007E)
+    await tx_push(dut, payload)
+    await tx_push(dut, 0x0000_007E)
+    await cap_task
+    await ClockCycles(dut.clk, 60)
+
+    assert len(wire_bits) >= 66, f"HDLC wire bits {len(wire_bits)} < 66 (no 5-ones stuffing)"
+    assert wire_bits[:8] == [0, 1, 1, 1, 1, 1, 1, 0], f"HDLC opening flag {wire_bits[:8]}"
+    assert wire_bits[-8:] == [0, 1, 1, 1, 1, 1, 1, 0], f"HDLC closing flag {wire_bits[-8:]}"
+    ones = 0
+    max_ones = 0
+    for b in wire_bits[8:-8]:
+        ones = (ones + 1) if b else 0
+        max_ones = max(max_ones, ones)
+    assert max_ones == 5, f"HDLC stuffed body max ones run {max_ones} != 5"
+
+    async def drive_rx_frame(bits, flip_idx=-1):
+        dut.uio_in.value = 0xFF
+        await ClockCycles(dut.clk, 2 * t)
+        for idx, b in enumerate(bits):
+            val = (1 - b) if idx == flip_idx else b
+            dut.uio_in.value = (0xDF | (val << 5))
+            await ClockCycles(dut.clk, t)
+        dut.uio_in.value = 0xFF
+        await ClockCycles(dut.clk, 4 * t)
+
+    # Replay valid frame -> expect payload 0xA5FF_3C7E, FCS, and status 0x10 (crc_valid=1)
+    await drive_rx_frame(wire_bits, -1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    rx_pay = await rx_pop(dut)
+    rx_fcs = await rx_pop(dut)
+    st_ok = await rx_pop_status(dut)
+    assert rx_pay == payload, f"HDLC RX payload 0x{rx_pay:08X} != 0x{payload:08X}"
+    assert st_ok is not None and ((st_ok >> 24) & 0xFF) == 0x10 and ((st_ok >> 14) & 1) == 1 and ((st_ok >> 1) & 1) == 0, \
+        f"HDLC RX OK status mismatch: 0x{st_ok!r}"
+
+    # Replay corrupted frame (1-bit flip) -> expect status 0x02 (crc_valid=0)
+    await drive_rx_frame(wire_bits, 8)
+    _ = await rx_pop(dut)
+    _ = await rx_pop(dut)
+    st_err = await rx_pop_status(dut)
+    assert st_err is not None and ((st_err >> 24) & 0xFF) == 0x02 and ((st_err >> 14) & 1) == 0, \
+        f"HDLC RX CRC-error status mismatch: 0x{st_err!r}"
+    dut._log.info(f"HDLC GL OK: {len(wire_bits)} wire bits, RX=0x{rx_pay:08X}, FCS=0x{rx_fcs:04X}, OK=0x{st_ok:08X}, ERR=0x{st_err:08X}")
+
+
+@cocotb.test()
+async def test_ws2812b_gl(dut):
+    """Post-freeze Wave 1 (#19) WS2812B 800 kHz Asymmetric PWM RGB LED black-box
+    test (RTL + GATES=yes): verifies push-pull idle LOW, exact 21-clk (420 ns) /
+    42-clk (840 ns) pulse widths across 24 bits (GRB 0xA55A3C) with 0 errors,
+    and >= 2500-clk (50 us) glitch-free LOW reset latch before HOST_IRQ."""
+    t_slot = 21
+    exp_grb = 0xA5_5A_3C
+
+    def enc_byte(b):
+        sym = 0
+        for k in range(8):
+            sym = (sym << 3) | (0b110 if ((b >> (7 - k)) & 1) else 0b100)
+        return (sym << 8) & 0xFFFF_FFFF
+
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/ws2812b.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t_slot)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_IRQ_MASK, 0x10)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    def din_oe_out():
+        oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+        out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+        return (oe & 1), (out & 1)
+
+    oe0, out0 = din_oe_out()
+    assert oe0 == 1 and out0 == 0, f"WS2812B idle DIN not push-pull LOW (oe={oe0}, out={out0})"
+
+    decoded = [0]
+
+    async def capture_pixel():
+        for idx in range(24):
+            for _ in range(2000):
+                oe, out = din_oe_out()
+                if oe and out:
+                    break
+                await ClockCycles(dut.clk, 1)
+            else:
+                raise AssertionError(f"WS2812B pulse {idx} timeout")
+            h = 0
+            while True:
+                oe, out = din_oe_out()
+                if not (oe and out):
+                    break
+                h += 1
+                await ClockCycles(dut.clk, 1)
+            if h == t_slot:
+                decoded[0] = (decoded[0] << 1) | 0
+            elif h == 2 * t_slot:
+                decoded[0] = (decoded[0] << 1) | 1
+            else:
+                raise AssertionError(f"WS2812B pulse {idx} illegal high width {h} clks (want {t_slot} or {2*t_slot})")
+
+    cap_task = cocotb.start_soon(capture_pixel())
+    await tx_push(dut, enc_byte((exp_grb >> 16) & 0xFF))
+    await tx_push(dut, enc_byte((exp_grb >> 8) & 0xFF))
+    await tx_push(dut, enc_byte(exp_grb & 0xFF))
+    await cap_task
+
+    assert decoded[0] == exp_grb, f"WS2812B decoded GRB 0x{decoded[0]:06X} != 0x{exp_grb:06X}"
+
+    low_clks = 0
+    for _ in range(4000):
+        uo = dut.uo_out.value.to_unsigned() if dut.uo_out.value.is_resolvable else 0
+        if (uo >> 7) & 1:
+            break
+        oe, out = din_oe_out()
+        assert oe == 1 and out == 0, f"WS2812B glitch during reset latch at clk {low_clks} (oe={oe}, out={out})"
+        low_clks += 1
+        await ClockCycles(dut.clk, 1)
+    assert low_clks >= 2500, f"WS2812B reset latch {low_clks} clks < 2500 (50 us)"
+    dut._log.info(f"WS2812B GL OK: 24/24 pulses exact, GRB=0x{decoded[0]:06X}, latch={low_clks} clks ({low_clks*0.02:.2f} us)")
+
+
+@cocotb.test()
+async def test_dshot600_gl(dut):
+    """Post-freeze Wave 1 (#20) DShot600 (600 kbps) ESC Frame Transmitter
+    black-box test (RTL + GATES=yes): verifies push-pull idle LOW, exact
+    30-clk (600 ns) / 60-clk (1200 ns) duty cycles across 16 bits (0x82F5,
+    throttle=1047, tel=1, XOR CRC=0x5), and >= 1000-clk (20 us) LOW dead time."""
+    t_slot = 10
+    v = (1047 << 1) | 1
+    crc = ((v >> 8) ^ (v >> 4) ^ v) & 0xF
+    exp_frame = (v << 4) | crc
+
+    def enc_nib(nib):
+        w = 0
+        for k in range(4):
+            w = (w << 8) | (0xFC if ((nib >> (3 - k)) & 1) else 0xE0)
+        return w
+
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/dshot600.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t_slot)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_IRQ_MASK, 0x10)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    def esc_oe_out():
+        oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+        out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+        return (oe & 1), (out & 1)
+
+    oe0, out0 = esc_oe_out()
+    assert oe0 == 1 and out0 == 0, f"DShot600 idle line not push-pull LOW (oe={oe0}, out={out0})"
+
+    decoded = [0]
+
+    async def capture_dshot():
+        for idx in range(16):
+            for _ in range(2000):
+                oe, out = esc_oe_out()
+                if oe and out:
+                    break
+                await ClockCycles(dut.clk, 1)
+            else:
+                raise AssertionError(f"DShot600 pulse {idx} timeout")
+            h = 0
+            while True:
+                oe, out = esc_oe_out()
+                if not (oe and out):
+                    break
+                h += 1
+                await ClockCycles(dut.clk, 1)
+            if h == 3 * t_slot:
+                decoded[0] = (decoded[0] << 1) | 0
+            elif h == 6 * t_slot:
+                decoded[0] = (decoded[0] << 1) | 1
+            else:
+                raise AssertionError(f"DShot600 pulse {idx} illegal high width {h} clks (want {3*t_slot} or {6*t_slot})")
+
+    cap_task = cocotb.start_soon(capture_dshot())
+    for shift in (12, 8, 4, 0):
+        await tx_push(dut, enc_nib((exp_frame >> shift) & 0xF))
+    await cap_task
+
+    assert decoded[0] == exp_frame, f"DShot600 frame 0x{decoded[0]:04X} != 0x{exp_frame:04X}"
+
+    low_clks = 0
+    for _ in range(2000):
+        uo = dut.uo_out.value.to_unsigned() if dut.uo_out.value.is_resolvable else 0
+        if (uo >> 7) & 1:
+            break
+        oe, out = esc_oe_out()
+        assert oe == 1 and out == 0, f"DShot600 glitch during dead time at clk {low_clks} (oe={oe}, out={out})"
+        low_clks += 1
+        await ClockCycles(dut.clk, 1)
+    assert low_clks >= 1000, f"DShot600 dead time {low_clks} clks < 1000 (20 us)"
+    dut._log.info(f"DShot600 GL OK: 16/16 pulses exact, frame=0x{decoded[0]:04X}, dead_time={low_clks} clks ({low_clks*0.02:.2f} us)")
+
+
+
 
 

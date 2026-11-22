@@ -43,14 +43,14 @@ A census entry moves from **Pre-Registered** to **Verified** only when **all fiv
 
 ## 2. Pre-Registered Post-Freeze Expansion Census (20 Target Protocols)
 
-### Wave 1 — Board Management, High-Speed Line-Coded & Precision PWM (4 Protocols)
+### Wave 1 — Board Management, High-Speed Line-Coded & Precision PWM (4 Protocols — **4/4 Verified**)
 
-| # | Protocol | Domain | Key `proto_core` Hardware Features Exercised | Status |
+| # | Protocol | Domain | Key `proto_core` Hardware Features Exercised | Status & Verified Evidence |
 |---:|---|---|---|---|
-| 17 | **IEEE 802.3 MDIO (Clause 22)** | Ethernet PHY / Trading NIC Mgmt | `SBB-01` MSB-first 32b preamble + 16b header, `SBB-04` `spi_sck` MDC + Hi-Z turnaround (`uio_oe=0`), `SBB-01` 16b RX | Pre-Registered |
-| 18 | **HDLC / SDLC Frame Transceiver** | Telecom / Industrial Link | `SBB-02` NRZI + **5-ones** bit stuffing/destuffing + `0x7E` SYNC hunter + `SBB-01` CRC-16-CCITT | Pre-Registered |
-| 19 | **WS2812B / SK6812 (`800 kHz`)** | Asymmetric Sub-µs PWM | `SBB-05` `pace_wait` sub-µs asymmetric `0`/`1` pulse widths (`400/850 ns` vs `800/450 ns`) + `>50 µs` reset | Pre-Registered |
-| 20 | **DShot600 ESC Frame (`600 kbps`)** | Robotics / Drone Control | `SBB-05` 3-slot duty-cycle PWM (`37.5%` vs `75%` high), 16-bit frame (11b throttle + 1b tel + 4b CRC) | Pre-Registered |
+| 17 | **IEEE 802.3 MDIO (Clause 22)** | Ethernet PHY / Trading NIC Mgmt | `SBB-01` MSB-first 32b preamble + 14b header + `SHIFT_CLK_PIN=1` rising-MDC 16b RX, `SBB-04` `spi_sck` MDC + Hi-Z turnaround (`uio_oe=0`) | **Verified** (`mdio.hex` `53/256` words, `Timing_cert` `+16 clks`, `tb_mdio`, `8x4` `GATES=yes` `test_mdio_gl`) |
+| 18 | **HDLC / SDLC Frame Transceiver** | Telecom / Industrial Link | `SBB-02` **5-ones** bit stuffing/destuffing (`0xB5`) + unstuffed `0x7E` flags & SYNC hunter + `SBB-05` edge-resync + `SBB-01` hardware CRC-16-CCITT (`0x1021`) | **Verified** (`hdlc.hex` `74/256` words, `Timing_cert` `+13 clks`, `tb_hdlc`, `8x4` `GATES=yes` `test_hdlc_gl`) |
+| 19 | **WS2812B / SK6812 (`800 kHz`)** | Asymmetric Sub-µs PWM | `SBB-01` live-streaming 24-subslot manual chaining (`420/840 ns` exact), `SBB-04` CH0+CH1 priority mux (zero-glitch push-pull idle LOW), `SBB-05` `>50 µs` reset latch | **Verified** (`ws2812b.hex` `30/256` words, `Timing_cert` `+18 clks`, `tb_ws2812b`, `8x4` `GATES=yes` `test_ws2812b_gl`) |
+| 20 | **DShot600 ESC Frame (`600 kbps`)** | Robotics / Drone Control | `SBB-01` auto-chained 32-subslot (`600/1200 ns` = `37.5%/75%` duty), `SBB-04` CH0+CH1 zero-glitch idle LOW, 16-bit frame (11b throttle + 1b tel + 4b XOR CRC) + `>=20 µs` dead time | **Verified** (`dshot600.hex` `23/256` words, `Timing_cert` `+7 clks`, `tb_dshot600`, `8x4` `GATES=yes` `test_dshot600_gl`) |
 
 ### Wave 2 — Additional Industrial, Telecom & Debug Protocols (8 Protocols)
 
