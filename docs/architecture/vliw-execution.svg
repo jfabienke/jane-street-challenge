@@ -1,0 +1,224 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="554" viewBox="0 0 1040 554" role="img" aria-labelledby="title desc">
+<title id="title">Executing spi_flash.pasm on the protocol emulator ASIC</title>
+<desc id="desc">The trace follows selected core clocks. The executing instruction is highlighted at left. PC 03 loads the TX shifter with 9F000000, pops the FIFO and starts timer 0 in one clock. The sequencer tests tx_frame_busy at PC 04 while the engine-lets clock out 9F. PC 08 branches back for the next byte through delay slot 09.</desc>
+<style>
+text{font-family:system-ui,sans-serif}.title{font-size:32px;font-weight:680}.body,.caption{font-size:17px}.small{font-size:13px}
+.mono,.unit,.word,.value,.digit,.code,.heading{font-family:ui-monospace,Menlo,Consolas,monospace}
+.mono{font-size:14px}.unit,.code{font-size:13px}.unit,.heading{font-weight:bold}.heading{font-size:15px;letter-spacing:1px}
+.word,.value{font-size:21px}.word{letter-spacing:2px}.digit{font-size:19px}.wire{stroke:#47616c;stroke-width:1.5;fill:none}
+@media(prefers-reduced-motion:no-preference){.state{animation-duration:28.80s;animation-timing-function:steps(1,end);animation-iteration-count:infinite}@keyframes state0{0%{opacity:1}5.9028%{opacity:0}100%{opacity:0}} .state0{animation-name:state0}
+@keyframes state1{0%{opacity:0}5.9028%{opacity:1}8.6806%{opacity:0}100%{opacity:0}} .state1{animation-name:state1}
+@keyframes state2{0%{opacity:0}8.6806%{opacity:1}14.2361%{opacity:0}100%{opacity:0}} .state2{animation-name:state2}
+@keyframes state3{0%{opacity:0}14.2361%{opacity:1}27.4306%{opacity:0}90.2778%{opacity:1}100%{opacity:1}} .state3{animation-name:state3}
+@keyframes state4{0%{opacity:0}27.4306%{opacity:1}32.9861%{opacity:0}37.8472%{opacity:1}76.3889%{opacity:0}100%{opacity:0}} .state4{animation-name:state4}
+@keyframes state5{0%{opacity:0}32.9861%{opacity:1}37.8472%{opacity:0}100%{opacity:0}} .state5{animation-name:state5}
+@keyframes state6{0%{opacity:0}76.3889%{opacity:1}81.5972%{opacity:0}100%{opacity:0}} .state6{animation-name:state6}
+@keyframes state7{0%{opacity:0}81.5972%{opacity:1}86.8056%{opacity:0}100%{opacity:0}} .state7{animation-name:state7}
+@keyframes state8{0%{opacity:0}86.8056%{opacity:1}90.2778%{opacity:0}100%{opacity:0}} .state8{animation-name:state8}
+@keyframes state9{0%{opacity:1}5.9028%{opacity:0}100%{opacity:0}} .state9{animation-name:state9}
+@keyframes state10{0%{opacity:0}5.9028%{opacity:1}8.6806%{opacity:0}32.9861%{opacity:1}37.8472%{opacity:0}86.8056%{opacity:1}90.2778%{opacity:0}100%{opacity:0}} .state10{animation-name:state10}
+@keyframes state11{0%{opacity:0}8.6806%{opacity:1}14.2361%{opacity:0}100%{opacity:0}} .state11{animation-name:state11}
+@keyframes state12{0%{opacity:0}14.2361%{opacity:1}27.4306%{opacity:0}90.2778%{opacity:1}100%{opacity:1}} .state12{animation-name:state12}
+@keyframes state13{0%{opacity:0}27.4306%{opacity:1}32.9861%{opacity:0}37.8472%{opacity:1}76.3889%{opacity:0}100%{opacity:0}} .state13{animation-name:state13}
+@keyframes state14{0%{opacity:0}76.3889%{opacity:1}81.5972%{opacity:0}100%{opacity:0}} .state14{animation-name:state14}
+@keyframes state15{0%{opacity:0}81.5972%{opacity:1}86.8056%{opacity:0}100%{opacity:0}} .state15{animation-name:state15}
+@keyframes state16{0%{opacity:1}5.9028%{opacity:0}100%{opacity:0}} .state16{animation-name:state16}
+@keyframes state17{0%{opacity:0}5.9028%{opacity:1}8.6806%{opacity:0}100%{opacity:0}} .state17{animation-name:state17}
+@keyframes state18{0%{opacity:0}8.6806%{opacity:1}14.2361%{opacity:0}100%{opacity:0}} .state18{animation-name:state18}
+@keyframes state19{0%{opacity:0}14.2361%{opacity:1}27.4306%{opacity:0}100%{opacity:0}} .state19{animation-name:state19}
+@keyframes state20{0%{opacity:0}27.4306%{opacity:1}32.9861%{opacity:0}100%{opacity:0}} .state20{animation-name:state20}
+@keyframes state21{0%{opacity:0}32.9861%{opacity:1}37.8472%{opacity:0}100%{opacity:0}} .state21{animation-name:state21}
+@keyframes state22{0%{opacity:0}37.8472%{opacity:1}40.625%{opacity:0}100%{opacity:0}} .state22{animation-name:state22}
+@keyframes state23{0%{opacity:0}40.625%{opacity:1}44.4444%{opacity:0}100%{opacity:0}} .state23{animation-name:state23}
+@keyframes state24{0%{opacity:0}44.4444%{opacity:1}48.2639%{opacity:0}100%{opacity:0}} .state24{animation-name:state24}
+@keyframes state25{0%{opacity:0}48.2639%{opacity:1}51.0417%{opacity:0}100%{opacity:0}} .state25{animation-name:state25}
+@keyframes state26{0%{opacity:0}51.0417%{opacity:1}53.8194%{opacity:0}100%{opacity:0}} .state26{animation-name:state26}
+@keyframes state27{0%{opacity:0}53.8194%{opacity:1}56.5972%{opacity:0}100%{opacity:0}} .state27{animation-name:state27}
+@keyframes state28{0%{opacity:0}56.5972%{opacity:1}59.375%{opacity:0}100%{opacity:0}} .state28{animation-name:state28}
+@keyframes state29{0%{opacity:0}59.375%{opacity:1}62.1528%{opacity:0}100%{opacity:0}} .state29{animation-name:state29}
+@keyframes state30{0%{opacity:0}62.1528%{opacity:1}64.9306%{opacity:0}100%{opacity:0}} .state30{animation-name:state30}
+@keyframes state31{0%{opacity:0}64.9306%{opacity:1}71.1806%{opacity:0}100%{opacity:0}} .state31{animation-name:state31}
+@keyframes state32{0%{opacity:0}71.1806%{opacity:1}76.3889%{opacity:0}100%{opacity:0}} .state32{animation-name:state32}
+@keyframes state33{0%{opacity:0}76.3889%{opacity:1}81.5972%{opacity:0}100%{opacity:0}} .state33{animation-name:state33}
+@keyframes state34{0%{opacity:0}81.5972%{opacity:1}86.8056%{opacity:0}100%{opacity:0}} .state34{animation-name:state34}
+@keyframes state35{0%{opacity:0}86.8056%{opacity:1}90.2778%{opacity:0}100%{opacity:0}} .state35{animation-name:state35}
+@keyframes state36{0%{opacity:0}90.2778%{opacity:1}100%{opacity:1}} .state36{animation-name:state36}
+@keyframes state37{0%{opacity:0}14.2361%{opacity:1}27.4306%{opacity:0}90.2778%{opacity:1}100%{opacity:1}} .state37{animation-name:state37}
+@keyframes state38{0%{opacity:1}14.2361%{opacity:0}90.2778%{opacity:1}100%{opacity:1}} .state38{animation-name:state38}
+@keyframes state39{0%{opacity:0}14.2361%{opacity:1}44.4444%{opacity:0}100%{opacity:0}} .state39{animation-name:state39}
+@keyframes state40{0%{opacity:0}44.4444%{opacity:1}51.0417%{opacity:0}100%{opacity:0}} .state40{animation-name:state40}
+@keyframes state41{0%{opacity:0}51.0417%{opacity:1}53.8194%{opacity:0}100%{opacity:0}} .state41{animation-name:state41}
+@keyframes state42{0%{opacity:0}53.8194%{opacity:1}56.5972%{opacity:0}100%{opacity:0}} .state42{animation-name:state42}
+@keyframes state43{0%{opacity:0}56.5972%{opacity:1}59.375%{opacity:0}100%{opacity:0}} .state43{animation-name:state43}
+@keyframes state44{0%{opacity:0}59.375%{opacity:1}62.1528%{opacity:0}100%{opacity:0}} .state44{animation-name:state44}
+@keyframes state45{0%{opacity:0}62.1528%{opacity:1}64.9306%{opacity:0}100%{opacity:0}} .state45{animation-name:state45}
+@keyframes state46{0%{opacity:0}64.9306%{opacity:1}90.2778%{opacity:0}100%{opacity:0}} .state46{animation-name:state46}
+@keyframes state47{0%{opacity:0}14.2361%{opacity:1}27.4306%{opacity:0}90.2778%{opacity:1}100%{opacity:1}} .state47{animation-name:state47}
+@keyframes state48{0%{opacity:1}14.2361%{opacity:0}56.5972%{opacity:1}90.2778%{opacity:0}100%{opacity:0}} .state48{animation-name:state48}
+@keyframes state49{0%{opacity:0}14.2361%{opacity:1}56.5972%{opacity:0}90.2778%{opacity:1}100%{opacity:1}} .state49{animation-name:state49}
+@keyframes state50{0%{opacity:0}14.2361%{opacity:1}27.4306%{opacity:0}90.2778%{opacity:1}100%{opacity:1}} .state50{animation-name:state50}
+@keyframes state51{0%{opacity:1}14.2361%{opacity:0}40.625%{opacity:1}44.4444%{opacity:0}100%{opacity:0}} .state51{animation-name:state51}
+@keyframes state52{0%{opacity:0}14.2361%{opacity:1}27.4306%{opacity:0}90.2778%{opacity:1}100%{opacity:1}} .state52{animation-name:state52}
+@keyframes state53{0%{opacity:0}27.4306%{opacity:1}32.9861%{opacity:0}44.4444%{opacity:1}48.2639%{opacity:0}100%{opacity:0}} .state53{animation-name:state53}
+@keyframes state54{0%{opacity:0}32.9861%{opacity:1}37.8472%{opacity:0}100%{opacity:0}} .state54{animation-name:state54}
+@keyframes state55{0%{opacity:0}37.8472%{opacity:1}40.625%{opacity:0}48.2639%{opacity:1}71.1806%{opacity:0}100%{opacity:0}} .state55{animation-name:state55}
+@keyframes state56{0%{opacity:0}71.1806%{opacity:1}76.3889%{opacity:0}100%{opacity:0}} .state56{animation-name:state56}
+@keyframes state57{0%{opacity:0}76.3889%{opacity:1}81.5972%{opacity:0}100%{opacity:0}} .state57{animation-name:state57}
+@keyframes state58{0%{opacity:0}81.5972%{opacity:1}86.8056%{opacity:0}100%{opacity:0}} .state58{animation-name:state58}
+@keyframes state59{0%{opacity:0}86.8056%{opacity:1}90.2778%{opacity:0}100%{opacity:0}} .state59{animation-name:state59}
+@keyframes state60{0%{opacity:1}37.8472%{opacity:0}100%{opacity:0}} .state60{animation-name:state60}
+@keyframes state61{0%{opacity:0}37.8472%{opacity:1}48.2639%{opacity:0}100%{opacity:0}} .state61{animation-name:state61}
+@keyframes state62{0%{opacity:0}48.2639%{opacity:1}51.0417%{opacity:0}100%{opacity:0}} .state62{animation-name:state62}
+@keyframes state63{0%{opacity:0}51.0417%{opacity:1}53.8194%{opacity:0}100%{opacity:0}} .state63{animation-name:state63}
+@keyframes state64{0%{opacity:0}53.8194%{opacity:1}56.5972%{opacity:0}100%{opacity:0}} .state64{animation-name:state64}
+@keyframes state65{0%{opacity:0}56.5972%{opacity:1}59.375%{opacity:0}100%{opacity:0}} .state65{animation-name:state65}
+@keyframes state66{0%{opacity:0}59.375%{opacity:1}62.1528%{opacity:0}100%{opacity:0}} .state66{animation-name:state66}
+@keyframes state67{0%{opacity:0}62.1528%{opacity:1}64.9306%{opacity:0}100%{opacity:0}} .state67{animation-name:state67}
+@keyframes state68{0%{opacity:0}64.9306%{opacity:1}100%{opacity:1}} .state68{animation-name:state68}
+@keyframes state69{0%{opacity:1}14.2361%{opacity:0}100%{opacity:0}} .state69{animation-name:state69}
+@keyframes state70{0%{opacity:0}14.2361%{opacity:1}37.8472%{opacity:0}71.1806%{opacity:1}100%{opacity:1}} .state70{animation-name:state70}
+@keyframes state71{0%{opacity:0}37.8472%{opacity:1}48.2639%{opacity:0}53.8194%{opacity:1}71.1806%{opacity:0}100%{opacity:0}} .state71{animation-name:state71}
+@keyframes state72{0%{opacity:0}48.2639%{opacity:1}53.8194%{opacity:0}100%{opacity:0}} .state72{animation-name:state72}
+@keyframes state73{0%{opacity:1}5.9028%{opacity:0}100%{opacity:0}} .state73{animation-name:state73}
+@keyframes state74{0%{opacity:0}5.9028%{opacity:1}8.6806%{opacity:0}100%{opacity:0}} .state74{animation-name:state74}
+@keyframes state75{0%{opacity:0}8.6806%{opacity:1}14.2361%{opacity:0}100%{opacity:0}} .state75{animation-name:state75}
+@keyframes state76{0%{opacity:0}14.2361%{opacity:1}27.4306%{opacity:0}100%{opacity:0}} .state76{animation-name:state76}
+@keyframes state77{0%{opacity:0}27.4306%{opacity:1}32.9861%{opacity:0}100%{opacity:0}} .state77{animation-name:state77}
+@keyframes state78{0%{opacity:0}32.9861%{opacity:1}37.8472%{opacity:0}100%{opacity:0}} .state78{animation-name:state78}
+@keyframes state79{0%{opacity:0}37.8472%{opacity:1}40.625%{opacity:0}100%{opacity:0}} .state79{animation-name:state79}
+@keyframes state80{0%{opacity:0}40.625%{opacity:1}44.4444%{opacity:0}100%{opacity:0}} .state80{animation-name:state80}
+@keyframes state81{0%{opacity:0}44.4444%{opacity:1}48.2639%{opacity:0}100%{opacity:0}} .state81{animation-name:state81}
+@keyframes state82{0%{opacity:0}48.2639%{opacity:1}51.0417%{opacity:0}100%{opacity:0}} .state82{animation-name:state82}
+@keyframes state83{0%{opacity:0}51.0417%{opacity:1}53.8194%{opacity:0}100%{opacity:0}} .state83{animation-name:state83}
+@keyframes state84{0%{opacity:0}53.8194%{opacity:1}56.5972%{opacity:0}100%{opacity:0}} .state84{animation-name:state84}
+@keyframes state85{0%{opacity:0}56.5972%{opacity:1}59.375%{opacity:0}100%{opacity:0}} .state85{animation-name:state85}
+@keyframes state86{0%{opacity:0}59.375%{opacity:1}62.1528%{opacity:0}100%{opacity:0}} .state86{animation-name:state86}
+@keyframes state87{0%{opacity:0}62.1528%{opacity:1}64.9306%{opacity:0}100%{opacity:0}} .state87{animation-name:state87}
+@keyframes state88{0%{opacity:0}64.9306%{opacity:1}71.1806%{opacity:0}100%{opacity:0}} .state88{animation-name:state88}
+@keyframes state89{0%{opacity:0}71.1806%{opacity:1}76.3889%{opacity:0}100%{opacity:0}} .state89{animation-name:state89}
+@keyframes state90{0%{opacity:0}76.3889%{opacity:1}81.5972%{opacity:0}100%{opacity:0}} .state90{animation-name:state90}
+@keyframes state91{0%{opacity:0}81.5972%{opacity:1}86.8056%{opacity:0}100%{opacity:0}} .state91{animation-name:state91}
+@keyframes state92{0%{opacity:0}86.8056%{opacity:1}90.2778%{opacity:0}100%{opacity:0}} .state92{animation-name:state92}
+@keyframes state93{0%{opacity:0}90.2778%{opacity:1}100%{opacity:1}} .state93{animation-name:state93}}
+</style>
+<rect x="1" y="1" width="1038" height="552" rx="14" fill="#0f1c25" stroke="#36505d"/>
+<text x="29" y="44" class="title" fill="#e7eee9">Inside the VLIW sequencer</text>
+<text x="30" y="72" class="body" fill="#aabdc3">An SPI flash read, from the executing SRAM address to the bits on MOSI.</text>
+<rect x="23" y="88" width="386" height="404" rx="6" fill="#14232d" stroke="#36505d"/>
+<text x="37" y="117" class="heading" fill="#7be2bf">CONTROL SRAM</text>
+<text x="189" y="117" class="mono" fill="#aabdc3">spi_flash.pasm</text>
+<g class="state state0" opacity="0"><rect x="34" y="134" width="365" height="23" rx="4" fill="#28413e" stroke="#578775"/><path d="M35 136v18" stroke="#7be2bf" stroke-width="3"/></g>
+<g class="state state1" opacity="0"><rect x="34" y="158" width="365" height="23" rx="4" fill="#28413e" stroke="#578775"/><path d="M35 160v18" stroke="#7be2bf" stroke-width="3"/></g>
+<g class="state state2" opacity="0"><rect x="34" y="182" width="365" height="23" rx="4" fill="#28413e" stroke="#578775"/><path d="M35 184v18" stroke="#7be2bf" stroke-width="3"/></g>
+<g class="state state3" opacity="1"><rect x="34" y="206" width="365" height="39" rx="4" fill="#28413e" stroke="#578775"/><path d="M35 208v18" stroke="#7be2bf" stroke-width="3"/></g>
+<g class="state state4" opacity="0"><rect x="34" y="245" width="365" height="23" rx="4" fill="#28413e" stroke="#578775"/><path d="M35 247v18" stroke="#7be2bf" stroke-width="3"/></g>
+<g class="state state5" opacity="0"><rect x="34" y="269" width="365" height="23" rx="4" fill="#28413e" stroke="#578775"/><path d="M35 271v18" stroke="#7be2bf" stroke-width="3"/></g>
+<g class="state state6" opacity="0"><rect x="34" y="293" width="365" height="23" rx="4" fill="#28413e" stroke="#578775"/><path d="M35 295v18" stroke="#7be2bf" stroke-width="3"/></g>
+<g class="state state7" opacity="0"><rect x="34" y="341" width="365" height="23" rx="4" fill="#28413e" stroke="#578775"/><path d="M35 343v18" stroke="#7be2bf" stroke-width="3"/></g>
+<g class="state state8" opacity="0"><rect x="34" y="365" width="365" height="23" rx="4" fill="#28413e" stroke="#578775"/><path d="M35 367v18" stroke="#7be2bf" stroke-width="3"/></g>
+<text x="47" y="149" class="mono" fill="#aabdc3">00</text><text x="82" y="149" class="code" fill="#e7eee9">branch_abs poll_burst if tx_fifo_empty</text>
+<text x="47" y="173" class="mono" fill="#aabdc3">01</text><text x="82" y="173" class="code" fill="#e7eee9">nop</text>
+<text x="47" y="197" class="mono" fill="#aabdc3">02</text><text x="82" y="197" class="code" fill="#e7eee9">pin_oe 0x4</text>
+<text x="47" y="221" class="mono" fill="#aabdc3">03</text><text x="82" y="221" class="code" fill="#e7eee9">shift_load, tx_pop,</text><text x="82" y="237" class="code" fill="#e7eee9">timer0 start periodic</text>
+<text x="47" y="260" class="mono" fill="#aabdc3">04</text><text x="82" y="260" class="code" fill="#e7eee9">branch_abs wait_byte if tx_frame_busy</text>
+<text x="47" y="284" class="mono" fill="#aabdc3">05</text><text x="82" y="284" class="code" fill="#e7eee9">nop</text>
+<text x="47" y="308" class="mono" fill="#aabdc3">06</text><text x="82" y="308" class="code" fill="#e7eee9">branch_abs end_burst if tx_fifo_empty</text>
+<text x="47" y="332" class="mono" fill="#aabdc3">07</text><text x="82" y="332" class="code" fill="#e7eee9">nop</text>
+<text x="47" y="356" class="mono" fill="#aabdc3">08</text><text x="82" y="356" class="code" fill="#e7eee9">branch_abs xfer_byte always</text>
+<text x="47" y="380" class="mono" fill="#aabdc3">09</text><text x="82" y="380" class="code" fill="#e7eee9">nop</text>
+<text x="47" y="404" class="mono" fill="#aabdc3">0A</text><text x="82" y="404" class="code" fill="#e7eee9">pin_out 0x4</text>
+<text x="47" y="428" class="mono" fill="#aabdc3">0B</text><text x="82" y="428" class="code" fill="#e7eee9">branch_abs poll_burst always</text>
+<text x="47" y="452" class="mono" fill="#aabdc3">0C</text><text x="82" y="452" class="code" fill="#e7eee9">nop</text>
+<text x="449" y="105" class="unit" fill="#aabdc3">SELECTED RTL CLOCK EDGES</text>
+<g class="state state16" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +0 · PC 00</text></g>
+<g class="state state17" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +1 · PC 01</text></g>
+<g class="state state18" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +2 · PC 02</text></g>
+<g class="state state19" opacity="1"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +3 · PC 03</text></g>
+<g class="state state20" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +4 · PC 04</text></g>
+<g class="state state21" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +5 · PC 05</text></g>
+<g class="state state22" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +12 · PC 04</text></g>
+<g class="state state23" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +18 · PC 04</text></g>
+<g class="state state24" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +20 · PC 04</text></g>
+<g class="state state25" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +28 · PC 04</text></g>
+<g class="state state26" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +44 · PC 04</text></g>
+<g class="state state27" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +60 · PC 04</text></g>
+<g class="state state28" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +76 · PC 04</text></g>
+<g class="state state29" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +92 · PC 04</text></g>
+<g class="state state30" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +108 · PC 04</text></g>
+<g class="state state31" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +124 · PC 04</text></g>
+<g class="state state32" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +134 · PC 04</text></g>
+<g class="state state33" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +136 · PC 06</text></g>
+<g class="state state34" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +138 · PC 08</text></g>
+<g class="state state35" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +139 · PC 09</text></g>
+<g class="state state36" opacity="0"><text x="847" y="105" class="mono" fill="#7be2bf">CLK +140 · PC 03</text></g>
+<rect x="431" y="118" width="578" height="68" rx="6" fill="#14232d" stroke="#36505d"/>
+<text x="450" y="139" class="unit" fill="#7be2bf">SBB-03   ISSUED VLIW</text>
+<g class="state state9" opacity="0"><text x="449" y="159" class="word" fill="#e7eee9">0080 0098 0000 0000</text></g>
+<g class="state state10" opacity="0"><text x="449" y="159" class="word" fill="#e7eee9">0000 0000 0000 0000</text></g>
+<g class="state state11" opacity="0"><text x="449" y="159" class="word" fill="#e7eee9">0000 0000 0010 0000</text></g>
+<g class="state state12" opacity="1"><text x="449" y="159" class="word" fill="#e7eee9">0000 4000 0002 5000</text></g>
+<g class="state state13" opacity="0"><text x="449" y="159" class="word" fill="#e7eee9">0480 00B8 0000 0000</text></g>
+<g class="state state14" opacity="0"><text x="449" y="159" class="word" fill="#e7eee9">0A80 0098 0000 0000</text></g>
+<g class="state state15" opacity="0"><text x="449" y="159" class="word" fill="#e7eee9">0380 0080 0000 0000</text></g>
+<path d="M720 186v15H523v25" class="wire"/><rect x="431" y="227" width="184" height="122" rx="6" fill="#14232d" stroke="#36505d"/><g class="state state37" opacity="1"><path d="M720 186v15H523v25" fill="none" stroke="#7be2bf" stroke-width="2.5"/><rect x="431" y="227" width="184" height="122" rx="6" fill="#20333a" stroke="#7be2bf"/><circle cx="523" cy="224" r="3" fill="#7be2bf"/></g><text x="443" y="249" class="unit" fill="#7be2bf">SBB-01  TX SHIFTER</text><text x="443" y="274" class="mono" fill="#e7eee9">b46  SHIFT_LOAD</text><g class="state state38" opacity="0"><text x="443" y="309" class="value" fill="#e7eee9">0x00000000</text></g>
+<g class="state state39" opacity="1"><text x="443" y="309" class="value" fill="#e7eee9">0x9F000000</text></g>
+<g class="state state40" opacity="0"><text x="443" y="309" class="value" fill="#e7eee9">0x3E000000</text></g>
+<g class="state state41" opacity="0"><text x="443" y="309" class="value" fill="#e7eee9">0x7C000000</text></g>
+<g class="state state42" opacity="0"><text x="443" y="309" class="value" fill="#e7eee9">0xF8000000</text></g>
+<g class="state state43" opacity="0"><text x="443" y="309" class="value" fill="#e7eee9">0xF0000000</text></g>
+<g class="state state44" opacity="0"><text x="443" y="309" class="value" fill="#e7eee9">0xE0000000</text></g>
+<g class="state state45" opacity="0"><text x="443" y="309" class="value" fill="#e7eee9">0xC0000000</text></g>
+<g class="state state46" opacity="0"><text x="443" y="309" class="value" fill="#e7eee9">0x80000000</text></g><text x="443" y="332" class="small" fill="#aabdc3">shift register</text>
+<path d="M720 186v15H720v25" class="wire"/><rect x="628" y="227" width="184" height="122" rx="6" fill="#14232d" stroke="#36505d"/><g class="state state47" opacity="1"><path d="M720 186v15H720v25" fill="none" stroke="#ffbf78" stroke-width="2.5"/><rect x="628" y="227" width="184" height="122" rx="6" fill="#20333a" stroke="#ffbf78"/><circle cx="720" cy="224" r="3" fill="#ffbf78"/></g><text x="640" y="249" class="unit" fill="#ffbf78">SBB-06  TX FIFO</text><text x="640" y="274" class="mono" fill="#e7eee9">b12  TX_POP</text><g class="state state48" opacity="0"><text x="640" y="309" class="value" fill="#e7eee9">1 / 4 words</text></g>
+<g class="state state49" opacity="1"><text x="640" y="309" class="value" fill="#e7eee9">0 / 4 words</text></g><text x="640" y="332" class="small" fill="#aabdc3">FIFO occupancy</text>
+<path d="M720 186v15H917v25" class="wire"/><rect x="825" y="227" width="184" height="122" rx="6" fill="#14232d" stroke="#36505d"/><g class="state state50" opacity="1"><path d="M720 186v15H917v25" fill="none" stroke="#a3c6f9" stroke-width="2.5"/><rect x="825" y="227" width="184" height="122" rx="6" fill="#20333a" stroke="#a3c6f9"/><circle cx="917" cy="224" r="3" fill="#a3c6f9"/></g><text x="837" y="249" class="unit" fill="#a3c6f9">SBB-05  TIMER 0</text><text x="837" y="274" class="mono" fill="#e7eee9">b17  START</text><g class="state state51" opacity="0"><text x="837" y="309" class="value" fill="#e7eee9">00</text></g>
+<g class="state state52" opacity="1"><text x="837" y="309" class="value" fill="#e7eee9">15</text></g>
+<g class="state state53" opacity="0"><text x="837" y="309" class="value" fill="#e7eee9">14</text></g>
+<g class="state state54" opacity="0"><text x="837" y="309" class="value" fill="#e7eee9">13</text></g>
+<g class="state state55" opacity="0"><text x="837" y="309" class="value" fill="#e7eee9">06</text></g>
+<g class="state state56" opacity="0"><text x="837" y="309" class="value" fill="#e7eee9">12</text></g>
+<g class="state state57" opacity="0"><text x="837" y="309" class="value" fill="#e7eee9">10</text></g>
+<g class="state state58" opacity="0"><text x="837" y="309" class="value" fill="#e7eee9">08</text></g>
+<g class="state state59" opacity="0"><text x="837" y="309" class="value" fill="#e7eee9">07</text></g><text x="837" y="332" class="small" fill="#aabdc3">down-counter</text>
+<rect x="431" y="361" width="578" height="131" rx="6" fill="#14232d" stroke="#36505d"/>
+<text x="449" y="383" class="unit" fill="#a3c6f9">SBB-04   SPI PINS</text>
+<text x="691" y="383" class="unit" fill="#7be2bf">FLASH SAMPLES MOSI ON RISING SCK</text>
+<g class="state state60" opacity="1"><rect x="691" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="701" y="415" class="digit" fill="#aabdc3">·</text><rect x="729" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="739" y="415" class="digit" fill="#aabdc3">·</text><rect x="767" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="777" y="415" class="digit" fill="#aabdc3">·</text><rect x="805" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="815" y="415" class="digit" fill="#aabdc3">·</text><rect x="843" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="853" y="415" class="digit" fill="#aabdc3">·</text><rect x="881" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="891" y="415" class="digit" fill="#aabdc3">·</text><rect x="919" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="929" y="415" class="digit" fill="#aabdc3">·</text><rect x="957" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="967" y="415" class="digit" fill="#aabdc3">·</text></g>
+<g class="state state61" opacity="0"><rect x="691" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="701" y="415" class="digit" fill="#7be2bf">1</text><rect x="729" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="739" y="415" class="digit" fill="#aabdc3">·</text><rect x="767" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="777" y="415" class="digit" fill="#aabdc3">·</text><rect x="805" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="815" y="415" class="digit" fill="#aabdc3">·</text><rect x="843" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="853" y="415" class="digit" fill="#aabdc3">·</text><rect x="881" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="891" y="415" class="digit" fill="#aabdc3">·</text><rect x="919" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="929" y="415" class="digit" fill="#aabdc3">·</text><rect x="957" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="967" y="415" class="digit" fill="#aabdc3">·</text></g>
+<g class="state state62" opacity="0"><rect x="691" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="701" y="415" class="digit" fill="#7be2bf">1</text><rect x="729" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="739" y="415" class="digit" fill="#7be2bf">0</text><rect x="767" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="777" y="415" class="digit" fill="#aabdc3">·</text><rect x="805" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="815" y="415" class="digit" fill="#aabdc3">·</text><rect x="843" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="853" y="415" class="digit" fill="#aabdc3">·</text><rect x="881" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="891" y="415" class="digit" fill="#aabdc3">·</text><rect x="919" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="929" y="415" class="digit" fill="#aabdc3">·</text><rect x="957" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="967" y="415" class="digit" fill="#aabdc3">·</text></g>
+<g class="state state63" opacity="0"><rect x="691" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="701" y="415" class="digit" fill="#7be2bf">1</text><rect x="729" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="739" y="415" class="digit" fill="#7be2bf">0</text><rect x="767" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="777" y="415" class="digit" fill="#7be2bf">0</text><rect x="805" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="815" y="415" class="digit" fill="#aabdc3">·</text><rect x="843" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="853" y="415" class="digit" fill="#aabdc3">·</text><rect x="881" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="891" y="415" class="digit" fill="#aabdc3">·</text><rect x="919" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="929" y="415" class="digit" fill="#aabdc3">·</text><rect x="957" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="967" y="415" class="digit" fill="#aabdc3">·</text></g>
+<g class="state state64" opacity="0"><rect x="691" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="701" y="415" class="digit" fill="#7be2bf">1</text><rect x="729" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="739" y="415" class="digit" fill="#7be2bf">0</text><rect x="767" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="777" y="415" class="digit" fill="#7be2bf">0</text><rect x="805" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="815" y="415" class="digit" fill="#7be2bf">1</text><rect x="843" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="853" y="415" class="digit" fill="#aabdc3">·</text><rect x="881" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="891" y="415" class="digit" fill="#aabdc3">·</text><rect x="919" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="929" y="415" class="digit" fill="#aabdc3">·</text><rect x="957" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="967" y="415" class="digit" fill="#aabdc3">·</text></g>
+<g class="state state65" opacity="0"><rect x="691" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="701" y="415" class="digit" fill="#7be2bf">1</text><rect x="729" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="739" y="415" class="digit" fill="#7be2bf">0</text><rect x="767" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="777" y="415" class="digit" fill="#7be2bf">0</text><rect x="805" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="815" y="415" class="digit" fill="#7be2bf">1</text><rect x="843" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="853" y="415" class="digit" fill="#7be2bf">1</text><rect x="881" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="891" y="415" class="digit" fill="#aabdc3">·</text><rect x="919" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="929" y="415" class="digit" fill="#aabdc3">·</text><rect x="957" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="967" y="415" class="digit" fill="#aabdc3">·</text></g>
+<g class="state state66" opacity="0"><rect x="691" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="701" y="415" class="digit" fill="#7be2bf">1</text><rect x="729" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="739" y="415" class="digit" fill="#7be2bf">0</text><rect x="767" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="777" y="415" class="digit" fill="#7be2bf">0</text><rect x="805" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="815" y="415" class="digit" fill="#7be2bf">1</text><rect x="843" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="853" y="415" class="digit" fill="#7be2bf">1</text><rect x="881" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="891" y="415" class="digit" fill="#7be2bf">1</text><rect x="919" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="929" y="415" class="digit" fill="#aabdc3">·</text><rect x="957" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="967" y="415" class="digit" fill="#aabdc3">·</text></g>
+<g class="state state67" opacity="0"><rect x="691" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="701" y="415" class="digit" fill="#7be2bf">1</text><rect x="729" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="739" y="415" class="digit" fill="#7be2bf">0</text><rect x="767" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="777" y="415" class="digit" fill="#7be2bf">0</text><rect x="805" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="815" y="415" class="digit" fill="#7be2bf">1</text><rect x="843" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="853" y="415" class="digit" fill="#7be2bf">1</text><rect x="881" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="891" y="415" class="digit" fill="#7be2bf">1</text><rect x="919" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="929" y="415" class="digit" fill="#7be2bf">1</text><rect x="957" y="392" width="32" height="34" rx="3" fill="#192c36" stroke="#36505d"/><text x="967" y="415" class="digit" fill="#aabdc3">·</text></g>
+<g class="state state68" opacity="0"><rect x="691" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="701" y="415" class="digit" fill="#7be2bf">1</text><rect x="729" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="739" y="415" class="digit" fill="#7be2bf">0</text><rect x="767" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="777" y="415" class="digit" fill="#7be2bf">0</text><rect x="805" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="815" y="415" class="digit" fill="#7be2bf">1</text><rect x="843" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="853" y="415" class="digit" fill="#7be2bf">1</text><rect x="881" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="891" y="415" class="digit" fill="#7be2bf">1</text><rect x="919" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="929" y="415" class="digit" fill="#7be2bf">1</text><rect x="957" y="392" width="32" height="34" rx="3" fill="#28453e" stroke="#557f70"/><text x="967" y="415" class="digit" fill="#7be2bf">1</text></g>
+<g class="state state69" opacity="0"><text x="449" y="408" class="value" fill="#e7eee9">CS# 1   SCK 0</text><text x="449" y="437" class="mono" fill="#7be2bf">MOSI 1</text></g>
+<g class="state state70" opacity="1"><text x="449" y="408" class="value" fill="#e7eee9">CS# 0   SCK 0</text><text x="449" y="437" class="mono" fill="#7be2bf">MOSI 1</text></g>
+<g class="state state71" opacity="0"><text x="449" y="408" class="value" fill="#e7eee9">CS# 0   SCK 1</text><text x="449" y="437" class="mono" fill="#7be2bf">MOSI 1</text></g>
+<g class="state state72" opacity="0"><text x="449" y="408" class="value" fill="#e7eee9">CS# 0   SCK 1</text><text x="449" y="437" class="mono" fill="#7be2bf">MOSI 0</text></g>
+<text x="691" y="449" class="small" fill="#aabdc3">bit 7</text>
+<text x="959" y="449" class="small" fill="#aabdc3">bit 0</text>
+<text x="449" y="476" class="small" fill="#aabdc3">Pad 6 selects the flash. Pad 4 clocks data from pad 0.</text>
+<rect x="23" y="502" width="986" height="38" rx="6" fill="#1c3037" stroke="none"/>
+<g class="state state73" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The host has queued the command. The empty-FIFO branch falls through.</text></g>
+<g class="state state74" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The sequencer issues the NOP after the FIFO test.</text></g>
+<g class="state state75" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">Pin control requests chip select on channel 2. Watch CS# on the following edge.</text></g>
+<g class="state state76" opacity="1"><text x="37" y="531" class="caption" fill="#e7eee9">One word loads the shifter, pops the FIFO and starts timer 0 on the same edge.</text></g>
+<g class="state state77" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The serializer is busy. PC 04 branches back to itself after its delay slot.</text></g>
+<g class="state state78" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">PC 05 issues a NOP. Timer 0 keeps counting while the sequencer loops.</text></g>
+<g class="state state79" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The flash samples bit 7 on rising SCK. The timer and shifter pace the wire.</text></g>
+<g class="state state80" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">Timer 0 reaches zero. Its periodic reload paces the next shift.</text></g>
+<g class="state state81" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The shifter advances one bit while PC 04 is still testing the busy flag.</text></g>
+<g class="state state82" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The flash samples bit 6 on rising SCK. The timer and shifter pace the wire.</text></g>
+<g class="state state83" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The flash samples bit 5 on rising SCK. The timer and shifter pace the wire.</text></g>
+<g class="state state84" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The flash samples bit 4 on rising SCK. The timer and shifter pace the wire.</text></g>
+<g class="state state85" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The flash samples bit 3 on rising SCK. The timer and shifter pace the wire.</text></g>
+<g class="state state86" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The flash samples bit 2 on rising SCK. The timer and shifter pace the wire.</text></g>
+<g class="state state87" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The flash samples bit 1 on rising SCK. The timer and shifter pace the wire.</text></g>
+<g class="state state88" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The flash samples the eighth bit. The command on MOSI is 10011111, or 0x9F.</text></g>
+<g class="state state89" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">Busy is now clear. The sequencer leaves the wait loop after PC 05.</text></g>
+<g class="state state90" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">Another word is queued. The empty-FIFO branch to end_burst falls through.</text></g>
+<g class="state state91" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The unconditional branch targets PC 03 to start the next byte.</text></g>
+<g class="state state92" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">PC 09 is the branch delay slot. Chip select stays low.</text></g>
+<g class="state state93" opacity="0"><text x="37" y="531" class="caption" fill="#e7eee9">The same three strobes launch a dummy byte so the flash can clock out its reply.</text></g>
+</svg>

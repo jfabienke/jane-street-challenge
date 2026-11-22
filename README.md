@@ -56,6 +56,18 @@ A pin can change every 20 ns at 50 MHz. The engine-lets handle those edges, the 
 
 [![ASIC architecture showing the host loading microcode into SRAM, the VLIW sequencer controlling the engine-lets, and frames passing through the FIFOs, shifter, line coder and crossbar to eight protocol pins.](docs/architecture/asic-datapath.svg)](docs/architecture/asic-datapath.svg)
 
+### Watch the VLIW sequencer execute a flash read
+
+[![RTL replay of spi_flash.pasm. The program counter highlights each issued instruction. At PC 03, three control lines light up together to load the shifter, pop the FIFO and start timer 0.](docs/architecture/vliw-execution.svg)](docs/architecture/vliw-execution.svg)
+
+Watch **PC 03**. On one rising core-clock edge, the shifter takes `0x9F000000` from the FIFO, the FIFO drops from one word to zero, and timer 0 starts counting. The sequencer then loops through **PC 04 and 05** while the flash samples the eight command bits on MOSI. When the shifter finishes, **PC 08** branches back to PC 03 through its delay slot to launch the next byte. The replay pauses on selected clocks from the SPI RTL bench. [Microcode](compiler/proto-asm/examples/spi_flash.pasm) · [Rebuild the replay](sim/scope/#replaying-the-vliw-sequencer)
+
+### Watch pad 0 switch from UART to SPI
+
+[![One simulated ASIC sends a UART character on pad 0, reloads its control SRAM, then uses pad 0 as SPI MOSI to read a flash ID.](docs/architecture/protocol-switch.svg)](docs/architecture/protocol-switch.svg)
+
+Pad 0 first sends the UART character `A`, least-significant bit first. Between transactions, the host halts the sequencer, configures the SPI pins and loads a 13-word program. Pad 0 then sends the flash command `0x9F`, most-significant bit first. The flash replies `85 60 17` on pad 5. Both transfers and the SRAM writes come from one RTL simulation. [Rebuild the handoff](sim/scope/#animating-a-protocol-change)
+
 ### Four protocols added after RTL freeze
 
 USB packet framing, SWD, JTAG, and PS/2 each needed a different pin sequence. SWD shows how a program changes **who drives a wire** in the middle of a read. To read the debug port’s ID register, the ASIC drives the eight request bits of `0xA5` on SWDIO, least significant bit first. It then releases the pin for one SWCLK cycle. The target takes over and sends three acknowledgement bits. The sequencer samples them and branches. [SWD microcode](compiler/proto-asm/examples/swd.pasm)

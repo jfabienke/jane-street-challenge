@@ -18,3 +18,33 @@ sequential logic settles. Each row shows a separate transaction. Vertical grid
 lines are 16 local core clocks apart, and the count at the right gives the full
 window. The sweep speed is for playback. Electrical rise times and cable effects
 are outside these digital models.
+
+## Animating a protocol change
+
+Run `node sim/scope/render-switch.mjs` from the repository root with Node.js 20+,
+Python 3, Cargo and Icarus Verilog installed. The [generator](render-switch.mjs)
+produces a self-contained [animated SVG](../../docs/architecture/protocol-switch.svg)
+for the README. Reduced-motion viewers see both complete waveforms.
+
+The capture assembles `uart_tx.pasm` and passes it to the SPI flash bench
+with `+UART_IMAGE`. One core sends a UART character, halts, and accepts the SPI
+image over the host bus. The generator checks the address and value of every
+SRAM write, decodes the UART start, data and stop bits, and samples MOSI and
+MISO on all 32 rising SCK edges. The bench also reads the ID through the RX
+FIFO. The sweep speeds and upload interval are scaled separately for playback.
+
+## Replaying the VLIW sequencer
+
+Run `node sim/scope/render-execution.mjs` with Node.js 20+, Python 3 and Icarus
+Verilog to rebuild the [execution replay](../../docs/architecture/vliw-execution.svg).
+It runs the SPI flash bench and captures the executing PC, issued word and
+engine-let control inputs at each rising core-clock edge of the JEDEC ID read.
+FIFO occupancy, shift-register contents, timer count and pin levels are sampled
+after that edge settles.
+
+The left column shows the SRAM program. The highlighted row and the 64-bit word
+belong to the same issued instruction. Colored lines mark asserted load, pop
+and start strobes. The clock label counts from the successful FIFO poll.
+Playback holds selected edges, including all eight rising SCK edges of the
+command byte. With reduced motion enabled, the replay shows the first PC 03
+issue. For the full instruction trace, run `python3 sim/scope/capture.py spi-execution`.

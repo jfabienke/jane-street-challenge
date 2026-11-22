@@ -243,6 +243,30 @@ module tb_spi_flash;
   // Main Verification Sequence
   // --------------------------------------------------------------------------
   int got_words;
+  string uart_image;
+
+  // Optional scope scenario: use the same DUT, host bus and SRAM for both images.
+  task automatic uart_before_spi(input string filename);
+    reg [63:0] program_words [0:6];
+    int i;
+    begin
+      $readmemh(filename, program_words);
+      for (i = 0; i < 7; i++) host_write_sram(8'(i), program_words[i]);
+      host_write_csr(CSR_TIMER0_RELOAD_LO, 8'd16);
+      host_write_csr(CSR_TX_SHIFTER_CTRL, 8'h01);
+      host_write_csr(CSR_TX_FRAME_LEN, 8'd10);
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      $display("[Scope UART] Sending A on pad 0");
+      host_stream_tx_word(32'h282); // start, 0x41 LSB first, stop
+      repeat (200) @(posedge clk);
+      if (tx_frame_busy !== 1'b0 || uio_out[0] !== 1'b1)
+        $fatal(1, "UART did not finish at idle");
+      $display("[Scope reload] Reset the sequencer to PC 0 and leave RUN clear");
+      host_write_csr(CSR_CORE_CTRL, 8'h04);
+      if (halted !== 1'b1 || core_run !== 1'b0)
+        $fatal(1, "Core must be halted before replacing the UART image");
+    end
+  endtask
 
   initial begin
     $display("==================================================================");
@@ -255,6 +279,8 @@ module tb_spi_flash;
     repeat (10) @(posedge clk);
     rst_n = 1'b1;
     repeat (10) @(posedge clk); #1;
+
+    if ($value$plusargs("UART_IMAGE=%s", uart_image)) uart_before_spi(uart_image);
 
     // 1. Configure SBB-04 Crossbar and Timers for SPI Mode 0 Master
     $display("[Step 1] Configuring SBB-04 Crossbar, Timers, and Shifters for SPI Mode 0...");

@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="586" viewBox="0 0 1000 586" role="img" aria-labelledby="title desc">
+<title id="title">One ASIC switches from UART to SPI</title>
+<desc id="desc">One simulated core sends ASCII A on pad 0. The host stops and resets the sequencer, sets SPI registers and replaces a seven-word UART program with thirteen SPI words in the same SRAM. After restart pad 0 sends the SPI command 9F and the flash returns ID 85 60 17. Pin transitions and memory writes are sampled from one RTL run.</desc>
+<style>
+text{font-family:system-ui,sans-serif} text:not([fill]){fill:#e9efec}
+.title{font-size:32px;font-weight:680}.body{font-size:16px}.small{font-size:13px}
+.label,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:14px}.label{font-weight:bold;letter-spacing:1px}
+.trace{fill:none;stroke-width:2;stroke-linejoin:round}.grid{stroke:#2c404b;stroke-dasharray:2 4}
+@media (prefers-reduced-motion:no-preference){@keyframes sending{0%,100%{opacity:0}1%{opacity:0}2%,25%{opacity:1}26%{opacity:0}} .sending{animation:sending 18s linear infinite}
+@keyframes loading{0%,100%{opacity:0}27%{opacity:0}28%,50%{opacity:1}51%{opacity:0}} .loading{animation:loading 18s linear infinite}
+@keyframes reading{0%,100%{opacity:0}52%{opacity:0}53%,98%{opacity:1}99%{opacity:0}} .reading{animation:reading 18s linear infinite}
+@keyframes word0{0%,30%{opacity:0}30.10%,98%{opacity:1}100%{opacity:0}} .word0{animation:word0 18s linear infinite}
+@keyframes word1{0%,31.42%{opacity:0}31.52%,98%{opacity:1}100%{opacity:0}} .word1{animation:word1 18s linear infinite}
+@keyframes word2{0%,32.83%{opacity:0}32.93%,98%{opacity:1}100%{opacity:0}} .word2{animation:word2 18s linear infinite}
+@keyframes word3{0%,34.25%{opacity:0}34.35%,98%{opacity:1}100%{opacity:0}} .word3{animation:word3 18s linear infinite}
+@keyframes word4{0%,35.67%{opacity:0}35.77%,98%{opacity:1}100%{opacity:0}} .word4{animation:word4 18s linear infinite}
+@keyframes word5{0%,37.08%{opacity:0}37.18%,98%{opacity:1}100%{opacity:0}} .word5{animation:word5 18s linear infinite}
+@keyframes word6{0%,38.5%{opacity:0}38.60%,98%{opacity:1}100%{opacity:0}} .word6{animation:word6 18s linear infinite}
+@keyframes word7{0%,39.92%{opacity:0}40.02%,98%{opacity:1}100%{opacity:0}} .word7{animation:word7 18s linear infinite}
+@keyframes word8{0%,41.33%{opacity:0}41.43%,98%{opacity:1}100%{opacity:0}} .word8{animation:word8 18s linear infinite}
+@keyframes word9{0%,42.75%{opacity:0}42.85%,98%{opacity:1}100%{opacity:0}} .word9{animation:word9 18s linear infinite}
+@keyframes word10{0%,44.17%{opacity:0}44.27%,98%{opacity:1}100%{opacity:0}} .word10{animation:word10 18s linear infinite}
+@keyframes word11{0%,45.58%{opacity:0}45.68%,98%{opacity:1}100%{opacity:0}} .word11{animation:word11 18s linear infinite}
+@keyframes word12{0%,47%{opacity:0}47.10%,98%{opacity:1}100%{opacity:0}} .word12{animation:word12 18s linear infinite}
+@keyframes uartSweep{0%,3%{opacity:0;transform:translateX(0)}3.01%{opacity:1;transform:translateX(0)}24%{opacity:1;transform:translateX(260px)}24.01%,100%{opacity:0;transform:translateX(260px)}} .uartSweep{animation:uartSweep 18s linear infinite}
+@keyframes spiSweep{0%,54%{opacity:0;transform:translateX(0)}54.01%{opacity:1;transform:translateX(0)}92%{opacity:1;transform:translateX(470px)}92.01%,100%{opacity:0;transform:translateX(470px)}} .spiSweep{animation:spiSweep 18s linear infinite}}
+</style>
+<rect x="1" y="1" width="998" height="584" rx="16" fill="#101b23" stroke="#30434e"/>
+<text x="32" y="43" class="title" text-anchor="start">One ASIC, from UART to SPI</text>
+<text x="32" y="69" class="body" text-anchor="start" fill="#bdcbd2">The host changes the program and pin routing. The shifter, FIFO and timer serve both protocols.</text>
+<text x="32" y="104" class="mono" text-anchor="start" fill="#9ebfff">OCaml spec → program + CSRs</text>
+<text x="352" y="104" class="mono" text-anchor="start" fill="#9ebfff">Rust host → PIO host bus</text>
+<text x="658" y="104" class="mono" text-anchor="start" fill="#79e4c4">ASIC → protocol pins</text>
+<path d="M292 99h40m-5 -4 5 4-5 4M584 99h52m-5 -4 5 4-5 4" fill="none" stroke="#58727f"/>
+<g transform="translate(0 40)">
+<rect x="32" y="89" width="283" height="62" rx="9" fill="#16242d" stroke="#30434e"/><g class="sending" opacity="0"><rect x="32" y="89" width="283" height="62" rx="9" fill="#20323a" stroke="#ffbf75"/></g><text x="46" y="111" class="label" text-anchor="start" fill="#ffbf75">UART</text><text x="46" y="136" class="body" text-anchor="start">Send “A” on pad 0</text>
+<rect x="325" y="89" width="343" height="62" rx="9" fill="#16242d" stroke="#30434e"/><g class="loading" opacity="0"><rect x="325" y="89" width="343" height="62" rx="9" fill="#20323a" stroke="#9ebfff"/></g><text x="339" y="111" class="label" text-anchor="start" fill="#9ebfff">RECONFIGURE</text><text x="339" y="136" class="body" text-anchor="start">Halt at PC 0 · set CSRs · write SRAM</text>
+<rect x="678" y="89" width="290" height="62" rx="9" fill="#16242d" stroke="#30434e"/><g class="reading" opacity="0"><rect x="678" y="89" width="290" height="62" rx="9" fill="#20323a" stroke="#79e4c4"/></g><text x="692" y="111" class="label" text-anchor="start" fill="#79e4c4">SPI FLASH</text><text x="692" y="136" class="body" text-anchor="start">Run · read JEDEC ID</text>
+<rect x="32" y="167" width="936" height="110" rx="9" fill="#14212a" stroke="#405563"/>
+<text x="52" y="194" class="label" text-anchor="start" fill="#9ebfff">256 × 64 CONTROL SRAM</text>
+<text x="52" y="220" class="body" text-anchor="start">UART 7 words → SPI 13 words</text>
+<rect x="68" y="237" width="9" height="15" rx="2" fill="#97724c" stroke="#475b64"/><g class="word0" opacity="0"><rect x="68" y="237" width="9" height="15" rx="2" fill="#79e4c4" stroke="none"/></g><rect x="81" y="237" width="9" height="15" rx="2" fill="#97724c" stroke="#475b64"/><g class="word1" opacity="0"><rect x="81" y="237" width="9" height="15" rx="2" fill="#79e4c4" stroke="none"/></g><rect x="94" y="237" width="9" height="15" rx="2" fill="#97724c" stroke="#475b64"/><g class="word2" opacity="0"><rect x="94" y="237" width="9" height="15" rx="2" fill="#79e4c4" stroke="none"/></g><rect x="107" y="237" width="9" height="15" rx="2" fill="#97724c" stroke="#475b64"/><g class="word3" opacity="0"><rect x="107" y="237" width="9" height="15" rx="2" fill="#79e4c4" stroke="none"/></g><rect x="120" y="237" width="9" height="15" rx="2" fill="#97724c" stroke="#475b64"/><g class="word4" opacity="0"><rect x="120" y="237" width="9" height="15" rx="2" fill="#79e4c4" stroke="none"/></g><rect x="133" y="237" width="9" height="15" rx="2" fill="#97724c" stroke="#475b64"/><g class="word5" opacity="0"><rect x="133" y="237" width="9" height="15" rx="2" fill="#79e4c4" stroke="none"/></g><rect x="146" y="237" width="9" height="15" rx="2" fill="#97724c" stroke="#475b64"/><g class="word6" opacity="0"><rect x="146" y="237" width="9" height="15" rx="2" fill="#79e4c4" stroke="none"/></g><rect x="159" y="237" width="9" height="15" rx="2" fill="#22343e" stroke="#475b64"/><g class="word7" opacity="0"><rect x="159" y="237" width="9" height="15" rx="2" fill="#79e4c4" stroke="none"/></g><rect x="172" y="237" width="9" height="15" rx="2" fill="#22343e" stroke="#475b64"/><g class="word8" opacity="0"><rect x="172" y="237" width="9" height="15" rx="2" fill="#79e4c4" stroke="none"/></g><rect x="185" y="237" width="9" height="15" rx="2" fill="#22343e" stroke="#475b64"/><g class="word9" opacity="0"><rect x="185" y="237" width="9" height="15" rx="2" fill="#79e4c4" stroke="none"/></g><rect x="198" y="237" width="9" height="15" rx="2" fill="#22343e" stroke="#475b64"/><g class="word10" opacity="0"><rect x="198" y="237" width="9" height="15" rx="2" fill="#79e4c4" stroke="none"/></g><rect x="211" y="237" width="9" height="15" rx="2" fill="#22343e" stroke="#475b64"/><g class="word11" opacity="0"><rect x="211" y="237" width="9" height="15" rx="2" fill="#79e4c4" stroke="none"/></g><rect x="224" y="237" width="9" height="15" rx="2" fill="#22343e" stroke="#475b64"/><g class="word12" opacity="0"><rect x="224" y="237" width="9" height="15" rx="2" fill="#79e4c4" stroke="none"/></g>
+<path d="M306 220h48m-7 -5 7 5-7 5" fill="none" stroke="#8da4ad" stroke-width="2"/>
+<text x="376" y="194" class="label" text-anchor="start" fill="#9ebfff">64-BIT VLIW SEQUENCER</text>
+<text x="376" y="220" class="mono" text-anchor="start">UART PC 2  /  SPI PC 3</text>
+<text x="376" y="246" class="small" text-anchor="start" fill="#bdcbd2">Both issue the same word.</text>
+<path d="M612 220h45m-7 -5 7 5-7 5" fill="none" stroke="#8da4ad" stroke-width="2"/>
+<text x="677" y="194" class="label" text-anchor="start" fill="#9ebfff">IN ONE CORE CLOCK</text>
+<text x="677" y="220" class="body" text-anchor="start">Load shifter · pop TX FIFO</text>
+<text x="677" y="246" class="body" text-anchor="start">Start timer 0 in periodic mode</text>
+<rect x="32" y="296" width="308" height="205" rx="9" fill="#13212a" stroke="#405563"/>
+<text x="52" y="325" class="body" text-anchor="start" fill="#ffbf75">UART  /  TX on pad 0</text>
+<text x="52" y="350" class="small" text-anchor="start">8N1 · least-significant bit first</text>
+<path class="grid" d="M63.82 407v29"/><path class="grid" d="M87.45 407v29"/><path class="grid" d="M111.09 407v29"/><path class="grid" d="M134.73 407v29"/><path class="grid" d="M158.36 407v29"/><path class="grid" d="M182 407v29"/><path class="grid" d="M205.64 407v29"/><path class="grid" d="M229.27 407v29"/><path class="grid" d="M252.91 407v29"/><path class="grid" d="M276.55 407v29"/><path class="grid" d="M300.18 407v29"/>
+<text x="75.64" y="402" class="mono" text-anchor="middle" fill="#ffbf75">0</text><text x="99.27" y="402" class="mono" text-anchor="middle" fill="#ffbf75">1</text><text x="122.91" y="402" class="mono" text-anchor="middle" fill="#ffbf75">0</text><text x="146.55" y="402" class="mono" text-anchor="middle" fill="#ffbf75">0</text><text x="170.18" y="402" class="mono" text-anchor="middle" fill="#ffbf75">0</text><text x="193.82" y="402" class="mono" text-anchor="middle" fill="#ffbf75">0</text><text x="217.45" y="402" class="mono" text-anchor="middle" fill="#ffbf75">0</text><text x="241.09" y="402" class="mono" text-anchor="middle" fill="#ffbf75">1</text><text x="264.73" y="402" class="mono" text-anchor="middle" fill="#ffbf75">0</text><text x="288.36" y="402" class="mono" text-anchor="middle" fill="#ffbf75">1</text><path class="trace" stroke="#ffbf75" d="M52 413H63.82V425H88.93V413H112.57V425H230.75V413H254.39V425H278.02V413H312"/>
+<text x="52" y="471" class="mono" text-anchor="start">Start 0 · data 41 hex · stop 1</text>
+<rect x="356" y="296" width="612" height="205" rx="9" fill="#13212a" stroke="#405563"/>
+<text x="380" y="325" class="body" text-anchor="start" fill="#79e4c4">SPI  /  MOSI on the same pad 0</text>
+<text x="494.19" y="348" class="small" text-anchor="start">9F command</text>
+<text x="608.56" y="348" class="small" text-anchor="start">85 reply</text>
+<text x="722.93" y="348" class="small" text-anchor="start">60 reply</text>
+<text x="837.3" y="348" class="small" text-anchor="start">17 reply</text>
+<path class="grid" d="M494.19 356v128"/><path class="grid" d="M608.56 356v128"/><path class="grid" d="M722.93 356v128"/><path class="grid" d="M837.3 356v128"/>
+<text x="380" y="381" class="mono" text-anchor="start" fill="#79e4c4">MOSI · 0</text><path class="trace" stroke="#79e4c4" d="M480 370H501.71V382H528.42V370H601.88V382H709.57V370H716.25V382H823.94V370H830.62V382H938.31V370H950"/>
+<text x="380" y="413" class="mono" text-anchor="start" fill="#9ebfff">SCK · 4</text><path class="trace" stroke="#9ebfff" d="M480 414H494.19V402H501.71V414H507.55V402H515.06V414H520.91V402H528.42V414H534.26V402H541.78V414H547.62V402H555.13V414H560.98V402H568.49V414H574.33V402H581.85V414H587.69V402H595.2V414H608.56V402H616.07V414H621.92V402H629.43V414H635.28V402H642.79V414H648.63V402H656.15V414H661.99V402H669.5V414H675.35V402H682.86V414H688.7V402H696.22V414H702.06V402H709.57V414H722.93V402H730.44V414H736.29V402H743.8V414H749.64V402H757.16V414H763V402H770.52V414H776.36V402H783.87V414H789.72V402H797.23V414H803.07V402H810.59V414H816.43V402H823.94V414H837.3V402H844.81V414H850.66V402H858.17V414H864.01V402H871.53V414H877.37V402H884.88V414H890.73V402H898.24V414H904.09V402H911.6V414H917.44V402H924.96V414H930.8V402H938.31V414H950"/>
+<text x="380" y="445" class="mono" text-anchor="start" fill="#ffbf75">MISO · 5</text><path class="trace" stroke="#ffbf75" d="M480 446H595.2V434H616.07V446H669.5V434H682.86V446H696.22V434H709.57V446H730.44V434H757.16V446H871.53V434H884.88V446H898.24V434H938.31V446H950"/>
+<text x="380" y="477" class="mono" text-anchor="start" fill="#b1c4cc">CS# · 6</text><path class="trace" stroke="#b1c4cc" d="M480 466H486.68V478H943.32V466H950"/><g opacity="0" class="uartSweep"><path d="M52 387v55" stroke="#ffbf75" stroke-width="1.6"/><circle cx="52" cy="387" r="3" fill="#ffbf75"/></g><g opacity="0" class="spiSweep"><path d="M480 357v126" stroke="#79e4c4" stroke-width="1.6"/><circle cx="480" cy="357" r="3" fill="#79e4c4"/></g>
+<text x="32" y="527" class="small" text-anchor="start" fill="#bdcbd2">Digital RTL capture · each scope has its own playback scale</text>
+<text x="968" y="527" class="mono" text-anchor="end" fill="#79e4c4">RX FIFO → host   85 60 17</text>
+</g>
+</svg>

@@ -2,21 +2,23 @@
 from bisect import bisect_right
 from pathlib import Path
 from shutil import which
+import json
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 # Bus on the left is printed as the most significant bit.
 PROBES = {
     "tb_proto_core": ["tx_frame_busy", "uio_out[0]"],
-    "tb_spi_flash": ["cs_n", "sck", "mosi"],
+    "tb_spi_flash": ["cs_n", "sck", "mosi", "miso_val"],
     "tb_i2c_eeprom": ["scl_line", "sda_line"],
     "tb_usb_ls": ["tx_frame_busy", "uio_oe[0]", "bus_dp", "bus_dm"],
     "tb_eth_10baset": ["tx_frame_busy", "wing_active", "td_plus"],
 }
 
 
-def run_bench(name, work):
+def run_bench(name, work, *plusargs, extra_monitor=""):
     signals = PROBES[name]
     pins = ", ".join("bench." + signal for signal in signals)
     tap = work / "tap.sv"
@@ -31,6 +33,7 @@ module scope_capture;
     if (cycle == 1 || pins !== previous) $display("SCOPE %0d %b", cycle, pins);
     previous = pins;
   end
+  {extra_monitor}
 endmodule
 """)
     rtl = ROOT / "rtl"
@@ -46,11 +49,11 @@ endmodule
                     ROOT / f"sim/regress/{name}.sv", tap], capture_output=True, text=True, cwd=work)
     if build.returncode:
         raise RuntimeError(f"{name} compilation failed:\n{build.stderr}")
-    run = subprocess.run(["vvp", "-N", binary, "+TT_PROTO_WING"], cwd=ROOT / "sim",
+    run = subprocess.run(["vvp", "-N", binary, "+TT_PROTO_WING", *plusargs], cwd=ROOT / "sim",
                          capture_output=True, text=True, timeout=180)
     if run.returncode or f"REGRESS PASS: {name}" not in run.stdout or "FAIL" in run.stdout:
         raise RuntimeError(f"{name} failed:\n{run.stdout[-2000:]}\n{run.stderr}")
-    print(f"{name} passed", flush=True)
+    print(f"{name} passed", file=sys.stderr, flush=True)
     return run.stdout
 
 
@@ -143,3 +146,62 @@ def get_rows():
         ("10BASE-T", "MANCHESTER  /  TX", [("TD+", td)]),
         ("IrDA SIR", "3/16 PULSE  /  0x41", [("TX#", ir_tx)]),
     ]
+
+
+def spi_execution(work):
+    # Sample issue signals before the rising edge and registers after NBA updates.
+    monitor = """
+      always @(posedge bench.clk) begin : trace_issue
+        reg [7:0] pc;
+        reg [63:0] word;
+        reg [3:0] strobes;
+        reg predicate;
+        if (bench.dut.u_sbb03.issue_valid) begin
+          pc = bench.exec_pc;
+          word = bench.dut.active_ucode;
+          strobes = {bench.dut.u_sbb01.shift_load, bench.dut.u_sbb06.ucode_tx_pop,
+                     bench.dut.u_sbb05.ucode_timer_start, |bench.dut.u_sbb04.ucode_pin_oe};
+          predicate = bench.dut.cond_met;
+          #1;
+          $display("ISSUE %0d %0d %016h %04b %b %0d %08h %0d %b%b%b", cycle,
+                   pc, word, strobes, predicate, bench.dut.tx_fifo_occ,
+                   bench.dut.u_sbb01.tx_shift_val, bench.dut.timer0_cnt,
+                   bench.cs_n, bench.sck, bench.mosi);
+        end
+      end
+    """
+    log = run_bench("tb_spi_flash", work, extra_monitor=monitor)
+    window = log.split("[Step 3]", 1)[1].split("[Step 4]", 1)[0]
+    fields = ("cycle", "pc", "word", "strobes", "predicate", "queued", "shift", "timer", "pins")
+    return [dict(zip(fields, line.split()[1:])) for line in window.splitlines()
+            if line.startswith("ISSUE ")]
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["spi-execution"]:
+        with TemporaryDirectory() as temp:
+            print(json.dumps(spi_execution(Path(temp))))
+        sys.exit(0)
+    if sys.argv[1:] != ["protocol-switch"]:
+        sys.exit("Usage: python3 capture.py {protocol-switch|spi-execution}")
+    with TemporaryDirectory() as temp:
+        assembler = ROOT / "compiler/proto-asm"
+        image = Path(temp) / "uart.hex"
+        subprocess.run(["cargo", "run", "--quiet", "--locked", "--manifest-path",
+                        assembler / "Cargo.toml", "--", assembler / "examples/uart_tx.pasm",
+                        "-o", image], check=True)
+        # The SRAM model samples writes at posedge, half a cycle after the pin tap.
+        monitor = """
+          always @(posedge bench.clk)
+            if (bench.mem_en && bench.mem_we) begin
+              if (bench.core_run !== 1'b0) $fatal(1, "SRAM write while running");
+              $display("SRAM %0d %0d %016h", cycle, bench.mem_addr, bench.mem_wdata);
+            end
+        """
+        log = run_bench("tb_spi_flash", Path(temp), f"+UART_IMAGE={image}", extra_monitor=monitor)
+        print(json.dumps({
+            "uart": section(log, "[Scope UART]", "[Scope reload]"),
+            "spi": section(log, "[Step 3]", "[Step 4]"),
+            "uartWords": image.read_text().split(),
+            "writes": [line.split()[1:] for line in log.splitlines() if line.startswith("SRAM ")],
+        }))
