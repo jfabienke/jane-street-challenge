@@ -214,6 +214,8 @@ A received frame ends with a status word. Its low byte says how many bits are va
 
 ## 6. Reproduce Everything Locally
 
+Inspect a recorded flash-ID transaction with the desktop telemetry CLI. Install it with `cargo install --locked --path tools/pemctl`, then run `pemctl verify` for a console report, `pemctl --agent-json verify` for machine-readable checks, or `pemctl --tui verify` to explore the pin transitions in Ratatui. Use `pemctl compare reference.json observed.json` to locate the first differing SPI bit or RX FIFO byte. All three modes work with the bundled RTL capture. [Run a fresh capture or connect a Pico service](tools/pemctl/)
+
 Start with the first two commands to exercise the frozen core and run the offline HTTPS and frame-padding tests. Run them from the repository root with Icarus Verilog and Cargo installed. For the physical build, the Tiny Tapeout guide gives the GDS and precheck procedure and records all nine prechecks and thirty-two gate-level tests. [Build and signoff record](tinytapeout/README.md)
 
 ```sh
