@@ -476,11 +476,13 @@ def generate_fw_mutants() -> list[FwMutant]:
         # 6. Fallback: invert active pin_out bit on a mid-program paced pin-drive word
         if added_for_proto < 2:
             for idx, w in enumerate(words):
-                if idx >= 4 and ((w >> 13) & 1) and (((w >> 18) & 0xF) != 0):
+                pin_oe = (w >> 18) & 0xF
+                if idx >= 4 and ((w >> 13) & 1) and (pin_oe != 0):
+                    active_ch = (pin_oe & -pin_oe).bit_length() - 1
                     mutants.append(
                         FwMutant(
-                            f"F{mid:02d}", proto, hex_name, bench, idx, w, w ^ (1 << 22),
-                            f"{hex_name}[PC {idx}]: invert pin_out[0] on paced pin-drive word",
+                            f"F{mid:02d}", proto, hex_name, bench, idx, w, w ^ (1 << (22 + active_ch)),
+                            f"{hex_name}[PC {idx}]: invert pin_out[{active_ch}] on paced pin-drive word",
                         )
                     )
                     mid += 1

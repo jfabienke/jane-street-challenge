@@ -195,3 +195,17 @@
 | `F30` | `ps2` | `tb_ps2` | ps2.hex[PC 1]: corrupt CSR init data LSB (addr 0x10) | **KILLED** |
 | `F31` | `ps2` | `tb_ps2` | ps2.hex[PC 19]: corrupt branch condition code | **KILLED** |
 
+---
+
+## Addendum: `F26` Equivalent-Mutant Fix (Preflight `43/43 = 100.0%`)
+
+- **Command:** `python3 scripts/run_mutations.py --fw-mutants --timeout 10`
+- **Root Cause of Prior `F26` Survival:** In `scripts/run_mutations.py`, fallback mutator #6 checked `pin_oe = (w >> 18) & 0xF != 0` and unconditionally flipped bit 22 (`pin_out[0]`, CH0). Because `smbus_pec.hex` drives CH1 (`SCL`) and CH2 (`SDA`) while leaving CH0 undriven (`OE_SRC = 0`), inverting `pin_out[0]` on `PC 6` was a dead-bit equivalent mutant.
+- **Fix:** Updated fallback mutator #6 to invert `pin_out[active_ch]` (`w ^ (1 << (22 + active_ch))`), where `active_ch` is the lowest asserted bit in `pin_oe`. On `smbus_pec.hex[PC 6]`, this targets `pin_out[1]` (`SCL`).
+- **Superseding Preflight Result:**
+  - **RTL Curated Mutants (`M01`–`M12`):** **12/12 KILLED (100.0%)**
+  - **Firmware (`.hex`) Mutants (`F01`–`F31`):** **31/31 KILLED (100.0%)** (`F26` killed by `tb_smbus` in `0.75 s`)
+  - **Combined Preflight Score:** **43/43 KILLED (100.0%)** in `20.62 s`
+  - **RTL Unmodified:** `git diff 18493a2 HEAD -- rtl/` empty (frozen Gate `G1` preserved).
+
+
