@@ -2710,8 +2710,8 @@ async def test_swd_rw_gl(dut):
         tgt_drv = False
         tgt_val = 1
         prev_clk = 0
-        total = 13 if ack_code != 0b001 else 46
-        while edges < total:
+        total = 13 if ack_code != 0b001 else (46 if ((ack_code == 0b001) and True) else 54)
+        while True:
             await ClockCycles(dut.clk, 1)
             oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
             out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
@@ -2721,6 +2721,8 @@ async def test_swd_rw_gl(dut):
             if prev_clk == 0 and swclk == 1:
                 if edges < 8:
                     req |= (swdio << edges)
+                    if edges == 7 and ack_code == 0b001:
+                        total = 46 if ((req >> 2) & 1) else 54
                 elif edges == 8:
                     tgt_drv = True
                     tgt_val = ack_code & 1
@@ -2740,15 +2742,17 @@ async def test_swd_rw_gl(dut):
                     elif edges == 44:
                         tgt_drv = False
                         tgt_val = 1
-                else:  # Write
+                else:  # Write: Cycle 11=ACK[2] release, Cycle 12=T->H TRN, 13..44=WDATA, 45=PAR, 46..53=8 Idle
                     if edges == 11:
                         tgt_drv = False
                         tgt_val = 1
-                    elif 12 <= edges < 44:
-                        wdata |= (swdio << (edges - 12))
-                    elif edges == 44:
+                    elif 13 <= edges < 45:
+                        wdata |= (swdio << (edges - 13))
+                    elif edges == 45:
                         wpar = swdio
                 edges += 1
+                if edges >= total:
+                    break
             prev_clk = swclk
         for _ in range(t):
             await ClockCycles(dut.clk, 1)
@@ -2777,7 +2781,7 @@ async def test_swd_rw_gl(dut):
     await ClockCycles(dut.clk, 40)
     await csr_write(dut, CSR_DMA_CTRL, 0x03)
     st2 = await rx_pop_status(dut)
-    assert req2 == 0xB1 and wd2 == 0x0100_00F0 and wp2 == (bin(0x0100_00F0).count("1") & 1) and e2 == 46
+    assert req2 == 0xB1 and wd2 == 0x0100_00F0 and wp2 == (bin(0x0100_00F0).count("1") & 1) and e2 == 54
     assert st2 is not None and ((st2 >> 24) & 0xFF) == 0x11
 
     # 3. AP Read DRW ACK_WAIT (0x9F) -> status 0x02

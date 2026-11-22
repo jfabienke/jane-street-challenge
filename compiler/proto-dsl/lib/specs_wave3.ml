@@ -500,8 +500,8 @@ let swd_rw_spec : protocol_spec =
               loc = "swd_rw:swd_write_data";
               stmts =
                 [
-                  (* Phase 3B: 1b TRN + 32b WDATA + 1b HW Parity + 1b Idle *)
-                  Csr_write_stmt (Isa_csr.CSR_TX_FRAME_LEN, 0x01);
+                  (* Phase 3B: ACK[2] clk + 1b TRN + 32b WDATA + 1b HW Parity + 8b Idle (54 clks) *)
+                  Csr_write_stmt (Isa_csr.CSR_TX_FRAME_LEN, 0x02);
                   Vliw [ Op_shift_load; Op_timer_start (Timer0, `Periodic) ];
                   wait_c "swd_rw:wait_wtrn" Isa_csr.TxFrameBusy;
                   wait_c "swd_rw:wait_wdata_fifo" Isa_csr.TxFifoEmpty;
@@ -523,7 +523,7 @@ let swd_rw_spec : protocol_spec =
                   Csr_write_stmt (Isa_csr.CSR_TX_SHIFTER_CTRL, 0x01);
                   Csr_write_stmt (Isa_csr.CSR_CH0_OUT_SRC, 0x00);
                   Vliw [ Op_pin_oe 0x1 ];
-                  Csr_write_stmt (Isa_csr.CSR_TX_FRAME_LEN, 0x01);
+                  Csr_write_stmt (Isa_csr.CSR_TX_FRAME_LEN, 0x08);
                   Vliw [ Op_shift_load; Op_timer_start (Timer0, `Periodic) ];
                   wait_c "swd_rw:wait_w_idle" Isa_csr.TxFrameBusy;
                   Csr_write_stmt (Isa_csr.CSR_CH0_OUT_SRC, 0x01);

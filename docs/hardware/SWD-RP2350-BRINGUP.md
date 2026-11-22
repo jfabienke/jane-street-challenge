@@ -200,3 +200,57 @@ make -C fpga prog
 # 5. Offline RTL regression suite (36/36 benches, including posedge-aligned tb_swd.sv):
 ./sim/run_regress.sh
 ```
+
+---
+
+## 7. Addendum (2026-11-22): Live ADIv6 AHB5 MEM-AP Write, Independent Target Verification, Readback & Restoration
+
+*Appended without modifying the original read-only DP bring-up record (Sections 1–6) above.*
+
+Using the **same frozen Gate `G1` Tang Nano 20K bitstream** (`fpga/build/proto_emu_tangnano20k.fs`, `50.142857 MHz`, `git diff 18493a2 HEAD -- rtl/` empty) and the full bidirectional [`swd_rw.hex`](../../compiler/proto-asm/examples/swd_rw.hex) program (`140/256` words, autonomous `SBB-01` 1-bit Galois LFSR hardware even-parity TX & RX), we brought up **live ADIv6 DP writes and Core 0 Cortex-M33 AHB5 MEM-AP reads and writes** against the designated Adafruit Metro RP2350 target.
+
+### 7.1 Real-Silicon Hardware-in-the-Loop Finding (`swd_rw.pasm` Write Turnaround)
+
+Live testing against the RP2350 immediately caught a wire-timing defect that both `swd_rw.pasm` and its synthetic simulation BFMs (`tb_swd_rw.sv`, `test_swd_rw_gl`) had originally shared:
+
+1. **Symptom on real silicon:** `DP_CTRLSTAT_W (0x50000000)` returned `ACK = 3'b001` (`SWD_WRITE_OK = 0x11`), yet subsequent `DP_CTRLSTAT_R` returned `0x00000000` (and `AP0_IDR_R` returned `ACK_FAULT = 0x04` with `STICKYERR` latched).
+2. **Root cause confirmed on Rigol MHO954 CH1/CH2:** After sampling `ACK[2]` on cycle `10`, `swd_rw.pasm` originally clocked only **1** turnaround pulse (`CSR_TX_FRAME_LEN = 0x01`, cycle `11` — which completes `ACK[2]` while the target is still driving) before immediately enabling host `OE` and driving `WDATA[0]` on cycle `12`. Real ARM ADIv5.2/v6 silicon requires a full 1-clock Target→Host turnaround cycle on cycle `12` (`OE = 0`) and samples `WDATA[0..31]` on cycles `13..44` + `PAR` on cycle `45`, followed by at least `8` trailing idle clocks with `SWDIO = 0` (ADIv5.2/v6 §B4.2.4) to commit DP/AP writes. Shifting `0x50000000` right by 1 bit yielded `0x28000000` (read-only ACK bits, still even parity `0`), so the DP silently ignored the power-up request.
+3. **Fix (zero `rtl/` edits):** Updated `wait_wtrn` (`0x01 → 0x02`, cycles `11..12`) and trailing idle (`0x01 → 0x08`, cycles `46..53`, `54` SWCLK cycles total per write) across [`swd_rw.pasm`](../../compiler/proto-asm/examples/swd_rw.pasm), [`specs_wave3.ml`](../../compiler/proto-dsl/lib/specs_wave3.ml), [`swd_rw.hex`](../../compiler/proto-asm/examples/swd_rw.hex), [`tb_swd_rw.sv`](../../sim/regress/tb_swd_rw.sv), and [`tinytapeout/test/test.py`](../../tinytapeout/test/test.py) (`test_swd_rw_gl`). Instruction count (`140/256` words) and `Timing_cert` (`+16 clks` CERTIFIED) were unchanged; all `330/330` OCaml checks, `tb_swd_rw`, and `test_swd_rw_gl` (RTL + `8x4` `GATES=yes`) pass.
+
+### 7.2 Designated Target Firmware & Probing Setup
+
+- **Target firmware:** [`firmware/swd-target-rp2350/`](../../firmware/swd-target-rp2350/src/main.rs) (`#![no_std]` Embassy on RP2350B) reserves `SWD_SCRATCH` (`0x20000000 = 0xCAFEBABE`) and `SWD_SCRATCH_MAGIC` (`0x20000004 = 0x53574431`) in SRAM and reports `Ordering::SeqCst` live reads independently over USB CDC-ACM (`/dev/cu.usbmodem4101`, command `READ\n`).
+  - *Bring-up note:* To flash `firmware/swd-target-rp2350` without pressing physical buttons, the frozen Gate `G1` emulator running `swd_rw.hex` halted Cortex-M33 Core 0 over SWD (`DHCSR = 0x01130003`), wrote a 7-word Thumb-2 stub to SRAM4 (`0x20080000`), set `SP`/`PC`/`xPSR` via `DCRSR`/`DCRDR`, and invoked RP2350 Bootrom `reboot(REBOOT_TYPE_BOOTSEL)` before flashing via `picotool load -u -v -x`.
+- **Oscilloscope probing:** Rigol MHO954 (`1.00 GSa/s`, `100 kpts`, `20 MHz` BW limit, `10×` probes) attached **directly at Tang Nano 20K GPIO pins 25 (`CH1 = SWCLK`) and 26 (`CH2 = SWDIO`)**, with approximately **20 cm** SWD flying leads + `GND` running to the Adafruit Metro RP2350 JST-SH debug header. *(Measurement note: `CH1` exhibited a ~`+1.8 V` baseline probe zero-offset on the scope (`1.77–5.39 V`, `3.62 Vpp` swing) while `CH2` measured `-0.41..3.62 V`; edge-threshold decoding at mid-swing verified all 54 clock periods cleanly.)*
+
+### 7.3 End-to-End Live Verification Results (`SWCLK = 1.003 MHz`, `T = 50`)
+
+Executed via [`scripts/demo_swd_ap_rw_hardware.py`](../../scripts/demo_swd_ap_rw_hardware.py) (`--scope-addr 192.168.25.32:5555`):
+
+| Step | Channel | Operation | Observed Result |
+| :---: | :--- | :--- | :--- |
+| 1 | Target USB CDC | Independent pre-check (`READ`) | `addr=0x20000000 val=0xCAFEBABE magic_addr=0x20000004 magic=0x53574431` |
+| 2 | Live SWD (`G1`) | Dormant-to-SWD wakeup + `DPIDR` read | `0x4C013477` (`ACK=0x01`, `par_ok=True`) |
+| 3 | Live SWD (`G1`) | `DP ABORT` (`0x1E`) + `DP CTRL/STAT` (`0x50000000`) | `CTRL/STAT = 0xF0000040` (`CDBGPWRUPACK \| CSYSPWRUPACK`) |
+| 4 | Live SWD (`G1`) | `DP SELECT` (`0x00002DF0`) + `AP0_IDR` | `0x34770008` (Cortex-M33 AHB5 MEM-AP, `par_ok=True`) |
+| 5 | Live SWD (`G1`) | `AP0` read `SYSINFO_CHIP_ID` (`0x40000000`) | `0x20004927` (RP2350 A2 silicon, `par_ok=True`) |
+| 6 | Live SWD (`G1`) | `AP0` read `SWD_SCRATCH` & `MAGIC` | `[0x20000000] = 0xCAFEBABE`, `[0x20000004] = 0x53574431` |
+| 7 | Live SWD + **MHO954** | `AP0_DRW` **Write** `0x1337C0DF` (**odd parity = 1**) | `ACK=0x11`; MHO954 CH1/CH2 independent decode: **`54` SWCLK edges**, `REQ=0xBB`, `ACK=001`, `WDATA=0x1337C0DF`, `PAR=1` (`ok=True`), `8` low idle clocks, `53.867 µs` (`983.9 kHz` avg incl. turnaround handoff) |
+| 8 | **Target USB CDC** | **Independent Core 0 read (`READ`)** | **`val=0x1337C0DF`** (proves write reached physical RP2350 SRAM) |
+| 9 | Live SWD (`G1`) | `AP0` **Readback** (`0x20000000`) | **`0x1337C0DF`** (`par_ok=True`) |
+| 10 | Live SWD (`G1`) | `AP0_DRW` **Restore** `0xCAFEBABE` (**even parity = 0**) | `ACK=0x11` (verifies both `par=1` and `par=0` TX parity polarities) |
+| 11 | **Target USB CDC** | **Independent Core 0 read (`READ`)** | **`val=0xCAFEBABE`** (restored) |
+| 12 | Live SWD (`G1`) | `AP0` final read (`0x20000000`) | **`0xCAFEBABE`** (`par_ok=True`) |
+
+![Live Arm SWD ADIv6 AP0_DRW Write 0x1337C0DF on Rigol MHO954 CH1/CH2](scope_captures/swd_rp2350_ap_write.png)
+*Rigol MHO954 CH1 (`SWCLK`, yellow) and CH2 (`SWDIO`, cyan) capture of the live contiguous 54-clock `AP0_DRW` write (`REQ = 0xBB`, target `ACK = 001`, 1-clock Target→Host turnaround, `WDATA = 0x1337C0DF`, autonomous `SBB-01` hardware parity `= 1`, and 8 trailing low idle clocks) from the frozen Gate `G1` Tang Nano 20K into Metro RP2350 SRAM (`0x20000000`). Evidence files: [PNG](scope_captures/swd_rp2350_ap_write.png) · [CSV (10 ns/pt)](scope_captures/swd_rp2350_ap_write.csv) · [JSON report](scope_captures/swd_rp2350_ap_write.json).*
+
+### 7.4 Reproduction (Live AP Write / Readback / Restoration)
+
+```bash
+# With Tang Nano 20K (frozen Gate G1 bitstream) wired to Metro RP2350 running firmware/swd-target-rp2350:
+./scripts/demo_swd_ap_rw_hardware.py --cdc-port /dev/cu.usbmodem4101
+
+# With Rigol MHO954 CH1 (SWCLK) + CH2 (SWDIO) capture and wire-level decode:
+./scripts/demo_swd_ap_rw_hardware.py --cdc-port /dev/cu.usbmodem4101 --scope-addr 192.168.25.32:5555
+```

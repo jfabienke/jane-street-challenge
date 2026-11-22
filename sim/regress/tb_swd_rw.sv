@@ -182,16 +182,20 @@ module tb_swd_rw;
         tgt_drive = 1'b0; tgt_swdio = 1'b1;
         @(posedge swclk_bus); swclk_cnt = swclk_cnt + 1;
       end else begin
-        // SWD Write: release on Cycle 11 (TRN), sample 32b WDATA + 1b parity + 1b Idle (46 total)
-        @(posedge swclk_bus); swclk_cnt = swclk_cnt + 1;
+        // SWD Write: release after ACK[2] (Cycle 11), 1-clock T->H TRN (Cycle 12),
+        // sample 32b WDATA (Cycles 13..44) + 1b parity (Cycle 45) + 8b Idle (Cycles 46..53) = 54 total
+        @(posedge swclk_bus); swclk_cnt = swclk_cnt + 1; // Cycle 11: ACK[2] sampled by host -> target releases
         tgt_drive = 1'b0; tgt_swdio = 1'b1;
+        @(posedge swclk_bus); swclk_cnt = swclk_cnt + 1; // Cycle 12: 1-clock T->H Turnaround (hi-Z)
         for (c = 0; c < 32; c = c + 1) begin
           @(posedge swclk_bus); swclk_cnt = swclk_cnt + 1;
           cap_wdata[c] = swdio_bus;
         end
         @(posedge swclk_bus); swclk_cnt = swclk_cnt + 1;
         cap_wpar = swdio_bus;
-        @(posedge swclk_bus); swclk_cnt = swclk_cnt + 1; // Trailing idle
+        for (c = 0; c < 8; c = c + 1) begin
+          @(posedge swclk_bus); swclk_cnt = swclk_cnt + 1; // 8 trailing idle clocks (ADIv5.2/v6 §B4.2.4)
+        end
       end
       @(negedge swclk_bus);
     end
@@ -248,7 +252,7 @@ module tb_swd_rw;
     repeat (40) @(posedge clk);
     host_pop_rx_tagged(st_word, is_st);
     check(cap_req == 8'hB1 && cap_wd == 32'h0100_00F0 && cap_wp == (^32'h0100_00F0) &&
-          clks == 46 && is_st && st_word[31:24] == 8'h11,
+          clks == 54 && is_st && st_word[31:24] == 8'h11,
           $sformatf("SWD DP Write SELECT = 0x%08X (HW par=%0b, clks=%0d, st=0x%02X)",
                     cap_wd, cap_wp, clks, st_word[31:24]));
 
@@ -263,7 +267,7 @@ module tb_swd_rw;
     repeat (40) @(posedge clk);
     host_pop_rx_tagged(st_word, is_st);
     check(cap_req == 8'h8B && cap_wd == 32'h2000_0003 && cap_wp == (^32'h2000_0003) &&
-          clks == 46 && is_st && st_word[31:24] == 8'h11,
+          clks == 54 && is_st && st_word[31:24] == 8'h11,
           $sformatf("SWD AP Write TAR = 0x%08X (HW par=%0b, clks=%0d, st=0x%02X)",
                     cap_wd, cap_wp, clks, st_word[31:24]));
 

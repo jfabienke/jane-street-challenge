@@ -12,7 +12,7 @@
 //                  8b req + TRN + 3b ACK + 32b RDATA + 1b par + 2b TRN/Idle
 //                  -> RX FIFO RDATA + Layer-1 status 0x01 (OK) / 0x02 (WAIT) / 0x04 (FAULT)
 //              - host_flag0 = 1 (SWD Write, DP or AP):
-//                  8b req + TRN + 3b ACK + TRN + 32b WDATA + 1b HW parity + 1b Idle
+//                  8b req + TRN + 3b ACK + TRN + 32b WDATA + 1b HW parity + 8b Idle (54 clks)
 //                  -> Layer-1 status 0x11 (WRITE_OK) / 0x02 (WAIT) / 0x04 (FAULT)
 // ============================================================================
 
@@ -107,11 +107,11 @@ wait_tail:
     nop
 
     // ------------------------------------------------------------------------
-    // Phase 3B (SWD Write — DP or AP): 1b TRN + 32b WDATA + 1b HW Parity + 1b Idle
+    // Phase 3B (SWD Write — DP or AP): ACK[2] clk + 1b TRN + 32b WDATA + 1b HW Parity + 8b Idle
     // ------------------------------------------------------------------------
 swd_write_data:
-    // Cycle 11: 1-clock Turnaround back from Target to Host (OE=0)
-    csr_write 0x11, 0x01
+    // Cycles 11..12: Clock ACK[2] completion + 1-clock Turnaround Target->Host (OE=0)
+    csr_write 0x11, 0x02
     shift_load, timer0 start periodic
 wait_wtrn:
     branch_abs wait_wtrn if tx_frame_busy
@@ -137,11 +137,11 @@ wait_w_end:
     branch_abs wait_w_end if tx_frame_busy
     nop
 
-    // Trailing idle clock (Cycle 45 -> exact 46 SWCLK cycles!) with SWDIO=0
+    // Trailing 8 idle clocks (Cycles 46..53 -> 54 SWCLK cycles per ADIv5.2/v6 §B4.2.4) with SWDIO=0
     csr_write 0x10, 0x01
-    csr_write 0x30, 0x00 // pin_latch = 0 for clean trailing idle cycle
+    csr_write 0x30, 0x00 // pin_latch = 0 for clean trailing idle cycles
     pin_oe 0x1
-    csr_write 0x11, 0x01
+    csr_write 0x11, 0x08
     shift_load, timer0 start periodic
 wait_w_idle:
     branch_abs wait_w_idle if tx_frame_busy
