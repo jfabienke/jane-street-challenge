@@ -2168,6 +2168,351 @@ async def test_nec_ir_gl(dut):
     dut._log.info(f"NEC IR GL OK: TX=0x{dec_tx[0]:08X} (0 errs), RX=0x{rx_got:08X} (st=0x{st_rx:08X})")
 
 
+@cocotb.test()
+async def test_rc5_ir_gl(dut):
+    """Post-freeze Wave 2B (#25) Philips RC-5 14-bit Manchester IR black-box
+    test (RTL + GATES=yes): verifies 14-bit Manchester TX (0x394C) and SBB-02
+    self-clocked Manchester RX (0x34EA) + Layer-1 statuses 0x11 / 0x10."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFF
+
+    prog = load_hex_program("compiler/proto-asm/examples/rc5_ir.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    def tx_pin():
+        out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 1
+        return out & 1
+
+    # Step 1: TX RC-5 0x394C
+    tx_rc5 = 0x394C
+    dec_tx = [0]
+
+    async def cap_rc5():
+        for _ in range(2000):
+            if tx_pin() == 0:
+                break
+            await ClockCycles(dut.clk, 1)
+        else:
+            raise AssertionError("RC-5 TX start edge timeout")
+        for b in range(14):
+            await ClockCycles(dut.clk, t // 4)
+            h1 = tx_pin()
+            await ClockCycles(dut.clk, t // 2)
+            h2 = tx_pin()
+            await ClockCycles(dut.clk, t - 3 * t // 4)
+            if h1 == 0 and h2 == 1:
+                dec_tx[0] = (dec_tx[0] << 1) | 1
+            elif h1 == 1 and h2 == 0:
+                dec_tx[0] = (dec_tx[0] << 1) | 0
+            else:
+                raise AssertionError(f"RC-5 Manchester violation at bit {b}: ({h1},{h2})")
+
+    cap_task = cocotb.start_soon(cap_rc5())
+    await tx_push(dut, tx_rc5 << 18)
+    await cap_task
+    await ClockCycles(dut.clk, 40)
+    assert dec_tx[0] == tx_rc5, f"RC-5 TX decoded 0x{dec_tx[0]:04X} != 0x{tx_rc5:04X}"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st_tx = await rx_pop_status(dut)
+    assert st_tx is not None and ((st_tx >> 24) & 0xFF) == 0x11
+
+    # Step 2: RX RC-5 0x34EA on uio_in[5]
+    rx_rc5 = 0x34EA
+    dut.uio_in.value = 0xFF
+    await ClockCycles(dut.clk, 4 * t)
+    for b in range(13, -1, -1):
+        bit = (rx_rc5 >> b) & 1
+        dut.uio_in.value = 0xDF | ((0 if bit else 1) << 5)
+        await ClockCycles(dut.clk, t // 2)
+        dut.uio_in.value = 0xDF | ((1 if bit else 0) << 5)
+        await ClockCycles(dut.clk, t // 2)
+    dut.uio_in.value = 0xFF
+    await ClockCycles(dut.clk, 4 * t)
+
+    rx_word = await rx_pop(dut)
+    st_rx = await rx_pop_status(dut)
+    assert rx_word == rx_rc5, f"RC-5 RX 0x{rx_word:04X} != 0x{rx_rc5:04X}"
+    assert st_rx is not None and ((st_rx >> 24) & 0xFF) == 0x10
+    dut._log.info(f"RC-5 IR GL OK: TX=0x{dec_tx[0]:04X}, RX=0x{rx_word:04X} (st=0x{st_rx:08X})")
+
+
+@cocotb.test()
+async def test_iso7816_gl(dut):
+    """Post-freeze Wave 2B (#26) ISO/IEC 7816-3 Contact Smartcard T=0 black-box
+    test (RTL + GATES=yes): verifies strict open-drain TX ACK (0xA4 -> 0x10),
+    Smartcard guard-time NACK detection (0x55 -> 0x02), and ATR TS=0x3B RX
+    ({P=1, 0x3B} = 0x13B -> 0x11) on single-wire uio[0]."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFF
+
+    prog = load_hex_program("compiler/proto-asm/examples/iso7816.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_CH0_OE_SRC, 0x01)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    def read_io_and_check_od(card_low=False):
+        oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+        out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+        assert not ((oe & 1) and (out & 1)), "ISO 7816-3 open-drain violation: host drove push-pull HIGH!"
+        host_low = (oe & 1) and ((out & 1) == 0)
+        bus = 0 if (host_low or card_low) else 1
+        dut.uio_in.value = 0xFE | bus
+        return bus
+
+    async def card_rx(send_nack):
+        for _ in range(2000):
+            if read_io_and_check_od(False) == 0:
+                break
+            await ClockCycles(dut.clk, 1)
+        else:
+            raise AssertionError("ISO 7816-3 TX start bit timeout")
+        for _ in range(t + t // 2):
+            read_io_and_check_od(False)
+            await ClockCycles(dut.clk, 1)
+        val = 0
+        for b in range(8):
+            val |= read_io_and_check_od(False) << b
+            for _ in range(t):
+                read_io_and_check_od(False)
+                await ClockCycles(dut.clk, 1)
+        par = read_io_and_check_od(False)
+        if send_nack:
+            for _ in range(t):
+                read_io_and_check_od(False)
+                await ClockCycles(dut.clk, 1)
+            for _ in range(t + t // 2):
+                read_io_and_check_od(True)
+                await ClockCycles(dut.clk, 1)
+        for _ in range(4 * t):
+            read_io_and_check_od(False)
+            await ClockCycles(dut.clk, 1)
+        return val, par
+
+    # Step 1: TX 0xA4 (even parity 1) -> Card ACKs (0x10)
+    rx_task = cocotb.start_soon(card_rx(False))
+    await tx_push(dut, (1 << 9) | (0xA4 << 1))
+    b1, p1 = await rx_task
+    assert b1 == 0xA4 and p1 == 1, f"ISO 7816-3 TX ACK mismatch: 0x{b1:02X}, P={p1}"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st1 = await rx_pop_status(dut)
+    assert st1 is not None and ((st1 >> 24) & 0xFF) == 0x10
+
+    # Step 2: TX 0x55 (even parity 0) -> Card NACKs during guard time (0x02)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    rx_task = cocotb.start_soon(card_rx(True))
+    await tx_push(dut, (0 << 9) | (0x55 << 1))
+    b2, p2 = await rx_task
+    assert b2 == 0x55 and p2 == 0
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st2 = await rx_pop_status(dut)
+    assert st2 is not None and ((st2 >> 24) & 0xFF) == 0x02
+
+    # Step 3: Smartcard sends ATR TS=0x3B (5 ones -> even parity P=1) -> RX {P=1, 0x3B}=0x13B
+    atr = 0x3B
+    par = bin(atr).count("1") & 1
+    bits = [0] + [(atr >> b) & 1 for b in range(8)] + [par, 1, 1]
+    for bit in bits:
+        dut.uio_in.value = 0xFE | bit
+        await ClockCycles(dut.clk, t)
+    await ClockCycles(dut.clk, 3 * t)
+    rx_word = await rx_pop(dut)
+    st3 = await rx_pop_status(dut)
+    assert rx_word == ((par << 8) | atr), f"ISO 7816-3 ATR RX 0x{rx_word:03X} != 0x13B"
+    assert st3 is not None and ((st3 >> 24) & 0xFF) == 0x11
+    dut._log.info(f"ISO 7816-3 GL OK: TX ACK 0xA4, TX NACK 0x55 (0x02), ATR RX=0x{rx_word:03X}")
+
+
+@cocotb.test()
+async def test_modbus_rtu_gl(dut):
+    """Post-freeze Wave 2B (#27) Modbus RTU RS-485 + Hardware CRC-16-IBM
+    (0x8005 / 0xA001) + T3.5 delimiter black-box test (RTL + GATES=yes)."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFF
+
+    prog = load_hex_program("compiler/proto-asm/examples/modbus_rtu.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_CRC_POLY_B0, 0x05)
+    await csr_write(dut, CSR_CRC_POLY_B1, 0x80)
+    await csr_write(dut, CSR_CRC_POLY_B2, 0x00)
+    await csr_write(dut, CSR_CRC_POLY_B3, 0x00)
+    await csr_write(dut, CSR_CRC_SEED_B0, 0xFF)
+    await csr_write(dut, CSR_CRC_SEED_B1, 0xFF)
+    await csr_write(dut, CSR_CRC_EXPECT_B0, 0x00)
+    await csr_write(dut, CSR_CRC_EXPECT_B1, 0x00)
+    await csr_write(dut, CSR_CRC_CONFIG, 0x4F)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    def modbus_crc(bs):
+        crc = 0xFFFF
+        for b in bs:
+            crc ^= b
+            for _ in range(8):
+                crc = ((crc >> 1) ^ 0xA001) if (crc & 1) else (crc >> 1)
+        return crc
+
+    async def drive_rxd_byte(b):
+        for bit in [0] + [(b >> k) & 1 for k in range(8)] + [1]:
+            dut.uio_in.value = 0xDF | (bit << 5)
+            await ClockCycles(dut.clk, t)
+
+    # Step 1: TX 4-byte Modbus RTU request {0x01, 0x03, CRC_LO, CRC_HI} + RS-485 DE check
+    crc_tx = modbus_crc([0x01, 0x03])
+    tx_bytes = [0x01, 0x03, crc_tx & 0xFF, (crc_tx >> 8) & 0xFF]
+    cap_bytes = []
+
+    async def cap_tx():
+        for _ in range(4):
+            for _ in range(2000):
+                out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 1
+                if (out & 1) == 0:
+                    break
+                await ClockCycles(dut.clk, 1)
+            out = dut.uio_out.value.to_unsigned()
+            assert (out >> 1) & 1 == 1, "Modbus RS-485 DE (uio[1]) not HIGH during TX"
+            await ClockCycles(dut.clk, t + t // 2)
+            val = 0
+            for k in range(8):
+                out = dut.uio_out.value.to_unsigned()
+                val |= (out & 1) << k
+                await ClockCycles(dut.clk, t)
+            cap_bytes.append(val)
+            await ClockCycles(dut.clk, t // 2)
+
+    cap_task = cocotb.start_soon(cap_tx())
+    for b in tx_bytes:
+        await tx_push(dut, (1 << 9) | (b << 1))
+    await cap_task
+    await ClockCycles(dut.clk, 42 * t)
+    assert cap_bytes == tx_bytes, f"Modbus TX {cap_bytes} != {tx_bytes}"
+    assert ((dut.uio_out.value.to_unsigned() >> 1) & 1) == 0, "Modbus RS-485 DE still HIGH after TX"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st_tx = await rx_pop_status(dut)
+    assert st_tx is not None and ((st_tx >> 24) & 0xFF) == 0x11
+
+    # Step 2: RX valid Modbus RTU frame {0x11, 0x04, CRC_LO, CRC_HI} + T3.5 -> hardware CRC valid (0x10)
+    crc_rx = modbus_crc([0x11, 0x04])
+    rx_seq = [0x11, 0x04, crc_rx & 0xFF, (crc_rx >> 8) & 0xFF]
+    await drive_rxd_byte(rx_seq[0])
+    await drive_rxd_byte(rx_seq[1])
+    await drive_rxd_byte(rx_seq[2])
+    r0 = await rx_pop(dut)
+    await drive_rxd_byte(rx_seq[3])
+    await ClockCycles(dut.clk, 42 * t)
+    r1 = await rx_pop(dut)
+    r2 = await rx_pop(dut)
+    r3 = await rx_pop(dut)
+    st_ok = await rx_pop_status(dut)
+    assert [r0, r1, r2, r3] == rx_seq, f"Modbus RX {[r0, r1, r2, r3]} != {rx_seq}"
+    assert st_ok is not None and ((st_ok >> 24) & 0xFF) == 0x10 and ((st_ok >> 14) & 1) == 1
+
+    # Step 3: RX corrupted Modbus RTU frame -> hardware CRC rejects (0x02)
+    await drive_rxd_byte(0x11)
+    await drive_rxd_byte(0x05)
+    await drive_rxd_byte(crc_rx & 0xFF)
+    _ = await rx_pop(dut)
+    await drive_rxd_byte((crc_rx >> 8) & 0xFF)
+    await ClockCycles(dut.clk, 42 * t)
+    for _ in range(3):
+        _ = await rx_pop(dut)
+    st_err = await rx_pop_status(dut)
+    assert st_err is not None and ((st_err >> 24) & 0xFF) == 0x02 and ((st_err >> 14) & 1) == 0
+    dut._log.info(f"Modbus RTU GL OK: TX={tx_bytes}, RX CRC-16 OK=0x{st_ok:08X}, ERR=0x{st_err:08X}")
+
+
+@cocotb.test()
+async def test_midi_gl(dut):
+    """Post-freeze Wave 2B (#28) MIDI 1.0 Full-Duplex Current-Loop black-box
+    test (RTL + GATES=yes): verifies simultaneous MIDI OUT Note-On + Running
+    Status ({0x90, 0x3C, 0x7F, 0x40}) and MIDI IN Note-Off ({0x80, 0x3C, 0x00})."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0xFF
+
+    prog = load_hex_program("compiler/proto-asm/examples/midi.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    tx_seq = [0x90, 0x3C, 0x7F, 0x40]
+    rx_seq = [0x80, 0x3C, 0x00]
+    cap_tx = []
+
+    async def cap_midi_out():
+        for _ in range(len(tx_seq)):
+            for _ in range(2000):
+                out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 1
+                if (out & 1) == 0:
+                    break
+                await ClockCycles(dut.clk, 1)
+            await ClockCycles(dut.clk, t + t // 2)
+            val = 0
+            for k in range(8):
+                val |= (dut.uio_out.value.to_unsigned() & 1) << k
+                await ClockCycles(dut.clk, t)
+            cap_tx.append(val)
+            await ClockCycles(dut.clk, t // 2)
+
+    async def drive_midi_in():
+        await ClockCycles(dut.clk, 4 * t)
+        for b in rx_seq:
+            for bit in [0] + [(b >> k) & 1 for k in range(8)] + [1]:
+                dut.uio_in.value = 0xDF | (bit << 5)
+                await ClockCycles(dut.clk, t)
+
+    t_cap = cocotb.start_soon(cap_midi_out())
+    t_drv = cocotb.start_soon(drive_midi_in())
+    for b in tx_seq:
+        await tx_push(dut, (1 << 9) | (b << 1))
+    await t_cap
+    await t_drv
+    await ClockCycles(dut.clk, 4 * t)
+
+    assert cap_tx == tx_seq, f"MIDI OUT {cap_tx} != {tx_seq}"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    got_rx = [await rx_pop(dut) for _ in range(3)]
+    st = await rx_pop_status(dut)
+    assert got_rx == rx_seq, f"MIDI IN {got_rx} != {rx_seq}"
+    assert st is not None and ((st >> 24) & 0xFF) == 0x11
+    dut._log.info(f"MIDI GL OK: full-duplex OUT={[hex(x) for x in cap_tx]}, IN={[hex(x) for x in got_rx]}")
+
+
+
 
 
 

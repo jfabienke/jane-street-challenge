@@ -577,6 +577,34 @@ let all_committed_programs : program_entry list =
       entry_clock_hz = 50_000_000;
       timing_note = "Post-freeze #24: NEC IR Pulse-Distance TX + Hardware-Deserialized RX (T=16 clks/tick)";
     };
+    {
+      entry_name = "rc5_ir";
+      rel_hex = "compiler/proto-asm/examples/rc5_ir.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #25: Philips RC-5 14-bit Manchester IR TX + Self-Clocked RX (T=16 clks/bit)";
+    };
+    {
+      entry_name = "iso7816";
+      rel_hex = "compiler/proto-asm/examples/iso7816.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #26: ISO 7816-3 Contact Smartcard T=0 Open-Drain + Guard/NACK + ATR RX (T=16 clks/ETU)";
+    };
+    {
+      entry_name = "modbus_rtu";
+      rel_hex = "compiler/proto-asm/examples/modbus_rtu.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #27: Modbus RTU RS-485 DE-Gated TX + T3.5 + HW CRC-16-IBM RX (T=16 clks/bit)";
+    };
+    {
+      entry_name = "midi";
+      rel_hex = "compiler/proto-asm/examples/midi.hex";
+      entry_budget = 1600;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Post-freeze #28: MIDI 1.0 31.25 kbps Exact (50MHz/1600 = 0 ppm) Full-Duplex Running-Status";
+    };
   ]
 
 let certify_all ~(repo_root : string) : (program_entry * cert_result) list =

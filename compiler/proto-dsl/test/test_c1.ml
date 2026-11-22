@@ -1079,8 +1079,8 @@ let test_timing_certificates () =
   in
   let rows = Timing_cert.certify_all ~repo_root in
   check
-    "Timing_cert: certifies all 21 committed .hex protocol binaries"
-    (List.length rows = 21);
+    "Timing_cert: certifies all 25 committed .hex protocol binaries"
+    (List.length rows = 25);
   List.iter
     (fun (_entry, (r : Timing_cert.cert_result)) ->
       if r.violations <> [] then
