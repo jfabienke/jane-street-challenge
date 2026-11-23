@@ -1,14 +1,6 @@
 name: mutation
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'rtl/**'
-      - 'sim/**'
-      - 'compiler/proto-asm/examples/**'
-      - 'scripts/run_mutations.py'
-      - '.github/workflows/mutation.yaml'
   workflow_dispatch:
     inputs:
       auto_rtl:

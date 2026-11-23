@@ -1,13 +1,6 @@
 name: gds
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'tinytapeout/info.yaml'
-      - 'tinytapeout/src/**'
-      - 'tinytapeout/*.py'
-      - '.github/workflows/gds.yaml'
   workflow_dispatch:
 
 permissions:
