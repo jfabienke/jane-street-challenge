@@ -30,12 +30,23 @@ FPGA_SRCS      = rtl/fpga_sram_macro.sv rtl/fpga_spi_shim.sv rtl/fpga_oracle_bis
 
 ALL_SRCS       = $(PKG_SRC) $(CORE_SRCS) $(FPGA_SRCS)
 HOST          ?= spi
+CLK_PROFILE   ?= 50mhz
 ifeq ($(HOST),pico)
   CONSTRAINTS  = constraints/tangnano20k_pico.cst
   SYNTH_DEFS   = -DFPGA_SYNTH -DPICO_HOST_BUS
 else
   CONSTRAINTS  = constraints/tangnano20k.cst
   SYNTH_DEFS   = -DFPGA_SYNTH
+endif
+
+ifeq ($(CLK_PROFILE),48mhz)
+  SYNTH_DEFS  += -DCLK_PROFILE_48MHZ
+  OUT_NAME     = $(PROJECT)_48mhz
+else ifeq ($(CLK_PROFILE),24mhz)
+  SYNTH_DEFS  += -DCLK_PROFILE_24MHZ
+  OUT_NAME     = $(PROJECT)_24mhz
+else
+  OUT_NAME     = $(PROJECT)
 endif
 
 BUILD_DIR      = build
@@ -48,36 +59,36 @@ $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
 # 1. Synthesis with Yosys synth_gowin
-synth: $(BUILD_DIR)/$(PROJECT).json
+synth: $(BUILD_DIR)/$(OUT_NAME).json
 
-$(BUILD_DIR)/$(PROJECT).json: $(ALL_SRCS) | $(BUILD_DIR)
+$(BUILD_DIR)/$(OUT_NAME).json: $(ALL_SRCS) | $(BUILD_DIR)
 	$(YOSYS) -p "read_verilog -sv $(SYNTH_DEFS) -I$(RTL_DIR)/include $(ALL_SRCS); synth_gowin -family gw2a -nowidelut -top $(TOP_MODULE) -json $@"
 
-# 2. Place and Route with nextpnr-himbaechel (50.143 MHz rPLL system clock, >= 90 MHz timing signoff)
+# 2. Place and Route with nextpnr-himbaechel (default 50.143 MHz rPLL, >= 90 MHz timing signoff)
 FREQ ?= 90
 SEED ?= 1
 
-pnr: $(BUILD_DIR)/$(PROJECT)_pnr.json
+pnr: $(BUILD_DIR)/$(OUT_NAME)_pnr.json
 
-$(BUILD_DIR)/$(PROJECT)_pnr.json: $(BUILD_DIR)/$(PROJECT).json $(CONSTRAINTS)
+$(BUILD_DIR)/$(OUT_NAME)_pnr.json: $(BUILD_DIR)/$(OUT_NAME).json $(CONSTRAINTS)
 	$(NEXTPNR) \
 		--device GW2AR-LV18QN88C8/I7 \
 		--vopt family=GW2A-18C \
 		--vopt cst=$(CONSTRAINTS) \
 		--freq $(FREQ) \
 		--seed $(SEED) \
-		--json $(BUILD_DIR)/$(PROJECT).json \
+		--json $(BUILD_DIR)/$(OUT_NAME).json \
 		--write $@
 
 # 3. Bitstream Generation with gowin_pack
-pack: $(BUILD_DIR)/$(PROJECT).fs
+pack: $(BUILD_DIR)/$(OUT_NAME).fs
 
-$(BUILD_DIR)/$(PROJECT).fs: $(BUILD_DIR)/$(PROJECT)_pnr.json
+$(BUILD_DIR)/$(OUT_NAME).fs: $(BUILD_DIR)/$(OUT_NAME)_pnr.json
 	$(GOWIN_PACK) -d GW2A-18C -o $@ $<
 
 # 4. Program into Tang Nano 20K SRAM (Instant 1-second load, no flash wear)
-prog: $(BUILD_DIR)/$(PROJECT).fs
-	$(OPENFPGALOADER) -b tangnano20k -m $(BUILD_DIR)/$(PROJECT).fs
+prog: $(BUILD_DIR)/$(OUT_NAME).fs
+	$(OPENFPGALOADER) -b tangnano20k -m $(BUILD_DIR)/$(OUT_NAME).fs
 
 clean:
 	rm -rf $(BUILD_DIR)

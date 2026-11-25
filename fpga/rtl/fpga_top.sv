@@ -44,21 +44,35 @@ module fpga_top (
 );
 
   // --------------------------------------------------------------------------
-  // 0. 50 MHz System Clock Generation via Gowin rPLL
-  //    CLKIN  = 27.0 MHz crystal oscillator (Pin 4)
-  //    IDIV   = 7  (IDIV_SEL  = 6)  -> f_PFD = 3.857 MHz (within 3..500 MHz DS226 C8/I7 spec)
-  //    FBDIV  = 13 (FBDIV_SEL = 12) -> sys_clk = 27 * 13 / 7 = 50.143 MHz (+0.29% of 50 MHz)
-  //    ODIV   = 16 (ODIV_SEL  = 16) -> f_VCO = 802.29 MHz (within 500..1250 MHz DS226 C8/I7 spec)
+  // 0. System Clock Generation via Gowin rPLL (CLKIN = 27.0 MHz crystal, Pin 4)
+  //    Default (50mhz):  IDIV=7  (6), FBDIV=13 (12), ODIV=16 -> 50.143 MHz (+0.29%)
+  //    CLK_PROFILE_48MHZ: IDIV=9 (8), FBDIV=16 (15), ODIV=16 -> 48.000 MHz (0.000 ppm, USB FS/LS)
+  //    CLK_PROFILE_24MHZ: IDIV=9 (8), FBDIV=8   (7), ODIV=32 -> 24.000 MHz (0.000 ppm, USB LS Wing)
+  //    All profiles satisfy Gowin DS226 C8/I7: f_PFD in [3, 500] MHz, f_VCO in [500, 1250] MHz.
   // --------------------------------------------------------------------------
   wire sys_clk;
   wire pll_lock;
 
+`ifdef CLK_PROFILE_48MHZ
+  localparam int PLL_IDIV_SEL  = 8;   // /9  -> PFD = 3.000 MHz
+  localparam int PLL_FBDIV_SEL = 15;  // *16 -> CLKOUT = 48.000 MHz (exact)
+  localparam int PLL_ODIV_SEL  = 16;  // *16 -> VCO = 768.00 MHz
+`elsif CLK_PROFILE_24MHZ
+  localparam int PLL_IDIV_SEL  = 8;   // /9  -> PFD = 3.000 MHz
+  localparam int PLL_FBDIV_SEL = 7;   // *8  -> CLKOUT = 24.000 MHz (exact)
+  localparam int PLL_ODIV_SEL  = 32;  // *32 -> VCO = 768.00 MHz
+`else
+  localparam int PLL_IDIV_SEL  = 6;   // /7  -> PFD = 3.857 MHz
+  localparam int PLL_FBDIV_SEL = 12;  // *13 -> CLKOUT = 50.143 MHz
+  localparam int PLL_ODIV_SEL  = 16;  // *16 -> VCO = 802.29 MHz
+`endif
+
 `ifdef SYNTHESIS
   rPLL #(
       .FCLKIN         ("27.0"),
-      .IDIV_SEL       (6),          // /7  -> PFD = 3.857 MHz
-      .FBDIV_SEL      (12),         // *13 -> CLKOUT = 50.143 MHz
-      .ODIV_SEL       (16),         // *16 -> VCO = 802.29 MHz
+      .IDIV_SEL       (PLL_IDIV_SEL),
+      .FBDIV_SEL      (PLL_FBDIV_SEL),
+      .ODIV_SEL       (PLL_ODIV_SEL),
       .DYN_SDIV_SEL   (2),
       .PSDA_SEL       ("0000"),
       .CLKOUT_BYPASS  ("false"),
