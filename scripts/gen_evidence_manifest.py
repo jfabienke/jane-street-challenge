@@ -234,6 +234,16 @@ def collect_simulation_and_cocotb() -> dict:
             "verify_rtl_command": "uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test",
             "verify_gl_command": "uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test GATES=yes PDK_ROOT=\"${PDK_ROOT:-$HOME/.pdk}\"",
         },
+        "sdf_timing_feasibility": {
+            "corner": "nom_slow_1p08V_125C",
+            "sdf_gz": "tinytapeout/tt_submission/tt_um_jfabienke_proto_emu__nom_slow_1p08V_125C.sdf.gz",
+            "sdf_gz_sha256": sha256_file(
+                REPO_ROOT / "tinytapeout/tt_submission/tt_um_jfabienke_proto_emu__nom_slow_1p08V_125C.sdf.gz"
+            ),
+            "runner": "tinytapeout/test/sdf/run_sdf_feasibility.py",
+            "testbench": "tinytapeout/test/sdf/tb_sdf_feasibility.sv",
+            "report": "docs/reviews/SDF_TIMING_FEASIBILITY.md",
+        },
     }
 
 
