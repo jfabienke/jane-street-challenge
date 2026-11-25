@@ -88,8 +88,16 @@ pub struct Comparison {
     pub observed_clock_hz: u64,
     pub reference_clock_domain: String,
     pub observed_clock_domain: String,
+    pub reference_jedec_id: Option<String>,
+    pub observed_jedec_id: Option<String>,
+    pub reference_flash_part: Option<&'static str>,
+    pub observed_flash_part: Option<&'static str>,
     pub reference_failed_checks: Vec<&'static str>,
     pub observed_failed_checks: Vec<&'static str>,
+    pub quantization_floor_ns: f64,
+    pub clock_drift_ppm: Option<f64>,
+    pub clock_drift_budget_ns: f64,
+    pub burst_duration_ns: Option<f64>,
     pub tolerance_ns: Option<f64>,
     pub max_abs_delta_ns: Option<f64>,
     pub landmark_pairs: usize,
@@ -106,6 +114,25 @@ impl Comparison {
             && self.observed_failed_checks.is_empty()
     }
     pub fn summary(&self) -> Vec<String> {
+        let fmt_flash = |id: Option<&str>, part: Option<&str>| match (id, part) {
+            (Some(id), Some(part)) => format!("{id} ({part})"),
+            (Some(id), None) => id.to_owned(),
+            _ => "incomplete".into(),
+        };
+        let timing_note = match (self.tolerance_ns, self.clock_drift_ppm) {
+            (Some(limit), Some(ppm)) => format!(
+                "clock-derived limit {limit:.2} ns (quant {:.2} ns + drift {:.2} ns @ {ppm} ppm)",
+                self.quantization_floor_ns, self.clock_drift_budget_ns
+            ),
+            (Some(limit), None) => format!(
+                "tolerance {limit} ns (quantization floor {:.2} ns)",
+                self.quantization_floor_ns
+            ),
+            (None, _) => format!(
+                "reported only (quantization floor {:.2} ns)",
+                self.quantization_floor_ns
+            ),
+        };
         let mut lines = vec![
             format!(
                 "Clocks       reference {} @ {} Hz · observed {} @ {} Hz",
@@ -115,6 +142,14 @@ impl Comparison {
                 self.observed_clock_hz
             ),
             format!(
+                "Flash ID     reference {} · observed {}",
+                fmt_flash(
+                    self.reference_jedec_id.as_deref(),
+                    self.reference_flash_part
+                ),
+                fmt_flash(self.observed_jedec_id.as_deref(), self.observed_flash_part)
+            ),
+            format!(
                 "Alignment    CS# falling edge · {} paired landmarks",
                 self.landmark_pairs
             ),
@@ -122,8 +157,7 @@ impl Comparison {
                 "Timing       max |Δ| {} · {}",
                 self.max_abs_delta_ns
                     .map_or_else(|| "unavailable".into(), |n| format!("{n:.2} ns")),
-                self.tolerance_ns
-                    .map_or_else(|| "reported only".into(), |n| format!("tolerance {n} ns"))
+                timing_note
             ),
             format!(
                 "RX FIFO      {}",
@@ -160,30 +194,69 @@ pub fn compare(
     reference: &Capture,
     observed: &Capture,
     tolerance: Option<f64>,
+    clock_drift_ppm: Option<f64>,
 ) -> Result<Comparison> {
     if tolerance.is_some_and(|n| !n.is_finite() || n < 0.0) {
         return Err(Error::input(
             "timing tolerance must be finite and nonnegative",
         ));
     }
-    let failed = |c: &Capture| {
-        c.verify()
-            .checks
-            .into_iter()
+    if clock_drift_ppm.is_some_and(|n| !n.is_finite() || n < 0.0) {
+        return Err(Error::input(
+            "clock drift ppm must be finite and nonnegative",
+        ));
+    }
+    if tolerance.is_some() && clock_drift_ppm.is_some() {
+        return Err(Error::input(
+            "specify either --tolerance-ns or --clock-drift-ppm, not both",
+        ));
+    }
+    let ref_v = reference.verify();
+    let obs_v = observed.verify();
+    let failed = |v: &crate::model::Verification| {
+        v.checks
+            .iter()
             .filter(|x| !x.passed)
             .map(|x| x.name)
             .collect()
     };
     let left = landmarks(reference);
     let right = landmarks(observed);
+    // Worst-case sampling quantization across two independent clocks anchored at CS#:
+    // up to 1 tick on the reference capture + 1 tick on the observed capture.
+    let quantization_floor_ns =
+        1e9 / reference.status.clock_hz as f64 + 1e9 / observed.status.clock_hz as f64;
+    let burst_duration_ns = left
+        .iter()
+        .zip(right.iter())
+        .take_while(|(a, b)| a.edge == b.edge)
+        .map(|(a, b)| a.elapsed_ns.max(b.elapsed_ns))
+        .fold(None, |acc: Option<f64>, v| {
+            Some(acc.map_or(v, |m| m.max(v)))
+        });
+    let clock_drift_budget_ns =
+        clock_drift_ppm.map_or(0.0, |ppm| burst_duration_ns.unwrap_or(0.0) * ppm * 1e-6);
+    let effective_tolerance = match (tolerance, clock_drift_ppm) {
+        (Some(limit), None) => Some(limit),
+        (None, Some(_)) => Some(quantization_floor_ns + clock_drift_budget_ns),
+        _ => None,
+    };
     let mut report = Comparison {
         reference_clock_hz: reference.status.clock_hz,
         observed_clock_hz: observed.status.clock_hz,
         reference_clock_domain: reference.status.clock_domain.clone(),
         observed_clock_domain: observed.status.clock_domain.clone(),
-        reference_failed_checks: failed(reference),
-        observed_failed_checks: failed(observed),
-        tolerance_ns: tolerance,
+        reference_jedec_id: ref_v.jedec_id.clone(),
+        observed_jedec_id: obs_v.jedec_id.clone(),
+        reference_flash_part: ref_v.flash_part,
+        observed_flash_part: obs_v.flash_part,
+        reference_failed_checks: failed(&ref_v),
+        observed_failed_checks: failed(&obs_v),
+        quantization_floor_ns,
+        clock_drift_ppm,
+        clock_drift_budget_ns,
+        burst_duration_ns,
+        tolerance_ns: effective_tolerance,
         max_abs_delta_ns: None,
         landmark_pairs: 0,
         first_fifo_difference_byte: None,
@@ -219,7 +292,7 @@ pub fn compare(
                     Some(("MOSI", Some(x.mosi.to_string()), Some(y.mosi.to_string())))
                 } else if sampling && x.miso != y.miso {
                     Some(("MISO", Some(x.miso.to_string()), Some(y.miso.to_string())))
-                } else if tolerance.is_some_and(|limit| delta > limit) {
+                } else if effective_tolerance.is_some_and(|limit| delta > limit) {
                     Some((
                         "timing_ns",
                         Some(x.elapsed_ns.to_string()),

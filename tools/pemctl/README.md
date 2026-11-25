@@ -43,16 +43,23 @@ have distinct meanings. The capture includes the image SHA-256 when known.
 
 ## Compare two flash-ID captures
 
-From the repository root, record a transaction and compare it with the bundled RTL reference.
+Two bundled references ship with `pemctl`:
+- **`puya-rtl`** ([`examples/spi-flash-id.json`](examples/spi-flash-id.json)): bundled RTL flash model returning JEDEC ID `85 60 17` (Puya P25Q64H).
+- **`winbond-w25q32jv`** ([`examples/spi-flash-id-winbond-w25q32jv.json`](examples/spi-flash-id-winbond-w25q32jv.json)): ProtoSeq Wing BOM (`U10` Winbond W25Q32JV) reference returning JEDEC ID `EF 40 16` with identical `9F 00 00 00` Mode-0 command timing.
+
+From the repository root (or any directory using the bundled reference names):
 
 ```sh
 pemctl run spi-flash-id --capture observed.json
-pemctl compare tools/pemctl/examples/spi-flash-id.json observed.json
-pemctl --agent-json compare tools/pemctl/examples/spi-flash-id.json observed.json --tolerance-ns 20
+pemctl compare puya-rtl observed.json --clock-drift-ppm 100
+pemctl compare winbond-w25q32jv observed.json --clock-drift-ppm 100
+pemctl --agent-json compare puya-rtl winbond-w25q32jv    # explainable wrong-reference mismatch
 pemctl --tui compare tools/pemctl/examples/spi-flash-id.json observed.json
 ```
 
-Each capture starts its own elapsed clock at CS# assertion. The CLI pairs successive SCK edges, samples MOSI and MISO on rising edges, and measures elapsed time using each recording’s clock frequency. The default report gives the maximum absolute timing difference. Supply `--tolerance-ns` to fail when a paired edge exceeds that difference. Sampling resolution is one tick of the respective clock.
+Each capture starts its own elapsed clock at CS# assertion. The CLI pairs successive SCK edges, samples MOSI and MISO on rising edges, and measures elapsed time using each recording’s clock frequency. The report always includes the physical sampling quantization floor (`1 / f_ref + 1 / f_obs`, e.g., `30.0 ns` for `50 MHz` vs `100 MHz` or `40.0 ns` for two `50 MHz` clocks) alongside `max_abs_delta_ns`. Use `--clock-drift-ppm <ppm>` to enforce the physically derived edge limit (`quantization_floor_ns + burst_duration_ns × ppm × 1e-6`), or `--tolerance-ns <ns>` for a fixed override.
+
+When a valid Winbond `W25Q32JV` (`EF 40 16`) hardware capture is compared against `puya-rtl` (`85 60 17`), both captures independently pass all seven verification checks (`9F 00 00 00` command and `wire_matches_rx_fifo`), and `compare` surfaces both identified flash parts alongside the exact first differing wire bit (`MISO byte 1 bit 6: 0 → 1`) and `first_fifo_difference_byte: 1`. Selecting `winbond-w25q32jv` then passes cleanly.
 
 The first difference identifies the edge, sampled bit or FIFO byte. Byte 0 is the command byte and bit 7 is transmitted first. The TUI opens on the first differing row. Tab switches between the aligned rows and summary. In JSON, `first_difference` reports the earliest wire difference, followed by FIFO comparison in byte order. `first_fifo_difference_byte` records the first unequal FIFO byte even when the wire also differs. Both captures must independently pass verification.
 

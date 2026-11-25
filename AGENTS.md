@@ -6,7 +6,7 @@
 - `compiler/proto-dsl/` is the 3-layer OCaml 5 protocol compiler (`36/36` specs, `33/33` bit-exact `.hex` parity), binary-level static CFG WCET & delay-slot certifier (`Timing_cert`, `33/33` CERTIFIED), and single-source Hardcaml-style `SBB-03` `Cyclesim`/Verilog model (`330/330` `dune test` checks).
 - `compiler/proto-asm/` is the Rust 64-bit VLIW assembler/disassembler with delay-slot checks (`34` `.pasm` sources, `33` committed `.hex` images, `19/19` tests).
 - `firmware/host-bus/` holds the `#![no_std]` (`thumbv6m-none-eabi`) RP2040/RP2350 PIO host driver, generated ZST typestate session machines, Kani `0.68.0` CBMC proofs (`5/5` harnesses, `307/307` checks), and offline/live TLS 1.3 over emulated 10BASE-T (`40` tests).
-- `tools/pemctl/` is the Rust terminal/JSON/Ratatui inspection and verification CLI (`9/9` tests) for live/simulated SPI flash captures and telemetry.
+- `tools/pemctl/` is the Rust terminal/JSON/Ratatui inspection and verification CLI (`12/12` tests) for live/simulated SPI flash captures (Puya RTL & Winbond W25Q32JV references, clock-drift tolerance) and telemetry.
 - `spec/isa_csr.toml` is the single source of truth for ISA and CSR definitions (generating `.svh`, `.ml`, and `.rs` bindings checked by `scripts/gen_isa_csr.py --check`).
 - `formal/` holds TLA+ host-bus/FIFO/IRQ models + `68/68` RTL trace replay (`formal/tla/`), Yosys `sat` bounded proofs (`formal/sbb02/`, `formal/sbb06/`), and unbounded Yosys+ABC `dprove` sequential equivalence proofs (`formal/equiv/check_equiv.sh` for RTL↔`8x4` post-P&R netlist; `formal/equiv/prove_a114_equiv.sh` for sole surviving RTL mutant `A114`).
 - `tinytapeout/` holds the `8x4` IHP SG13CMOS5L submission (`tt_um_jfabienke_proto_emu`: committed GDS/OAS/LEF/netlist, `9/9` Tiny Tapeout prechecks in `tinytapeout/signoff/`, `+3.613 ns` slow-corner setup slack / `61.02 MHz`, `32/32` black-box RTL & `GATES=yes` cocotb tests).
@@ -19,7 +19,7 @@
 - `(cd compiler/proto-dsl && dune test)` runs all `330/330` OCaml compiler, `Timing_cert`, and Hardcaml `SBB-03` `Cyclesim` checks.
 - `cargo test --manifest-path compiler/proto-asm/Cargo.toml` tests the Rust VLIW assembler (`19/19`).
 - `cargo test --manifest-path firmware/host-bus/Cargo.toml` tests the host driver (`38` unit + `2` offline TLS 1.3 / padding e2e tests); `cargo check --manifest-path firmware/host-bus/Cargo.toml --no-default-features --target thumbv6m-none-eabi` checks bare-metal Cortex-M0+ compilation.
-- `cargo test --manifest-path tools/pemctl/Cargo.toml` tests the `pemctl` CLI/JSON/TUI inspector (`9/9`).
+- `cargo test --manifest-path tools/pemctl/Cargo.toml` tests the `pemctl` CLI/JSON/TUI inspector (`12/12`).
 - `make -C tinytapeout check-sync` checks RTL synchronization; `uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test` (and with `GATES=yes`) runs all `32/32` black-box cocotb tests.
 - `./formal/equiv/check_equiv.sh` proves unbounded RTL↔`8x4` GL sequential equivalence; `./formal/equiv/prove_a114_equiv.sh` proves `A114` unbounded equivalence.
 - `python3 scripts/run_mutations.py --fw-mutants` runs the isolated preflight mutation suite (`12/12` RTL + `31/31` FW = `43/43 = 100.0%`); `--all --fw-mutants` runs the full suite (`131/132` RTL + `31/31` FW = `162/163`, `162/162 = 100.0%` non-equivalent).

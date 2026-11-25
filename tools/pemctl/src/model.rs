@@ -3,6 +3,16 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub const SAMPLE: &str = include_str!("../examples/spi-flash-id.json");
+pub const SAMPLE_WINBOND_W25Q32JV: &str =
+    include_str!("../examples/spi-flash-id-winbond-w25q32jv.json");
+
+pub fn identify_flash_part(jedec_id: Option<&str>) -> Option<&'static str> {
+    match jedec_id {
+        Some("85 60 17") => Some("Puya P25Q64H (RTL flash model)"),
+        Some("EF 40 16") => Some("Winbond W25Q32JV (ProtoSeq Wing BOM)"),
+        _ => None,
+    }
+}
 
 #[derive(Debug)]
 pub struct Error {
@@ -132,6 +142,7 @@ pub struct Verification {
     pub mosi: Vec<u8>,
     pub miso: Vec<u8>,
     pub jedec_id: Option<String>,
+    pub flash_part: Option<&'static str>,
     pub rising_edges: usize,
     pub checks: Vec<Check>,
 }
@@ -228,10 +239,12 @@ impl Capture {
         .into_iter()
         .map(|(name, passed)| Check { name, passed })
         .collect();
+        let flash_part = identify_flash_part(id.as_deref());
         Verification {
             mosi,
             miso,
             jedec_id: id,
+            flash_part,
             rising_edges: rises,
             checks,
         }

@@ -48,11 +48,15 @@ enum Action {
     Verify { file: Option<PathBuf> },
     /// Compare recorded SPI transactions, aligning their clocks at chip select.
     Compare {
+        /// Reference capture path or bundled name (`puya-rtl`, `winbond-w25q32jv`).
         reference: PathBuf,
         observed: PathBuf,
         /// Fail when the elapsed times of corresponding clock edges differ by more than this.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "clock_drift_ppm")]
         tolerance_ns: Option<f64>,
+        /// Derive edge timing limit from both capture clocks (`1/f_ref + 1/f_obs`) plus clock drift (ppm).
+        #[arg(long)]
+        clock_drift_ppm: Option<f64>,
     },
 }
 #[derive(Clone, ValueEnum)]
@@ -178,8 +182,9 @@ impl Report {
                     hex(&c.rx_fifo)
                 ),
                 format!(
-                    "JEDEC ID     {}",
-                    v.jedec_id.as_deref().unwrap_or("incomplete")
+                    "JEDEC ID     {}{}",
+                    v.jedec_id.as_deref().unwrap_or("incomplete"),
+                    v.flash_part.map(|p| format!(" ({p})")).unwrap_or_default()
                 ),
                 format!(
                     "Verification {} ({}/{} checks)",
@@ -269,13 +274,14 @@ fn read_report(cli: &Cli) -> Result<Report> {
             reference,
             observed,
             tolerance_ns,
+            clock_drift_ppm,
         } => {
             if cli.port.is_some() {
                 return Err(Error::input("compare takes two recordings; omit --port"));
             }
             let left = source::recording(Some(reference))?;
             let right = source::recording(Some(observed))?;
-            let result = compare::compare(&left, &right, *tolerance_ns)?;
+            let result = compare::compare(&left, &right, *tolerance_ns, *clock_drift_ppm)?;
             (
                 "compare",
                 format!(

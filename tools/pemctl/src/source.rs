@@ -1,4 +1,4 @@
-use crate::model::{Capture, Error, Result, SAMPLE, Status};
+use crate::model::{Capture, Error, Result, SAMPLE, SAMPLE_WINBOND_W25Q32JV, Status};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -10,16 +10,30 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 
+pub fn bundled_reference(name: &str) -> Option<&'static str> {
+    match name {
+        "puya-rtl" => Some(SAMPLE),
+        "winbond-w25q32jv" => Some(SAMPLE_WINBOND_W25Q32JV),
+        _ => None,
+    }
+}
+
 pub fn recording(path: Option<&Path>) -> Result<Capture> {
     let capture: Capture = if let Some(path) = path {
-        let mut bytes = Vec::new();
-        File::open(path)
-            .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
-            .map_err(|e| Error::io(format!("{}: {e}", path.display())))?;
-        if bytes.len() > MAX_BYTES {
-            return Err(Error::input("capture exceeds 2 MiB"));
+        if !path.exists()
+            && let Some(embedded) = path.to_str().and_then(bundled_reference)
+        {
+            serde_json::from_str(embedded)
+        } else {
+            let mut bytes = Vec::new();
+            File::open(path)
+                .and_then(|file| file.take(MAX_BYTES as u64 + 1).read_to_end(&mut bytes))
+                .map_err(|e| Error::io(format!("{}: {e}", path.display())))?;
+            if bytes.len() > MAX_BYTES {
+                return Err(Error::input("capture exceeds 2 MiB"));
+            }
+            serde_json::from_slice(&bytes)
         }
-        serde_json::from_slice(&bytes)
     } else {
         serde_json::from_str(SAMPLE)
     }

@@ -201,3 +201,113 @@ fn incomplete_burst_and_identically_invalid_captures_fail() {
             .is_empty()
     );
 }
+
+#[test]
+fn winbond_reference_verifies_and_compares_cleanly() {
+    let v = agent(&["verify", "winbond-w25q32jv"], 0);
+    assert_eq!(v["data"]["verification"]["jedec_id"], "EF 40 16");
+    assert_eq!(
+        v["data"]["verification"]["flash_part"],
+        "Winbond W25Q32JV (ProtoSeq Wing BOM)"
+    );
+    let cmp = agent(&["compare", "winbond-w25q32jv", "winbond-w25q32jv"], 0);
+    assert_eq!(cmp["data"]["reference_jedec_id"], "EF 40 16");
+    assert_eq!(cmp["data"]["observed_jedec_id"], "EF 40 16");
+    assert_eq!(cmp["data"]["quantization_floor_ns"], 40.0);
+    assert!(cmp["data"]["first_difference"].is_null());
+}
+
+#[test]
+fn wrong_flash_reference_produces_explainable_failure() {
+    let res = agent(&["compare", "puya-rtl", "winbond-w25q32jv"], 1);
+    assert_eq!(res["error"]["code"], "comparison_failed");
+    let data = &res["data"];
+    assert_eq!(data["reference_jedec_id"], "85 60 17");
+    assert_eq!(data["observed_jedec_id"], "EF 40 16");
+    assert_eq!(
+        data["reference_flash_part"],
+        "Puya P25Q64H (RTL flash model)"
+    );
+    assert_eq!(
+        data["observed_flash_part"],
+        "Winbond W25Q32JV (ProtoSeq Wing BOM)"
+    );
+    assert_eq!(data["reference_failed_checks"], serde_json::json!([]));
+    assert_eq!(data["observed_failed_checks"], serde_json::json!([]));
+    assert_eq!(data["max_abs_delta_ns"], 0.0);
+    assert_eq!(data["first_fifo_difference_byte"], 1);
+    let diff = &data["first_difference"];
+    assert_eq!(diff["field"], "MISO");
+    assert_eq!(diff["byte_index"], 1);
+    assert_eq!(diff["bit_index"], 6); // 0x85 (1000_0101) vs 0xEF (1110_1111)
+    assert_eq!(diff["reference"], "0");
+    assert_eq!(diff["observed"], "1");
+    let text = String::from_utf8(cli(&["compare", "puya-rtl", "winbond-w25q32jv"]).stdout).unwrap();
+    assert!(
+        text.contains("85 60 17") && text.contains("EF 40 16") && text.contains("Winbond W25Q32JV")
+    );
+}
+
+#[test]
+fn clock_drift_ppm_derives_physical_tolerance_from_capture_clocks() {
+    // 50 MHz ref (20 ns tick) vs 100 MHz obs (10 ns tick) -> quantization floor = 30.0 ns.
+    // Shift one edge by +31 ns (+3.1 ticks at 100 MHz -> use +4 ticks = 40 ns at 100 MHz,
+    // or shift by +3 ticks = 30 ns + 1 ns drift via 1000 ppm over 10,940 ns = +10.94 ns!).
+    let file = observed(|c| {
+        let scale = |tick: &mut Value| *tick = (2 * tick.as_u64().unwrap() + 100_000).into();
+        for edge in c["edges"].as_array_mut().unwrap() {
+            scale(&mut edge[0]);
+        }
+        // Shift one landmark by +4 ticks @ 100 MHz = +40.0 ns (exceeds 30 ns quant floor)
+        let shifted = c["edges"][3][0].as_u64().unwrap() + 4;
+        c["edges"][3][0] = shifted.into();
+        for event in c["bus_events"].as_array_mut().unwrap() {
+            scale(&mut event["tick"]);
+        }
+        scale(&mut c["status"]["tick"]);
+        c["status"]["clock_hz"] = 100_000_000.into();
+        c["status"]["clock_domain"] = "capture_clock".into();
+    });
+    let path = file.path().to_str().unwrap();
+
+    // At 100 ppm over ~10.94 us burst: budget = 30.0 + 1.094 = 31.094 ns < 40.0 ns -> FAIL
+    let tight = agent(
+        &["compare", "puya-rtl", path, "--clock-drift-ppm", "100"],
+        1,
+    );
+    assert_eq!(tight["data"]["quantization_floor_ns"], 30.0);
+    assert_eq!(tight["data"]["first_difference"]["field"], "timing_ns");
+
+    // At 1000 ppm over ~10.94 us burst: budget = 30.0 + 10.94 = 40.94 ns >= 40.0 ns -> PASS
+    let loose = agent(
+        &["compare", "puya-rtl", path, "--clock-drift-ppm", "1000"],
+        0,
+    );
+    assert_eq!(loose["data"]["quantization_floor_ns"], 30.0);
+    assert!(loose["data"]["tolerance_ns"].as_f64().unwrap() > 40.0);
+    assert!(loose["data"]["first_difference"].is_null());
+
+    // Conflicting flags or invalid ppm rejected with exit 2
+    assert_eq!(
+        agent(
+            &[
+                "compare",
+                "puya-rtl",
+                path,
+                "--tolerance-ns",
+                "20",
+                "--clock-drift-ppm",
+                "100"
+            ],
+            2
+        )["error"]["code"],
+        "usage"
+    );
+    assert_eq!(
+        agent(
+            &["compare", "puya-rtl", path, "--clock-drift-ppm", "NaN"],
+            2
+        )["error"]["code"],
+        "invalid_input"
+    );
+}
