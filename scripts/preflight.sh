@@ -168,18 +168,22 @@ else
   skip_stage "cocotb_gl" "PDK not found at $PDK_ROOT/ihp-sg13cmos5l"
 fi
 
-# 7. Formal Unbounded Equivalence (RTL <-> Post-P&R GL + Mutant A114 Equivalence)
+# 7. Formal Proofs (SBB-04 Open-Drain Unbounded/Cover + RTL <-> Post-P&R GL + Mutant A114 Equivalence)
 if [ "$MODE" = "fast" ]; then
+  skip_stage "sbb04_formal" "--fast mode"
   skip_stage "rtl_gl_equiv" "--fast mode"
   skip_stage "a114_mutant_equiv" "--fast mode"
 elif [ -d "$PDK_ROOT/ihp-sg13cmos5l" ] && command -v yosys >/dev/null 2>&1 && command -v yosys-abc >/dev/null 2>&1; then
+  run_stage "sbb04_formal" ./formal/sbb04/run_formal.sh 24
   run_stage "rtl_gl_equiv" env "PDK_ROOT=$PDK_ROOT" ./formal/equiv/check_equiv.sh
   run_stage "a114_mutant_equiv" ./formal/equiv/prove_a114_equiv.sh
 elif [ "$MODE" = "full" ]; then
   echo "yosys/yosys-abc or PDK_ROOT ($PDK_ROOT/ihp-sg13cmos5l) not found in --full mode"
+  run_stage "sbb04_formal" false
   run_stage "rtl_gl_equiv" false
   run_stage "a114_mutant_equiv" false
 else
+  skip_stage "sbb04_formal" "yosys not found"
   skip_stage "rtl_gl_equiv" "yosys/yosys-abc or PDK not found"
   skip_stage "a114_mutant_equiv" "yosys/yosys-abc not found"
 fi

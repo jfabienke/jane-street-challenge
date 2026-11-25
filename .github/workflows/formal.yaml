@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   yosys-sat-bmc:
-    name: Yosys SAT BMC (SBB-02 & SBB-06)
+    name: Yosys SAT Formal (SBB-02, SBB-04 & SBB-06)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -24,6 +24,9 @@ jobs:
 
       - name: Prove SBB-02 stuffer, roundtrip, and SYNC hunter properties
         run: ./formal/sbb02/run_formal.sh
+
+      - name: Prove SBB-04 open-drain pad invariant (unbounded), arb-loss release, and cover traces
+        run: ./formal/sbb04/run_formal.sh
 
       - name: Prove SBB-06 dual-FIFO occupancy and staging properties
         run: ./formal/sbb06/run_formal.sh

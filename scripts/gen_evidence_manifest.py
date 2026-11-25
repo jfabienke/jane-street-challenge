@@ -251,6 +251,7 @@ def collect_formal_verification() -> dict:
         },
         "yosys_sat_bmc": {
             "sbb02_runner": "formal/sbb02/run_formal.sh",
+            "sbb04_runner": "formal/sbb04/run_formal.sh",
             "sbb06_runner": "formal/sbb06/run_formal.sh",
         },
         "unbounded_equiv_dprove": {
