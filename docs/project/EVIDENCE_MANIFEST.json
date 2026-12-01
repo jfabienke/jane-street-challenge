@@ -19,9 +19,9 @@
     "blackbox_cocotb_tests_rtl_and_gl": 32,
     "tinytapeout_prechecks_passed": 9,
     "tinytapeout_prechecks_total": 9,
-    "asic_tiles": "8x4",
-    "asic_slow_setup_slack_ns": 3.613,
-    "asic_slow_fmax_mhz": 61.02,
+    "asic_tiles": "4x4",
+    "asic_slow_setup_slack_ns": 0.268,
+    "asic_slow_fmax_mhz": 61.01,
     "live_scope_captures_passed": 35,
     "live_scope_captures_total": 35,
     "live_swd_ap_rw_verified": true,
@@ -68,31 +68,31 @@
   "asic_signoff": {
     "flow": "LibreLane 3.1.0.dev3 on IHP 130nm SG13CMOS5L (PDK 2bbec75)",
     "top_module": "tt_um_jfabienke_proto_emu",
-    "tiles": "8x4",
-    "clock_hz": 50000000,
-    "die_bbox_um": "0.0 0.0 1724.16 710.64",
+    "tiles": "4x4",
+    "clock_hz": 60000000,
+    "die_bbox_um": "0.0 0.0 854.4 710.64",
     "sram_macro": "RM_IHPSG13_1P_256x64_c2_bm_bist",
-    "stdcell_count": 18045,
+    "stdcell_count": 17984,
     "sequential_cell_count": 1580,
-    "utilization_total_pct": 27.94,
-    "utilization_stdcell_pct": 21.92,
-    "wirelength_mm": 777.98,
+    "utilization_total_pct": 56.44,
+    "utilization_stdcell_pct": 48.38,
+    "wirelength_mm": 773.6,
     "timing_50mhz_ns": {
-      "setup_ws_slow_1p08v_125c": 3.613,
-      "setup_ws_typ_1p20v_25c": 5.188,
-      "setup_ws_fast_1p32v_m40c": 5.703,
-      "hold_ws_min": 0.106,
+      "setup_ws_slow_1p08v_125c": 0.268,
+      "setup_ws_typ_1p20v_25c": 4.29,
+      "setup_ws_fast_1p32v_m40c": 4.721,
+      "hold_ws_min": 0.108,
       "setup_violations": 0,
       "hold_violations": 0,
-      "slow_corner_fmax_mhz": 61.02,
-      "slow_max_slew_warnings": 6
+      "slow_corner_fmax_mhz": 61.01,
+      "slow_max_slew_warnings": 15
     },
     "physical_checks": {
       "route_drc_errors": 0,
       "klayout_drc_errors": 0,
       "lvs_errors": 0,
       "antenna_violations": 0,
-      "worst_ir_drop_mv": 0.134
+      "worst_ir_drop_mv": 0.195
     },
     "tinytapeout_precheck": {
       "passed": 9,
@@ -103,42 +103,42 @@
         {
           "name": "KLayout pin label overlapping drawing",
           "passed": true,
-          "time_s": 2.7
+          "time_s": 2.09
         },
         {
           "name": "KLayout SG13CMOS5L DRC",
           "passed": true,
-          "time_s": 252.12
+          "time_s": 146.04
         },
         {
           "name": "KLayout zero area",
           "passed": true,
-          "time_s": 2.7
+          "time_s": 2.59
         },
         {
           "name": "KLayout Checks",
           "passed": true,
-          "time_s": 0.1
+          "time_s": 0.08
         },
         {
           "name": "Pin check",
           "passed": true,
-          "time_s": 0.24
+          "time_s": 0.19
         },
         {
           "name": "Boundary check",
           "passed": true,
-          "time_s": 0.31
+          "time_s": 0.24
         },
         {
           "name": "Layer check",
           "passed": true,
-          "time_s": 0.22
+          "time_s": 0.18
         },
         {
           "name": "Cell name check",
           "passed": true,
-          "time_s": 0.17
+          "time_s": 0.14
         },
         {
           "name": "Analog pin check",
@@ -150,23 +150,23 @@
     "submission_artifacts": {
       "gds": {
         "path": "tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.gds",
-        "bytes": 18851540,
-        "sha256": "8da9307a4e6f98a4568b5e4910734c957cb05e61d12077f0faec8a8dbd7a384b"
+        "bytes": 15937256,
+        "sha256": "6166633d0a8b1c96832c5097434d7078a5dd9b20e9dc215834279d1e88854e50"
       },
       "oas": {
         "path": "tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.oas",
-        "bytes": 660831,
-        "sha256": "043e947732db6e28cdbdda44c0a95757e4bded4b86587fd4ab755128d94c4bb3"
+        "bytes": 646521,
+        "sha256": "161f36ae3a917b4727c6999c3483289e5cacc6e565462427c410225d905e3caf"
       },
       "lef": {
         "path": "tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.lef",
-        "bytes": 19552,
-        "sha256": "1354145294cccca718575e6f5f6db8286f6019dc406089422b595501be4a4163"
+        "bytes": 16066,
+        "sha256": "9f5f51516b3ade58b5f6c4397f6434573d303b62bab9ac7aea7edffaaffee469"
       },
       "v": {
         "path": "tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v",
-        "bytes": 4970185,
-        "sha256": "125efbd8f69b77dbf014f37ebde2160299dd55ff8e5768077eead0a1309b1a2d"
+        "bytes": 3074232,
+        "sha256": "5959c4649aea2558c0509a2ebfaa0579c1eb5444b452dc84a2c6932f6a4f0260"
       }
     },
     "metrics_json": "tinytapeout/signoff/metrics.json"
@@ -1000,7 +1000,7 @@
     "sdf_timing_feasibility": {
       "corner": "nom_slow_1p08V_125C",
       "sdf_gz": "tinytapeout/tt_submission/tt_um_jfabienke_proto_emu__nom_slow_1p08V_125C.sdf.gz",
-      "sdf_gz_sha256": "31148cdf8facfb3eb4b60628832887278437d00d4296501c0ff2a023569a4a42",
+      "sdf_gz_sha256": "b576b47b0261d295d3e1130715e38c42bbebd7b8af916ea88cd6167fedc848c7",
       "runner": "tinytapeout/test/sdf/run_sdf_feasibility.py",
       "testbench": "tinytapeout/test/sdf/tb_sdf_feasibility.sv",
       "report": "docs/reviews/SDF_TIMING_FEASIBILITY.md"

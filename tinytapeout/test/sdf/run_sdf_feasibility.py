@@ -86,27 +86,22 @@ def prepare_ivl_sdfs(work: Path) -> tuple[Path, Path, Path, str, str]:
     real_path.write_text(base_sdf)
 
     # Perturbation 1: +5.000 ns on _23601_ CLK->Q (driving uo_out[0])
-    old_ff = (
-        "  (INSTANCE _23601_)\n"
-        "  (DELAY\n"
-        "   (ABSOLUTE\n"
-        "    (IOPATH CLK Q (0.832:0.834:0.837) (0.744:0.746:0.749))"
+    def add_ns(triple: str, delta: float) -> str:
+        return ":".join(f"{float(x) + delta:.3f}" for x in triple.split(":"))
+
+    m_ff = re.search(
+        r"(  \(INSTANCE _23601_\)\n  \(DELAY\n   \(ABSOLUTE\n    \(IOPATH CLK Q )"
+        r"\(([^)]+)\) \(([^)]+)\)\)",
+        base_sdf,
     )
-    new_ff = (
-        "  (INSTANCE _23601_)\n"
-        "  (DELAY\n"
-        "   (ABSOLUTE\n"
-        "    (IOPATH CLK Q (5.832:5.834:5.837) (5.744:5.746:5.749))"
-    )
-    if old_ff not in base_sdf:
+    if not m_ff:
         raise RuntimeError("Expected _23601_ CLK->Q IOPATH block not found in SDF")
+    old_ff = m_ff.group(0)
+    new_ff = f"{m_ff.group(1)}({add_ns(m_ff.group(2), 5.0)}) ({add_ns(m_ff.group(3), 5.0)}))"
     plus5_path = work / "nom_slow_ivl_ff_plus5ns.sdf"
     plus5_path.write_text(base_sdf.replace(old_ff, new_ff, 1))
 
     # Perturbation 2: +3.000 ns on u_sram A_CLK->A_DOUT
-    def add_ns(triple: str, delta: float) -> str:
-        return ":".join(f"{float(x) + delta:.3f}" for x in triple.split(":"))
-
     old_sram = f"(IOPATH A_CLK A_DOUT ({rise_max}) ({fall_max}))"
     new_sram = f"(IOPATH A_CLK A_DOUT ({add_ns(rise_max, 3.0)}) ({add_ns(fall_max, 3.0)}))"
     sram3_path = work / "nom_slow_ivl_sram_plus3ns.sdf"
@@ -115,7 +110,7 @@ def prepare_ivl_sdfs(work: Path) -> tuple[Path, Path, Path, str, str]:
     return real_path, plus5_path, sram3_path, rise_max, fall_max
 
 
-def run_case(name: str, sdf_path: Path, udp: Path, stdcell: Path, work: Path) -> dict:
+def run_case(name: str, sdf_path: Path, udp: Path, stdcell: Path, work: Path, half_period: float) -> dict:
     vvp_out = work / f"sim_{name}.vvp"
     compile_cmd = [
         "iverilog",
@@ -123,6 +118,7 @@ def run_case(name: str, sdf_path: Path, udp: Path, stdcell: Path, work: Path) ->
         "-gspecify",
         "-ginterconnect",
         "-Tmax",
+        f"-DHALF_PERIOD={half_period:.4f}",
         f'-DSDF_FILE="{sdf_path}"',
         "-o",
         str(vvp_out),
@@ -161,10 +157,17 @@ def run_case(name: str, sdf_path: Path, udp: Path, stdcell: Path, work: Path) ->
 
 
 def main() -> int:
+    import json
+
+    tt_cfg = json.loads((REPO_ROOT / "tinytapeout/src/config.json").read_text())
+    default_period = float(tt_cfg.get("CLOCK_PERIOD", 20.0))
+
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--pdk-root", default=os.environ.get("PDK_ROOT", str(Path.home() / ".pdk")))
+    ap.add_argument("--period-ns", type=float, default=default_period)
     args = ap.parse_args()
     pdk_root = Path(args.pdk_root)
+    half_period = args.period_ns / 2.0
 
     with tempfile.TemporaryDirectory(prefix="protoseq_sdf_") as td:
         work = Path(td)
@@ -172,13 +175,13 @@ def main() -> int:
         real_sdf, plus5_sdf, sram3_sdf, rise_max, fall_max = prepare_ivl_sdfs(work)
 
         print("==========================================================================")
-        print("  8x4 Post-P&R Slow-Corner SDF Timing-Annotation Feasibility Check")
+        print(f"  Post-P&R Slow-Corner SDF Timing-Annotation Feasibility Check ({1000.0/args.period_ns:.2f} MHz / {args.period_ns:.2f} ns)")
         print(f"  Corner : nom_slow_1p08V_125C (1.08 V, 125 C) | u_sram max=({rise_max})/({fall_max}) ns")
         print("==========================================================================")
 
-        r_real = run_case("real", real_sdf, udp, ivl_stdcell, work)
-        r_ff5 = run_case("ff_plus5ns", plus5_sdf, udp, ivl_stdcell, work)
-        r_sr3 = run_case("sram_plus3ns", sram3_sdf, udp, ivl_stdcell, work)
+        r_real = run_case("real", real_sdf, udp, ivl_stdcell, work, half_period)
+        r_ff5 = run_case("ff_plus5ns", plus5_sdf, udp, ivl_stdcell, work, half_period)
+        r_sr3 = run_case("sram_plus3ns", sram3_sdf, udp, ivl_stdcell, work, half_period)
 
         for r in (r_real, r_ff5, r_sr3):
             print(

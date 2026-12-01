@@ -14,9 +14,13 @@
 // ============================================================================
 `timescale 1ns/1ps
 
+`ifndef HALF_PERIOD
+  `define HALF_PERIOD 10.0
+`endif
+
 module tb_sdf_feasibility;
   reg clk = 1'b0;
-  always #10 clk = ~clk; // 50.000 MHz (20.000 ns period)
+  always #(`HALF_PERIOD) clk = ~clk;
 
   reg        rst_n  = 1'b0;
   reg        ena    = 1'b1;

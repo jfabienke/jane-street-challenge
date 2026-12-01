@@ -88,10 +88,13 @@ def collect_asic_signoff() -> dict:
             "sha256": sha256_file(p),
         }
 
+    tt_cfg = json.loads((REPO_ROOT / "tinytapeout/src/config.json").read_text())
+    clock_period_ns = float(tt_cfg.get("CLOCK_PERIOD", 20.0))
+
     slow_slack_ns = round(float(metrics["timing__setup__ws__corner:nom_slow_1p08V_125C"]), 3)
     typ_slack_ns = round(float(metrics["timing__setup__ws__corner:nom_typ_1p20V_25C"]), 3)
     fast_slack_ns = round(float(metrics["timing__setup__ws__corner:nom_fast_1p32V_m40C"]), 3)
-    slow_fmax_mhz = round(1000.0 / (20.0 - float(metrics["timing__setup__ws__corner:nom_slow_1p08V_125C"])), 2)
+    slow_fmax_mhz = round(1000.0 / (clock_period_ns - float(metrics["timing__setup__ws__corner:nom_slow_1p08V_125C"])), 2)
 
     return {
         "flow": "LibreLane 3.1.0.dev3 on IHP 130nm SG13CMOS5L (PDK 2bbec75)",
