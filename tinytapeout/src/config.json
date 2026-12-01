@@ -1,5 +1,5 @@
 {
-  "//": "tt_um_proto_emu on an 8x4 IHP SG13CMOS5L tile: proto_core + one RM_IHPSG13_1P_256x64_c2_bm_bist.",
+  "//": "tt_um_proto_emu on a 4x4 IHP SG13CMOS5L tile: proto_core + one RM_IHPSG13_1P_256x64_c2_bm_bist.",
   "//": "Starts from the ttihp-verilog-template@cmos5l defaults; every change from the template is commented.",
   "//": "tt_tool --create-user-config writes DESIGN_NAME, VERILOG_FILES, DIE_AREA, FP_DEF_TEMPLATE, VDD/GND pins and RT_MAX_LAYER (Metal4) into src/user_config.json.",
 
@@ -16,8 +16,8 @@
 
   "PL_TARGET_DENSITY_PCT": 60,
 
-  "//": "50 MHz. The SRAM fetch loop (A_CLK -> A_DOUT up to ~5.5 ns at the slow corner, decode, next-PC, A_ADDR setup) is the expected critical path.",
-  "CLOCK_PERIOD": 20,
+  "//": "60 MHz (16.66 ns => 60.024 MHz). The SRAM fetch loop (A_CLK -> A_DOUT up to ~5.5 ns at the slow corner, decode, next-PC, A_ADDR setup) is the expected critical path.",
+  "CLOCK_PERIOD": 16.66,
   "CLOCK_PORT": "clk",
   "//": "Changed: TT-mux IO model and duty-cycle uncertainty (see the file header).",
   "FALLBACK_SDC": "dir::base.sdc",

@@ -444,6 +444,29 @@ Re-hardened the exact same frozen Gate G1 RTL (`git diff 18493a2 HEAD -- rtl/` e
 
 Expanding from `6x4` to `8x4` relieved placement congestion around the SRAM-to-sequencer paths, cutting total routed wirelength by 14.4 % (908.38 mm → 777.98 mm), reducing slow-corner max-slew warnings from 57 to 6, and tripling slow-corner setup margin from `+1.20 ns` (`53.20 MHz`) to **`+3.61 ns` (`61.02 MHz`)**. The passing `8x4` submission artifacts (`tt_submission/tt_um_jfabienke_proto_emu.{gds,oas,lef,v}`, `commit_id.json`, `pdk.json`, `resolved.json`, `stats/`) and precheck reports (`signoff/precheck_results.{md,xml}`, `signoff/metrics.json`, `signoff/tt_um_jfabienke_proto_emu_8x4.png`) are committed directly to the repository.
 
+## Thirteenth harden (2026-12-01, `exp/4x4-tile` — compact `4x4` @ `60 MHz`, frozen Gate G1 RTL)
+
+Hardened the exact same frozen Gate G1 RTL (`git diff 18493a2 HEAD -- rtl/` empty) on a compact **`4x4`** tile footprint (`854.40 × 710.64 µm`, `tt_block_4x4_pgvdd.def` — half the `8x4` die area) with target clock **`60 MHz`** (`CLOCK_PERIOD = 16.66 ns` ⇒ `60.024 MHz`, TT-mux 65 % IO delays scaled automatically by `src/base.sdc`), keeping identical `u_sram` placement `[3.36, 3.78]` (`63.68 µm` right-edge core clearance) and PDN stripe alignment. Flow and PDK versions: `IHP-Open-PDK` @ `2bbec75`, LibreLane `3.1.0.dev3` in Docker.
+
+| Check | Result |
+|-------|--------|
+| Die footprint | **`4x4`** (`854.40 × 710.64 µm`, `tt_block_4x4_pgvdd.def`, `596,662 µm²` core) |
+| Clock target | **`60 MHz`** (`CLOCK_PERIOD = 16.66 ns` ⇒ `60.024 MHz`) |
+| Setup, typ | **+4.29 ns** (reg-to-reg **+6.46 ns** ⇒ `98.03 MHz`, 0 violations) |
+| Setup, slow | **+0.268 ns**, 0 violations ($F_{\max} = 61.01\text{ MHz}$ at 1.08 V, 125 °C; reg-to-reg +0.268 ns) |
+| Setup, fast | **+4.72 ns** (reg-to-reg +9.94 ns ⇒ `148.9 MHz`, 0 violations) |
+| Hold | +0.287 ns typ, +0.108 ns fast, +0.498 ns slow, 0 violations |
+| Standard cells | 17,984 (−61 vs `8x4`), 1,580 sequential cells, **56.44 %** utilisation with the macro (**48.38 %** stdcell) |
+| Routing DRC / KLayout DRC / LVS / antenna | 0 / 0 / clean (0 net/device/property/pin diffs) / 0 (307 antenna cells, 19 inserted diodes) |
+| Wirelength | **773.60 mm** (−4.38 mm vs `8x4`; max net 1,186 µm vs 1,308 µm) |
+| Worst IR drop | 0.195 mV (avg 0.0422 mV at 1.2 V) |
+| Max cap / max slew | 5 pins per corner (warning only) / 15 pins slow corner (warning only) |
+| TT precheck | **all 9/9 checks pass** (`tt_block_4x4_pgvdd.def`, full KLayout SG13CMOS5L DRC deck 0 errors in 143.69 s; reports in `signoff/precheck_results.{md,xml}`) |
+| RTL ↔ GL equivalence | **PROVED (unbounded)** via Yosys + ABC `dprove` (`../formal/equiv/check_equiv.sh`, `3,166` latches / `39,343` nodes → equivalent in `21.61 s` ABC / `37 s` wall) |
+| GL test | **32/32 pass** on `tt_submission/tt_um_jfabienke_proto_emu.v` in `149.35 s` (12 baseline + 20/20 post-freeze census protocols) |
+
+Die render saved to `signoff/tt_um_jfabienke_proto_emu_4x4.png`, slow-corner SDF compressed to `tt_submission/tt_um_jfabienke_proto_emu__nom_slow_1p08V_125C.sdf.gz`.
+
 ## Before submission
 
 - **COMPLETED:** Top module renamed to `tt_um_jfabienke_proto_emu` in `info.yaml`, `src/tt_um_proto_emu.sv`, and `test/tb.v`.

@@ -92,7 +92,7 @@
     "PDK_ROOT": "/Users/jvindahl/.pdk",
     "DESIGN_NAME": "tt_um_jfabienke_proto_emu",
     "PDK": "ihp-sg13cmos5l",
-    "CLOCK_PERIOD": 20,
+    "CLOCK_PERIOD": 16.66,
     "CLOCK_PORT": "clk",
     "CLOCK_NET": null,
     "VDD_NETS": null,
@@ -100,7 +100,7 @@
     "DIE_AREA": [
         0,
         0,
-        1724.16,
+        854.4,
         710.64
     ],
     "EXTRA_EXCLUDED_CELLS": null,
@@ -438,7 +438,7 @@
     "PL_GENERATE_GIF_PAUSE": 100000,
     "IO_PIN_PLACEMENT_MODE": "matching",
     "IO_PIN_ORDER_CFG": null,
-    "FP_DEF_TEMPLATE": "/Users/jvindahl/Development/jane-street-challenge/tinytapeout/tt/tech/ihp-sg13cmos5l/def/tt_block_8x4_pgvdd.def",
+    "FP_DEF_TEMPLATE": "/Users/jvindahl/Development/jane-street-challenge/tinytapeout/tt/tech/ihp-sg13cmos5l/def/tt_block_4x4_pgvdd.def",
     "IO_PIN_H_LAYER": "Metal3",
     "IO_PIN_V_LAYER": "Metal2",
     "IO_PIN_V_EXTENSION": 0,

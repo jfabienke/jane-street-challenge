@@ -5,10 +5,10 @@ project:
   discord:      ""      # Your discord username, for communication and automatically assigning you a Tapeout role (optional)
   description:  "Microcoded serial-protocol emulator: 64-bit VLIW sequencer, shift/CRC datapath, frac-N timers, 256x64 SRAM microcode store"      # One line description of what your project does
   language:     "SystemVerilog" # other examples include SystemVerilog, Amaranth, VHDL, etc
-  clock_hz:     50000000       # Clock frequency in Hz (or 0 if not applicable)
+  clock_hz:     60000000       # Clock frequency in Hz (or 0 if not applicable)
 
   # How many tiles your design occupies? A single tile is about 167x108 uM.
-  tiles: "8x4"          # Jane Street protocol-emulator competition allocation (1724.16 x 710.64 um on IHP SG13CMOS5L)
+  tiles: "4x4"          # Compact 4x4 feasibility branch (854.40 x 710.64 um on IHP SG13CMOS5L)
 
   # Your top module name must start with "tt_um_". Make it unique by including your github username:
   top_module:  "tt_um_jfabienke_proto_emu"
