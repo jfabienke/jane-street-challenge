@@ -9,7 +9,7 @@ You can also include images in this folder and reference them in the markdown. E
 
 ## How it works
 
-ProtoSeq is a microcoded serial protocol emulator implemented in `8x4` tiles (1724.16 µm × 710.64 µm) on IHP 130nm SG13CMOS5L. Instead of hardwiring individual peripheral controllers, a **64-bit horizontal VLIW sequencer (`SBB-03`)** fetches one instruction per clock cycle at 50 MHz from an on-chip **`256 x 64` single-port SRAM macro** (`RM_IHPSG13_1P_256x64_c2_bm_bist`) and orchestrates six composable datapath engines in lockstep:
+ProtoSeq is a microcoded serial protocol emulator implemented in `4x4` tiles (854.40 µm × 710.64 µm) on IHP 130nm SG13CMOS5L. Instead of hardwiring individual peripheral controllers, a **64-bit horizontal VLIW sequencer (`SBB-03`)** fetches one instruction per clock cycle at up to 60 MHz from an on-chip **`256 x 64` single-port SRAM macro** (`RM_IHPSG13_1P_256x64_c2_bm_bist`) and orchestrates six composable datapath engines in lockstep:
 
 - **`SBB-01` (Shift, Galois CRC & Symbol Filter):** 32-bit TX serializer (with auto-chaining and in-flight CRC/tail append), 32-bit RX deserializer, programmable 1-to-32-bit Galois LFSR CRC/parity engine, and 16-bit symbol match filter.
 - **`SBB-02` (Line Coding, Bit-Stuffing & Sync Hunter):** Hardware NRZ, NRZI, Manchester (IEEE 802.3), and IrDA SIR (3/16 pulse) encoder/decoder, programmable run-length bit stuffer/destuffer (CAN 5-identical and USB 6-ones rules), and 16-bit sync-word hunter.
@@ -21,7 +21,7 @@ ProtoSeq is a microcoded serial protocol emulator implemented in `8x4` tiles (17
 
 ### 36 Verified Protocols on Unmodified Gate `G1` Silicon
 
-The core is frozen at Gate `G1` (`git diff 18493a2 HEAD -- rtl/` empty) and hardened on `8x4` IHP SG13CMOS5L (`18,045` stdcells, `1,580` flops, `27.94%` util, `+3.613 ns` slow-corner setup slack / `61.02 MHz` Fmax, `0` DRC / `0` LVS / `0` antenna, `9/9` Tiny Tapeout prechecks). A 3-layer **OCaml EDSL compiler (`compiler/proto-dsl`)** compiles protocol specs into (1) 64-bit `SBB-03` VLIW microcode (`.pasm` / `.hex`) + CSR tables, (2) RP2040/RP2350 PIO host-bus transport (`ParallelHostBus`), and (3) `#![no_std]` Rust **Zero-Sized Typestate Session Machines** + **Zero-Copy `u32` Frame Codecs** (`firmware/host-bus`), paired with a binary-level static CFG timing & delay-slot certifier (**`33/33` `.hex` images CERTIFIED**).
+The core is frozen at Gate `G1` (`git diff 18493a2 HEAD -- rtl/` empty) and hardened on `4x4` IHP SG13CMOS5L (`17,984` stdcells, `1,580` flops, `56.44%` util / `48.38%` stdcell, `+0.268 ns` slow-corner setup slack @ `60 MHz` / `61.01 MHz` Fmax, `0` DRC / `0` LVS / `0` antenna, `9/9` Tiny Tapeout prechecks). A 3-layer **OCaml EDSL compiler (`compiler/proto-dsl`)** compiles protocol specs into (1) 64-bit `SBB-03` VLIW microcode (`.pasm` / `.hex`) + CSR tables, (2) RP2040/RP2350 PIO host-bus transport (`ParallelHostBus`), and (3) `#![no_std]` Rust **Zero-Sized Typestate Session Machines** + **Zero-Copy `u32` Frame Codecs** (`firmware/host-bus`), paired with a binary-level static CFG timing & delay-slot certifier (**`33/33` `.hex` images CERTIFIED**).
 
 Verification spans TLA+ (`SBB07Irq`, `SBB07TxStream`, `SBB07RxStream`, `68/68` RTL trace replay), Hardcaml-style `Cyclesim` co-simulation (`250/250` + `1,657/1,657` cycles), Kani `0.68.0` bounded model checking (`5/5` harnesses, `307/307` CBMC checks), unbounded Yosys + ABC `dprove` RTL ↔ post-P&R gate-level sequential equivalence (`3,166` latches proved), constrained-random verification (`tb_proto_core_crv.sv`, `36/36` coverage bins), `56/56` SystemVerilog regression benches, `32/32` black-box RTL & `GATES=yes` post-P&R cocotb tests, isolated RTL + firmware mutation testing (`43/43 = 100.0%` preflight kill rate), live RP2350 Arm SWD bring-up (`8.36 MHz`), and **`35/35` live Tang Nano 20K + Rigol MHO954 oscilloscope captures**:
 
@@ -45,7 +45,7 @@ Verification spans TLA+ (`SBB07Irq`, `SBB07TxStream`, `SBB07RxStream`, `68/68` R
 | 14 | **IEEE 1149.1 JTAG TAP** (`jtag`) | `3.125 MHz` | 4-wire `TCK`/`TMS`/`TDI`/`TDO` 43-clock TAP state trajectory + 32-bit `IDCODE` DR scan |
 | 15 | **PS/2 Keyboard/Mouse** (`ps2`) | `12.5 kHz` | Open-drain host clock-inhibit + `RTS`, falling-edge `ExtPin` sampling (`CSR_SHIFT_CLK_PIN=0x08`), odd parity |
 
-#### Post-Freeze 20/20 Expansion Census (Zero RTL Edits — All Verified on RTL, `Timing_cert`, `8x4` `GATES=yes`, and 18/20 Live Scope)
+#### Post-Freeze 20/20 Expansion Census (Zero RTL Edits — All Verified on RTL, `Timing_cert`, `4x4` `GATES=yes`, and 18/20 Live Scope)
 
 - **Wave 1 (Board Mgmt, Line-Coded & Sub-µs PWM):** IEEE 802.3 **MDIO Clause 22** (`mdio`), **HDLC/SDLC** 5-ones bit-stuffed + CRC-16-CCITT (`hdlc`), **WS2812B/SK6812** 800 kHz (`ws2812b`), **DShot600** ESC (`dshot600`).
 - **Wave 2 (Industrial, Avionics, Audio & IR):** **MDIO Clause 45** (`mdio_c45`), **MIL-STD-1553B** Manchester II + invalid-Manchester Command/Data sync (`mil1553`), **Philips I²S** audio (`i2s_audio`), **NEC IR** (`nec_ir`), **Philips RC-5 IR** (`rc5_ir`), **ISO 7816-3** Smartcard `T=0` (`iso7816`), **Modbus RTU** RS-485 `DE` + CRC-16-IBM (`modbus_rtu`), **MIDI** 31.25 kbps (`midi`).
