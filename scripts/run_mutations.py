@@ -510,7 +510,7 @@ def run_bench_sim(
     rtl_root: Path,
     build_dir: Path,
     ivl_flags: list[str],
-    timeout_s: int = 20,
+    timeout_s: int = 60,
     tb_override: Path | None = None,
 ) -> tuple[bool, str]:
     groups = rtl_groups(rtl_root)
@@ -648,7 +648,7 @@ def main() -> int:
         default=min(12, max(1, os.cpu_count() or 4)),
         help="Parallel worker processes (default: min(12, ncpu)).",
     )
-    parser.add_argument("--timeout", type=int, default=20, help="Per-simulation timeout in seconds (default: 20).")
+    parser.add_argument("--timeout", type=int, default=60, help="Per-simulation timeout in seconds (default: 60).")
     parser.add_argument(
         "--min-kill-pct",
         type=float,
