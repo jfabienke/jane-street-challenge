@@ -142,10 +142,12 @@ module tb_hdmi_cec;
       output int          bit_errs
   );
     int c, b, lo_c;
+    bit arb_lost;
     begin
       peer_pull_low = 1'b0;
       cap_block = 9'h0;
       bit_errs  = 0;
+      arb_lost  = 1'b0;
 
       // Capture Start Bit (37T LOW, 8T HIGH)
       while (cec_bus !== 1'b0) @(posedge clk);
@@ -155,30 +157,35 @@ module tb_hdmi_cec;
       start_hi_t = (c + T/2) / T;
 
       // Capture 9 bits (8 data + 1 EOM)
-      for (b = 0; b < 9; b = b + 1) begin
+      // Icarus rejects `return` from a task, so abort the remaining bit
+      // capture and the follower-ACK window with a flag instead.
+      for (b = 0; b < 9 && !arb_lost; b = b + 1) begin
         if (b > 0) while (cec_bus !== 1'b0) @(posedge clk);
         if (b == force_arb_bit) begin
           // Competing initiator drives Logic 0 (15T LOW) to win arbitration!
           peer_pull_low = 1'b1;
           repeat (15 * T) @(posedge clk);
           peer_pull_low = 1'b0;
-          return;
+          arb_lost = 1'b1;
+        end else begin
+          lo_c = 0;
+          while (cec_bus === 1'b0) begin lo_c = lo_c + 1; @(posedge clk); end
+          if (lo_c >= 13 * T && lo_c <= 17 * T)      cap_block = {cap_block[7:0], 1'b0};
+          else if (lo_c >= 4 * T && lo_c <= 8 * T)   cap_block = {cap_block[7:0], 1'b1};
+          else                                       bit_errs = bit_errs + 1;
         end
-        lo_c = 0;
-        while (cec_bus === 1'b0) begin lo_c = lo_c + 1; @(posedge clk); end
-        if (lo_c >= 13 * T && lo_c <= 17 * T)      cap_block = {cap_block[7:0], 1'b0};
-        else if (lo_c >= 4 * T && lo_c <= 8 * T)   cap_block = {cap_block[7:0], 1'b1};
-        else                                       bit_errs = bit_errs + 1;
       end
 
       // 10th Bit (Follower ACK): wait for falling edge, then pull LOW for 15T if send_ack
-      while (cec_bus !== 1'b0) @(posedge clk);
-      if (send_ack) begin
-        peer_pull_low = 1'b1;
-        repeat (15 * T) @(posedge clk);
-        peer_pull_low = 1'b0;
+      if (!arb_lost) begin
+        while (cec_bus !== 1'b0) @(posedge clk);
+        if (send_ack) begin
+          peer_pull_low = 1'b1;
+          repeat (15 * T) @(posedge clk);
+          peer_pull_low = 1'b0;
+        end
+        repeat (10 * T) @(posedge clk);
       end
-      repeat (10 * T) @(posedge clk);
     end
   endtask
 
