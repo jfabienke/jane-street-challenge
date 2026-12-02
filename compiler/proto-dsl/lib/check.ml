@@ -239,8 +239,30 @@ let rec cond_polls_single_cycle_strobe = function
   | Not c -> cond_polls_single_cycle_strobe c
   | _ -> None
 
+let spec_clears_glitch_trig (spec : protocol_spec) : bool =
+  let op_clears = function
+    | Op_csr (Isa_csr.CSR_GLITCH_TRIGGER, v) -> (v land 0x80) <> 0
+    | _ -> false
+  in
+  let rec stmt_clears = function
+    | Csr_write_stmt (Isa_csr.CSR_GLITCH_TRIGGER, v) -> (v land 0x80) <> 0
+    | Vliw ops -> List.exists op_clears ops
+    | Branch_if { slot; _ } | Goto_slot { slot; _ } | Loop_decr_branch { slot; _ } ->
+        List.exists op_clears slot
+    | Abort { then_; _ } | Seq then_ -> List.exists stmt_clears then_
+    | Poll_loop { body; _ } -> List.exists stmt_clears body
+    | On { action; _ } -> stmt_clears action
+    | _ -> false
+  in
+  List.exists (fun st -> List.exists stmt_clears st.stmts) spec.wire.states
+  || List.exists
+       (fun tx ->
+         List.exists stmt_clears tx.init || List.exists stmt_clears tx.body)
+       spec.wire.transactions
+
 let check_strobe_polling (spec : protocol_spec) : check_error list =
   let errs = ref [] in
+  let clears_glitch = spec_clears_glitch_trig spec in
   let rec visit = function
     | Poll_loop { cond; body; loc; _ } ->
         (match cond_polls_single_cycle_strobe cond with
@@ -286,20 +308,23 @@ let check_strobe_polling (spec : protocol_spec) : check_error list =
                 }
               :: !errs
         | None -> ())
-    | Branch_if { cond; loc; _ } ->
-        (match cond_polls_single_cycle_strobe cond with
-        | Some strobe_name ->
-            errs :=
-              Strobe_polling_error
-                {
-                  loc;
-                  msg =
-                    Printf.sprintf
-                      "1-clock strobe '%s' cannot be polled in branch_if (§7.1.3)"
-                      strobe_name;
-                }
-              :: !errs
-        | None -> ())
+    | Branch_if { cond; loc; _ } -> (
+        match cond with
+        | Cond_code Isa_csr.GlitchTrig when clears_glitch -> ()
+        | _ -> (
+            match cond_polls_single_cycle_strobe cond with
+            | Some strobe_name ->
+                errs :=
+                  Strobe_polling_error
+                    {
+                      loc;
+                      msg =
+                        Printf.sprintf
+                          "1-clock strobe '%s' cannot be polled in branch_if (§7.1.3)"
+                          strobe_name;
+                    }
+                  :: !errs
+            | None -> ()))
     | Abort { then_; _ } -> List.iter visit then_
     | Seq stmts -> List.iter visit stmts
     | _ -> ()

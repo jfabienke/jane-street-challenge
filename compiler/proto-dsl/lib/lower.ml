@@ -974,6 +974,7 @@ tx_cleanup:
             | Op_pace_wait Timer0 -> "pace_wait timer0"
             | Op_pace_wait Timer1 -> "pace_wait timer1"
             | Op_loop_load n -> Printf.sprintf "loop_load %d" (n land 0xFF)
+            | Op_wait_until cc -> Printf.sprintf "wait_until %s" (Isa_csr.cond_code_to_pasm cc)
           in
           let render_vliw_bundle ops =
             match ops with

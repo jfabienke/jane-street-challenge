@@ -717,6 +717,13 @@ let all_committed_programs : program_entry list =
       entry_clock_hz = 50_000_000;
       timing_note = "Held-out #8 (drand 6692565): National Microwire 93C46 EEPROM Active-High CS (3.125 MHz, T=16)";
     };
+    {
+      entry_name = "hft_tick_trigger";
+      rel_hex = "compiler/proto-asm/examples/hft_tick_trigger.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Stretch demo: Line-Rate SBB-01 HFT Symbol Filter -> Single-Cycle 20 ns SBB-05 Hardware Glitcher (3.125 Mbit/s, T=16)";
+    };
   ]
 
 let certify_all ~(repo_root : string) : (program_entry * cert_result) list =

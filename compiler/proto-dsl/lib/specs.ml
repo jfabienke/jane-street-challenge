@@ -1513,6 +1513,167 @@ let ps2_spec : protocol_spec =
       };
   }
 
+(* 45. Line-Rate HFT Symbol Filter -> Single-Cycle 20 ns Hardware Trigger / Glitcher
+       (hft_tick_trigger.pasm — frozen Gate G1 SBB-01 sbb01_hft_filter + SBB-05
+        sbb05_glitch_gen + SBB-05 sbb05_timestamp, zero RTL edits) *)
+let hft_tick_trigger_spec : protocol_spec =
+  {
+    name = "hft_tick_trigger";
+    core_clock = mhz 50.0;
+    host_mcu = Rp2040 { sys_clock = mhz 125.0; worst_case_latency_ns = 3_000 };
+    timing = [ Baud_rate (khz 3_125.0) ];
+    wire =
+      {
+        config =
+          [
+            Timer0_reload { cycles = 16; frac = 0 };
+            Timer1_reload { cycles = 16; frac = 0 };
+            Tx_shifter_ctrl 0x05;
+            Tx_frame_len 18;
+            Rx_shifter_ctrl 0x0E;
+            Rx_frame_len 17;
+            Channel_map { ch = 0; pin = 0; out_src = 1; oe_src = 1 };
+            Channel_map { ch = 1; pin = 1; out_src = 4; oe_src = 4 };
+            Csr_init (Isa_csr.CSR_DESER_IN_PIN, 0x00);
+            Csr_init (Isa_csr.CSR_HFT_HASH_LO, 0xFE);
+            Csr_init (Isa_csr.CSR_HFT_HASH_HI, 0xCA);
+            Csr_init (Isa_csr.CSR_HFT_CFG, 0x00);
+            Csr_init (Isa_csr.CSR_GLITCH_WIDTH, 0x01);
+            Csr_init (Isa_csr.CSR_TIMESTAMP_CFG, 0x01);
+          ];
+        link_pulse = None;
+        schedule_prescaler_switch = false;
+        states =
+          [
+            {
+              state_name = "init";
+              loc = "hft_tick_trigger:init";
+              stmts =
+                [
+                  Csr_write_stmt (Isa_csr.CSR_TX_SHIFTER_CTRL, 0x05);
+                  Csr_write_stmt (Isa_csr.CSR_TX_FRAME_LEN, 0x12);
+                  Csr_write_stmt (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x0E);
+                  Csr_write_stmt (Isa_csr.CSR_RX_FRAME_LEN, 0x11);
+                  Csr_write_stmt (Isa_csr.CSR_DESER_IN_PIN, 0x00);
+                  Csr_write_stmt (Isa_csr.CSR_TIMESTAMP_CFG, 0x01);
+                  Csr_write_stmt (Isa_csr.CSR_HFT_CFG, 0x00);
+                  Csr_write_stmt (Isa_csr.CSR_IO_CROSSBAR_CH0, 0x00);
+                  Csr_write_stmt (Isa_csr.CSR_IO_CROSSBAR_CH1, 0x01);
+                  Csr_write_stmt (Isa_csr.CSR_CH0_OUT_SRC, 0x01);
+                  Csr_write_stmt (Isa_csr.CSR_CH0_OE_SRC, 0x01);
+                  Csr_write_stmt (Isa_csr.CSR_CH1_OUT_SRC, 0x04);
+                  Csr_write_stmt (Isa_csr.CSR_CH1_OE_SRC, 0x04);
+                  Csr_write_stmt (Isa_csr.CSR_GLITCH_TRIGGER, 0x86);
+                ];
+            };
+            {
+              state_name = "loop_top";
+              loc = "hft_tick_trigger:loop_top";
+              stmts =
+                [
+                  Branch_if
+                    {
+                      cond = Cond_code Isa_csr.TxFifoEmpty;
+                      target = "wait_rx";
+                      slot = [];
+                      loc = "hft_tick_trigger:loop_top";
+                    };
+                  Csr_write_stmt (Isa_csr.CSR_CH0_OE_SRC, 0x04);
+                  Vliw [ Op_timer_start (Timer0, `Oneshot) ];
+                  Vliw [ Op_pace_wait Timer0 ];
+                  Vliw
+                    [
+                      Op_shift_load;
+                      Op_tx_pop;
+                      Op_timer_start (Timer0, `Periodic);
+                    ];
+                ];
+            };
+            {
+              state_name = "wait_rx";
+              loc = "hft_tick_trigger:wait_rx";
+              stmts =
+                [
+                  Vliw
+                    [
+                      Op_wait_until Isa_csr.RxFrameDone;
+                      Op_csr (Isa_csr.CSR_GLITCH_TRIGGER, 0x00);
+                    ];
+                  Branch_if
+                    {
+                      cond = Cond_code Isa_csr.GlitchTrig;
+                      target = "on_match";
+                      slot = [ Op_rx_push ];
+                      loc = "hft_tick_trigger:wait_rx";
+                    };
+                ];
+            };
+            {
+              state_name = "no_match";
+              loc = "hft_tick_trigger:no_match";
+              stmts =
+                [
+                  Branch_if
+                    {
+                      cond = Cond_code Isa_csr.TxFrameBusy;
+                      target = "no_match";
+                      slot = [];
+                      loc = "hft_tick_trigger:no_match";
+                    };
+                  Csr_write_stmt (Isa_csr.CSR_GLITCH_TRIGGER, 0x86);
+                  Goto_slot { target = "loop_top"; slot = [] };
+                ];
+            };
+            {
+              state_name = "on_match";
+              loc = "hft_tick_trigger:on_match";
+              stmts =
+                [
+                  Branch_if
+                    {
+                      cond = Cond_code Isa_csr.TxFrameBusy;
+                      target = "on_match";
+                      slot = [];
+                      loc = "hft_tick_trigger:on_match";
+                    };
+                  Csr_write_stmt (Isa_csr.CSR_PUSH_RX_STATUS, 0x51);
+                  Vliw [ Op_irq_assert ];
+                  Csr_write_stmt (Isa_csr.CSR_GLITCH_TRIGGER, 0x80);
+                  Goto_slot { target = "loop_top"; slot = [] };
+                ];
+            };
+          ];
+        transactions = [];
+      };
+    transport =
+      Pio_host_bus
+        { beat_cycles = 10; dreq_latency_cycles = 1; loc = "hft_tick_trigger:transport" };
+    host =
+      {
+        handlers =
+          [
+            On_send
+              {
+                pad_to_bytes = None;
+                prepend_preamble = false;
+                deadline = Some (dur_us (us 50));
+                loc = "hft_tick_trigger:on_send";
+              };
+            Host_session
+              {
+                pattern =
+                  Pat_framed_stream
+                    {
+                      frame_codec = "HftSymbolTick";
+                      direction = `Full_duplex;
+                      parity_or_crc_check = false;
+                    };
+                loc = "hft_tick_trigger:session";
+              };
+          ];
+      };
+  }
+
 let all_specs : protocol_spec list =
   [
     uart_tx_spec;
@@ -1530,6 +1691,7 @@ let all_specs : protocol_spec list =
     swd_spec;
     jtag_spec;
     ps2_spec;
+    hft_tick_trigger_spec;
   ]
   @ Specs_wave1.wave1_specs @ Specs_wave2.wave2_specs @ Specs_wave3.wave3_specs
   @ Specs_held_out.held_out_specs

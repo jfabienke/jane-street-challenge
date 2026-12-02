@@ -1,0 +1,81 @@
+{
+  "verdict": "PASS",
+  "protocol": "hft_tick_trigger",
+  "mode": "live_4x4_gl_scope_hft_glitch",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "ch1_4_symbol_stream_exact",
+      "passed": true,
+      "detail": "CH1 decoded 4/4 framed 16-bit symbols at 3.134 Mbit/s: ['0x1111', '0xCAFE', '0x2222', '0xCAFE']"
+    },
+    {
+      "name": "ch2_zero_false_triggers",
+      "passed": true,
+      "detail": "CH2 fired exactly 2/2 hardware triggers on 0xCAFE and 0 on 0x1111/0x2222"
+    },
+    {
+      "name": "ch2_single_cycle_20ns_width",
+      "passed": true,
+      "detail": "RAW 2000 MSa/s pulse widths = 19.91 ns & 19.82 ns vs 1-clk 19.943 ns @ 50.143 MHz"
+    },
+    {
+      "name": "wire_to_trigger_deterministic_latency",
+      "passed": true,
+      "detail": "Trigger rising edge vs bit15_end = -21.29 ns & -21.27 ns (pulse-to-pulse jitter = 0.02 ns)"
+    },
+    {
+      "name": "hw_timestamp_captured",
+      "passed": true,
+      "detail": "SBB-05 32-bit HFT match timestamp captured = 0xFF8DEAFC"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 3.190883190883191e-07,
+    "nominal_bit_period_s": 3.190883190883191e-07,
+    "measured_rate_hz": 3133928.6,
+    "nominal_rate_hz": 3133928.6,
+    "rate_error_pct": 0.0,
+    "jitter_pp_s": 2.1e-11,
+    "jitter_rms_s": null,
+    "max_edge_error_s": 1.23e-10,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "symbols": [
+      "0x1111",
+      "0xCAFE",
+      "0x2222",
+      "0xCAFE"
+    ],
+    "target": "0xCAFE",
+    "pulses": 2,
+    "width_ns": 19.943
+  },
+  "observed": {
+    "symbols": [
+      "0x1111",
+      "0xCAFE",
+      "0x2222",
+      "0xCAFE"
+    ],
+    "pulses": 2,
+    "widths_ns": [
+      19.908,
+      19.82
+    ],
+    "v_peaks": [
+      3.58,
+      3.53
+    ],
+    "lat_vs_bit15_end_ns": [
+      -21.288,
+      -21.267
+    ],
+    "pulse_to_pulse_jitter_ns": 0.021,
+    "hw_timestamp_hex": "0xFF8DEAFC"
+  }
+}

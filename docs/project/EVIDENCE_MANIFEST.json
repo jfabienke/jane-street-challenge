@@ -12,19 +12,19 @@
   },
   "summary": {
     "rtl_frozen_at_18493a2": true,
-    "ocaml_protocol_specs": 44,
-    "committed_pasm_programs": 42,
-    "committed_hex_images": 41,
-    "timing_cert_certified_hex": 41,
-    "sv_regression_benches": 64,
-    "blackbox_cocotb_tests_rtl_and_gl": 40,
+    "ocaml_protocol_specs": 45,
+    "committed_pasm_programs": 43,
+    "committed_hex_images": 42,
+    "timing_cert_certified_hex": 42,
+    "sv_regression_benches": 65,
+    "blackbox_cocotb_tests_rtl_and_gl": 41,
     "tinytapeout_prechecks_passed": 9,
     "tinytapeout_prechecks_total": 9,
     "asic_tiles": "4x4",
     "asic_slow_setup_slack_ns": 0.268,
     "asic_slow_fmax_mhz": 61.01,
-    "live_scope_captures_passed": 43,
-    "live_scope_captures_total": 43,
+    "live_scope_captures_passed": 44,
+    "live_scope_captures_total": 44,
     "live_swd_ap_rw_verified": true,
     "held_out_drand_round": 6692565,
     "held_out_protocols_drawn": 8,
@@ -180,7 +180,7 @@
     "single_source_isa_csr": "spec/isa_csr.toml",
     "isa_codegen_check": "python3 scripts/gen_isa_csr.py --check",
     "ocaml_compiler_dir": "compiler/proto-dsl",
-    "ocaml_spec_count": 44,
+    "ocaml_spec_count": 45,
     "ocaml_specs": [
       {
         "name": "uart_tx",
@@ -269,6 +269,12 @@
       {
         "name": "ps2",
         "symbol": "ps2_spec",
+        "group": "baseline",
+        "source": "compiler/proto-dsl/lib/specs.ml"
+      },
+      {
+        "name": "hft_tick_trigger",
+        "symbol": "hft_tick_trigger_spec",
         "group": "baseline",
         "source": "compiler/proto-dsl/lib/specs.ml"
       },
@@ -450,9 +456,9 @@
     "hardcaml_sbb03_model": "compiler/proto-dsl/lib/sbb03_hardcaml.ml",
     "rust_assembler_dir": "compiler/proto-asm",
     "microcode": {
-      "pasm_count": 42,
-      "hex_count": 41,
-      "timing_cert_certified": 41,
+      "pasm_count": 43,
+      "hex_count": 42,
+      "timing_cert_certified": 42,
       "timing_cert_report": "docs/reviews/TIMING_CERTIFICATES.md",
       "images": [
         {
@@ -564,6 +570,20 @@
             "bit_budget": "16 clks",
             "min_slack": "+8 clks",
             "delay_slots_ok": 11,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "hft_tick_trigger",
+          "hex": "compiler/proto-asm/examples/hft_tick_trigger.hex",
+          "hex_sha256": "0a072d4f9eec0883dd1148bd3c035dac4c5e0976077fbe587a3b91c077418a46",
+          "pasm": "compiler/proto-asm/examples/hft_tick_trigger.pasm",
+          "words": 35,
+          "timing_cert": {
+            "words": 35,
+            "bit_budget": "16 clks",
+            "min_slack": "+16 clks",
+            "delay_slots_ok": 6,
             "status": "CERTIFIED"
           }
         },
@@ -1057,7 +1077,7 @@
   },
   "simulation_and_gate_level": {
     "sv_regression_benches": {
-      "count": 64,
+      "count": 65,
       "runner": "sim/run_regress.sh",
       "crv_bench": "sim/regress/tb_proto_core_crv.sv",
       "crv_coverage_bins": 36,
@@ -1076,6 +1096,7 @@
         "sim/regress/tb_fpga_uart_loopback.sv",
         "sim/regress/tb_hdlc.sv",
         "sim/regress/tb_hdmi_cec.sv",
+        "sim/regress/tb_hft_tick_trigger.sv",
         "sim/regress/tb_i2c_eeprom.sv",
         "sim/regress/tb_i2c_target.sv",
         "sim/regress/tb_i2s_audio.sv",
@@ -1131,7 +1152,7 @@
       ]
     },
     "tinytapeout_blackbox_cocotb": {
-      "count": 40,
+      "count": 41,
       "test_file": "tinytapeout/test/test.py",
       "tests": [
         "test_host_bus_and_sram",
@@ -1173,7 +1194,8 @@
         "test_dsi_gl",
         "test_qi_wpc_gl",
         "test_sdcard_spi_gl",
-        "test_microwire_gl"
+        "test_microwire_gl",
+        "test_hft_tick_trigger_gl"
       ],
       "verify_rtl_command": "uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test",
       "verify_gl_command": "uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test GATES=yes PDK_ROOT=\"${PDK_ROOT:-$HOME/.pdk}\""
@@ -1292,8 +1314,8 @@
       "result": "PASS"
     },
     "compare_tool": "sim/scope/compare.py",
-    "passed": 43,
-    "total": 43,
+    "passed": 44,
+    "total": 44,
     "captures": [
       {
         "name": "apa102",
@@ -1384,6 +1406,15 @@
         "png": "docs/hardware/scope_captures/hdmi_cec.png",
         "csv": "docs/hardware/scope_captures/hdmi_cec.csv",
         "compare_json": "docs/hardware/scope_captures/hdmi_cec.compare.json"
+      },
+      {
+        "name": "hft_tick_trigger",
+        "protocol": "hft_tick_trigger",
+        "mode": "live_4x4_gl_scope_hft_glitch",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/hft_tick_trigger.png",
+        "csv": "docs/hardware/scope_captures/hft_tick_trigger.csv",
+        "compare_json": "docs/hardware/scope_captures/hft_tick_trigger.compare.json"
       },
       {
         "name": "i2c_400khz",

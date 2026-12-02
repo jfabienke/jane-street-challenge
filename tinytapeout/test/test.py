@@ -3613,6 +3613,125 @@ async def test_microwire_gl(dut):
     dut._log.info(f"Microwire GL OK: cmd=0b{cap_cmd[0]:09b}, SO=0x{rx_w&0xFFFF:04X}, st=0x{st:08X}")
 
 
+@cocotb.test()
+async def test_hft_tick_trigger_gl(dut):
+    """Stretch demo (frozen Gate G1 SBB-01 sbb01_hft_filter + SBB-05
+    sbb05_glitch_gen + SBB-05 sbb05_timestamp) black-box test (RTL + GATES=yes):
+    streams 4 external 16-bit framed symbols (0x1111, 0xCAFE, 0x2222, 0xCAFE)
+    onto uio_in[0] at 3.125 Mbit/s and verifies exact 1-clock (20 ns @ 50 MHz /
+    16.7 ns @ 60 MHz) hardware pulses on uio_out[1] ONLY on the two 0xCAFE
+    matches with deterministic zero-jitter latency, 0 false pulses, exact RX
+    FIFO symbols + 0x51 status tags, and advancing 32-bit hardware timestamps."""
+    t = 16
+    CSR_GLITCH_WIDTH = 0x40
+    CSR_TIMESTAMP_B0 = 0x42
+    CSR_TIMESTAMP_B1 = 0x43
+    CSR_TIMESTAMP_B2 = 0x44
+    CSR_TIMESTAMP_B3 = 0x45
+
+    await reset(dut)
+    dut.uio_in.value = 0x01  # idle HIGH on uio[0]
+    prog = load_hex_program("compiler/proto-asm/examples/hft_tick_trigger.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_HFT_HASH_LO, 0xFE)
+    await csr_write(dut, CSR_HFT_HASH_HI, 0xCA)
+    await csr_write(dut, CSR_GLITCH_WIDTH, 1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    # Confirm passive input on Pin 0 and armed glitch output on Pin 1
+    oe0 = dut.uio_oe.value.to_unsigned()
+    assert (oe0 & 0x03) == 0x02, f"Expected uio_oe[1:0]==2'b10, got 0b{oe0&3:02b}"
+
+    async def drive_and_observe(sym):
+        pulses = []
+        in_pulse = False
+        p_start = 0
+        p_w = 0
+        cyc = 0
+        bit15_end = 0
+
+        async def step_bit(val, n_clks):
+            nonlocal cyc, in_pulse, p_start, p_w
+            dut.uio_in.value = 1 if val else 0
+            for _ in range(n_clks):
+                await ClockCycles(dut.clk, 1)
+                cyc += 1
+                oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+                out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+                g = 1 if ((oe & 2) and (out & 2)) else 0
+                if g:
+                    if not in_pulse:
+                        in_pulse = True
+                        p_start = cyc
+                        p_w = 1
+                    else:
+                        p_w += 1
+                elif in_pulse:
+                    pulses.append((p_start, p_w))
+                    in_pulse = False
+                    p_w = 0
+
+        await step_bit(1, 2 * t)  # idle HIGH
+        await step_bit(0, t)      # start bit
+        for k in range(15, -1, -1):
+            await step_bit((sym >> k) & 1, t)
+            if k == 0:
+                bit15_end = cyc
+        await step_bit(1, 2 * t)  # stop + guard
+        if in_pulse:
+            pulses.append((p_start, p_w))
+        return pulses, bit15_end
+
+    async def read_ts32():
+        b0 = await csr_read(dut, CSR_TIMESTAMP_B0)
+        b1 = await csr_read(dut, CSR_TIMESTAMP_B1)
+        b2 = await csr_read(dut, CSR_TIMESTAMP_B2)
+        b3 = await csr_read(dut, CSR_TIMESTAMP_B3)
+        return (b3 << 24) | (b2 << 16) | (b1 << 8) | b0
+
+    p1, _ = await drive_and_observe(0x1111)
+    assert len(p1) == 0, f"0x1111 non-match fired unexpected pulse: {p1}"
+
+    p2, end2 = await drive_and_observe(0xCAFE)
+    assert len(p2) == 1 and p2[0][1] == 1, f"0xCAFE #1 expected 1 pulse of width 1 clk, got {p2}"
+    assert p2[0][0] <= end2, f"0xCAFE #1 pulse start {p2[0][0]} > bit15_end {end2}"
+    ts1 = await read_ts32()
+    assert ts1 > 0
+
+    r0 = await rx_pop(dut)
+    r1 = await rx_pop(dut)
+    st1 = await rx_pop_status(dut)
+    assert (r0 & 0xFFFF) == 0x1111 and (r1 & 0xFFFF) == 0xCAFE
+    assert st1 is not None and ((st1 >> 24) & 0xFF) == 0x51
+
+    p3, _ = await drive_and_observe(0x2222)
+    assert len(p3) == 0, f"0x2222 non-match fired unexpected pulse: {p3}"
+
+    p4, end4 = await drive_and_observe(0xCAFE)
+    assert len(p4) == 1 and p4[0][1] == 1, f"0xCAFE #2 expected 1 pulse of width 1 clk, got {p4}"
+    assert p4[0][0] <= end4 and (p4[0][0] - end4) == (p2[0][0] - end2), "Zero-jitter latency check failed"
+    ts2 = await read_ts32()
+    assert ts2 > ts1
+
+    r2 = await rx_pop(dut)
+    r3 = await rx_pop(dut)
+    st2 = await rx_pop_status(dut)
+    assert (r2 & 0xFFFF) == 0x2222 and (r3 & 0xFFFF) == 0xCAFE
+    assert st2 is not None and ((st2 >> 24) & 0xFF) == 0x51
+    dut._log.info(
+        f"HFT Tick-to-Trigger GL OK: 2x 1-clk (20 ns) pulses on 0xCAFE (offset={p2[0][0]-end2} clks vs bit15_end), "
+        f"0 false pulses on 0x1111/0x2222, ts=0x{ts1:08X}->0x{ts2:08X}"
+    )
+
+
 
 
 

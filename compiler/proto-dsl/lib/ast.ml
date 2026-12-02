@@ -121,6 +121,7 @@ type vliw_op =
   | Op_timer_start of timer_id * [ `Periodic | `Oneshot ]
   | Op_pace_wait of timer_id
   | Op_loop_load of int
+  | Op_wait_until of Isa_csr.cond_code
 
 type wire_stmt =
   | On of {

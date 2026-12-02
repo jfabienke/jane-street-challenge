@@ -476,3 +476,19 @@ Immediately following the sealed draw in [`docs/project/HELD_OUT_ROUND.md`](../p
 | 42 | **SD Card SPI + Live HW CRC-7** | `0x400000000095` (`SBB-01` HW CRC-7 = `0x4A` → `0x95` live!) | **`spi,sdcard_spi`**: `CMD0 (GO_IDLE_STATE): Reset the SD card` | **PASS** · [png](scope_captures/sdcard_spi.png) · [csv](scope_captures/sdcard_spi.csv) · [json](scope_captures/sdcard_spi.compare.json) |
 | 43 | **National Microwire (93C46)** | `25` SK edges: `9`-bit READ `0b110000101` (`Addr=0x05`) + `16` read clocks | 4-wire verified via RTL VCD (`microwire`) | **PASS** · [png](scope_captures/microwire.png) · [csv](scope_captures/microwire.csv) · [json](scope_captures/microwire.compare.json) |
 
+---
+
+## 9. Wire-to-Wire Tick-to-Trade & Protocol-Triggered `20 ns` Hardware Glitcher (`2026-12-02`, Append-Only)
+
+Running the unmodified **`4x4 @ 60 MHz` post-P&R ASIC gate-level bitstream** (`fpga/build/proto_emu_tangnano20k_gl.fs`, `50.142857 MHz`, `CSR_CHIP_ID_REV = 0x53`) on the Tang Nano 20K with zero `rtl/` edits (`git diff 18493a2 HEAD -- rtl/` empty), we executed [`hft_tick_trigger.hex`](../../compiler/proto-asm/examples/hft_tick_trigger.hex) (`35/256` SRAM words, OCaml bit-exact & `Timing_cert` CERTIFIED) and captured the full 4-symbol stream at **`2.00 GSa/s` (`500 ps/pt`, `100k` raw memory, full `350 MHz` bandwidth)** on the Rigol MHO954 — expanding the live `4x4` GL hardware oscilloscope corpus to **`44/44` PASS**.
+
+- **Physical setup:** `CH1` = `Pin 25` (`ext_uio[0]`, `3.134 Mbit/s` 16-bit MSB-first framed binary stream carrying `[0x1111, 0xCAFE, 0x2222, 0xCAFE]`, read back off the physical copper pad into `SBB-01` `sbb01_rx_deserializer` + `sbb01_hft_filter` through `SBB-04`'s 2-stage synchronizer); `CH2` = `Pin 26` (`ext_uio[1]`, `SBB-05` `sbb05_glitch_gen` armed directly on `hft_symbol_match` for target `0xCAFE`, `CSR_GLITCH_WIDTH = 1`).
+- **Simultaneous single-cycle disarm trick:** On the exact rising edge `T1` when `sbb05_glitch_gen` latches `glitch_pulse_out = 1` and `sbb05_timestamp` latches the 32-bit arrival timestamp, the single 64-bit VLIW instruction `wait_until rx_frame_done, csr_write 0x41, 0x00` disarms `CSR_GLITCH_TRIGGER` in the same cycle — yielding a **zero-branch-latency, single-clock hardware trigger pulse**.
+
+![Live 2 GSa/s Rigol MHO954 capture of hft_tick_trigger on the 4x4 post-P&R GL netlist: CH1 shows [0x1111, 0xCAFE, 0x2222, 0xCAFE] at 3.134 Mbit/s; CH2 fires two exact 19.9 ns pulses ONLY on 0xCAFE with 21 ps pulse-to-pulse jitter](scope_captures/hft_tick_trigger.png)
+
+| # | Capability / Protocol | `2.00 GSa/s` RAW MHO954 Measurements | Hardware Verification | Verdict & Triplet |
+|---:|---|---|---|---|
+| 44 | **Line-Rate HFT Symbol Filter → `20 ns` HW Glitcher (`hft_tick_trigger`)** | **4/4** CH1 symbols decoded (`0x1111`, **`0xCAFE`**, `0x2222`, **`0xCAFE`**) @ `3.134 Mbit/s`; **2/2** CH2 triggers (**`0` false pulses** on `0x1111`/`0x2222`); widths = **`19.908 ns`** (`3.58 V`) & **`19.820 ns`** (`3.53 V`) vs `19.943 ns` 1-clk period (Rigol badge: **`20.000 ns`**); rising edge fires **`21.3 ns` *before* bit 15 ends** (`-21.29 ns` & `-21.27 ns` vs `bit15_end`, **`0.021 ns` = `21 ps` pulse-to-pulse jitter**!) | `SBB-05` 32-bit HFT timestamp captured (`0xFF8DEAFC`); `tb_hft_tick_trigger` (`22/22`) + `test_hft_tick_trigger_gl` (RTL & `4x4` GL PASS) | **PASS** · [png](scope_captures/hft_tick_trigger.png) · [csv](scope_captures/hft_tick_trigger.csv) · [json](scope_captures/hft_tick_trigger.compare.json) |
+
+
