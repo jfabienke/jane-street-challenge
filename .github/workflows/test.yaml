@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   rtl-sync-and-regress:
-    name: RTL Sync & 65 SV Regressions
+    name: RTL Sync & 67 SV Regressions
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -30,7 +30,7 @@ jobs:
           make -C tinytapeout check-sync
           python3 scripts/gen_evidence_manifest.py --check
 
-      - name: Run 65-bench RTL & protocol regression suite
+      - name: Run 67-bench RTL & protocol regression suite
         run: ./sim/run_regress.sh
 
       - name: Assemble and test the Wing board profiles
@@ -81,7 +81,7 @@ jobs:
         run: cargo check --manifest-path firmware/host-bus/Cargo.toml --no-default-features --target thumbv6m-none-eabi
 
   ocaml-proto-dsl:
-    name: OCaml proto-dsl, Hardcaml & Timing Certifier (393 checks)
+    name: OCaml proto-dsl, Hardcaml & Timing Certifier (407 checks)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -99,18 +99,18 @@ jobs:
       - name: Install dune
         run: opam install -y dune
 
-      - name: Run 393 C1-C6 + 45-protocol + Timing_cert checks
+      - name: Run 407 C1-C6 + 47-protocol + Timing_cert checks
         run: |
           cd compiler/proto-dsl
           opam exec -- dune test
 
-      - name: Verify whole-program timing certificates (42/42 .hex)
+      - name: Verify whole-program timing certificates (44/44 .hex)
         run: |
           cd compiler/proto-dsl
           opam exec -- dune exec proto-dsl -- --certify-all --repo-root ../..
 
   cocotb-rtl:
-    name: Tiny Tapeout Black-Box Cocotb (41 RTL)
+    name: Tiny Tapeout Black-Box Cocotb (43 RTL)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -123,7 +123,7 @@ jobs:
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Run 41/41 black-box RTL cocotb tests
+      - name: Run 43/43 black-box RTL cocotb tests
         run: uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test NO_WAVES=1
 
   cocotb-gl:

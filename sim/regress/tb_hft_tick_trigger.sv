@@ -352,7 +352,7 @@ module tb_hft_tick_trigger;
     check(!trapped, "Part 2: Core did not trap");
 
     if (errors == 0) begin
-      $display("\nALL CHECKS PASSED (tb_hft_tick_trigger: 0 errors)");
+      $display("\nREGRESS PASS: tb_hft_tick_trigger");
       $finish;
     end else begin
       $display("\nFAILED (%0d errors)", errors);

@@ -520,6 +520,8 @@ let test_positive_lowering_and_assembly () =
       ("sdcard_spi", "compiler/proto-asm/examples/sdcard_spi.hex");
       ("microwire", "compiler/proto-asm/examples/microwire.hex");
       ("hft_tick_trigger", "compiler/proto-asm/examples/hft_tick_trigger.hex");
+      ("usb_ls_host", "compiler/proto-asm/examples/usb_ls_host.hex");
+      ("usb_fs_host", "compiler/proto-asm/examples/usb_fs_host.hex");
     ]
   in
   List.iter
@@ -1158,8 +1160,8 @@ let test_timing_certificates () =
   in
   let rows = Timing_cert.certify_all ~repo_root in
   check
-    "Timing_cert: certifies all 42 committed .hex protocol binaries"
-    (List.length rows = 42);
+    "Timing_cert: certifies all 44 committed .hex protocol binaries"
+    (List.length rows = 44);
   List.iter
     (fun (_entry, (r : Timing_cert.cert_result)) ->
       if r.violations <> [] then

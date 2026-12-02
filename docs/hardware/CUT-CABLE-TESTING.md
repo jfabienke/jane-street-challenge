@@ -6,10 +6,10 @@ This document specifies the low-cost breadboard physical-layer bring-up procedur
 > ### Scope of Cut-Off Cable Bench Tests vs. Full Round-Trip Interop
 > * **What cut-off cables + BL616 USB-SPI prove cleanly:**
 >   1. **10BASE-T physical link-up (`10Mb/s Half Duplex, Link detected: yes`)** via autonomous `16 ms` Normal Link Pulses (`sbb05_glitch_gen`), plus `4`-word (`128`-bit) Manchester TX bursts on an oscilloscope.
->   2. **USB 1.1 physical attach + NRZI / 6-ones bit-stuffed `DATA0` + `SE0` EOP packets** at exact `0.000 ppm` bit rates using the Tang Nano 20K `24 MHz` (`CLK_PROFILE=24mhz`) or `48 MHz` (`CLK_PROFILE=48mhz`) `rPLL` bitstreams.
+>   2. **USB 1.1 Device-side attach + NRZI / 6-ones bit-stuffed `DATA0` + `SE0` EOP packets** at exact `0.000 ppm` bit rates using the Tang Nano 20K `24 MHz` (`CLK_PROFILE=24mhz`) or `48 MHz` (`CLK_PROFILE=48mhz`) `rPLL` bitstreams.
+>   3. **Full Bidirectional USB 1.1 Low-Speed (`1.500 Mbit/s`) & Full-Speed (`12.000 Mbit/s`) Host Enumeration & Live HID Mouse Polling** using a sacrificial **USB-A Female** cut-off cable + 2 common 74HC DIP ICs (`74HC04` + `74HC125`) on a breadboard (§3.4 below)! Because `usb_ls_host.hex` (`24 MHz`) and `usb_fs_host.hex` (`48 MHz`) autonomously handle the 100 ms debounce, 12 ms SE0 Reset, 1.000 ms LS Keep-Alive, and hardware USB `ACK` (`SYNC 0x80 + PID 0xD2` via `SBB-01` CRC seed load) directly in silicon, full enumeration and live HID mouse clicks/movement run cleanly even over the slow BL616 USB-SPI bridge with **zero** RX FIFO overflow.
 > * **What requires the parallel RP2040/RP2350 `PICO_HOST_BUS` + [ProtoSeq Wing Rev B](../../hardware/tt-proto-wing/README.md):**
 >   1. **Full `≥ 64`-byte Wireshark-accepted 10BASE-T frames & bidirectional ARP/UDP round-trip:** `SBB-06`'s TX FIFO holds `4` words (`16` bytes = `12.8 µs` at `10 Mbit/s`), whereas the BL616 USB-SPI bridge takes `~150 µs/word` (causing mid-frame underrun beyond 16 bytes), and a bare AC-coupled `RD+` cap cannot cross `3.3 V` LVCMOS `V_IH` into Pin 26's onboard `5.1 kΩ` pull-down `R46`. Full ARP/UDP round-trips stream through the parallel RP2350 host bus (`~300 ns/word`, [`firmware/host-bus/`](../../firmware/host-bus/README.md)) and `ProtoSeq Wing` Rev B's `HR911105A` MagJack + `U5` RX comparator (`~150 mV` squelch threshold).
->   2. **Bidirectional USB 1.1 round-trip:** Real USB turnaround (`~16–18` bit times ≈ `11 µs` at LS) is faster than BL616 USB-SPI polling; bidirectional host-to-peripheral descriptor reads use `ProtoSeq Wing` Rev B (`profiles/usb_ls_revb.hex` at `24.000 MHz`) or the parallel RP2350 host bus.
 
 ---
 
@@ -92,6 +92,62 @@ python3 scripts/demo_usb_hardware.py --mode fs --sys-clk-mhz 48.0 --repeat 5 --l
 Expected host diagnostics on attach:
 * **Linux (`dmesg -w`):** `new low-speed USB device ... using xhci_hcd` (or `full-speed` with `D+` pull-up), followed by host `SETUP GET_DESCRIPTOR` retries visible in `--listen` RX FIFO output and on `usbmon`/Wireshark.
 * **macOS:** `IOUSBHostFamily` attach events in `log stream --predicate 'subsystem == "com.apple.iokit.IOUSBFamily"'` / *System Information → USB*.
+
+### 3.4 Breadboard USB Host Cable (2-IC Differential PHY for Real Raspberry Pi Mouse & Keyboard Hub)
+
+To act as a **real USB Host** and enumerate physical USB peripherals — specifically an **Official Raspberry Pi Mouse** (`1.500 Mbit/s` Low-Speed, `VID:PID 093A:2510`) and an **Official Raspberry Pi Keyboard** (whose built-in 4-port USB 2.0 Hub attaches at `12.000 Mbit/s` Full-Speed, `VID:PID 0424:2514`) — build a breadboard host cable from a cut-off **USB-A Female** extension cable plus two standard 3.3 V-powered DIP ICs (**1× `74HC04`** hex inverter + **1× `74HC125`** quad tri-state buffer, active-low `/OE`).
+
+This matches the exact differential driver architecture of `ProtoSeq Wing` Rev B (`uio[4]` = `J`-line, `uio[5]` = `K`-line, `uio[7]` = `TX_FRAME_BUSY`) and avoids Tang Nano Pin 26's onboard `5.1 kΩ` pull-down `R46`.
+
+#### Bill of Materials (Breadboard Host Cable)
+* 1× Cut-off **USB-A Female** extension cable (or USB-A Female breakout)
+* 1× **`74HC04`** (or `74HCT04` / `74AHC04`) — powered from **Tang Nano `3.3 V` + `GND`** (add `100 nF` decoupling cap across VCC–GND)
+* 1× **`74HC125`** (or `74AHC125`) — powered from **Tang Nano `3.3 V` + `GND`** (add `100 nF` decoupling cap)
+* 2× **`27 Ω`** series termination resistors
+* 2× **`15 kΩ`** USB Host pull-down resistors (to `GND`)
+* 1× **`10 kΩ`** pull-down resistor on `uio[7]` (keeps the `74HC125` tri-stated during FPGA reset/boot)
+* Optional: `100 µF` electrolytic cap on `+5 V` VBUS rail to prevent hot-plug brownout
+
+#### Tang Nano 20K Pin Mapping & Breadboard Schematic
+
+```text
+Tang Nano 20K Header          Breadboard (3.3 V Powered ICs)                      USB-A Female Socket
+--------------------          ------------------------------                      -------------------
+Tang Nano 5V Pin      ─────────────────────────────────┬───────────────────────── Red   (+5 V VBUS -> powers Mouse/KB!)
+                                                       └─[ 100 µF ]── GND (opt.)
+Tang Nano GND         ─────────────────────────────────────────────────────────── Black (GND) + Shield
+
+Pin 29 (ext_uio[4])   ──┬──────────────────────────────[ 27 Ω ]──┬─────────────── J-line: White (D-) for Mouse (LS)
+  [J-line]              │                                        └─[ 15 kΩ ]─ GND         Green (D+) for KB Hub (FS)
+                        └──► 74HC04 (1A -> 1Y: ~J) ──► 74HC125 (1A)
+                                                           │ (1Y)
+Pin 30 (ext_uio[5])   ─────────────────────────────────┬───┴─[ 27 Ω ]──┬───────── K-line: Green (D+) for Mouse (LS)
+  [K-line]                                             │               └─[ 15 kΩ ]─ GND   White (D-) for KB Hub (FS)
+                                                       │
+Pin 71 (ext_uio[7])   ──┬──► 74HC04 (2A -> 2Y: /OE) ──► 74HC125 (1/OE, active-LOW)
+  [TX_FRAME_BUSY]       └──[ 10 kΩ ]── GND   (keeps 74HC125 Hi-Z when idle or in EOP SE0)
+```
+
+> [!TIP]
+> **Zero-Rewire LS ↔ FS Switching:** Notice that `Pin 29` (`uio[4]`) is always the **J-line** and `Pin 30` (`uio[5]`) is always the **K-line**:
+> * **Official Raspberry Pi Mouse (Low-Speed `1.5 Mbit/s`):** connect **White (`D-`) → J-line (`Pin 29`)** and **Green (`D+`) → K-line (`Pin 30`)**.
+> * **Official Raspberry Pi Keyboard Hub (Full-Speed `12.0 Mbit/s`):** simply **swap the Green (`D+`) and White (`D-`) jumper wires** so **Green (`D+`) → J-line (`Pin 29`)** and **White (`D-`) → K-line (`Pin 30`)**!
+> * **Safety:** `74HC04` and `74HC125` MUST be powered from **Tang Nano `3.3 V`** (NOT `5 V`!) so their outputs never exceed `3.3 V` into the Tang Nano 20K FPGA pins. Only the USB-A Female socket's **Red VBUS wire** connects to Tang Nano's `5 V` header pin to power the mouse/keyboard. Tie unused `74HC04` / `74HC125` inputs to `GND`.
+
+#### Ready-to-Run Live Enumeration & HID Mouse Polling Commands
+
+```bash
+# 1. Official Raspberry Pi Mouse (USB 1.1 Low-Speed, 1.500 Mbit/s @ 24.000 MHz exact):
+make -C fpga CLK_PROFILE=24mhz prog
+python3 scripts/demo_usb_host_rpi.py --device mouse --poll-seconds 30
+
+# 2. Official Raspberry Pi Keyboard Built-In USB 2.0 Hub (Full-Speed, 12.000 Mbit/s @ 48.000 MHz exact):
+#    (Swap Green D+ and White D- jumper wires on the breadboard!)
+make -C fpga CLK_PROFILE=48mhz prog
+python3 scripts/demo_usb_host_rpi.py --device keyboard-hub
+```
+
+Both `usb_ls_host.hex` (`250 / 256` words) and `usb_fs_host.hex` (`243 / 256` words) are verified end-to-end on the frozen Gate `G1` RTL (`sim/regress/tb_usb_ls_host.sv`, `sim/regress/tb_usb_fs_host.sv`) and on the `4×4` post-P&R IHP SG13CMOS5L gate-level netlist (`test_usb_ls_host_gl`, `test_usb_fs_host_gl` in `tinytapeout/test/test.py`).
 
 ---
 

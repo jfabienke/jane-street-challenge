@@ -12,12 +12,12 @@
   },
   "summary": {
     "rtl_frozen_at_18493a2": true,
-    "ocaml_protocol_specs": 45,
-    "committed_pasm_programs": 43,
-    "committed_hex_images": 42,
-    "timing_cert_certified_hex": 42,
-    "sv_regression_benches": 65,
-    "blackbox_cocotb_tests_rtl_and_gl": 41,
+    "ocaml_protocol_specs": 47,
+    "committed_pasm_programs": 45,
+    "committed_hex_images": 44,
+    "timing_cert_certified_hex": 44,
+    "sv_regression_benches": 67,
+    "blackbox_cocotb_tests_rtl_and_gl": 43,
     "tinytapeout_prechecks_passed": 9,
     "tinytapeout_prechecks_total": 9,
     "asic_tiles": "4x4",
@@ -180,7 +180,7 @@
     "single_source_isa_csr": "spec/isa_csr.toml",
     "isa_codegen_check": "python3 scripts/gen_isa_csr.py --check",
     "ocaml_compiler_dir": "compiler/proto-dsl",
-    "ocaml_spec_count": 45,
+    "ocaml_spec_count": 47,
     "ocaml_specs": [
       {
         "name": "uart_tx",
@@ -451,14 +451,26 @@
         "symbol": "microwire_spec",
         "group": "held_out",
         "source": "compiler/proto-dsl/lib/specs_held_out.ml"
+      },
+      {
+        "name": "usb_ls_host",
+        "symbol": "usb_ls_host_spec",
+        "group": "usb_host",
+        "source": "compiler/proto-dsl/lib/specs_usb_host.ml"
+      },
+      {
+        "name": "usb_fs_host",
+        "symbol": "usb_fs_host_spec",
+        "group": "usb_host",
+        "source": "compiler/proto-dsl/lib/specs_usb_host.ml"
       }
     ],
     "hardcaml_sbb03_model": "compiler/proto-dsl/lib/sbb03_hardcaml.ml",
     "rust_assembler_dir": "compiler/proto-asm",
     "microcode": {
-      "pasm_count": 43,
-      "hex_count": 42,
-      "timing_cert_certified": 42,
+      "pasm_count": 45,
+      "hex_count": 44,
+      "timing_cert_certified": 44,
       "timing_cert_report": "docs/reviews/TIMING_CERTIFICATES.md",
       "images": [
         {
@@ -1008,6 +1020,20 @@
           }
         },
         {
+          "name": "usb_fs_host",
+          "hex": "compiler/proto-asm/examples/usb_fs_host.hex",
+          "hex_sha256": "5af2092c2094c05b6ef67005a1539b8e3f45e0a9fb15c124df0850ff02769377",
+          "pasm": "compiler/proto-asm/examples/usb_fs_host.pasm",
+          "words": 243,
+          "timing_cert": {
+            "words": 243,
+            "bit_budget": "4 clks",
+            "min_slack": "+0 clks",
+            "delay_slots_ok": 58,
+            "status": "CERTIFIED"
+          }
+        },
+        {
           "name": "usb_ls",
           "hex": "compiler/proto-asm/examples/usb_ls.hex",
           "hex_sha256": "a53babf7a0bf7cb2ecd2fef15a34d755567d236233bb70f358b5cb76245b1947",
@@ -1018,6 +1044,20 @@
             "bit_budget": "16 clks",
             "min_slack": "+15 clks",
             "delay_slots_ok": 5,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "usb_ls_host",
+          "hex": "compiler/proto-asm/examples/usb_ls_host.hex",
+          "hex_sha256": "0b01f663832e715be1bdd8d01a6c73d6b9457730076f46c5ac5b74b66e559ace",
+          "pasm": "compiler/proto-asm/examples/usb_ls_host.pasm",
+          "words": 250,
+          "timing_cert": {
+            "words": 250,
+            "bit_budget": "16 clks",
+            "min_slack": "+10 clks",
+            "delay_slots_ok": 56,
             "status": "CERTIFIED"
           }
         },
@@ -1077,7 +1117,7 @@
   },
   "simulation_and_gate_level": {
     "sv_regression_benches": {
-      "count": 65,
+      "count": 67,
       "runner": "sim/run_regress.sh",
       "crv_bench": "sim/regress/tb_proto_core_crv.sv",
       "crv_coverage_bins": 36,
@@ -1146,13 +1186,15 @@
         "sim/regress/tb_swim.sv",
         "sim/regress/tb_tdm_audio.sv",
         "sim/regress/tb_usb_fs.sv",
+        "sim/regress/tb_usb_fs_host.sv",
         "sim/regress/tb_usb_ls.sv",
+        "sim/regress/tb_usb_ls_host.sv",
         "sim/regress/tb_wiegand26.sv",
         "sim/regress/tb_ws2812b.sv"
       ]
     },
     "tinytapeout_blackbox_cocotb": {
-      "count": 41,
+      "count": 43,
       "test_file": "tinytapeout/test/test.py",
       "tests": [
         "test_host_bus_and_sram",
@@ -1195,7 +1237,9 @@
         "test_qi_wpc_gl",
         "test_sdcard_spi_gl",
         "test_microwire_gl",
-        "test_hft_tick_trigger_gl"
+        "test_hft_tick_trigger_gl",
+        "test_usb_ls_host_gl",
+        "test_usb_fs_host_gl"
       ],
       "verify_rtl_command": "uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test",
       "verify_gl_command": "uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test GATES=yes PDK_ROOT=\"${PDK_ROOT:-$HOME/.pdk}\""

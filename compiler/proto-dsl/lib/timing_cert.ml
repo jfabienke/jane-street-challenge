@@ -724,6 +724,20 @@ let all_committed_programs : program_entry list =
       entry_clock_hz = 50_000_000;
       timing_note = "Stretch demo: Line-Rate SBB-01 HFT Symbol Filter -> Single-Cycle 20 ns SBB-05 Hardware Glitcher (3.125 Mbit/s, T=16)";
     };
+    {
+      entry_name = "usb_ls_host";
+      rel_hex = "compiler/proto-asm/examples/usb_ls_host.hex";
+      entry_budget = 16;
+      entry_clock_hz = 24_000_000;
+      timing_note = "Autonomous USB 1.1 Low-Speed Host (1.500 Mbit/s @ 24 MHz, T=16, RPi Mouse enumeration + Auto-ACK + 1 ms Keep-Alive)";
+    };
+    {
+      entry_name = "usb_fs_host";
+      rel_hex = "compiler/proto-asm/examples/usb_fs_host.hex";
+      entry_budget = 4;
+      entry_clock_hz = 48_000_000;
+      timing_note = "Autonomous USB 1.1/2.0 Full-Speed Host (12.000 Mbit/s @ 48 MHz, T=4, RPi Keyboard Hub enumeration + 12 Mbit/s Auto-ACK)";
+    };
   ]
 
 let certify_all ~(repo_root : string) : (program_entry * cert_result) list =

@@ -2,7 +2,7 @@
 
 > **Tool:** `compiler/proto-dsl/lib/timing_cert.ml` (`proto-dsl --certify-all`)  
 > **Scope:** Binary-level static CFG verification directly on the 64-bit VLIW `.hex` images loaded into the `256x64` IHP SRAM macro.  
-> **Verdict:** **42 / 42 programs CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches)
+> **Verdict:** **44 / 44 programs CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches)
 
 ## Guarantee
 
@@ -52,4 +52,6 @@ Because `SBB-03` executes every non-stalling instruction in exact 1 clock cycle 
 | `sdcard_spi` | `55/256` | `16 clks` | `1` / `4` | `1` | `PC 34 -> 34` (**3** clks) | **`+13 clks`** | `8` | **CERTIFIED** |
 | `microwire` | `40/256` | `16 clks` | `0` / `2` | `0` | HW-autonomous (`0` sw) | **`+16 clks`** | `4` | **CERTIFIED** |
 | `hft_tick_trigger` | `35/256` | `16 clks` | `1` / `1` | `0` | HW-autonomous (`0` sw) | **`+16 clks`** | `6` | **CERTIFIED** |
+| `usb_ls_host` | `250/256` | `16 clks` | `27` / `4` | `22` | `PC 96 -> 119` (**6** clks) | **`+10 clks`** | `56` | **CERTIFIED** |
+| `usb_fs_host` | `243/256` | `4 clks` | `23` / `4` | `17` | `PC 30 -> 34` (**4** clks) | **`+0 clks`** | `58` | **CERTIFIED** |
 

@@ -119,6 +119,7 @@ type vliw_op =
   | Op_stuff_err_clr
   | Op_irq_assert
   | Op_timer_start of timer_id * [ `Periodic | `Oneshot ]
+  | Op_timer_stop of timer_id
   | Op_pace_wait of timer_id
   | Op_loop_load of int
   | Op_wait_until of Isa_csr.cond_code

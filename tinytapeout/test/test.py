@@ -3732,6 +3732,441 @@ async def test_hft_tick_trigger_gl(dut):
     )
 
 
+def _usb_crc5(val11):
+    crc = 0x1F
+    for b in range(11):
+        if ((crc & 1) ^ ((val11 >> b) & 1)) != 0:
+            crc = (crc >> 1) ^ 0x14
+        else:
+            crc >>= 1
+    return (~crc) & 0x1F
+
+
+def _usb_crc16(data_bytes):
+    crc = 0xFFFF
+    for byte in data_bytes:
+        for b in range(8):
+            if ((crc & 1) ^ ((byte >> b) & 1)) != 0:
+                crc = (crc >> 1) ^ 0xA001
+            else:
+                crc >>= 1
+    return (~crc) & 0xFFFF
+
+
+def _usb_token(pid, addr, ep):
+    body = ((ep & 0xF) << 7) | (addr & 0x7F)
+    return 0x80 | ((pid & 0xFF) << 8) | (body << 16) | (_usb_crc5(body) << 27)
+
+
+def _usb_setup_words(req_bytes):
+    c16 = _usb_crc16(req_bytes)
+    b = list(req_bytes) + [c16 & 0xFF, (c16 >> 8) & 0xFF]
+    w0 = 0x80 | (0xC3 << 8) | (b[0] << 16) | (b[1] << 24)
+    w1 = b[2] | (b[3] << 8) | (b[4] << 16) | (b[5] << 24)
+    w2 = b[6] | (b[7] << 8) | (b[8] << 16) | (b[9] << 24)
+    return (w0, w1, w2)
+
+
+class _UsbBreadboardBus:
+    """Black-box model of the 2-IC (74HC04+74HC125) differential USB cable on
+    uio[4]=J, uio[5]=K, uio[7]=TX_FRAME_BUSY, strictly using top-level pins."""
+
+    def __init__(self, dut, t_bit):
+        self.dut = dut
+        self.t_bit = t_bit
+        self.attached = 0
+        self.dev_en = 0
+        self.dev_j = 1
+        self.dev_k = 0
+        self.diff_errors = 0
+
+    def sample(self):
+        oe = self.dut.uio_oe.value.to_unsigned() if self.dut.uio_oe.value.is_resolvable else 0
+        out = self.dut.uio_out.value.to_unsigned() if self.dut.uio_out.value.is_resolvable else 0
+        diff_en = 1 if (((oe >> 7) & 1) and ((out >> 7) & 1)) else 0
+        j_en = (oe >> 4) & 1
+        j_val = (out >> 4) & 1
+        k_en = 1 if (diff_en or ((oe >> 5) & 1)) else 0
+        k_val = (1 - j_val) if diff_en else ((out >> 5) & 1)
+        bus_j = j_val if j_en else (self.dev_j if self.dev_en else self.attached)
+        bus_k = k_val if k_en else (self.dev_k if self.dev_en else 0)
+        self.dut.uio_in.value = (bus_k << 5) | (bus_j << 4)
+        return bus_j, bus_k
+
+    async def step(self, n=1):
+        bj, bk = self.sample()
+        for _ in range(n):
+            await ClockCycles(self.dut.clk, 1)
+            bj, bk = self.sample()
+        return bj, bk
+
+    async def recv_packet(self, timeout_clks=15000):
+        c = 0
+        bj, bk = self.sample()
+        while not (bj == 0 and bk == 1) and c < timeout_clks:
+            bj, bk = await self.step(1)
+            c += 1
+        if c >= timeout_clks:
+            return []
+        bj, bk = await self.step(self.t_bit // 2)
+        prev_j = 1
+        ones = 0
+        sync_sr = 0
+        sync_found = False
+        cur_byte = 0
+        bit_i = 0
+        pkt = []
+        while not (bj == 0 and bk == 0):
+            if bj == bk:
+                self.diff_errors += 1
+            bit_val = 1 if bj == prev_j else 0
+            prev_j = bj
+            if not sync_found:
+                sync_sr = ((bit_val << 7) | (sync_sr >> 1)) & 0xFF
+                if sync_sr == 0x80:
+                    sync_found = True
+                    ones = 1
+                    bit_i = 0
+                    cur_byte = 0
+            else:
+                if ones == 6:
+                    ones = 0
+                else:
+                    ones = ones + 1 if bit_val else 0
+                    cur_byte |= bit_val << bit_i
+                    bit_i += 1
+                    if bit_i == 8:
+                        pkt.append(cur_byte)
+                        cur_byte = 0
+                        bit_i = 0
+            bj, bk = await self.step(self.t_bit)
+        while not (bj == 1 and bk == 0):
+            bj, bk = await self.step(1)
+        return pkt
+
+    async def send_packet(self, pkt_bytes):
+        await self.step(2 * self.t_bit)
+        self.dev_en = 1
+        cur_j = 1
+        for b in range(8):
+            if ((0x80 >> b) & 1) == 0:
+                cur_j ^= 1
+            self.dev_j = cur_j
+            self.dev_k = 1 - cur_j
+            await self.step(self.t_bit)
+        ones = 1
+        for byte in pkt_bytes:
+            for b in range(8):
+                bv = (byte >> b) & 1
+                if bv == 0:
+                    cur_j ^= 1
+                    ones = 0
+                else:
+                    ones += 1
+                self.dev_j = cur_j
+                self.dev_k = 1 - cur_j
+                await self.step(self.t_bit)
+                if ones == 6:
+                    cur_j ^= 1
+                    ones = 0
+                    self.dev_j = cur_j
+                    self.dev_k = 1 - cur_j
+                    await self.step(self.t_bit)
+        self.dev_j = 0
+        self.dev_k = 0
+        await self.step(2 * self.t_bit)
+        self.dev_j = 1
+        self.dev_k = 0
+        await self.step(self.t_bit)
+        self.dev_en = 0
+        self.sample()
+
+
+async def _wait_ucode_irq(dut, max_polls=600):
+    for _ in range(max_polls):
+        irq = await csr_read(dut, CSR_IRQ_STATUS)
+        if irq & 0x10:
+            await csr_write(dut, CSR_IRQ_STATUS, irq)
+            return
+        await ClockCycles(dut.clk, 16)
+    raise AssertionError("Timeout waiting for ucode IRQ (CSR_IRQ_STATUS[4])")
+
+
+@cocotb.test()
+async def test_usb_ls_host_gl(dut):
+    """Autonomous USB 1.1 Low-Speed (1.5 Mbit/s @ 24 MHz, T=16) Host black-box
+    test (RTL + GATES=yes): enumerates an Official Raspberry Pi Mouse
+    (VID:PID 093A:2510, 18B descriptor across 8+8+2B chunks), verifies 4/4
+    autonomous hardware ACKs, NAK handling, and a live 4-byte HID mouse report."""
+    t_bit = 16
+    await reset(dut)
+    bus = _UsbBreadboardBus(dut, t_bit)
+    bus.sample()
+
+    prog = load_hex_program("compiler/proto-asm/examples/usb_ls_host.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t_bit)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t_bit)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t_bit // 2)
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    await csr_write(dut, 0x07, 0xA0)  # host_flag1=1 -> fast sim reset
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    auto_acks = [0]
+
+    async def mouse_bfm():
+        bj, bk = bus.sample()
+        while not (bj == 0 and bk == 0):
+            bj, bk = await bus.step(1)
+        while not (bj == 1 and bk == 0):
+            bj, bk = await bus.step(1)
+        # 1. GET_DESCRIPTOR SETUP+DATA0 -> ACK
+        await bus.recv_packet()
+        await bus.recv_packet()
+        await bus.send_packet([0xD2])
+        # 2. IN #1 (bytes 0..7) -> Auto-ACK
+        await bus.recv_packet()
+        d0 = [0x12, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x08]
+        c0 = _usb_crc16(d0)
+        await bus.send_packet([0x4B] + d0 + [c0 & 0xFF, c0 >> 8])
+        if await bus.recv_packet(3000) == [0xD2]:
+            auto_acks[0] += 1
+        # 3. IN #2 (bytes 8..15: VID:PID 093A:2510) -> Auto-ACK
+        await bus.recv_packet()
+        d1 = [0x3A, 0x09, 0x10, 0x25, 0x00, 0x01, 0x01, 0x02]
+        c1 = _usb_crc16(d1)
+        await bus.send_packet([0xC3] + d1 + [c1 & 0xFF, c1 >> 8])
+        if await bus.recv_packet(3000) == [0xD2]:
+            auto_acks[0] += 1
+        # 4. IN #3 (short 2B chunk) -> Auto-ACK
+        await bus.recv_packet()
+        d2 = [0x00, 0x01]
+        c2 = _usb_crc16(d2)
+        await bus.send_packet([0x4B] + d2 + [c2 & 0xFF, c2 >> 8])
+        if await bus.recv_packet(3000) == [0xD2]:
+            auto_acks[0] += 1
+        # 5. OUT + DATA1 ZLP -> ACK
+        await bus.recv_packet()
+        await bus.recv_packet()
+        await bus.send_packet([0xD2])
+        # 6. HID EP1 IN #1 -> NAK (no ACK)
+        await bus.recv_packet()
+        await bus.send_packet([0x5A])
+        # 7. HID EP1 IN #2 -> 4B Mouse Report [btn=1, dX=+12, dY=-5, wheel=+1] -> Auto-ACK
+        await bus.recv_packet()
+        rep = [0x01, 0x0C, 0xFB, 0x01]
+        cr = _usb_crc16(rep)
+        await bus.send_packet([0xC3] + rep + [cr & 0xFF, cr >> 8])
+        if await bus.recv_packet(3000) == [0xD2]:
+            auto_acks[0] += 1
+
+    bus.attached = 1
+    bus.sample()
+    bfm = cocotb.start_soon(mouse_bfm())
+
+    await _wait_ucode_irq(dut)
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x20, f"Attach status 0x{st:08X}"
+
+    # 1. SETUP + DATA0 (GET_DESCRIPTOR 18B)
+    await csr_write(dut, 0x07, 0x20)
+    await tx_push(dut, _usb_token(0x2D, 0, 0))
+    for w in _usb_setup_words([0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x12, 0x00]):
+        await tx_push(dut, w)
+    await _wait_ucode_irq(dut)
+    assert (await rx_pop(dut) & 0xFF) == 0xD2
+    assert (((await rx_pop_status(dut)) >> 24) & 0xFF) == 0x10
+
+    # 2. IN #1 (0..7)
+    await csr_write(dut, 0x07, 0x60)
+    await tx_push(dut, _usb_token(0x69, 0, 0))
+    await _wait_ucode_irq(dut)
+    p0, w1, w2, _ = await rx_pop(dut), await rx_pop(dut), await rx_pop(dut), await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert (p0 & 0xFF) == 0x4B and w1 == 0x02000112 and w2 == 0x08000000 and ((st >> 24) & 0xFF) == 0x11
+
+    # 3. IN #2 (8..15: VID:PID 093A:2510)
+    await tx_push(dut, _usb_token(0x69, 0, 0))
+    await _wait_ucode_irq(dut)
+    p0, w1, w2, _ = await rx_pop(dut), await rx_pop(dut), await rx_pop(dut), await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert (p0 & 0xFF) == 0xC3 and w1 == 0x2510093A and w2 == 0x02010100 and ((st >> 24) & 0xFF) == 0x11
+
+    # 4. IN #3 (16..17 short 2B chunk)
+    await tx_push(dut, _usb_token(0x69, 0, 0))
+    await _wait_ucode_irq(dut)
+    p0, w1 = await rx_pop(dut), await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert (p0 & 0xFF) == 0x4B and (w1 & 0xFFFF) == 0x0100 and ((st >> 24) & 0xFF) == 0x11
+
+    # 5. OUT + DATA1 ZLP Status Stage
+    await csr_write(dut, 0x07, 0xE0)
+    await tx_push(dut, _usb_token(0xE1, 0, 0))
+    await tx_push(dut, 0x0000_4B80)
+    await _wait_ucode_irq(dut)
+    assert (await rx_pop(dut) & 0xFF) == 0xD2
+    assert (((await rx_pop_status(dut)) >> 24) & 0xFF) == 0x10
+
+    # 6. HID EP1 IN #1 -> NAK
+    await csr_write(dut, 0x07, 0xA0)
+    await tx_push(dut, _usb_token(0x69, 0, 1))
+    await _wait_ucode_irq(dut)
+    assert (await rx_pop(dut) & 0xFF) == 0x5A
+    assert (((await rx_pop_status(dut)) >> 24) & 0xFF) == 0x10
+
+    # 7. HID EP1 IN #2 -> 4-byte RPi Mouse Report
+    await tx_push(dut, _usb_token(0x69, 0, 1))
+    await _wait_ucode_irq(dut)
+    p0, w1, w2, _ = await rx_pop(dut), await rx_pop(dut), await rx_pop(dut), await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert (p0 & 0xFF) == 0xC3 and (w1 & 0xFFFF) == 0x0C01 and (w2 & 0xFFFF) == 0x01FB
+    assert ((st >> 24) & 0xFF) == 0x11
+
+    await bfm
+    assert auto_acks[0] == 4, f"Expected 4/4 autonomous ACKs, got {auto_acks[0]}"
+    assert bus.diff_errors == 0, f"Differential bus errors: {bus.diff_errors}"
+    dut._log.info("USB LS Host GL OK: RPi Mouse VID:PID=093A:2510, 4B HID report [btn=1,dX=+12,dY=-5,W=+1], 4/4 Auto-ACKs")
+
+
+@cocotb.test()
+async def test_usb_fs_host_gl(dut):
+    """Autonomous USB 1.1/2.0 Full-Speed (12 Mbit/s @ 48 MHz, T=4) Host black-box
+    test (RTL + GATES=yes): enumerates an Official Raspberry Pi Keyboard built-in
+    USB 2.0 Hub (VID:PID 0424:2514, bDeviceClass=0x09, bMaxPacketSize0=64) across
+    8B and 12B single-packet descriptors, NAK, and Hub EP1 port status change."""
+    t_bit = 4
+    await reset(dut)
+    bus = _UsbBreadboardBus(dut, t_bit)
+    bus.sample()
+
+    prog = load_hex_program("compiler/proto-asm/examples/usb_fs_host.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t_bit)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER1_RELOAD_LO, t_bit)
+    await csr_write(dut, CSR_TIMER1_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t_bit // 2)
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    await csr_write(dut, 0x07, 0xA0)  # host_flag1=1 -> fast sim reset
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    auto_acks = [0]
+
+    async def hub_bfm():
+        bj, bk = bus.sample()
+        while not (bj == 0 and bk == 0):
+            bj, bk = await bus.step(1)
+        while not (bj == 1 and bk == 0):
+            bj, bk = await bus.step(1)
+        # 1. GET_DESCRIPTOR(8B) SETUP+DATA0 -> ACK, IN -> 8B -> Auto-ACK, OUT+ZLP -> ACK
+        await bus.recv_packet()
+        await bus.recv_packet()
+        await bus.send_packet([0xD2])
+        await bus.recv_packet()
+        d8 = [0x12, 0x01, 0x00, 0x02, 0x09, 0x00, 0x01, 0x40]
+        c8 = _usb_crc16(d8)
+        await bus.send_packet([0x4B] + d8 + [c8 & 0xFF, c8 >> 8])
+        if await bus.recv_packet(2000) == [0xD2]:
+            auto_acks[0] += 1
+        await bus.recv_packet()
+        await bus.recv_packet()
+        await bus.send_packet([0xD2])
+        # 2. GET_DESCRIPTOR(12B) SETUP+DATA0 -> ACK, IN -> 12B (VID:PID 0424:2514!) -> Auto-ACK
+        await bus.recv_packet()
+        await bus.recv_packet()
+        await bus.send_packet([0xD2])
+        await bus.recv_packet()
+        d12 = [0x12, 0x01, 0x00, 0x02, 0x09, 0x00, 0x01, 0x40, 0x24, 0x04, 0x14, 0x25]
+        c12 = _usb_crc16(d12)
+        await bus.send_packet([0x4B] + d12 + [c12 & 0xFF, c12 >> 8])
+        if await bus.recv_packet(2000) == [0xD2]:
+            auto_acks[0] += 1
+        # 3. Hub EP1 IN #1 -> NAK, IN #2 -> 2B Port Change 0x0002 -> Auto-ACK
+        await bus.recv_packet()
+        await bus.send_packet([0x5A])
+        await bus.recv_packet()
+        pc_b = [0x02, 0x00]
+        cp = _usb_crc16(pc_b)
+        await bus.send_packet([0xC3] + pc_b + [cp & 0xFF, cp >> 8])
+        if await bus.recv_packet(2000) == [0xD2]:
+            auto_acks[0] += 1
+
+    bus.attached = 1
+    bus.sample()
+    bfm = cocotb.start_soon(hub_bfm())
+
+    await _wait_ucode_irq(dut)
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x21, f"FS Attach status 0x{st:08X}"
+
+    # 1. GET_DESCRIPTOR(8B)
+    await csr_write(dut, 0x07, 0x20)
+    await tx_push(dut, _usb_token(0x2D, 0, 0))
+    for w in _usb_setup_words([0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x08, 0x00]):
+        await tx_push(dut, w)
+    await _wait_ucode_irq(dut)
+    assert (await rx_pop(dut) & 0xFF) == 0xD2
+    assert (((await rx_pop_status(dut)) >> 24) & 0xFF) == 0x10
+
+    await csr_write(dut, 0x07, 0x60)
+    await tx_push(dut, _usb_token(0x69, 0, 0))
+    await _wait_ucode_irq(dut)
+    p0, w1, w2 = await rx_pop(dut), await rx_pop(dut), await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert (p0 & 0xFF) == 0x4B and w1 == 0x02000112 and w2 == 0x40010009 and ((st >> 24) & 0xFF) == 0x11
+
+    await csr_write(dut, 0x07, 0xE0)
+    await tx_push(dut, _usb_token(0xE1, 0, 0))
+    await tx_push(dut, 0x0000_4B80)
+    await _wait_ucode_irq(dut)
+    assert (await rx_pop(dut) & 0xFF) == 0xD2
+    assert (((await rx_pop_status(dut)) >> 24) & 0xFF) == 0x10
+
+    # 2. GET_DESCRIPTOR(12B) -> single 12 Mbit/s packet decoding VID:PID 0424:2514
+    await csr_write(dut, 0x07, 0x20)
+    await tx_push(dut, _usb_token(0x2D, 0, 0))
+    for w in _usb_setup_words([0x80, 0x06, 0x00, 0x01, 0x00, 0x00, 0x0C, 0x00]):
+        await tx_push(dut, w)
+    await _wait_ucode_irq(dut)
+    assert (await rx_pop(dut) & 0xFF) == 0xD2
+    assert (((await rx_pop_status(dut)) >> 24) & 0xFF) == 0x10
+
+    await csr_write(dut, 0x07, 0x60)
+    await tx_push(dut, _usb_token(0x69, 0, 0))
+    await _wait_ucode_irq(dut)
+    p0, w1, w2, w3 = await rx_pop(dut), await rx_pop(dut), await rx_pop(dut), await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert (p0 & 0xFF) == 0x4B and w1 == 0x02000112 and w2 == 0x40010009 and w3 == 0x25140424
+    assert ((st >> 24) & 0xFF) == 0x11
+
+    # 3. Hub EP1 IN #1 -> NAK, #2 -> Port Status Change 0x0002
+    await csr_write(dut, 0x07, 0xA0)
+    await tx_push(dut, _usb_token(0x69, 0, 1))
+    await _wait_ucode_irq(dut)
+    assert (await rx_pop(dut) & 0xFF) == 0x5A
+    assert (((await rx_pop_status(dut)) >> 24) & 0xFF) == 0x10
+
+    await tx_push(dut, _usb_token(0x69, 0, 1))
+    await _wait_ucode_irq(dut)
+    p0, w1, _ = await rx_pop(dut), await rx_pop(dut), await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert (p0 & 0xFF) == 0xC3 and (w1 & 0xFFFF) == 0x0002 and ((st >> 24) & 0xFF) == 0x11
+
+    await bfm
+    assert auto_acks[0] == 3, f"Expected 3/3 autonomous 12 Mbit/s ACKs, got {auto_acks[0]}"
+    assert bus.diff_errors == 0, f"Differential bus errors: {bus.diff_errors}"
+    dut._log.info("USB FS Host GL OK: RPi Keyboard Hub VID:PID=0424:2514 @ 12 Mbit/s, 3/3 Auto-ACKs")
+
+
+
 
 
 

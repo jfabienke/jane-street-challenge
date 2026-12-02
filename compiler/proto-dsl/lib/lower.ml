@@ -971,6 +971,8 @@ tx_cleanup:
             | Op_timer_start (Timer0, `Oneshot) -> "timer0 start oneshot"
             | Op_timer_start (Timer1, `Periodic) -> "timer1 start periodic"
             | Op_timer_start (Timer1, `Oneshot) -> "timer1 start oneshot"
+            | Op_timer_stop Timer0 -> "timer0 stop"
+            | Op_timer_stop Timer1 -> "timer1 stop"
             | Op_pace_wait Timer0 -> "pace_wait timer0"
             | Op_pace_wait Timer1 -> "pace_wait timer1"
             | Op_loop_load n -> Printf.sprintf "loop_load %d" (n land 0xFF)
