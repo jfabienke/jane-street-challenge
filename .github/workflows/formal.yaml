@@ -88,16 +88,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: formal/tla/tla2tools.jar
-          key: tla2tools-v1.8.0-sha256-df7cef5d37bcca879817424c001696e07fd094d68a72690449af3045fd972469
+          key: tla2tools-v1.7.4-sha256-936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88
 
-      - name: Install pinned tla2tools.jar (v1.8.0)
+      - name: Install pinned tla2tools.jar (v1.7.4)
         run: |
           set -euo pipefail
-          # Official tlaplus v1.8.0 release asset. That tag is a rolling
-          # release (README cites TLC2 build 2026.09.25 / rev 8f4bc8b as one
-          # published jar); update the SHA if upstream republishes the asset.
-          URL="https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar"
-          SHA256="df7cef5d37bcca879817424c001696e07fd094d68a72690449af3045fd972469"
+          # Immutable official tlaplus v1.7.4 release asset (non-prerelease).
+          URL="https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar"
+          SHA256="936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
           DEST="formal/tla/tla2tools.jar"
           if [ ! -s "$DEST" ]; then
             curl -sSL -o "$DEST" "$URL"

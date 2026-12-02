@@ -29,8 +29,8 @@ jobs:
           cp -r tinytapeout/test ./test
 
       - name: Build GDS (TinyTapeout/tt-gds-action, IHP SG13CMOS5L)
-        uses: TinyTapeout/tt-gds-action@e7a50f8f46f9f8df4b2c9935bfeb1cbc6b6ae4f6
+        uses: TinyTapeout/tt-gds-action@df73a1e7b52e940423ff55f9354b2b8140d38cb7
         with:
           pdk: ihp-sg13cmos5l
-          tools-ref: 9d13ff3e3e6202090740110438c6a10c1d62ca0f
-          librelane-version: 3.1.0.dev3
+          tools-ref: d66cf179e7bc4d296362ab7e2e3b344dc3c4f665
+          librelane-version: 3.1.0.dev4
