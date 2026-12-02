@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   rtl-sync-and-regress:
-    name: RTL Sync & 56 SV Regressions
+    name: RTL Sync & 64 SV Regressions
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -30,11 +30,32 @@ jobs:
           make -C tinytapeout check-sync
           python3 scripts/gen_evidence_manifest.py --check
 
-      - name: Run 56-bench RTL & protocol regression suite
+      - name: Run 64-bench RTL & protocol regression suite
         run: ./sim/run_regress.sh
 
       - name: Assemble and test the Wing board profiles
         run: ./hardware/tt-proto-wing/test-profiles.sh
+
+  sigrok-and-held-out:
+    name: Independent sigrok-cli (24 Proofs) & Sealed Held-Out Draw
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install sigrok-cli (libsigrokdecode) & Icarus Verilog
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sigrok-cli iverilog
+
+      - name: Verify Gate G1 RTL freeze (18493a2) & sealed drand 6692565 draw
+        run: |
+          test -z "$(git diff 18493a2 HEAD -- rtl/)"
+          python3 scripts/held_out_draw.py --verify
+
+      - name: Run 24/24 independent sigrok-cli proofs (8 held-out RTL + 16 live 4x4 GL scope)
+        run: python3 scripts/verify_sigrok.py
 
   rust-toolchain:
     name: Rust Assembler, Host Driver & Bare-Metal Check
@@ -60,7 +81,7 @@ jobs:
         run: cargo check --manifest-path firmware/host-bus/Cargo.toml --no-default-features --target thumbv6m-none-eabi
 
   ocaml-proto-dsl:
-    name: OCaml proto-dsl, Hardcaml & Timing Certifier (330 checks)
+    name: OCaml proto-dsl, Hardcaml & Timing Certifier (386 checks)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -78,18 +99,18 @@ jobs:
       - name: Install dune
         run: opam install -y dune
 
-      - name: Run 330 C1-C6 + 36-protocol + Timing_cert checks
+      - name: Run 386 C1-C6 + 44-protocol + Timing_cert checks
         run: |
           cd compiler/proto-dsl
           opam exec -- dune test
 
-      - name: Verify whole-program timing certificates (33/33 .hex)
+      - name: Verify whole-program timing certificates (41/41 .hex)
         run: |
           cd compiler/proto-dsl
           opam exec -- dune exec proto-dsl -- --certify-all --repo-root ../..
 
   cocotb-rtl:
-    name: Tiny Tapeout Black-Box Cocotb (32 RTL)
+    name: Tiny Tapeout Black-Box Cocotb (40 RTL)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -102,7 +123,7 @@ jobs:
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Run 32/32 black-box RTL cocotb tests
+      - name: Run 40/40 black-box RTL cocotb tests
         run: uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test NO_WAVES=1
 
   cocotb-gl:

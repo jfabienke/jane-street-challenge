@@ -53,13 +53,22 @@ To provide tamper-proof evidence of true architectural flexibility on **frozen G
 - **`drand` randomness:** `26ad4d33d66feaa7704bdeb3c260d718ebe9f9e7fc19c4245a0505cab2493dc3`
 - **Sealed draw artifact:** [`docs/project/HELD_OUT_DRAW.json`](HELD_OUT_DRAW.json) (`python3 scripts/held_out_draw.py --verify`)
 
-| Rank | ID | Protocol | Official `sigrok` Decoder | Pre-Draw Prediction | Implementation Status |
-|---:|---|---|---|---|---|
-| 1 | `tdm_audio` | TDM Multi-Channel Audio | `tdm_audio` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
-| 2 | `sda2506` | Siemens SDA 2506-5 EEPROM | `sda2506` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
-| 3 | `swim` | STM8 SWIM Debug Bus | `swim` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
-| 4 | `morse` | ITU Morse Code (CW/OOK) | `morse` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
-| 5 | `dsi` | DSI Lighting (Tridonic) | `dsi` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
-| 6 | `qi_wpc` | Qi Wireless Power (2 kbps Biphase) | `qi` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
-| 7 | `sdcard_spi` | SD Card SPI Mode (CMD + HW CRC-7) | `sdcard_spi` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
-| 8 | `microwire` | National Microwire (93C46 EEPROM) | `microwire` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
+| Rank | ID | Protocol | SRAM | `Timing_cert` | SV Bench | `4x4` GL cocotb | Independent `sigrok-cli` Decode |
+|---:|---|---|---:|:---:|:---:|:---:|---|
+| 1 | `tdm_audio` | TDM Multi-Channel Audio | `34/256` | **CERTIFIED** (`+16 clks`) | `tb_tdm_audio` **PASS** | `test_tdm_audio_gl` **PASS** | `tdm_audio`: `Channel 1: 1234`, `Ch2: 5678`, `Ch3: 9abc`, `Ch4: def0` |
+| 2 | `sda2506` | Siemens SDA 2506-5 EEPROM | `34/256` | **CERTIFIED** (`+12 clks`) | `tb_sda2506` **PASS** | `test_sda2506_gl` **PASS** | `sda2506`: `addr: 2A`, `CB: 01`, `data: A5`, `Write to 2A: A5` |
+| 3 | `swim` | STM8 SWIM Debug Bus | `30/256` | **CERTIFIED** (`+20 clks`) | `tb_swim` **PASS** | `test_swim_gl` **PASS** | `swim`: `synchronization frame`, `start`, `0x00`, `ack`, `system reset` |
+| 4 | `morse` | ITU Morse Code (CW/OOK) | `20/256` | **CERTIFIED** (`+50 clks`) | `tb_morse` **PASS** | `test_morse_gl` **PASS** | `morse`: `s`, `o`, `s`, `sos` |
+| 5 | `dsi` | DSI Lighting (Tridonic) | `27/256` | **CERTIFIED** (`+37 clks`) | `tb_dsi` **PASS** | `test_dsi_gl` **PASS** | `dsi`: `Startbit: 1`, `Data: A5`, `Level: 64%` (SBB-02 HW Manchester) |
+| 6 | `qi_wpc` | Qi Wireless Power (2 kbps BMC) | `20/256` | **CERTIFIED** (`+20 clks`) | `tb_qi_wpc` **PASS** | `test_qi_wpc_gl` **PASS** | `qi`: `01`, `c8`, `c9`, `Signal Strength: 200`, `Checksum OK` |
+| 7 | `sdcard_spi` | SD Card SPI Mode (+ HW CRC-7) | `55/256` | **CERTIFIED** (`+13 clks`) | `tb_sdcard_spi` **PASS** | `test_sdcard_spi_gl` **PASS** | `spi,sdcard_spi`: `CMD0 (GO_IDLE_STATE)` + `R1: 0x01`, `CMD16 (512B)` + `R1: 0x00` (live SBB-01 HW CRC-7) |
+| 8 | `microwire` | National Microwire (93C46) | `40/256` | **CERTIFIED** (`+16 clks`) | `tb_microwire` **PASS** | `test_microwire_gl` **PASS** | `microwire`: `Start bit`, `SI cmd9=0b110000101`, `SO16=0xBEEF` |
+
+## 4. Independent Third-Party `sigrok-cli` Cross-Check Suite (24 / 24 PASS)
+
+To eliminate self-authored-decoder circularity across both the held-out round and live hardware captures, [`scripts/verify_sigrok.py`](../../scripts/verify_sigrok.py) runs **24 independent official `libsigrokdecode` (`sigrok-cli`) proofs** in CI (`.github/workflows/test.yaml`, job `sigrok-and-held-out`):
+
+- **Track A (8/8 Held-Out Sealed-Draw RTL Waveforms):** Compiles and simulates all 8 drawn benches on frozen Gate `G1` RTL (`18493a2`) and asserts bit-exact `sigrok-cli` decodes across all 8 protocols above.
+- **Track B (16/16 Live `4x4` Post-P&R GL Rigol MHO954 Scope Captures):** Thresholds real analog oscilloscope `.csv` captures in `docs/hardware/scope_captures/` at `1.65 V` and verifies exact `sigrok-cli` decodes for `uart`, `spi_mode0`, `i2c_400khz`, `smbus`, `dmx512`, `lin`, `onewire`, `ps2`, `can`, `mdio`, `ws2812b`, `iso7816`, `modbus_rtu`, `midi`, `wiegand26`, and `apa102`.
+- **Machine-readable report:** [`docs/project/SIGROK_VERIFICATION.json`](SIGROK_VERIFICATION.json)
+- **Interactive zero-install viewer:** [`docs/viewer/index.html`](../viewer/index.html)

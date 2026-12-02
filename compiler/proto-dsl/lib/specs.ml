@@ -1532,3 +1532,4 @@ let all_specs : protocol_spec list =
     ps2_spec;
   ]
   @ Specs_wave1.wave1_specs @ Specs_wave2.wave2_specs @ Specs_wave3.wave3_specs
+  @ Specs_held_out.held_out_specs

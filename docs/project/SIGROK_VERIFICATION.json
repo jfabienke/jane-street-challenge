@@ -1,0 +1,408 @@
+{
+  "schema_version": "1.0",
+  "tool": "sigrok-cli 0.7.2",
+  "held_out_rtl": [
+    {
+      "id": "tdm_audio",
+      "decoder": "tdm_audio:clock=bclk:frame=fsync:data=sdata:bps=16:channels=4:edge=rising",
+      "passed": true,
+      "sample_rate_hz": 50000000,
+      "matched_assertions": [
+        "Channel 1: 1234",
+        "Channel 2: 5678",
+        "Channel 3: 9abc",
+        "Channel 4: def0"
+      ],
+      "annotations_count": 4,
+      "sample_annotations": [
+        "tdm_audio-1: Channel 1: 1234",
+        "tdm_audio-1: Channel 2: 5678",
+        "tdm_audio-1: Channel 3: 9abc",
+        "tdm_audio-1: Channel 4: def0"
+      ]
+    },
+    {
+      "id": "sda2506",
+      "decoder": "sda2506:clk=sclk:d=data:ce=ce",
+      "passed": true,
+      "sample_rate_hz": 50000000,
+      "matched_assertions": [
+        "addr: 2A",
+        "CB: 01",
+        "data: A5",
+        "Write to 2A: A5"
+      ],
+      "annotations_count": 4,
+      "sample_annotations": [
+        "sda2506-1: addr: 2A",
+        "sda2506-1: CB: 01",
+        "sda2506-1: data: A5",
+        "sda2506-1: Write to 2A: A5"
+      ]
+    },
+    {
+      "id": "swim",
+      "decoder": "swim:swim=swim",
+      "passed": true,
+      "sample_rate_hz": 10000000,
+      "matched_assertions": [
+        "synchronization frame",
+        "start",
+        "0x00",
+        "ack",
+        "system reset"
+      ],
+      "annotations_count": 12,
+      "sample_annotations": [
+        "swim-1: synchronization frame",
+        "swim-1: 0",
+        "swim-1: start",
+        "swim-1: 0",
+        "swim-1: 0",
+        "swim-1: 0",
+        "swim-1: 0",
+        "swim-1: parity",
+        "swim-1: 0x00",
+        "swim-1: 1",
+        "swim-1: ack",
+        "swim-1: system reset"
+      ]
+    },
+    {
+      "id": "morse",
+      "decoder": "morse:data=data:timeunit=0.000001",
+      "passed": true,
+      "sample_rate_hz": 10000000,
+      "matched_assertions": [
+        "morse-1: s",
+        "morse-1: o",
+        "morse-1: sos"
+      ],
+      "annotations_count": 4,
+      "sample_annotations": [
+        "morse-1: s",
+        "morse-1: o",
+        "morse-1: s",
+        "morse-1: sos"
+      ]
+    },
+    {
+      "id": "dsi",
+      "decoder": "dsi:dsi=dsi:polarity=active-high",
+      "passed": true,
+      "sample_rate_hz": 12000,
+      "matched_assertions": [
+        "Startbit: 1",
+        "Data: A5",
+        "Level: 64%"
+      ],
+      "annotations_count": 4,
+      "sample_annotations": [
+        "dsi-1: Startbit: 1",
+        "dsi-1: Startbit: 1",
+        "dsi-1: Data: A5",
+        "dsi-1: Level: 64%"
+      ]
+    },
+    {
+      "id": "qi_wpc",
+      "decoder": "qi:qi=qi",
+      "passed": true,
+      "sample_rate_hz": 40000,
+      "matched_assertions": [
+        "qi-1: 01",
+        "qi-1: c8",
+        "qi-1: c9",
+        "Signal Strength: 200",
+        "Checksum OK"
+      ],
+      "annotations_count": 14,
+      "sample_annotations": [
+        "qi-1: Start bit",
+        "qi-1: 01",
+        "qi-1: Parity bit",
+        "qi-1: Stop bit",
+        "qi-1: Start bit",
+        "qi-1: c8",
+        "qi-1: Parity bit",
+        "qi-1: Stop bit",
+        "qi-1: Start bit",
+        "qi-1: c9",
+        "qi-1: Parity bit",
+        "qi-1: Stop bit"
+      ]
+    },
+    {
+      "id": "sdcard_spi",
+      "decoder": "spi:clk=sck:mosi=mosi:miso=miso:cs=cs,sdcard_spi",
+      "passed": true,
+      "sample_rate_hz": 50000000,
+      "matched_assertions": [
+        "CMD0 (GO_IDLE_STATE): Reset the SD card",
+        "R1: 0x01",
+        "CMD16 (SET_BLOCKLEN): Set the block length to 512 bytes",
+        "R1: 0x00"
+      ],
+      "annotations_count": 4,
+      "sample_annotations": [
+        "sdcard_spi-1: CMD0 (GO_IDLE_STATE): Reset the SD card",
+        "sdcard_spi-1: R1: 0x01",
+        "sdcard_spi-1: CMD16 (SET_BLOCKLEN): Set the block length to 512 bytes",
+        "sdcard_spi-1: R1: 0x00"
+      ]
+    },
+    {
+      "id": "microwire",
+      "decoder": "microwire:cs=cs:sk=sk:si=si:so=so",
+      "passed": true,
+      "sample_rate_hz": 50000000,
+      "matched_assertions": [
+        "Start bit",
+        "SI bit: 1",
+        "SO bit: 1"
+      ],
+      "annotations_count": 49,
+      "sample_annotations": [
+        "microwire-1: Start bit",
+        "microwire-1: SI bit: 1",
+        "microwire-1: SO bit: 0",
+        "microwire-1: SI bit: 0",
+        "microwire-1: SO bit: 0",
+        "microwire-1: SI bit: 0",
+        "microwire-1: SO bit: 0",
+        "microwire-1: SI bit: 0",
+        "microwire-1: SO bit: 0",
+        "microwire-1: SI bit: 0",
+        "microwire-1: SO bit: 0",
+        "microwire-1: SI bit: 1"
+      ]
+    }
+  ],
+  "live_4x4_gl_scope": [
+    {
+      "id": "uart",
+      "csv": "docs/hardware/scope_captures/uart.csv",
+      "decoder": "uart:tx=tx:baudrate=115200",
+      "sample_rate_hz": 2000000,
+      "passed": true,
+      "matched_assertions": [
+        "uart-1: 55",
+        "uart-1: 41",
+        "uart-1: 00",
+        "uart-1: FF"
+      ],
+      "annotations_count": 4
+    },
+    {
+      "id": "spi_mode0",
+      "csv": "docs/hardware/scope_captures/spi_mode0.csv",
+      "decoder": "spi:clk=clk:mosi=mosi",
+      "sample_rate_hz": 40000000,
+      "passed": true,
+      "matched_assertions": [
+        "spi-1: 03",
+        "spi-1: 00",
+        "spi-1: 1A"
+      ],
+      "annotations_count": 3
+    },
+    {
+      "id": "i2c_400khz",
+      "csv": "docs/hardware/scope_captures/i2c_400khz.csv",
+      "decoder": "i2c:scl=scl:sda=sda",
+      "sample_rate_hz": 5000000,
+      "passed": true,
+      "matched_assertions": [
+        "Address write: 50",
+        "Data write: DE",
+        "Data write: AD",
+        "Data write: BE",
+        "Data write: EF"
+      ],
+      "annotations_count": 73
+    },
+    {
+      "id": "smbus",
+      "csv": "docs/hardware/scope_captures/smbus.csv",
+      "decoder": "i2c:scl=scl:sda=sda",
+      "sample_rate_hz": 2000000,
+      "passed": true,
+      "matched_assertions": [
+        "Address write: 5A",
+        "Data write: 21",
+        "Data write: 5A",
+        "Data write: 7B"
+      ],
+      "annotations_count": 43
+    },
+    {
+      "id": "dmx512",
+      "csv": "docs/hardware/scope_captures/dmx512.csv",
+      "decoder": "dmx512:dmx=rx",
+      "sample_rate_hz": 2000000,
+      "passed": true,
+      "matched_assertions": [
+        "Break",
+        "MAB",
+        "Start code",
+        "Channel 1",
+        "Channel 2",
+        "Channel 3"
+      ],
+      "annotations_count": 64
+    },
+    {
+      "id": "lin",
+      "csv": "docs/hardware/scope_captures/lin.csv",
+      "decoder": "uart:rx=rx:baudrate=19200",
+      "sample_rate_hz": 200000,
+      "passed": true,
+      "matched_assertions": [
+        "uart-1: 55",
+        "uart-1: A3",
+        "uart-1: 11",
+        "uart-1: 22",
+        "uart-1: 33",
+        "uart-1: 44",
+        "uart-1: B1"
+      ],
+      "annotations_count": 8
+    },
+    {
+      "id": "onewire",
+      "csv": "docs/hardware/scope_captures/onewire.csv",
+      "decoder": "onewire_link:owr=owr",
+      "sample_rate_hz": 400000,
+      "passed": true,
+      "matched_assertions": [
+        "onewire_link-1: Reset"
+      ],
+      "annotations_count": 11
+    },
+    {
+      "id": "ps2",
+      "csv": "docs/hardware/scope_captures/ps2.csv",
+      "decoder": "ps2:clk=clk:data=data",
+      "sample_rate_hz": 200000,
+      "passed": true,
+      "matched_assertions": [
+        "Data: 1c"
+      ],
+      "annotations_count": 30
+    },
+    {
+      "id": "can",
+      "csv": "docs/hardware/scope_captures/can.csv",
+      "decoder": "can:can_rx=can_rx:nominal_bitrate=1000000",
+      "sample_rate_hz": 5000000,
+      "passed": true,
+      "matched_assertions": [
+        "Start of frame",
+        "Identifier: 33 (0x21)",
+        "CRC-15 sequence: 0x7003",
+        "End of frame"
+      ],
+      "annotations_count": 28
+    },
+    {
+      "id": "mdio",
+      "csv": "docs/hardware/scope_captures/mdio.csv",
+      "decoder": "mdio:mdc=mdc:mdio=mdio",
+      "sample_rate_hz": 10000000,
+      "passed": true,
+      "matched_assertions": [
+        "PRE #32",
+        "ST (Clause 22)",
+        "OP: READ",
+        "PHYAD: 05",
+        "REGAD: 02"
+      ],
+      "annotations_count": 7
+    },
+    {
+      "id": "ws2812b",
+      "csv": "docs/hardware/scope_captures/ws2812b.csv",
+      "decoder": "rgb_led_ws281x:din=din",
+      "sample_rate_hz": 10000000,
+      "passed": true,
+      "matched_assertions": [
+        "#55aa33"
+      ],
+      "annotations_count": 1
+    },
+    {
+      "id": "iso7816",
+      "csv": "docs/hardware/scope_captures/iso7816.csv",
+      "decoder": "uart:tx=tx:baudrate=9600:parity=even",
+      "sample_rate_hz": 100000,
+      "passed": true,
+      "matched_assertions": [
+        "uart-1: 00",
+        "uart-1: A4",
+        "uart-1: 04"
+      ],
+      "annotations_count": 4
+    },
+    {
+      "id": "modbus_rtu",
+      "csv": "docs/hardware/scope_captures/modbus_rtu.csv",
+      "decoder": "uart:tx=tx:baudrate=19200",
+      "sample_rate_hz": 200000,
+      "passed": true,
+      "matched_assertions": [
+        "uart-1: 01",
+        "uart-1: 03",
+        "uart-1: 40",
+        "uart-1: 21"
+      ],
+      "annotations_count": 4
+    },
+    {
+      "id": "midi",
+      "csv": "docs/hardware/scope_captures/midi.csv",
+      "decoder": "uart:tx=tx:baudrate=31250,midi",
+      "sample_rate_hz": 500000,
+      "passed": true,
+      "matched_assertions": [
+        "Channel 1: note on (note = 60 'C4', velocity = 127)"
+      ],
+      "annotations_count": 1
+    },
+    {
+      "id": "wiegand26",
+      "csv": "docs/hardware/scope_captures/wiegand26.csv",
+      "decoder": "wiegand:d0=d0:d1=d1",
+      "sample_rate_hz": 50000,
+      "passed": true,
+      "matched_assertions": [
+        "26 bits 10100001000010011001101110"
+      ],
+      "annotations_count": 1
+    },
+    {
+      "id": "apa102",
+      "csv": "docs/hardware/scope_captures/apa102.csv",
+      "decoder": "spi:clk=clk:mosi=mosi",
+      "sample_rate_hz": 20000000,
+      "passed": true,
+      "matched_assertions": [
+        "spi-1: FF",
+        "spi-1: 3C",
+        "spi-1: 5A",
+        "spi-1: A5",
+        "spi-1: EF",
+        "spi-1: 11",
+        "spi-1: 22",
+        "spi-1: 33"
+      ],
+      "annotations_count": 16
+    }
+  ],
+  "summary": {
+    "total": 24,
+    "passed": 24,
+    "held_out_rtl_passed": 8,
+    "live_4x4_gl_scope_passed": 16,
+    "verdict": "PASS"
+  }
+}

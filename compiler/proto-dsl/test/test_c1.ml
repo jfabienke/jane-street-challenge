@@ -511,6 +511,14 @@ let test_positive_lowering_and_assembly () =
       ("apa102", "compiler/proto-asm/examples/apa102.hex");
       ("dht22", "compiler/proto-asm/examples/dht22.hex");
       ("spdif_bmc", "compiler/proto-asm/examples/spdif_bmc.hex");
+      ("tdm_audio", "compiler/proto-asm/examples/tdm_audio.hex");
+      ("sda2506", "compiler/proto-asm/examples/sda2506.hex");
+      ("swim", "compiler/proto-asm/examples/swim.hex");
+      ("morse", "compiler/proto-asm/examples/morse.hex");
+      ("dsi", "compiler/proto-asm/examples/dsi.hex");
+      ("qi_wpc", "compiler/proto-asm/examples/qi_wpc.hex");
+      ("sdcard_spi", "compiler/proto-asm/examples/sdcard_spi.hex");
+      ("microwire", "compiler/proto-asm/examples/microwire.hex");
     ]
   in
   List.iter
@@ -1149,8 +1157,8 @@ let test_timing_certificates () =
   in
   let rows = Timing_cert.certify_all ~repo_root in
   check
-    "Timing_cert: certifies all 33 committed .hex protocol binaries"
-    (List.length rows = 33);
+    "Timing_cert: certifies all 41 committed .hex protocol binaries"
+    (List.length rows = 41);
   List.iter
     (fun (_entry, (r : Timing_cert.cert_result)) ->
       if r.violations <> [] then

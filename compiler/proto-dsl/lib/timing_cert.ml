@@ -661,6 +661,62 @@ let all_committed_programs : program_entry list =
       entry_clock_hz = 50_000_000;
       timing_note = "Post-freeze #36: IEC 60958 S/PDIF Bi-Phase Mark Audio Subframe TX (6.25 MHz UI cell)";
     };
+    {
+      entry_name = "tdm_audio";
+      rel_hex = "compiler/proto-asm/examples/tdm_audio.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Held-out #1 (drand 6692565): TDM 4-Ch 16-Bit Full-Duplex Audio (3.125 MHz BCLK, T=16)";
+    };
+    {
+      entry_name = "sda2506";
+      rel_hex = "compiler/proto-asm/examples/sda2506.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Held-out #2 (drand 6692565): Siemens SDA 2506-5 Serial EEPROM (LSB-first 16b + CE# strobe, T=16)";
+    };
+    {
+      entry_name = "swim";
+      rel_hex = "compiler/proto-asm/examples/swim.hex";
+      entry_budget = 25;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Held-out #3 (drand 6692565): STM8 SWIM Open-Drain Debug Bus (4 MHz real-time, T=25 clks/unit)";
+    };
+    {
+      entry_name = "morse";
+      rel_hex = "compiler/proto-asm/examples/morse.hex";
+      entry_budget = 50;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Held-out #4 (drand 6692565): ITU-R M.1677-1 Morse Code CW/OOK TX (T=50 clks/unit)";
+    };
+    {
+      entry_name = "dsi";
+      rel_hex = "compiler/proto-asm/examples/dsi.hex";
+      entry_budget = 40;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Held-out #5 (drand 6692565): Tridonic DSI Lighting SBB-02 HW Manchester (T=40 clks/bit)";
+    };
+    {
+      entry_name = "qi_wpc";
+      rel_hex = "compiler/proto-asm/examples/qi_wpc.hex";
+      entry_budget = 20;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Held-out #6 (drand 6692565): WPC Qi Wireless Power 2 kbps Differential Biphase BMC (T=20 clks/cell)";
+    };
+    {
+      entry_name = "sdcard_spi";
+      rel_hex = "compiler/proto-asm/examples/sdcard_spi.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Held-out #7 (drand 6692565): SD Card SPI Mode + Live SBB-01 Hardware CRC-7 (3.125 MHz, T=16)";
+    };
+    {
+      entry_name = "microwire";
+      rel_hex = "compiler/proto-asm/examples/microwire.hex";
+      entry_budget = 16;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Held-out #8 (drand 6692565): National Microwire 93C46 EEPROM Active-High CS (3.125 MHz, T=16)";
+    };
   ]
 
 let certify_all ~(repo_root : string) : (program_entry * cert_result) list =

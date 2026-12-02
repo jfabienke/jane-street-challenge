@@ -3146,6 +3146,474 @@ async def test_spdif_bmc_gl(dut):
     dut._log.info(f"S/PDIF BMC GL OK: Left B=0x{(dec_l>>4)&0xFFFFF:05X}, Right W=0x{(dec_r>>4)&0xFFFFF:05X}, st=0x{st:08X}")
 
 
+@cocotb.test()
+async def test_tdm_audio_gl(dut):
+    """Held-out sealed draw #1 (drand 6692565) TDM 4-Channel 16-Bit Full-Duplex Audio
+    black-box test (RTL + GATES=yes): verifies 1-BCLK FSYNC lead pulse, 4x16b TX channels
+    {0x1234,0x5678,0x9ABC,0xDEF0}, simultaneous RX {0xCAFEBABE,0xDEADBEEF}, status 0x10."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0x00
+    prog = load_hex_program("compiler/proto-asm/examples/tdm_audio.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await tx_push(dut, 0x1234_5678)
+    await tx_push(dut, 0x9ABC_DEF0)
+
+    rx_pat = 0xCAFE_BABE_DEAD_BEEF
+    tx_bits = []
+    fsync_lead = [0]
+
+    async def tdm_bfm():
+        prev_bclk = 0
+        edge_idx = 0
+        sdin = 0
+        for _ in range(t * 90):
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+            bclk = (out >> 1) & 1
+            fsync = (out >> 2) & 1
+            sdata = out & 1
+            dut.uio_in.value = (sdin << 3) | (fsync << 2) | (bclk << 1) | sdata
+            if bclk == 1 and prev_bclk == 0:
+                if edge_idx == 0:
+                    fsync_lead[0] = fsync
+                else:
+                    assert fsync == 0, f"TDM FSYNC high during bit {edge_idx}"
+                    tx_bits.append(sdata)
+                edge_idx += 1
+            elif bclk == 0 and prev_bclk == 1:
+                bit_num = edge_idx - 1
+                if 0 <= bit_num < 64:
+                    sdin = (rx_pat >> (63 - bit_num)) & 1
+                else:
+                    sdin = 0
+                if edge_idx >= 65:
+                    break
+            prev_bclk = bclk
+            await ClockCycles(dut.clk, 1)
+
+    bfm = cocotb.start_soon(tdm_bfm())
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await bfm
+    await ClockCycles(dut.clk, 60)
+
+    assert fsync_lead[0] == 1, "TDM 1-BCLK FSYNC lead pulse missing"
+    assert len(tx_bits) == 64, f"TDM TX bit count {len(tx_bits)} != 64"
+    tx_val = 0
+    for b in tx_bits:
+        tx_val = (tx_val << 1) | b
+    assert tx_val == 0x1234_5678_9ABC_DEF0, f"TDM TX 0x{tx_val:016X} != 0x123456789ABCDEF0"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    w0 = await rx_pop(dut)
+    w1 = await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert w0 == 0xCAFE_BABE and w1 == 0xDEAD_BEEF, f"TDM RX {w0:#x}, {w1:#x}"
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"TDM Audio GL OK: TX=0x{tx_val:016X}, RX={{0x{w0:08X},0x{w1:08X}}}, st=0x{st:08X}")
+
+
+@cocotb.test()
+async def test_sda2506_gl(dut):
+    """Held-out sealed draw #2 (drand 6692565) Siemens SDA 2506-5 Serial EEPROM
+    black-box test (RTL + GATES=yes): verifies 16-bit LSB-first Write (Addr=0x2A,
+    Data=0xA5, CB=1) while CE#=1 followed by CE# LOW strobe with DATA=0 and status 0x10."""
+    t = 16
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/sda2506.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    cap = [0]
+    ce_strobe_ok = [False]
+
+    async def mon():
+        prev_clk = 0
+        prev_ce = 1
+        nbits = 0
+        seen_ce_low = False
+        for _ in range(t * 40):
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+            d, c, ce = out & 1, (out >> 1) & 1, (out >> 2) & 1
+            if c == 1 and prev_clk == 0 and nbits < 16:
+                assert ce == 1, "SDA2506 CE# fell during command bits"
+                cap[0] |= (d << nbits)
+                nbits += 1
+            if ce == 0 and prev_ce == 1:
+                assert d == 0, "SDA2506 DATA != 0 on CE# falling edge"
+                seen_ce_low = True
+            if ce == 1 and prev_ce == 0 and seen_ce_low:
+                ce_strobe_ok[0] = True
+                break
+            prev_clk, prev_ce = c, ce
+            await ClockCycles(dut.clk, 1)
+
+    task = cocotb.start_soon(mon())
+    await tx_push(dut, 0x0000_AAA5)
+    await task
+    await ClockCycles(dut.clk, 60)
+
+    assert cap[0] == 0xAAA5 and ce_strobe_ok[0], f"SDA2506 cap=0x{cap[0]:04X}, ce_ok={ce_strobe_ok[0]}"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"SDA2506 GL OK: Write Addr=0x2A Data=0xA5 (0x{cap[0]:04X}), st=0x{st:08X}")
+
+
+@cocotb.test()
+async def test_swim_gl(dut):
+    """Held-out sealed draw #3 (drand 6692565) STM8 SWIM Open-Drain Debug Bus
+    black-box test (RTL + GATES=yes): verifies 64-unit Sync Frame, 5-bit SRST
+    command on open-drain uio[0], target ACK slot, and Layer-1 status 0x10."""
+    t_unit = 16
+    await reset(dut)
+    dut.uio_in.value = 0x01
+    prog = load_hex_program("compiler/proto-asm/examples/swim.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t_unit)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    # SRST: 5 zero bits (each 11'h001) + 9'h1FF Hi-Z ACK slot
+    srst = (0x001 << 53) | (0x001 << 42) | (0x001 << 31) | (0x001 << 20) | (0x001 << 9) | 0x1FF
+    sync_clks = [0]
+    bits_rx = []
+
+    async def swim_bfm():
+        def bus_val():
+            oe = dut.uio_oe.value.to_unsigned() if dut.uio_oe.value.is_resolvable else 0
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 1
+            return 0 if ((oe & 1) and ((out & 1) == 0)) else 1
+
+        while bus_val() == 1:
+            await ClockCycles(dut.clk, 1)
+        while bus_val() == 0:
+            sync_clks[0] += 1
+            await ClockCycles(dut.clk, 1)
+        for _ in range(5):
+            while bus_val() == 1:
+                await ClockCycles(dut.clk, 1)
+            lo = 0
+            while bus_val() == 0:
+                lo += 1
+                await ClockCycles(dut.clk, 1)
+            bits_rx.append(1 if lo < 5 * t_unit else 0)
+
+    task = cocotb.start_soon(swim_bfm())
+    await tx_push(dut, (srst >> 32) & 0xFFFF_FFFF)
+    await tx_push(dut, srst & 0xFFFF_FFFF)
+    await task
+    await ClockCycles(dut.clk, 30 * t_unit)
+
+    assert 60 * t_unit <= sync_clks[0] <= 68 * t_unit, f"SWIM sync {sync_clks[0]} clks"
+    assert bits_rx == [0, 0, 0, 0, 0], f"SWIM SRST bits {bits_rx}"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"SWIM GL OK: sync={sync_clks[0]} clks, SRST={bits_rx}, st=0x{st:08X}")
+
+
+@cocotb.test()
+async def test_morse_gl(dut):
+    """Held-out sealed draw #4 (drand 6692565) ITU-R M.1677-1 Morse Code CW/OOK
+    black-box test (RTL + GATES=yes): verifies 'SOS' 32-slot OOK pattern + status 0x10."""
+    t_unit = 16
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/morse.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t_unit)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    sos_w0 = 0xA8EE_E2A0
+    cap = [0]
+
+    async def cap_morse():
+        while not ((dut.uio_oe.value.to_unsigned() & 1) and (dut.uio_out.value.to_unsigned() & 1)):
+            await ClockCycles(dut.clk, 1)
+        await ClockCycles(dut.clk, t_unit // 2)
+        val = 0
+        for _ in range(32):
+            val = (val << 1) | (dut.uio_out.value.to_unsigned() & 1)
+            await ClockCycles(dut.clk, t_unit)
+        cap[0] = val
+
+    task = cocotb.start_soon(cap_morse())
+    await tx_push(dut, sos_w0)
+    await tx_push(dut, 0x0000_0000)
+    await task
+    await ClockCycles(dut.clk, 36 * t_unit)
+
+    assert cap[0] == sos_w0, f"Morse SOS 0x{cap[0]:08X} != 0x{sos_w0:08X}"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"Morse GL OK: SOS=0x{cap[0]:08X}, st=0x{st:08X}")
+
+
+@cocotb.test()
+async def test_dsi_gl(dut):
+    """Held-out sealed draw #5 (drand 6692565) Tridonic DSI Lighting Controller
+    black-box test (RTL + GATES=yes): verifies SBB-02 HW Manchester (pol=1) 9-bit
+    frame {Start=1, Level=0xA5} + LOW Stop bits + idle HIGH + Layer-1 status 0x10."""
+    t_bit = 40
+    t_half = t_bit // 2
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/dsi.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t_bit)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t_half - 1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    dec = [0]
+    stop_ok = [False]
+
+    async def cap_dsi():
+        while (dut.uio_out.value.to_unsigned() & 1) == 1:
+            await ClockCycles(dut.clk, 1)
+        val = 1  # Start=1 (H->L mid-bit falling edge)
+        await ClockCycles(dut.clk, t_half + t_half // 2)
+        for _ in range(8):
+            h0 = dut.uio_out.value.to_unsigned() & 1
+            await ClockCycles(dut.clk, t_half)
+            h1 = dut.uio_out.value.to_unsigned() & 1
+            assert h0 != h1, "DSI Manchester violation"
+            val = (val << 1) | (1 if (h0 == 1 and h1 == 0) else 0)
+            await ClockCycles(dut.clk, t_half)
+        s0 = dut.uio_out.value.to_unsigned() & 1
+        await ClockCycles(dut.clk, t_half)
+        s1 = dut.uio_out.value.to_unsigned() & 1
+        dec[0] = val
+        stop_ok[0] = (s0 == 0 and s1 == 0)
+
+    task = cocotb.start_soon(cap_dsi())
+    await tx_push(dut, (0b1_1010_0101) << 23)
+    await task
+    await ClockCycles(dut.clk, 4 * t_bit)
+
+    assert dec[0] == 0b1_1010_0101 and stop_ok[0], f"DSI dec=0x{dec[0]:03X}, stop_ok={stop_ok[0]}"
+    assert (dut.uio_out.value.to_unsigned() & 1) == 1, "DSI did not return idle HIGH"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"DSI GL OK: Start=1, Level=0x{dec[0]&0xFF:02X} (64%), st=0x{st:08X}")
+
+
+@cocotb.test()
+async def test_qi_wpc_gl(dut):
+    """Held-out sealed draw #6 (drand 6692565) WPC Qi Wireless Power 2 kbps BMC
+    black-box test (RTL + GATES=yes): verifies 11-bit preamble + Signal Strength
+    packet (0x01, 0xC8=200, XOR=0xC9) Differential Biphase stream + status 0x10."""
+    t_half = 16
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/qi_wpc.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t_half)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    def qi_byte(v):
+        odd_p = 1 ^ (bin(v).count("1") & 1)
+        return (1 << 10) | (odd_p << 9) | (v << 1) | 0
+
+    qi_bits = 0x7FF | (qi_byte(0x01) << 11) | (qi_byte(0xC8) << 22) | (qi_byte(0xC9) << 33)
+    cells = 0
+    lvl = 0
+    for b in range(44):
+        lvl ^= 1
+        cells |= lvl << (95 - 2 * b)
+        if (qi_bits >> b) & 1:
+            lvl ^= 1
+        cells |= lvl << (94 - 2 * b)
+    cells |= (lvl ^ 1) << 7
+
+    cap = [0]
+
+    async def cap_qi():
+        while not ((dut.uio_oe.value.to_unsigned() & 1) and (dut.uio_out.value.to_unsigned() & 1)):
+            await ClockCycles(dut.clk, 1)
+        await ClockCycles(dut.clk, t_half // 2)
+        val = 0
+        for _ in range(96):
+            val = (val << 1) | (dut.uio_out.value.to_unsigned() & 1)
+            await ClockCycles(dut.clk, t_half)
+        cap[0] = val
+
+    task = cocotb.start_soon(cap_qi())
+    await tx_push(dut, (cells >> 64) & 0xFFFF_FFFF)
+    await tx_push(dut, (cells >> 32) & 0xFFFF_FFFF)
+    await tx_push(dut, cells & 0xFFFF_FFFF)
+    await task
+    await ClockCycles(dut.clk, 80)
+
+    prev = 0
+    dec = 0
+    for b in range(44):
+        c0 = (cap[0] >> (95 - 2 * b)) & 1
+        c1 = (cap[0] >> (94 - 2 * b)) & 1
+        assert c0 != prev, f"Qi BMC missing edge at bit {b}"
+        if c0 != c1:
+            dec |= (1 << b)
+        prev = c1
+    assert (dec & 0x7FF) == 0x7FF
+    b0, b1, b2 = (dec >> 12) & 0xFF, (dec >> 23) & 0xFF, (dec >> 34) & 0xFF
+    assert b0 == 0x01 and b1 == 0xC8 and b2 == 0xC9 and (b0 ^ b1) == b2
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"Qi WPC GL OK: Signal Strength={b1}, XOR=0x{b2:02X}, st=0x{st:08X}")
+
+
+@cocotb.test()
+async def test_sdcard_spi_gl(dut):
+    """Held-out sealed draw #7 (drand 6692565) SD Card SPI Mode + Live SBB-01 HW CRC-7
+    black-box test (RTL + GATES=yes): sends CMD0 (40 00 00 00 00), verifies live HW
+    CRC-7=0x4A (byte5=0x95), captures R1=0x01 on MISO, and verifies status 0x10."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0x08
+    prog = load_hex_program("compiler/proto-asm/examples/sdcard_spi.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    cap_cmd = [0]
+
+    async def sd_bfm():
+        prev_sck = 0
+        bit_cnt = 0
+        resp16 = 0xFF01
+        miso = 1
+        for _ in range(t * 100):
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0x04
+            mosi, sck, cs = out & 1, (out >> 1) & 1, (out >> 2) & 1
+            dut.uio_in.value = (miso << 3) | (cs << 2) | (sck << 1) | mosi
+            if cs == 0:
+                if sck == 1 and prev_sck == 0:
+                    if bit_cnt < 48:
+                        cap_cmd[0] = (cap_cmd[0] << 1) | mosi
+                    bit_cnt += 1
+                elif sck == 0 and prev_sck == 1:
+                    if 48 <= bit_cnt < 64:
+                        miso = (resp16 >> (63 - bit_cnt)) & 1
+                    else:
+                        miso = 1
+            elif bit_cnt >= 64:
+                break
+            prev_sck = sck
+            await ClockCycles(dut.clk, 1)
+
+    task = cocotb.start_soon(sd_bfm())
+    await tx_push(dut, 0x4000_0000)
+    await tx_push(dut, 0x0000_0000)
+    await tx_push(dut, 0xFFFF_FFFF)
+    await task
+    await ClockCycles(dut.clk, 60)
+
+    assert cap_cmd[0] == 0x4000_0000_0095, f"SD CMD0 token 0x{cap_cmd[0]:012X} != 0x400000000095"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    ncr = await rx_pop(dut)
+    r1 = await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert (ncr & 0xFF) == 0xFF and (r1 & 0xFF) == 0x01, f"SD RX NCR=0x{ncr:02X}, R1=0x{r1:02X}"
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"SD Card SPI GL OK: CMD0=0x{cap_cmd[0]:012X} (HW CRC7=0x4A), R1=0x{r1&0xFF:02X}, st=0x{st:08X}")
+
+
+@cocotb.test()
+async def test_microwire_gl(dut):
+    """Held-out sealed draw #8 (drand 6692565) National Microwire (93C46 EEPROM)
+    black-box test (RTL + GATES=yes): verifies active-HIGH CS, 9-bit READ command
+    (SB=1, OP=10, Addr=0x05), 16-bit SO capture (0xBEEF) on falling SK, status 0x10."""
+    t = 16
+    await reset(dut)
+    dut.uio_in.value = 0x00
+    prog = load_hex_program("compiler/proto-asm/examples/microwire.hex")
+    for pc, word in enumerate(prog):
+        await sram_write(dut, pc, word)
+
+    await csr_write(dut, CSR_TIMER0_RELOAD_LO, t)
+    await csr_write(dut, CSR_TIMER0_RELOAD_HI, 0)
+    await csr_write(dut, CSR_TIMER_SAMPLE_PT, t // 2 - 1)
+    await csr_write(dut, CSR_DMA_CTRL, 0x01)
+    await csr_write(dut, CSR_CORE_CTRL, 0x01)
+    await ClockCycles(dut.clk, 40)
+
+    cmd9 = 0b1_10_000101
+    ee_data = 0xBEEF
+    cap_cmd = [0]
+
+    async def mw_bfm():
+        prev_sk = 0
+        bit_cnt = 0
+        so = 0
+        for _ in range(t * 50):
+            out = dut.uio_out.value.to_unsigned() if dut.uio_out.value.is_resolvable else 0
+            si, sk, cs = out & 1, (out >> 1) & 1, (out >> 2) & 1
+            if cs == 1:
+                if sk == 1 and prev_sk == 0:
+                    if bit_cnt < 9:
+                        cap_cmd[0] = (cap_cmd[0] << 1) | si
+                    else:
+                        idx = bit_cnt - 9
+                        if idx < 16:
+                            so = (ee_data >> (15 - idx)) & 1
+                    bit_cnt += 1
+            dut.uio_in.value = (so << 3) | (cs << 2) | (sk << 1) | si
+            if cs == 0 and bit_cnt >= 25:
+                break
+            prev_sk = sk
+            await ClockCycles(dut.clk, 1)
+
+    task = cocotb.start_soon(mw_bfm())
+    await tx_push(dut, cmd9 << 23)
+    await task
+    await ClockCycles(dut.clk, 60)
+
+    assert cap_cmd[0] == cmd9, f"Microwire cmd 0b{cap_cmd[0]:09b} != 0b{cmd9:09b}"
+    await csr_write(dut, CSR_DMA_CTRL, 0x03)
+    rx_w = await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert (rx_w & 0xFFFF) == ee_data, f"Microwire SO 0x{rx_w&0xFFFF:04X} != 0x{ee_data:04X}"
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"Microwire GL OK: cmd=0b{cap_cmd[0]:09b}, SO=0x{rx_w&0xFFFF:04X}, st=0x{st:08X}")
+
+
+
 
 
 

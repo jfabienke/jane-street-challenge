@@ -2,7 +2,7 @@
 
 > **Tool:** `compiler/proto-dsl/lib/timing_cert.ml` (`proto-dsl --certify-all`)  
 > **Scope:** Binary-level static CFG verification directly on the 64-bit VLIW `.hex` images loaded into the `256x64` IHP SRAM macro.  
-> **Verdict:** **33 / 33 programs CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches)
+> **Verdict:** **41 / 41 programs CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches)
 
 ## Guarantee
 
@@ -43,4 +43,12 @@ Because `SBB-03` executes every non-stalling instruction in exact 1 clock cycle 
 | `apa102` | `17/256` | `8 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+8 clks`** | `3` | **CERTIFIED** |
 | `dht22` | `55/256` | `16 clks` | `3` / `0` | `1` | `PC 13 -> 13` (**3** clks) | **`+13 clks`** | `14` | **CERTIFIED** |
 | `spdif_bmc` | `20/256` | `8 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+8 clks`** | `3` | **CERTIFIED** |
+| `tdm_audio` | `34/256` | `16 clks` | `0` / `2` | `0` | HW-autonomous (`0` sw) | **`+16 clks`** | `4` | **CERTIFIED** |
+| `sda2506` | `34/256` | `16 clks` | `3` / `1` | `3` | `PC 25 -> 29` (**4** clks) | **`+12 clks`** | `4` | **CERTIFIED** |
+| `swim` | `30/256` | `25 clks` | `2` / `1` | `3` | `PC 13 -> 18` (**5** clks) | **`+20 clks`** | `5` | **CERTIFIED** |
+| `morse` | `20/256` | `50 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+50 clks`** | `3` | **CERTIFIED** |
+| `dsi` | `27/256` | `40 clks` | `1` / `1` | `1` | `PC 19 -> 19` (**3** clks) | **`+37 clks`** | `4` | **CERTIFIED** |
+| `qi_wpc` | `20/256` | `20 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+20 clks`** | `3` | **CERTIFIED** |
+| `sdcard_spi` | `55/256` | `16 clks` | `1` / `4` | `1` | `PC 34 -> 34` (**3** clks) | **`+13 clks`** | `8` | **CERTIFIED** |
+| `microwire` | `40/256` | `16 clks` | `0` / `2` | `0` | HW-autonomous (`0` sw) | **`+16 clks`** | `4` | **CERTIFIED** |
 
