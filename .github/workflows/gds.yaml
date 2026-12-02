@@ -32,5 +32,5 @@ jobs:
         uses: TinyTapeout/tt-gds-action@df73a1e7b52e940423ff55f9354b2b8140d38cb7
         with:
           pdk: ihp-sg13cmos5l
-          tools-ref: d66cf179e7bc4d296362ab7e2e3b344dc3c4f665
+          tools-ref: 01145c35bd99e27b4b7499883aca2d238b9b8077
           librelane-version: 3.1.0.dev4

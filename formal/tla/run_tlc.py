@@ -156,16 +156,26 @@ def write_cfg(path, consts, props):
             f.write(("INVARIANT " if kind == "inv" else "PROPERTY ") + prop + "\n")
         f.write("CHECK_DEADLOCK TRUE\n")
 
+_NO_SPEC_TE_CACHE = {}
+
+def _supports_no_spec_te(jar):
+    if jar not in _NO_SPEC_TE_CACHE:
+        p = subprocess.run(["java", "-cp", jar, "tlc2.TLC", "-h"],
+                           capture_output=True, text=True)
+        _NO_SPEC_TE_CACHE[jar] = "-noGenerateSpecTE" in (p.stdout + p.stderr)
+    return _NO_SPEC_TE_CACHE[jar]
+
 def run_tlc(jar, module, cfg, workers):
     jar = os.path.abspath(jar)
     # private TLC state dir per run: parallel-safe, and off network/VM mounts
     # where TLC's end-of-run file renames can fail
     meta = tempfile.mkdtemp(prefix="tlc_states_")
-    cmd = ["java", "-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC", "-workers", str(workers),
-           "-noGenerateSpecTE", "-metadir", meta,
-           "-config", cfg, os.path.join(HERE, module + ".tla")]
+    cmd = ["java", "-XX:+UseParallelGC", "-cp", jar, "tlc2.TLC", "-workers", str(workers)]
+    if _supports_no_spec_te(jar):
+        cmd.append("-noGenerateSpecTE")
+    cmd.extend(["-metadir", meta, "-config", os.path.abspath(cfg), os.path.join(HERE, module + ".tla")])
     t0 = time.time()
-    p = subprocess.run(cmd, cwd=RUNS, capture_output=True, text=True)
+    p = subprocess.run(cmd, cwd=meta, capture_output=True, text=True)
     out = p.stdout + p.stderr
     dt = time.time() - t0
     shutil.rmtree(meta, ignore_errors=True)
