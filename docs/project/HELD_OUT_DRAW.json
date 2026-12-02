@@ -1,0 +1,70 @@
+{
+  "schema_version": "1.0",
+  "pool_path": "docs/project/HELD_OUT_POOL.json",
+  "pool_sha256": "b04f09fc4852fca3efd93076a2d27d66d938487a2875bb1fbe6a6ae35e75f0cf",
+  "beacon_endpoint": "https://api.drand.sh/public/6692565",
+  "chain_hash": "8990e7a9aaed2ffed73dbd7092123d6f289930540d7651336225dc172e51b2ce",
+  "round": 6692565,
+  "randomness": "26ad4d33d66feaa7704bdeb3c260d718ebe9f9e7fc19c4245a0505cab2493dc3",
+  "signature": "aea06086d7dcc8a639ad7907c6b2a1d9a84b72cdd1d6827250bd4e98237a4c6b08f0570adf7564844f9f75ad53d2dfca0e17e50d65b96b20393b5f8741503ae77bdee31013cf4200af2d41b0ca11fee95c217f2eb410caf8c4090887e6b3659b",
+  "previous_signature": "86a605d579c5cfc44daba2aea21b709dce1071cd38eee35813885d3fc3055989f57e892ea60ffca2733db299bd68ef3705eccab1d3a1112bcf903ecb9628adc343a56bcd48e083ee8d620cdb19b025bc2bcf8753c8c57910a1ed1f0c3a79dee3",
+  "draw_count": 8,
+  "drawn": [
+    {
+      "rank": 1,
+      "id": "tdm_audio",
+      "name": "TDM Multi-Channel Audio",
+      "sigrok_decoder": "tdm_audio",
+      "prediction": "FIT"
+    },
+    {
+      "rank": 2,
+      "id": "sda2506",
+      "name": "Siemens SDA 2506-5 EEPROM",
+      "sigrok_decoder": "sda2506",
+      "prediction": "FIT"
+    },
+    {
+      "rank": 3,
+      "id": "swim",
+      "name": "STM8 SWIM Debug Bus",
+      "sigrok_decoder": "swim",
+      "prediction": "FIT"
+    },
+    {
+      "rank": 4,
+      "id": "morse",
+      "name": "ITU Morse Code (CW/OOK)",
+      "sigrok_decoder": "morse",
+      "prediction": "FIT"
+    },
+    {
+      "rank": 5,
+      "id": "dsi",
+      "name": "DSI Lighting (Tridonic)",
+      "sigrok_decoder": "dsi",
+      "prediction": "FIT"
+    },
+    {
+      "rank": 6,
+      "id": "qi_wpc",
+      "name": "Qi Wireless Power (2 kbps Biphase)",
+      "sigrok_decoder": "qi",
+      "prediction": "FIT"
+    },
+    {
+      "rank": 7,
+      "id": "sdcard_spi",
+      "name": "SD Card SPI Mode (CMD + HW CRC-7)",
+      "sigrok_decoder": "sdcard_spi",
+      "prediction": "FIT"
+    },
+    {
+      "rank": 8,
+      "id": "microwire",
+      "name": "National Microwire (93C46 EEPROM)",
+      "sigrok_decoder": "microwire",
+      "prediction": "FIT"
+    }
+  ]
+}

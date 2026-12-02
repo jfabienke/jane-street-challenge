@@ -47,4 +47,19 @@ To provide tamper-proof evidence of true architectural flexibility on **frozen G
 
 ## 3. Sealed Draw Result (Populated After Round `6692565` Emission)
 
-*Pending emission of `drand` round `6692565` (`2026-12-02T10:39:30Z`).*
+- **Pre-registration commit:** `626a316` (pushed to `origin/main` at `2026-12-02T10:38:43Z`, when `drand` mainnet was at round `6692563`)
+- **Target `drand` round:** `6692565` (emitted `2026-12-02T10:39:30Z`)
+- **`pool_sha256`:** `b04f09fc4852fca3efd93076a2d27d66d938487a2875bb1fbe6a6ae35e75f0cf`
+- **`drand` randomness:** `26ad4d33d66feaa7704bdeb3c260d718ebe9f9e7fc19c4245a0505cab2493dc3`
+- **Sealed draw artifact:** [`docs/project/HELD_OUT_DRAW.json`](HELD_OUT_DRAW.json) (`python3 scripts/held_out_draw.py --verify`)
+
+| Rank | ID | Protocol | Official `sigrok` Decoder | Pre-Draw Prediction | Implementation Status |
+|---:|---|---|---|---|---|
+| 1 | `tdm_audio` | TDM Multi-Channel Audio | `tdm_audio` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
+| 2 | `sda2506` | Siemens SDA 2506-5 EEPROM | `sda2506` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
+| 3 | `swim` | STM8 SWIM Debug Bus | `swim` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
+| 4 | `morse` | ITU Morse Code (CW/OOK) | `morse` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
+| 5 | `dsi` | DSI Lighting (Tridonic) | `dsi` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
+| 6 | `qi_wpc` | Qi Wireless Power (2 kbps Biphase) | `qi` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
+| 7 | `sdcard_spi` | SD Card SPI Mode (CMD + HW CRC-7) | `sdcard_spi` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
+| 8 | `microwire` | National Microwire (93C46 EEPROM) | `microwire` | **FIT** | In progress (frozen Gate `G1` RTL `18493a2`) |
