@@ -2,9 +2,9 @@
 
 ## Project Structure & Module Organization
 
-- `rtl/` contains the frozen Gate `G1` SystemVerilog core (`18493a2`, `git diff 18493a2 HEAD -- rtl/` empty) and composable engine-lets (`sbb01`–`sbb07`); `sim/` contains `56` self-checking SystemVerilog benches (including constrained-random `tb_proto_core_crv.sv` with `36/36` coverage bins), dual-clock RP2040/RP2350 PIO benches, waveform generators (`sim/scope/`), and `sim/run_regress.sh`.
-- `compiler/proto-dsl/` is the 3-layer OCaml 5 protocol compiler (`36/36` specs, `33/33` bit-exact `.hex` parity), binary-level static CFG WCET & delay-slot certifier (`Timing_cert`, `33/33` CERTIFIED), and single-source Hardcaml-style `SBB-03` `Cyclesim`/Verilog model (`330/330` `dune test` checks).
-- `compiler/proto-asm/` is the Rust 64-bit VLIW assembler/disassembler with delay-slot checks (`34` `.pasm` sources, `33` committed `.hex` images, `19/19` tests).
+- `rtl/` contains the frozen Gate `G1` SystemVerilog core (`18493a2`, `git diff 18493a2 HEAD -- rtl/` empty) and composable engine-lets (`sbb01`–`sbb07`); `sim/` contains `64` self-checking SystemVerilog benches (including constrained-random `tb_proto_core_crv.sv` with `36/36` coverage bins and `8` sealed-draw held-out benches), dual-clock RP2040/RP2350 PIO benches, waveform generators (`sim/scope/`), and `sim/run_regress.sh`.
+- `compiler/proto-dsl/` is the 3-layer OCaml 5 protocol compiler (`44/44` specs, `41/41` bit-exact `.hex` parity), binary-level static CFG WCET & delay-slot certifier (`Timing_cert`, `41/41` CERTIFIED), and single-source Hardcaml-style `SBB-03` `Cyclesim`/Verilog model (`386/386` `dune test` checks).
+- `compiler/proto-asm/` is the Rust 64-bit VLIW assembler/disassembler with delay-slot checks (`42` `.pasm` sources, `41` committed `.hex` images, `19/19` tests).
 - `firmware/host-bus/` holds the `#![no_std]` (`thumbv6m-none-eabi`) RP2040/RP2350 PIO host driver, generated ZST typestate session machines, Kani `0.68.0` CBMC proofs (`5/5` harnesses, `307/307` checks), and offline/live TLS 1.3 over emulated 10BASE-T (`40` tests).
 - `tools/pemctl/` is the Rust terminal/JSON/Ratatui inspection and verification CLI (`12/12` tests) for live/simulated SPI flash captures (Puya RTL & Winbond W25Q32JV references, clock-drift tolerance) and telemetry.
 - `spec/isa_csr.toml` is the single source of truth for ISA and CSR definitions (generating `.svh`, `.ml`, and `.rs` bindings checked by `scripts/gen_isa_csr.py --check`).

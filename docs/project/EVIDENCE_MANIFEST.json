@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.1",
+  "schema_version": "1.2",
   "generator": "scripts/gen_evidence_manifest.py",
   "project": {
     "name": "ProtoSeq (tt_um_jfabienke_proto_emu)",
@@ -7,16 +7,17 @@
     "license": "MIT",
     "readme": "README.md",
     "post_freeze_census": "docs/project/POST_FREEZE_CENSUS.md",
+    "static_trace_viewer": "docs/viewer/index.html",
     "preflight_command": "./scripts/preflight.sh --full"
   },
   "summary": {
     "rtl_frozen_at_18493a2": true,
-    "ocaml_protocol_specs": 36,
-    "committed_pasm_programs": 34,
-    "committed_hex_images": 33,
-    "timing_cert_certified_hex": 33,
-    "sv_regression_benches": 56,
-    "blackbox_cocotb_tests_rtl_and_gl": 32,
+    "ocaml_protocol_specs": 44,
+    "committed_pasm_programs": 42,
+    "committed_hex_images": 41,
+    "timing_cert_certified_hex": 41,
+    "sv_regression_benches": 64,
+    "blackbox_cocotb_tests_rtl_and_gl": 40,
     "tinytapeout_prechecks_passed": 9,
     "tinytapeout_prechecks_total": 9,
     "asic_tiles": "4x4",
@@ -25,6 +26,10 @@
     "live_scope_captures_passed": 35,
     "live_scope_captures_total": 35,
     "live_swd_ap_rw_verified": true,
+    "held_out_drand_round": 6692565,
+    "held_out_protocols_drawn": 8,
+    "sigrok_independent_proofs_passed": 24,
+    "sigrok_independent_proofs_total": 24,
     "kani_proof_harnesses": 5,
     "mutation_non_equivalent_kill_rate_pct": 100.0
   },
@@ -175,7 +180,7 @@
     "single_source_isa_csr": "spec/isa_csr.toml",
     "isa_codegen_check": "python3 scripts/gen_isa_csr.py --check",
     "ocaml_compiler_dir": "compiler/proto-dsl",
-    "ocaml_spec_count": 36,
+    "ocaml_spec_count": 44,
     "ocaml_specs": [
       {
         "name": "uart_tx",
@@ -392,14 +397,62 @@
         "symbol": "spdif_bmc_spec",
         "group": "wave3",
         "source": "compiler/proto-dsl/lib/specs_wave3.ml"
+      },
+      {
+        "name": "tdm_audio",
+        "symbol": "tdm_audio_spec",
+        "group": "held_out",
+        "source": "compiler/proto-dsl/lib/specs_held_out.ml"
+      },
+      {
+        "name": "sda2506",
+        "symbol": "sda2506_spec",
+        "group": "held_out",
+        "source": "compiler/proto-dsl/lib/specs_held_out.ml"
+      },
+      {
+        "name": "swim",
+        "symbol": "swim_spec",
+        "group": "held_out",
+        "source": "compiler/proto-dsl/lib/specs_held_out.ml"
+      },
+      {
+        "name": "morse",
+        "symbol": "morse_spec",
+        "group": "held_out",
+        "source": "compiler/proto-dsl/lib/specs_held_out.ml"
+      },
+      {
+        "name": "dsi",
+        "symbol": "dsi_spec",
+        "group": "held_out",
+        "source": "compiler/proto-dsl/lib/specs_held_out.ml"
+      },
+      {
+        "name": "qi_wpc",
+        "symbol": "qi_wpc_spec",
+        "group": "held_out",
+        "source": "compiler/proto-dsl/lib/specs_held_out.ml"
+      },
+      {
+        "name": "sdcard_spi",
+        "symbol": "sdcard_spi_spec",
+        "group": "held_out",
+        "source": "compiler/proto-dsl/lib/specs_held_out.ml"
+      },
+      {
+        "name": "microwire",
+        "symbol": "microwire_spec",
+        "group": "held_out",
+        "source": "compiler/proto-dsl/lib/specs_held_out.ml"
       }
     ],
     "hardcaml_sbb03_model": "compiler/proto-dsl/lib/sbb03_hardcaml.ml",
     "rust_assembler_dir": "compiler/proto-asm",
     "microcode": {
-      "pasm_count": 34,
-      "hex_count": 33,
-      "timing_cert_certified": 33,
+      "pasm_count": 42,
+      "hex_count": 41,
+      "timing_cert_certified": 41,
       "timing_cert_report": "docs/reviews/TIMING_CERTIFICATES.md",
       "images": [
         {
@@ -454,6 +507,20 @@
             "words": 23,
             "bit_budget": "10 clks",
             "min_slack": "+7 clks",
+            "delay_slots_ok": 4,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "dsi",
+          "hex": "compiler/proto-asm/examples/dsi.hex",
+          "hex_sha256": "bbd7e1853e6ba3e9eb7e84a581399338cd9a0bdcbe246ea34f453e4b83b1df5a",
+          "pasm": "compiler/proto-asm/examples/dsi.pasm",
+          "words": 27,
+          "timing_cert": {
+            "words": 27,
+            "bit_budget": "40 clks",
+            "min_slack": "+37 clks",
             "delay_slots_ok": 4,
             "status": "CERTIFIED"
           }
@@ -613,6 +680,20 @@
           }
         },
         {
+          "name": "microwire",
+          "hex": "compiler/proto-asm/examples/microwire.hex",
+          "hex_sha256": "ab85fc6d6cb6b63fb4cfe3948fd5c31a8c41ccb090f3a1a54a354dbaf948ef94",
+          "pasm": "compiler/proto-asm/examples/microwire.pasm",
+          "words": 40,
+          "timing_cert": {
+            "words": 40,
+            "bit_budget": "16 clks",
+            "min_slack": "+16 clks",
+            "delay_slots_ok": 4,
+            "status": "CERTIFIED"
+          }
+        },
+        {
           "name": "midi",
           "hex": "compiler/proto-asm/examples/midi.hex",
           "hex_sha256": "8f1904d9909027f0295b578300e18069683d00f70ae51ca9e1112fb5258fd7cb",
@@ -651,6 +732,20 @@
             "bit_budget": "16 clks",
             "min_slack": "+13 clks",
             "delay_slots_ok": 12,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "morse",
+          "hex": "compiler/proto-asm/examples/morse.hex",
+          "hex_sha256": "e9071b6d8d2b423fec38456b33d8d6760ffea64e26c671858b7d96bb1f5fe7a0",
+          "pasm": "compiler/proto-asm/examples/morse.pasm",
+          "words": 20,
+          "timing_cert": {
+            "words": 20,
+            "bit_budget": "50 clks",
+            "min_slack": "+50 clks",
+            "delay_slots_ok": 3,
             "status": "CERTIFIED"
           }
         },
@@ -697,6 +792,20 @@
           }
         },
         {
+          "name": "qi_wpc",
+          "hex": "compiler/proto-asm/examples/qi_wpc.hex",
+          "hex_sha256": "e9071b6d8d2b423fec38456b33d8d6760ffea64e26c671858b7d96bb1f5fe7a0",
+          "pasm": "compiler/proto-asm/examples/qi_wpc.pasm",
+          "words": 20,
+          "timing_cert": {
+            "words": 20,
+            "bit_budget": "20 clks",
+            "min_slack": "+20 clks",
+            "delay_slots_ok": 3,
+            "status": "CERTIFIED"
+          }
+        },
+        {
           "name": "rc5_ir",
           "hex": "compiler/proto-asm/examples/rc5_ir.hex",
           "hex_sha256": "aaec1d3b99624ceb44db59b199e4a447e03687a062b238d8738bce6894026833",
@@ -707,6 +816,34 @@
             "bit_budget": "16 clks",
             "min_slack": "+16 clks",
             "delay_slots_ok": 5,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "sda2506",
+          "hex": "compiler/proto-asm/examples/sda2506.hex",
+          "hex_sha256": "1e8c8832fa0c5aba8b1c3697796d4af6bc33fee4a239022f7f840a8112492ec3",
+          "pasm": "compiler/proto-asm/examples/sda2506.pasm",
+          "words": 34,
+          "timing_cert": {
+            "words": 34,
+            "bit_budget": "16 clks",
+            "min_slack": "+12 clks",
+            "delay_slots_ok": 4,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "sdcard_spi",
+          "hex": "compiler/proto-asm/examples/sdcard_spi.hex",
+          "hex_sha256": "855e91396f15ee264abe1a4bdb26b1eb7de8b44685a8f8c54da7534d270c1a33",
+          "pasm": "compiler/proto-asm/examples/sdcard_spi.pasm",
+          "words": 55,
+          "timing_cert": {
+            "words": 55,
+            "bit_budget": "16 clks",
+            "min_slack": "+13 clks",
+            "delay_slots_ok": 8,
             "status": "CERTIFIED"
           }
         },
@@ -809,6 +946,34 @@
           }
         },
         {
+          "name": "swim",
+          "hex": "compiler/proto-asm/examples/swim.hex",
+          "hex_sha256": "8422263464bd7b9396cfbe1bb750e8aeb800f9a38b28214e0d5f9b6492f81053",
+          "pasm": "compiler/proto-asm/examples/swim.pasm",
+          "words": 30,
+          "timing_cert": {
+            "words": 30,
+            "bit_budget": "25 clks",
+            "min_slack": "+20 clks",
+            "delay_slots_ok": 5,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "tdm_audio",
+          "hex": "compiler/proto-asm/examples/tdm_audio.hex",
+          "hex_sha256": "266ad89a28b950d0d18a32fa4257622acdb06d22a0876bb27a4bcff531ef5e9f",
+          "pasm": "compiler/proto-asm/examples/tdm_audio.pasm",
+          "words": 34,
+          "timing_cert": {
+            "words": 34,
+            "bit_budget": "16 clks",
+            "min_slack": "+16 clks",
+            "delay_slots_ok": 4,
+            "status": "CERTIFIED"
+          }
+        },
+        {
           "name": "usb_fs",
           "hex": "compiler/proto-asm/examples/usb_fs.hex",
           "hex_sha256": "52a8b01e87eb1a92a4a2c25288e5b166f626ca17492ecbf966b855e886e74c5b",
@@ -892,7 +1057,7 @@
   },
   "simulation_and_gate_level": {
     "sv_regression_benches": {
-      "count": 56,
+      "count": 64,
       "runner": "sim/run_regress.sh",
       "crv_bench": "sim/regress/tb_proto_core_crv.sv",
       "crv_coverage_bins": 36,
@@ -903,6 +1068,7 @@
         "sim/regress/tb_dht22.sv",
         "sim/regress/tb_dmx512.sv",
         "sim/regress/tb_dshot600.sv",
+        "sim/regress/tb_dsi.sv",
         "sim/regress/tb_eth_10baset.sv",
         "sim/regress/tb_eth_10baset_16ms.sv",
         "sim/regress/tb_fpga_bist.sv",
@@ -919,15 +1085,18 @@
         "sim/regress/tb_lin.sv",
         "sim/regress/tb_mdio.sv",
         "sim/regress/tb_mdio_c45.sv",
+        "sim/regress/tb_microwire.sv",
         "sim/regress/tb_midi.sv",
         "sim/regress/tb_mil1553.sv",
         "sim/regress/tb_modbus_rtu.sv",
+        "sim/regress/tb_morse.sv",
         "sim/regress/tb_nec_ir.sv",
         "sim/regress/tb_onewire.sv",
         "sim/regress/tb_pico_host_bus_latency.sv",
         "sim/regress/tb_proto_core.sv",
         "sim/regress/tb_proto_core_crv.sv",
         "sim/regress/tb_ps2.sv",
+        "sim/regress/tb_qi_wpc.sv",
         "sim/regress/tb_rc5_ir.sv",
         "sim/regress/tb_rp2350_pio_can.sv",
         "sim/regress/tb_sbb01_crc_widths.sv",
@@ -944,6 +1113,8 @@
         "sim/regress/tb_sbb06_fifos.sv",
         "sim/regress/tb_sbb07_bus.sv",
         "sim/regress/tb_sbb07_host.sv",
+        "sim/regress/tb_sda2506.sv",
+        "sim/regress/tb_sdcard_spi.sv",
         "sim/regress/tb_sent.sv",
         "sim/regress/tb_smbus.sv",
         "sim/regress/tb_spdif_bmc.sv",
@@ -951,6 +1122,8 @@
         "sim/regress/tb_spi_target.sv",
         "sim/regress/tb_swd.sv",
         "sim/regress/tb_swd_rw.sv",
+        "sim/regress/tb_swim.sv",
+        "sim/regress/tb_tdm_audio.sv",
         "sim/regress/tb_usb_fs.sv",
         "sim/regress/tb_usb_ls.sv",
         "sim/regress/tb_wiegand26.sv",
@@ -958,7 +1131,7 @@
       ]
     },
     "tinytapeout_blackbox_cocotb": {
-      "count": 32,
+      "count": 40,
       "test_file": "tinytapeout/test/test.py",
       "tests": [
         "test_host_bus_and_sram",
@@ -992,7 +1165,15 @@
         "test_wiegand26_gl",
         "test_apa102_gl",
         "test_dht22_gl",
-        "test_spdif_bmc_gl"
+        "test_spdif_bmc_gl",
+        "test_tdm_audio_gl",
+        "test_sda2506_gl",
+        "test_swim_gl",
+        "test_morse_gl",
+        "test_dsi_gl",
+        "test_qi_wpc_gl",
+        "test_sdcard_spi_gl",
+        "test_microwire_gl"
       ],
       "verify_rtl_command": "uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test",
       "verify_gl_command": "uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test GATES=yes PDK_ROOT=\"${PDK_ROOT:-$HOME/.pdk}\""
@@ -1055,6 +1236,39 @@
     "full_fw_killed": 31,
     "non_equivalent_kill_rate_pct": 100.0,
     "verify_preflight_command": "python3 scripts/run_mutations.py --fw-mutants --timeout 10 --min-kill-pct 100.0"
+  },
+  "held_out_sealed_draw": {
+    "pool_file": "docs/project/HELD_OUT_POOL.json",
+    "pool_sha256": "b04f09fc4852fca3efd93076a2d27d66d938487a2875bb1fbe6a6ae35e75f0cf",
+    "draw_file": "docs/project/HELD_OUT_DRAW.json",
+    "report_md": "docs/project/HELD_OUT_ROUND.md",
+    "drand_round": 6692565,
+    "drand_endpoint": "https://api.drand.sh/public/6692565",
+    "drand_randomness": "26ad4d33d66feaa7704bdeb3c260d718ebe9f9e7fc19c4245a0505cab2493dc3",
+    "draw_count": 8,
+    "drawn_ids": [
+      "tdm_audio",
+      "sda2506",
+      "swim",
+      "morse",
+      "dsi",
+      "qi_wpc",
+      "sdcard_spi",
+      "microwire"
+    ],
+    "verify_command": "python3 scripts/held_out_draw.py --verify"
+  },
+  "sigrok_independent_verification": {
+    "report_json": "docs/project/SIGROK_VERIFICATION.json",
+    "tool": "sigrok-cli 0.7.2",
+    "summary": {
+      "total": 24,
+      "passed": 24,
+      "held_out_rtl_passed": 8,
+      "live_4x4_gl_scope_passed": 16,
+      "verdict": "PASS"
+    },
+    "verify_command": "python3 scripts/verify_sigrok.py"
   },
   "live_hardware_verification": {
     "instrument": "Rigol MHO954 (4 GSa/s) + Tang Nano 20K (50.143 MHz frozen Gate G1 bitstream)",

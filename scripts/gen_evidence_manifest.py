@@ -144,6 +144,7 @@ def collect_ocaml_specs() -> list[dict]:
         ("wave1", REPO_ROOT / "compiler/proto-dsl/lib/specs_wave1.ml"),
         ("wave2", REPO_ROOT / "compiler/proto-dsl/lib/specs_wave2.ml"),
         ("wave3", REPO_ROOT / "compiler/proto-dsl/lib/specs_wave3.ml"),
+        ("held_out", REPO_ROOT / "compiler/proto-dsl/lib/specs_held_out.ml"),
     ]
     pat = re.compile(r'let\s+([a-z0-9_]+_spec)\s*:\s*protocol_spec\s*=[\s\S]*?\bname\s*=\s*"([^"]+)"')
     for group, path in spec_files:
@@ -392,6 +393,36 @@ def collect_companion_pcb() -> dict:
     }
 
 
+def collect_held_out_and_sigrok() -> tuple[dict | None, dict | None]:
+    draw_path = REPO_ROOT / "docs/project/HELD_OUT_DRAW.json"
+    held_out = None
+    if draw_path.exists():
+        d = json.loads(draw_path.read_text())
+        held_out = {
+            "pool_file": d.get("pool_path"),
+            "pool_sha256": d.get("pool_sha256"),
+            "draw_file": rel(draw_path),
+            "report_md": "docs/project/HELD_OUT_ROUND.md",
+            "drand_round": d.get("round"),
+            "drand_endpoint": d.get("beacon_endpoint"),
+            "drand_randomness": d.get("randomness"),
+            "draw_count": d.get("draw_count"),
+            "drawn_ids": [x["id"] for x in d.get("drawn", [])],
+            "verify_command": "python3 scripts/held_out_draw.py --verify",
+        }
+    sigrok_path = REPO_ROOT / "docs/project/SIGROK_VERIFICATION.json"
+    sigrok = None
+    if sigrok_path.exists():
+        s = json.loads(sigrok_path.read_text())
+        sigrok = {
+            "report_json": rel(sigrok_path),
+            "tool": s.get("tool"),
+            "summary": s.get("summary"),
+            "verify_command": "python3 scripts/verify_sigrok.py",
+        }
+    return held_out, sigrok
+
+
 def build_manifest() -> dict:
     ocaml_specs = collect_ocaml_specs()
     microcode = collect_microcode_images()
@@ -401,9 +432,10 @@ def build_manifest() -> dict:
     rtl = collect_rtl_freeze()
     formal = collect_formal_verification()
     mutations = collect_mutation_testing()
+    held_out, sigrok = collect_held_out_and_sigrok()
 
     return {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "generator": "scripts/gen_evidence_manifest.py",
         "project": {
             "name": "ProtoSeq (tt_um_jfabienke_proto_emu)",
@@ -411,6 +443,7 @@ def build_manifest() -> dict:
             "license": "MIT",
             "readme": "README.md",
             "post_freeze_census": "docs/project/POST_FREEZE_CENSUS.md",
+            "static_trace_viewer": "docs/viewer/index.html",
             "preflight_command": "./scripts/preflight.sh --full",
         },
         "summary": {
@@ -429,6 +462,10 @@ def build_manifest() -> dict:
             "live_scope_captures_passed": scope["passed"],
             "live_scope_captures_total": scope["total"],
             "live_swd_ap_rw_verified": bool(scope["swd_ap_rw_hardware"] and scope["swd_ap_rw_hardware"]["result"] == "PASS"),
+            "held_out_drand_round": held_out["drand_round"] if held_out else None,
+            "held_out_protocols_drawn": held_out["draw_count"] if held_out else 0,
+            "sigrok_independent_proofs_passed": sigrok["summary"]["passed"] if sigrok else 0,
+            "sigrok_independent_proofs_total": sigrok["summary"]["total"] if sigrok else 0,
             "kani_proof_harnesses": formal["kani_cbmc"]["harness_count"],
             "mutation_non_equivalent_kill_rate_pct": mutations["non_equivalent_kill_rate_pct"],
         },
@@ -454,6 +491,8 @@ def build_manifest() -> dict:
         "simulation_and_gate_level": sim_cocotb,
         "formal_verification": formal,
         "mutation_testing": mutations,
+        "held_out_sealed_draw": held_out,
+        "sigrok_independent_verification": sigrok,
         "live_hardware_verification": scope,
     }
 
