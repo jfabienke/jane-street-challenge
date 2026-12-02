@@ -460,16 +460,18 @@ module tb_eth_10baset;
     fork
       begin : drive_rd_collision
         integer col_k;
+        integer col_w;
         for (col_k = 0; col_k < 30; col_k = col_k + 1) begin
           uio_in[2] = ~uio_in[2];
-          repeat (4) @(posedge clk);
+          for (col_w = 0; col_w < 4; col_w = col_w + 1) @(posedge clk);
         end
       end
       begin
         wait (dut.u_sbb07.u_csr_bank.csr_tx_shifter_ctrl == 8'h00);
       end
-      begin
-        repeat (100) @(posedge clk);
+      begin : wait_col_timeout
+        integer to_k;
+        for (to_k = 0; to_k < 100; to_k = to_k + 1) @(posedge clk);
         $display("FAIL: DUT did not enter collision trap within 100 clocks of RD carrier (exec_pc=0x%02X)!", dut.exec_pc);
         $finish(1);
       end

@@ -83,9 +83,10 @@ jobs:
           cd compiler/proto-dsl
           opam exec -- dune exec proto-dsl -- --certify-all --repo-root ../..
 
-  cocotb-rtl-and-gl:
-    name: Tiny Tapeout Black-Box Cocotb (32 RTL + 32 Post-P&R GL)
+  cocotb-rtl:
+    name: Tiny Tapeout Black-Box Cocotb (32 RTL)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
@@ -97,7 +98,25 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Run 32/32 black-box RTL cocotb tests
-        run: uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test
+        run: uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test NO_WAVES=1
+
+  cocotb-gl:
+    name: Tiny Tapeout Black-Box Cocotb GL (shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Icarus Verilog & uv
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq iverilog
+          curl -LsSf https://astral.sh/uv/install.sh | sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Check out pinned IHP SG13CMOS5L stdcell & IO Verilog (2bbec75)
         if: hashFiles('tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v') != ''
@@ -109,8 +128,18 @@ jobs:
             '/ihp-sg13cmos5l/libs.ref/sg13cmos5l_io/verilog/'
           git checkout -q 2bbec755dc67ca3db0261c3d6163e15735d66710
 
-      - name: Run 32/32 black-box Post-P&R Gate-Level cocotb tests (GATES=yes)
+      - name: Run black-box Post-P&R Gate-Level cocotb shard (GATES=yes, NO_WAVES=1)
         if: hashFiles('tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v') != ''
         run: |
+          TESTS=$(python3 -c '
+          import pathlib, re, sys
+          names = re.findall(r"^async def (test_\w+)\(", pathlib.Path("tinytapeout/test/test.py").read_text(), re.M)
+          assert len(names) > 0, "no cocotb tests found"
+          shard, total = int(sys.argv[1]), int(sys.argv[2])
+          picked = [n for i, n in enumerate(names) if i % total == shard]
+          print(f"Shard {shard}/{total}: {len(picked)}/{len(names)} tests: {picked}", file=sys.stderr)
+          print(",".join(picked))
+          ' "${{ matrix.shard }}" 4)
           cp tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v tinytapeout/test/gate_level_netlist.v
-          uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test GATES=yes PDK_ROOT="$HOME/.pdk"
+          uv run --with-requirements tinytapeout/test/requirements.txt \
+            make -C tinytapeout/test GATES=yes NO_WAVES=1 PDK_ROOT="$HOME/.pdk" TESTCASE="$TESTS"

@@ -62,6 +62,9 @@ VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
 endif
 
 # Include testbench wrapper:
+ifeq ($(NO_WAVES),1)
+COMPILE_ARGS += -DNO_WAVES
+endif
 VERILOG_SOURCES += $(PWD)/tb.v
 TOPLEVEL = tb
 

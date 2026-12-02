@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   gds-and-precheck:
-    name: Tiny Tapeout IHP SG13CMOS5L 8x4 GDS & Precheck
+    name: Tiny Tapeout IHP SG13CMOS5L 4x4 @ 60 MHz GDS & Precheck
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
@@ -20,6 +20,7 @@ jobs:
       - name: Stage Tiny Tapeout submission layout at workspace root
         run: |
           cp tinytapeout/info.yaml ./info.yaml
+          cp tinytapeout/docs/info.md ./docs/info.md
           cp tinytapeout/librelane_plugin_proto_emu.py ./librelane_plugin_proto_emu.py
           cp tinytapeout/odb_stripes.py ./odb_stripes.py
           cp tinytapeout/odb_sram_diodes.py ./odb_sram_diodes.py
@@ -32,4 +33,4 @@ jobs:
         with:
           pdk: ihp-sg13cmos5l
           tools-ref: 9d13ff3e3e6202090740110438c6a10c1d62ca0f
-          librelane-version: 3.1.0.dev4
+          librelane-version: 3.1.0.dev3
