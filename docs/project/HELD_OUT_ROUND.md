@@ -73,3 +73,34 @@ To eliminate self-authored-decoder circularity across both the held-out round an
 - **Live `4x4` Post-P&R GL Hardware Captures (8/8 PASS):** All 8 drawn protocols (`tdm_audio`, `sda2506`, `swim`, `morse`, `dsi`, `qi_wpc`, `sdcard_spi`, `microwire`) were captured live on the Tang Nano 20K running `fpga/build/proto_emu_tangnano20k_gl.fs` (`4x4` post-P&R ASIC netlist) + Rigol MHO954 (see [`SCOPE-VERIFICATION.md` §8](../hardware/SCOPE-VERIFICATION.md#8-sealed-draw-held-out-round-drand-round-6692565-live-4x4-gl-hardware-verification-2026-12-02-append-only), expanding the live corpus to `43/43` PASS).
 - **Machine-readable report:** [`docs/project/SIGROK_VERIFICATION.json`](SIGROK_VERIFICATION.json)
 - **Interactive zero-install viewer (43/43 live scope traces):** [`docs/viewer/index.html`](../viewer/index.html)
+
+## 5. Why This Round Matters: Methodological & Architectural Significance
+
+The 8 protocols drawn at `drand` round `6692565` are not simply an increment from `36` to `44` protocols. Together, they close the two deepest methodological objections against any programmable protocol-emulator submission and stress every engine-let (`SBB-01`–`SBB-06`) across eight distinct physical and framing domains — with **zero edits to `rtl/`** (`git diff 18493a2 HEAD -- rtl/` empty) and **`20–55` SRAM words (`7.8%–21.5%` of `256×64` SRAM)** per protocol.
+
+### 5.1 Eliminating Selection Bias
+
+Any self-selected protocol list risks implicit cherry-picking toward what the silicon already does well. By committing a 24-protocol zero-overlap pool (`626a316`, pushed at `2026-12-02T10:38:43Z` while `drand` mainnet was at round `6692563`) strictly *before* League of Entropy round `6692565` emitted (`2026-12-02T10:39:30Z`), the final 8 targets were chosen by external cryptographic randomness rather than the authors. Implementing all **8/8** drawn protocols end-to-end — typed OCaml EDSL, bit-exact `.hex`, static `Timing_cert`, SystemVerilog bench, `4x4` post-P&R `GATES=yes` cocotb, and live Rigol MHO954 oscilloscope capture on the `4x4` GL FPGA bitstream — without touching a single line of `rtl/` turns the post-freeze generality claim from an anecdote into a reproducible, tamper-proof experiment.
+
+### 5.2 Eliminating Decoder Circularity
+
+In protocol emulator evaluations, testing your own transmitter exclusively against your own testbench decoder leaves room for shared assumptions or symmetric off-by-one bugs. Because every protocol in `HELD_OUT_POOL.json` maps to an unmodified upstream `libsigrokdecode` (`sigrok-cli`) protocol decoder, all **8/8** held-out RTL simulations — plus **5/8** held-out live `4x4` GL Rigol MHO954 analog `.csv` voltage captures (`swim`, `morse`, `dsi`, `qi_wpc`, `sdcard_spi`) alongside **16** baseline/census hardware captures (**29/29 PASS** in CI) — are validated by independent third-party decoders with zero custom decoder code.
+
+### 5.3 Architectural Coverage Across All Engine-Lets & Domains
+
+Each drawn protocol exercises a genuinely distinct combination of line coding, clocking, parity/CRC, and bidirectional pin control rather than cosmetic variants of UART or SPI:
+
+| Protocol | Domain | Wire / Timing Challenge | Frozen `G1` Engine-Lets Exercised | Verified Evidence |
+|---|---|---|---|---|
+| **`sdcard_spi`** | Storage | 48-bit command framing (`0x400000000095`) with **live hardware 7-bit Galois CRC-7** ($x^7+x^3+1$) over 40 bits + chained 1-bit recessive stop bit + `R1` response poll | `SBB-01` programmable Galois CRC-7 + SPI Mode 0 auto-chain + `SBB-04` `CS#`/`SCLK` | RTL, `4x4` GL, live MHO954 CSV → `sigrok-cli` (`spi,sdcard_spi`: `CMD0`/`CMD16`) |
+| **`dsi`** | Architectural Lighting | 1-bit start + 8-bit Manchester (`pol=1`) dimming frame handing off cleanly to **idle-LOW stop bits** without spurious idle edges | `SBB-02` hardware Manchester (`pol=1`) + dual-channel `SBB-04` priority mux (`OE`/`OUT`) + `SBB-05` `/128` prescaler | RTL, `4x4` GL, live MHO954 CSV → `sigrok-cli` (`dsi`: `Startbit: 1, Data: A5, Level: 64%`) |
+| **`qi_wpc`** | Wireless Power | Exact `2 kbps` (`1,998.7 bps`) **Differential Biphase (BMC)** encoding with 11-bit asynchronous byte framing (start/data/odd-parity/stop) & XOR checksum | `SBB-05` `/32` prescaler + `SBB-01` auto-chained multi-word BMC stream (`20` words) | RTL, `4x4` GL, live MHO954 CSV → `sigrok-cli` (`qi`: `Signal Strength: 200, Checksum OK`) |
+| **`swim`** | MCU Single-Wire Debug | Real-time `4 MHz` **asymmetric pulse-width single-wire** bus (`32 µs` Sync + open-drain wired-AND host/target ACK + `SRST` command) | `SBB-03` cycle-exact pulse loop + `SBB-04` bidirectional open-drain pin + `SBB-05` timer | RTL, `4x4` GL, live MHO954 CSV → `sigrok-cli` (`swim`: `synchronization frame`, `ack`, `system reset`) |
+| **`tdm_audio`** | Multi-Channel Digital Audio | Full-duplex synchronous multi-slot PCM: exact **1-BCLK FSYNC lead** followed by `4 × 16-bit` gapless auto-chained TX/RX audio slots | `SBB-01` auto-chained TX/RX shifters + `SBB-04` `FSYNC`/`BCLK` crossbar + `SBB-06` streaming FIFOs | RTL, `4x4` GL, `sigrok-cli` (`tdm_audio`: `Ch1..4`), live MHO954 2-ch capture |
+| **`microwire`** | Legacy Serial EEPROM (`93C46`) | **Active-HIGH `CS`**, non-byte **9-bit MSB command** (`1_10_000101`), followed by **falling-edge `SK` 16-bit RX capture** (`0xBEEF`) | `SBB-01` variable-length (`9b`/`16b`) shifter + `SBB-04` active-high `CS` & inverted-edge RX | RTL, `4x4` GL, `sigrok-cli` (`microwire`), live MHO954 2-ch capture |
+| **`sda2506`** | Legacy Serial EEPROM | **LSB-first** 16-bit synchronous command + **`CE#` LOW write-commit strobe** with deterministic idle-LOW `DATA` fallback | `SBB-01` LSB-first shifter + `SBB-04` `CE#`/`CLK`/`DATA` mux control | RTL, `4x4` GL, `sigrok-cli` (`sda2506`: `Write to 2A: A5`), live MHO954 2-ch capture |
+| **`morse`** | RF / CW / OOK Telemetry | Arbitrary-length **1T-quantized OOK/CW** auto-chained streaming across word boundaries | `SBB-01` continuous bit-stream chaining + `SBB-05` Timer0 pacing (`20` words) | RTL, `4x4` GL, live MHO954 CSV → `sigrok-cli` (`morse`: `"sos"`) |
+
+### 5.4 Genuine Gate-Level Timing Margin Caught & Resolved in Microcode
+
+During `4x4` post-P&R `GATES=yes` verification, `test_microwire_gl` surfaced a real hardware boundary condition: deasserting `CS` immediately after `wait_rx` exited (`csr_write 0x12, 0x00`) outran `sbb04_io`'s 2-stage input pad synchronizer on the 16th falling `SK` edge by 1–2 core cycles. Because the protocol behavior lives entirely in SRAM microcode, adding two `nop` instructions after `wait_rx` in [`microwire.pasm`](../../compiler/proto-asm/examples/microwire.pasm) and [`specs_held_out.ml`](../../compiler/proto-dsl/lib/specs_held_out.ml) (`40` words total, still `Timing_cert` CERTIFIED with `+16 clks` slack) eliminated the race cleanly without touching frozen silicon.
