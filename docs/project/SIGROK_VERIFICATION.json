@@ -396,13 +396,77 @@
         "spi-1: 33"
       ],
       "annotations_count": 16
+    },
+    {
+      "id": "swim",
+      "csv": "docs/hardware/scope_captures/swim.csv",
+      "decoder": "swim:swim=swim",
+      "sample_rate_hz": 10000000,
+      "passed": true,
+      "matched_assertions": [
+        "synchronization frame",
+        "start",
+        "0x00",
+        "ack",
+        "system reset"
+      ],
+      "annotations_count": 12
+    },
+    {
+      "id": "morse",
+      "csv": "docs/hardware/scope_captures/morse.csv",
+      "decoder": "morse:data=data:timeunit=0.00005",
+      "sample_rate_hz": 500000,
+      "passed": true,
+      "matched_assertions": [
+        "morse-1: s",
+        "morse-1: o",
+        "morse-1: sos"
+      ],
+      "annotations_count": 4
+    },
+    {
+      "id": "dsi",
+      "csv": "docs/hardware/scope_captures/dsi.csv",
+      "decoder": "dsi:dsi=dsi:polarity=active-high",
+      "sample_rate_hz": 50000,
+      "passed": true,
+      "matched_assertions": [
+        "Startbit: 1",
+        "Data: A5",
+        "Level: 64%"
+      ],
+      "annotations_count": 4
+    },
+    {
+      "id": "qi_wpc",
+      "csv": "docs/hardware/scope_captures/qi_wpc.csv",
+      "decoder": "qi:qi=qi",
+      "sample_rate_hz": 40000,
+      "passed": true,
+      "matched_assertions": [
+        "Signal Strength: 200",
+        "Checksum OK"
+      ],
+      "annotations_count": 2
+    },
+    {
+      "id": "sdcard_spi",
+      "csv": "docs/hardware/scope_captures/sdcard_spi.csv",
+      "decoder": "spi:clk=sck:mosi=mosi,sdcard_spi",
+      "sample_rate_hz": 10000000,
+      "passed": true,
+      "matched_assertions": [
+        "CMD0 (GO_IDLE_STATE): Reset the SD card"
+      ],
+      "annotations_count": 1
     }
   ],
   "summary": {
-    "total": 24,
-    "passed": 24,
+    "total": 29,
+    "passed": 29,
     "held_out_rtl_passed": 8,
-    "live_4x4_gl_scope_passed": 16,
+    "live_4x4_gl_scope_passed": 21,
     "verdict": "PASS"
   }
 }

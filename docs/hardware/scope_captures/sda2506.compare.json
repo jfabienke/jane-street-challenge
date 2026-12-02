@@ -1,0 +1,44 @@
+{
+  "verdict": "PASS",
+  "protocol": "sda2506",
+  "mode": "live_4x4_gl_scope",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "clk_edge_count",
+      "passed": true,
+      "detail": "16 rising CLK edges"
+    },
+    {
+      "name": "write_cmd_exact",
+      "passed": true,
+      "detail": "cmd=0xAAA5 (CB=1, Addr=0x2A, Data=0xA5)"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 9.933333333333333e-07,
+    "nominal_bit_period_s": 9.971509971509971e-07,
+    "measured_rate_hz": 1006711.4093959732,
+    "nominal_rate_hz": 1002857.1428571428,
+    "rate_error_pct": 0.38432857224804134,
+    "jitter_pp_s": 1.0000000000000052e-07,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "cmd16": "0xAAA5",
+    "addr": "0x2A",
+    "data": "0xA5",
+    "cb": 1
+  },
+  "observed": {
+    "cmd16": "0xAAA5",
+    "addr": "0x2A",
+    "data": "0xA5",
+    "cb": 1
+  }
+}

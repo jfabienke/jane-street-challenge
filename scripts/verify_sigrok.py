@@ -454,6 +454,57 @@ LIVE_SCOPE_CASES = [
         "pad_val": 0,
         "must_contain": ["spi-1: FF", "spi-1: 3C", "spi-1: 5A", "spi-1: A5", "spi-1: EF", "spi-1: 11", "spi-1: 22", "spi-1: 33"],
     },
+    # Held-Out Sealed-Draw Live 4x4 Post-P&R GL Rigol MHO954 Scope Captures (drand 6692565)
+    {
+        "id": "swim",
+        "csv": "swim.csv",
+        "probes": ["swim"],
+        "pd": "swim:swim=swim",
+        "ann": "swim",
+        "pad_samples": 80,
+        "pad_val": 1,
+        "must_contain": ["synchronization frame", "start", "0x00", "ack", "system reset"],
+    },
+    {
+        "id": "morse",
+        "csv": "morse.csv",
+        "probes": ["data"],
+        "pd": "morse:data=data:timeunit=0.00005",
+        "ann": "morse=letter:word",
+        "pad_samples": 150,
+        "pad_val": 0,
+        "must_contain": ["morse-1: s", "morse-1: o", "morse-1: sos"],
+    },
+    {
+        "id": "dsi",
+        "csv": "dsi.csv",
+        "probes": ["dsi"],
+        "pd": "dsi:dsi=dsi:polarity=active-high",
+        "ann": "dsi=fields:raw",
+        "pad_samples": 40,
+        "pad_val": 1,
+        "must_contain": ["Startbit: 1", "Data: A5", "Level: 64%"],
+    },
+    {
+        "id": "qi_wpc",
+        "csv": "qi_wpc.csv",
+        "probes": ["qi"],
+        "pd": "qi:qi=qi",
+        "ann": "qi=packets",
+        "pad_samples": 40,
+        "pad_val": 0,
+        "must_contain": ["Signal Strength: 200", "Checksum OK"],
+    },
+    {
+        "id": "sdcard_spi",
+        "csv": "sdcard_spi.csv",
+        "probes": ["mosi", "sck"],
+        "pd": "spi:clk=sck:mosi=mosi,sdcard_spi",
+        "ann": "sdcard_spi=cmd-reply",
+        "pad_samples": 20,
+        "pad_val": 1,
+        "must_contain": ["CMD0 (GO_IDLE_STATE): Reset the SD card"],
+    },
 ]
 
 
@@ -551,12 +602,12 @@ def main() -> int:
                     "sample_annotations": anns[:12],
                 })
 
-        # Track B: 16/16 Live 4x4 Post-P&R GL Hardware Oscilloscope Captures
-        print("\n=== Track B: Live 4x4 Post-P&R GL Rigol MHO954 Scope CSVs -> sigrok-cli (16/16) ===")
+        # Track B: 21/21 Live 4x4 Post-P&R GL Hardware Oscilloscope Captures
+        print(f"\n=== Track B: Live 4x4 Post-P&R GL Rigol MHO954 Scope CSVs -> sigrok-cli ({len(LIVE_SCOPE_CASES)}/{len(LIVE_SCOPE_CASES)}) ===")
         for c in LIVE_SCOPE_CASES:
             csv_path = SCOPE_DIR / c["csv"]
             sr_path = tmp / f"scope_{c['id']}.sr"
-            rate_hz = csv_to_sr(csv_path, sr_path, c["probes"], pad_val=c["pad_val"])
+            rate_hz = csv_to_sr(csv_path, sr_path, c["probes"], pad_samples=c.get("pad_samples", 40), pad_val=c["pad_val"])
             anns = run_sigrok(sigrok_bin, sigrok_env, sr_path, c["pd"], c["ann"])
             joined = "\n".join(anns)
             missing = [m for m in c["must_contain"] if m not in joined]

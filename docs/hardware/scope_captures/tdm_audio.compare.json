@@ -1,0 +1,49 @@
+{
+  "verdict": "PASS",
+  "protocol": "tdm_audio",
+  "mode": "live_4x4_gl_scope",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "bclk_edge_count",
+      "passed": true,
+      "detail": "65 rising BCLK edges (1 FSYNC + 64 PCM)"
+    },
+    {
+      "name": "pcm_4ch_exact",
+      "passed": true,
+      "detail": "decoded=['0x1234', '0x5678', '0x9abc', '0xdef0'] expected=['0x1234', '0x5678', '0x9abc', '0xdef0']"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 1e-06,
+    "nominal_bit_period_s": 9.971509971509971e-07,
+    "measured_rate_hz": 1000000.0,
+    "nominal_rate_hz": 1002857.1428571428,
+    "rate_error_pct": -0.28490028490028324,
+    "jitter_pp_s": 1.3552527156068805e-20,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "channels": [
+      "0x1234",
+      "0x5678",
+      "0x9abc",
+      "0xdef0"
+    ]
+  },
+  "observed": {
+    "channels": [
+      "0x1234",
+      "0x5678",
+      "0x9abc",
+      "0xdef0"
+    ],
+    "bclk_edges": 65
+  }
+}

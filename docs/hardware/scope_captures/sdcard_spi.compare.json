@@ -1,0 +1,44 @@
+{
+  "verdict": "PASS",
+  "protocol": "sdcard_spi",
+  "mode": "live_4x4_gl_scope_sigrok",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "cmd0_hw_crc7_exact",
+      "passed": true,
+      "detail": "CMD0 48b=0x400000000095 (live HW CRC7=0x4A, byte5=0x95)"
+    },
+    {
+      "name": "sigrok_sdcard_cmd0",
+      "passed": true,
+      "detail": "sigrok-cli decoded CMD0: ['sdcard_spi-1: CMD0 (GO_IDLE_STATE): Reset the SD card']"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 1.003174603174603e-06,
+    "nominal_bit_period_s": 9.971509971509971e-07,
+    "measured_rate_hz": 996835.4430379749,
+    "nominal_rate_hz": 1002857.1428571428,
+    "rate_error_pct": -0.600454397922731,
+    "jitter_pp_s": 3.000000000000021e-07,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "cmd48": "0x400000000095",
+    "hw_crc7": "0x4A",
+    "sigrok": "CMD0 (GO_IDLE_STATE)"
+  },
+  "observed": {
+    "cmd48": "0x400000000095",
+    "hw_crc7": "0x4A",
+    "sigrok_annotations": [
+      "sdcard_spi-1: CMD0 (GO_IDLE_STATE): Reset the SD card"
+    ]
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "verdict": "PASS",
+  "protocol": "morse",
+  "mode": "live_4x4_gl_scope_sigrok",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "sigrok_morse_sos",
+      "passed": true,
+      "detail": "sigrok-cli decoded Morse word 'sos': ['morse-1: s', 'morse-1: o', 'morse-1: s', 'morse-1: sos']"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 4.9997150997151e-05,
+    "nominal_bit_period_s": 5e-05,
+    "measured_rate_hz": 20001.139666077837,
+    "nominal_rate_hz": 20000.0,
+    "rate_error_pct": 0.0,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "sigrok_decoder": "morse",
+    "word": "sos"
+  },
+  "observed": {
+    "sigrok_annotations": [
+      "morse-1: s",
+      "morse-1: o",
+      "morse-1: s",
+      "morse-1: sos"
+    ]
+  }
+}

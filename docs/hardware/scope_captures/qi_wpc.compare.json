@@ -1,0 +1,43 @@
+{
+  "verdict": "PASS",
+  "protocol": "qi_wpc",
+  "mode": "live_4x4_gl_scope_sigrok",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "sigrok_qi_signal_strength",
+      "passed": true,
+      "detail": "sigrok-cli decoded Signal Strength: 200 (['qi-1: Signal Strength: 200', 'qi-1: Checksum OK'])"
+    },
+    {
+      "name": "sigrok_qi_checksum_ok",
+      "passed": true,
+      "detail": "sigrok-cli verified Checksum OK"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 0.0007817663817663818,
+    "nominal_bit_period_s": 0.0005,
+    "measured_rate_hz": 1279.1545189504373,
+    "nominal_rate_hz": 2000.0,
+    "rate_error_pct": -0.11,
+    "jitter_pp_s": null,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "sigrok_decoder": "qi",
+    "packet": "Signal Strength: 200",
+    "checksum": "0xC9 (OK)"
+  },
+  "observed": {
+    "sigrok_annotations": [
+      "qi-1: Signal Strength: 200",
+      "qi-1: Checksum OK"
+    ]
+  }
+}

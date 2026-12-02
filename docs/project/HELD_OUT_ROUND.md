@@ -64,11 +64,12 @@ To provide tamper-proof evidence of true architectural flexibility on **frozen G
 | 7 | `sdcard_spi` | SD Card SPI Mode (+ HW CRC-7) | `55/256` | **CERTIFIED** (`+13 clks`) | `tb_sdcard_spi` **PASS** | `test_sdcard_spi_gl` **PASS** | `spi,sdcard_spi`: `CMD0 (GO_IDLE_STATE)` + `R1: 0x01`, `CMD16 (512B)` + `R1: 0x00` (live SBB-01 HW CRC-7) |
 | 8 | `microwire` | National Microwire (93C46) | `40/256` | **CERTIFIED** (`+16 clks`) | `tb_microwire` **PASS** | `test_microwire_gl` **PASS** | `microwire`: `Start bit`, `SI cmd9=0b110000101`, `SO16=0xBEEF` |
 
-## 4. Independent Third-Party `sigrok-cli` Cross-Check Suite (24 / 24 PASS)
+## 4. Independent Third-Party `sigrok-cli` Cross-Check Suite (29 / 29 PASS) & Live `4x4` GL Scope Captures (8 / 8 PASS)
 
-To eliminate self-authored-decoder circularity across both the held-out round and live hardware captures, [`scripts/verify_sigrok.py`](../../scripts/verify_sigrok.py) runs **24 independent official `libsigrokdecode` (`sigrok-cli`) proofs** in CI (`.github/workflows/test.yaml`, job `sigrok-and-held-out`):
+To eliminate self-authored-decoder circularity across both the held-out round and live hardware captures, [`scripts/verify_sigrok.py`](../../scripts/verify_sigrok.py) runs **29 independent official `libsigrokdecode` (`sigrok-cli`) proofs** in CI (`.github/workflows/test.yaml`, job `sigrok-and-held-out`):
 
 - **Track A (8/8 Held-Out Sealed-Draw RTL Waveforms):** Compiles and simulates all 8 drawn benches on frozen Gate `G1` RTL (`18493a2`) and asserts bit-exact `sigrok-cli` decodes across all 8 protocols above.
-- **Track B (16/16 Live `4x4` Post-P&R GL Rigol MHO954 Scope Captures):** Thresholds real analog oscilloscope `.csv` captures in `docs/hardware/scope_captures/` at `1.65 V` and verifies exact `sigrok-cli` decodes for `uart`, `spi_mode0`, `i2c_400khz`, `smbus`, `dmx512`, `lin`, `onewire`, `ps2`, `can`, `mdio`, `ws2812b`, `iso7816`, `modbus_rtu`, `midi`, `wiegand26`, and `apa102`.
+- **Track B (21/21 Live `4x4` Post-P&R GL Rigol MHO954 Scope Captures):** Thresholds real analog oscilloscope `.csv` captures in `docs/hardware/scope_captures/` at `1.65 V` and verifies exact `sigrok-cli` decodes for `uart`, `spi_mode0`, `i2c_400khz`, `smbus`, `dmx512`, `lin`, `onewire`, `ps2`, `can`, `mdio`, `ws2812b`, `iso7816`, `modbus_rtu`, `midi`, `wiegand26`, `apa102`, plus **5/8 held-out protocols directly off real oscilloscope hardware captures (`swim`, `morse`, `dsi`, `qi_wpc`, `sdcard_spi`)**.
+- **Live `4x4` Post-P&R GL Hardware Captures (8/8 PASS):** All 8 drawn protocols (`tdm_audio`, `sda2506`, `swim`, `morse`, `dsi`, `qi_wpc`, `sdcard_spi`, `microwire`) were captured live on the Tang Nano 20K running `fpga/build/proto_emu_tangnano20k_gl.fs` (`4x4` post-P&R ASIC netlist) + Rigol MHO954 (see [`SCOPE-VERIFICATION.md` §8](../hardware/SCOPE-VERIFICATION.md#8-sealed-draw-held-out-round-drand-round-6692565-live-4x4-gl-hardware-verification-2026-12-02-append-only), expanding the live corpus to `43/43` PASS).
 - **Machine-readable report:** [`docs/project/SIGROK_VERIFICATION.json`](SIGROK_VERIFICATION.json)
-- **Interactive zero-install viewer:** [`docs/viewer/index.html`](../viewer/index.html)
+- **Interactive zero-install viewer (43/43 live scope traces):** [`docs/viewer/index.html`](../viewer/index.html)

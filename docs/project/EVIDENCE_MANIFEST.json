@@ -23,13 +23,13 @@
     "asic_tiles": "4x4",
     "asic_slow_setup_slack_ns": 0.268,
     "asic_slow_fmax_mhz": 61.01,
-    "live_scope_captures_passed": 35,
-    "live_scope_captures_total": 35,
+    "live_scope_captures_passed": 43,
+    "live_scope_captures_total": 43,
     "live_swd_ap_rw_verified": true,
     "held_out_drand_round": 6692565,
     "held_out_protocols_drawn": 8,
-    "sigrok_independent_proofs_passed": 24,
-    "sigrok_independent_proofs_total": 24,
+    "sigrok_independent_proofs_passed": 29,
+    "sigrok_independent_proofs_total": 29,
     "kani_proof_harnesses": 5,
     "mutation_non_equivalent_kill_rate_pct": 100.0
   },
@@ -1262,10 +1262,10 @@
     "report_json": "docs/project/SIGROK_VERIFICATION.json",
     "tool": "sigrok-cli 0.7.2",
     "summary": {
-      "total": 24,
-      "passed": 24,
+      "total": 29,
+      "passed": 29,
       "held_out_rtl_passed": 8,
-      "live_4x4_gl_scope_passed": 16,
+      "live_4x4_gl_scope_passed": 21,
       "verdict": "PASS"
     },
     "verify_command": "python3 scripts/verify_sigrok.py"
@@ -1292,8 +1292,8 @@
       "result": "PASS"
     },
     "compare_tool": "sim/scope/compare.py",
-    "passed": 35,
-    "total": 35,
+    "passed": 43,
+    "total": 43,
     "captures": [
       {
         "name": "apa102",
@@ -1339,6 +1339,15 @@
         "png": "docs/hardware/scope_captures/dshot600.png",
         "csv": "docs/hardware/scope_captures/dshot600.csv",
         "compare_json": "docs/hardware/scope_captures/dshot600.compare.json"
+      },
+      {
+        "name": "dsi",
+        "protocol": "dsi",
+        "mode": "live_4x4_gl_scope_sigrok",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/dsi.png",
+        "csv": "docs/hardware/scope_captures/dsi.csv",
+        "compare_json": "docs/hardware/scope_captures/dsi.compare.json"
       },
       {
         "name": "eth_10baset",
@@ -1449,6 +1458,15 @@
         "compare_json": "docs/hardware/scope_captures/mdio_c45.compare.json"
       },
       {
+        "name": "microwire",
+        "protocol": "microwire",
+        "mode": "live_4x4_gl_scope",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/microwire.png",
+        "csv": "docs/hardware/scope_captures/microwire.csv",
+        "compare_json": "docs/hardware/scope_captures/microwire.compare.json"
+      },
+      {
         "name": "midi",
         "protocol": "midi",
         "mode": "rigol_decode",
@@ -1474,6 +1492,15 @@
         "png": "docs/hardware/scope_captures/modbus_rtu.png",
         "csv": "docs/hardware/scope_captures/modbus_rtu.csv",
         "compare_json": "docs/hardware/scope_captures/modbus_rtu.compare.json"
+      },
+      {
+        "name": "morse",
+        "protocol": "morse",
+        "mode": "live_4x4_gl_scope_sigrok",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/morse.png",
+        "csv": "docs/hardware/scope_captures/morse.csv",
+        "compare_json": "docs/hardware/scope_captures/morse.compare.json"
       },
       {
         "name": "nec_ir",
@@ -1503,6 +1530,15 @@
         "compare_json": "docs/hardware/scope_captures/ps2.compare.json"
       },
       {
+        "name": "qi_wpc",
+        "protocol": "qi_wpc",
+        "mode": "live_4x4_gl_scope_sigrok",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/qi_wpc.png",
+        "csv": "docs/hardware/scope_captures/qi_wpc.csv",
+        "compare_json": "docs/hardware/scope_captures/qi_wpc.compare.json"
+      },
+      {
         "name": "rc5_ir",
         "protocol": "rc5_ir",
         "mode": "rigol_flux_intervals",
@@ -1510,6 +1546,24 @@
         "png": "docs/hardware/scope_captures/rc5_ir.png",
         "csv": "docs/hardware/scope_captures/rc5_ir.csv",
         "compare_json": "docs/hardware/scope_captures/rc5_ir.compare.json"
+      },
+      {
+        "name": "sda2506",
+        "protocol": "sda2506",
+        "mode": "live_4x4_gl_scope",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/sda2506.png",
+        "csv": "docs/hardware/scope_captures/sda2506.csv",
+        "compare_json": "docs/hardware/scope_captures/sda2506.compare.json"
+      },
+      {
+        "name": "sdcard_spi",
+        "protocol": "sdcard_spi",
+        "mode": "live_4x4_gl_scope_sigrok",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/sdcard_spi.png",
+        "csv": "docs/hardware/scope_captures/sdcard_spi.csv",
+        "compare_json": "docs/hardware/scope_captures/sdcard_spi.compare.json"
       },
       {
         "name": "sent",
@@ -1564,6 +1618,24 @@
         "png": "docs/hardware/scope_captures/swd_tx.png",
         "csv": "docs/hardware/scope_captures/swd_tx.csv",
         "compare_json": "docs/hardware/scope_captures/swd_tx.compare.json"
+      },
+      {
+        "name": "swim",
+        "protocol": "swim",
+        "mode": "live_4x4_gl_scope_sigrok",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/swim.png",
+        "csv": "docs/hardware/scope_captures/swim.csv",
+        "compare_json": "docs/hardware/scope_captures/swim.compare.json"
+      },
+      {
+        "name": "tdm_audio",
+        "protocol": "tdm_audio",
+        "mode": "live_4x4_gl_scope",
+        "verdict": "PASS",
+        "png": "docs/hardware/scope_captures/tdm_audio.png",
+        "csv": "docs/hardware/scope_captures/tdm_audio.csv",
+        "compare_json": "docs/hardware/scope_captures/tdm_audio.compare.json"
       },
       {
         "name": "uart",

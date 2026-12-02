@@ -1,0 +1,46 @@
+{
+  "verdict": "PASS",
+  "protocol": "microwire",
+  "mode": "live_4x4_gl_scope",
+  "frame_match": true,
+  "checks": [
+    {
+      "name": "sk_edge_count",
+      "passed": true,
+      "detail": "25 rising SK edges (9 cmd + 16 read)"
+    },
+    {
+      "name": "cmd9_exact",
+      "passed": true,
+      "detail": "93C46 READ cmd=0b110000101 (SB=1, OP=10, Addr=0x05)"
+    },
+    {
+      "name": "si_parked_low_during_rx",
+      "passed": true,
+      "detail": "SI held LOW across all 16 read SK cycles"
+    }
+  ],
+  "timing": {
+    "bit_period_s": 1.0041666666666667e-06,
+    "nominal_bit_period_s": 9.971509971509971e-07,
+    "measured_rate_hz": 995850.622406639,
+    "nominal_rate_hz": 1002857.1428571428,
+    "rate_error_pct": -0.6986558853778716,
+    "jitter_pp_s": 3.000000000000003e-07,
+    "jitter_rms_s": null,
+    "max_edge_error_s": null,
+    "rms_edge_error_s": null,
+    "worst_edge_index": null,
+    "edge_error_count": 0,
+    "per_edge_errors_s": []
+  },
+  "expected": {
+    "cmd9": "0b110000101",
+    "sk_edges": 25
+  },
+  "observed": {
+    "cmd9": "0b110000101",
+    "sk_edges": 25,
+    "si_parked_low": true
+  }
+}

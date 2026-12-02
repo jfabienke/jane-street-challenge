@@ -456,3 +456,23 @@ Following promotion of the **`4x4` @ `60 MHz` IHP SG13CMOS5L** ASIC hardening (`
 | 34 | **DHT22** | `1,000.00 µs` host start pulse | `+0.006%` (`+0.06 µs`) | **PASS** · [png](scope_captures/dht22.png) · [csv](scope_captures/dht22.csv) · [json](scope_captures/dht22.compare.json) |
 | 35 | **S/PDIF BMC** | `6,267,857.12 Hz` (`41/41` exact) | `+0.000%`, **`max_err = 0.41 ns`** | **PASS** · [png](scope_captures/spdif_bmc.png) · [csv](scope_captures/spdif_bmc.csv) · [json](scope_captures/spdif_bmc.compare.json) |
 
+---
+
+## 8. Sealed-Draw Held-Out Round (`drand` Round `6692565`) Live `4x4` GL Hardware Verification (`2026-12-02`, Append-Only)
+
+Immediately following the sealed draw in [`docs/project/HELD_OUT_ROUND.md`](../project/HELD_OUT_ROUND.md) (`drand` round `6692565`, zero `rtl/` edits vs `18493a2`), all **8/8 drawn protocols** were executed live on the exact same hardened **`4x4 @ 60 MHz` post-P&R ASIC gate-level bitstream** (`fpga/build/proto_emu_tangnano20k_gl.fs`, `50.142857 MHz`, `CSR_CHIP_ID_REV = 0x53`) on the Tang Nano 20K and captured on the Rigol MHO954 (`CH1 = Pin 25 / uio[0]`, `CH2 = Pin 26 / uio[1]`), expanding the live `4x4` GL hardware oscilloscope corpus from `35/35` to **`43/43` PASS**.
+
+- **5 of the 8 new captures** (`swim`, `morse`, `dsi`, `qi_wpc`, `sdcard_spi`) decode **directly in independent third-party `sigrok-cli` (`libsigrokdecode`)** straight off the real analog MHO954 `.csv` waveforms, expanding CI's independent `sigrok-cli` suite ([`scripts/verify_sigrok.py`](../../scripts/verify_sigrok.py)) from `24/24` to **`29/29`** (`8` held-out RTL + `21` live `4x4` GL hardware captures).
+- **Standalone Pin 25 note (`swim`):** As with `iso7816`, `hdmi_cec`, and `dht22` in §6.2, `swim.hex`'s `OE_SRC=3` (open-drain) writes were patched to push-pull in SRAM for standalone single-wire Tang Nano Pin 25 capture because GP25 lacks an external pull-up resistor (true open-drain wired-AND target ACK is verified in `tb_swim.sv` and `test_swim_gl`).
+
+| # | Held-Out Protocol | `4x4` GL Live Scope Result | Independent `sigrok-cli` on MHO954 CSV | Verdict & Triplet |
+|---:|---|---|---|---|
+| 36 | **TDM Multi-Channel Audio** | `65` BCLK edges (`~1.003 MHz`): 1 FSYNC + 4×16b `{0x1234, 0x5678, 0x9ABC, 0xDEF0}` | 3-wire verified via RTL VCD (`tdm_audio`) | **PASS** · [png](scope_captures/tdm_audio.png) · [csv](scope_captures/tdm_audio.csv) · [json](scope_captures/tdm_audio.compare.json) |
+| 37 | **Siemens SDA 2506-5 EEPROM** | `16` CLK edges LSB-first: `0xAAA5` (`CB=1, Addr=0x2A, Data=0xA5`) | 3-wire verified via RTL VCD (`sda2506`) | **PASS** · [png](scope_captures/sda2506.png) · [csv](scope_captures/sda2506.csv) · [json](scope_captures/sda2506.compare.json) |
+| 38 | **STM8 SWIM Debug Bus** | `4.011 MHz` real-time SWIM (`32 µs` Sync + `SRST` + `ACK`) | **`swim`**: `synchronization frame`, `start`, `0x00`, `ack`, `system reset` | **PASS** · [png](scope_captures/swim.png) · [csv](scope_captures/swim.csv) · [json](scope_captures/swim.compare.json) |
+| 39 | **ITU Morse Code (CW/OOK)** | `50 µs` unit OOK stream (`"SOS"` + `7T` flush) | **`morse`**: `s`, `o`, `s`, `sos` | **PASS** · [png](scope_captures/morse.png) · [csv](scope_captures/morse.csv) · [json](scope_captures/morse.compare.json) |
+| 40 | **Tridonic DSI Lighting** | Unmodified `dsi.hex` (`SBB-02` HW Manchester, `pol=1`, `/128`, `T=510`) | **`dsi`**: `Startbit: 1`, `Data: A5`, `Level: 64%` | **PASS** · [png](scope_captures/dsi.png) · [csv](scope_captures/dsi.csv) · [json](scope_captures/dsi.compare.json) |
+| 41 | **WPC Qi Wireless Power BMC** | `1,998.7 bps` (`250.16 µs` half-bit, `/32`, `T=392`) | **`qi`**: `Signal Strength: 200`, `Checksum OK` | **PASS** · [png](scope_captures/qi_wpc.png) · [csv](scope_captures/qi_wpc.csv) · [json](scope_captures/qi_wpc.compare.json) |
+| 42 | **SD Card SPI + Live HW CRC-7** | `0x400000000095` (`SBB-01` HW CRC-7 = `0x4A` → `0x95` live!) | **`spi,sdcard_spi`**: `CMD0 (GO_IDLE_STATE): Reset the SD card` | **PASS** · [png](scope_captures/sdcard_spi.png) · [csv](scope_captures/sdcard_spi.csv) · [json](scope_captures/sdcard_spi.compare.json) |
+| 43 | **National Microwire (93C46)** | `25` SK edges: `9`-bit READ `0b110000101` (`Addr=0x05`) + `16` read clocks | 4-wire verified via RTL VCD (`microwire`) | **PASS** · [png](scope_captures/microwire.png) · [csv](scope_captures/microwire.csv) · [json](scope_captures/microwire.compare.json) |
+

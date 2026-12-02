@@ -37,7 +37,7 @@ jobs:
         run: ./hardware/tt-proto-wing/test-profiles.sh
 
   sigrok-and-held-out:
-    name: Independent sigrok-cli (24 Proofs) & Sealed Held-Out Draw
+    name: Independent sigrok-cli (29 Proofs) & Sealed Held-Out Draw
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -54,7 +54,7 @@ jobs:
           test -z "$(git diff 18493a2 HEAD -- rtl/)"
           python3 scripts/held_out_draw.py --verify
 
-      - name: Run 24/24 independent sigrok-cli proofs (8 held-out RTL + 16 live 4x4 GL scope)
+      - name: Run 29/29 independent sigrok-cli proofs (8 held-out RTL + 21 live 4x4 GL scope)
         run: python3 scripts/verify_sigrok.py
 
   rust-toolchain:
