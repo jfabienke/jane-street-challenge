@@ -12,7 +12,7 @@
     {
       "name": "c45_addr_frame",
       "passed": true,
-      "detail": "frame0={'time_s': 6.7148e-05, 'raw': 25563700, 'start': 0, 'op': 0, 'phy': 3, 'reg': 1, 'data': 4660} (want ST=0,OP=0,PRT=3,DEV=1,ADDR=0x1234)"
+      "detail": "frame0={'time_s': 6.715e-05, 'raw': 25563700, 'start': 0, 'op': 0, 'phy': 3, 'reg': 1, 'data': 4660} (want ST=0,OP=0,PRT=3,DEV=1,ADDR=0x1234)"
     },
     {
       "name": "c45_write_frame",
@@ -22,15 +22,15 @@
     {
       "name": "mdc_rate",
       "passed": true,
-      "detail": "measured=996875.93 Hz vs nominal=1002857.14 Hz (-0.596%)"
+      "detail": "measured=996891.58 Hz vs nominal=1002857.14 Hz (-0.595%)"
     }
   ],
   "timing": {
-    "bit_period_s": 1.0031338582677166e-06,
+    "bit_period_s": 1.0031181102362204e-06,
     "nominal_bit_period_s": 9.971509971509971e-07,
-    "measured_rate_hz": 996875.9321182437,
+    "measured_rate_hz": 996891.5821532859,
     "nominal_rate_hz": 1002857.1428571428,
-    "rate_error_pct": -0.5964170252463576,
+    "rate_error_pct": -0.5948564804415799,
     "jitter_pp_s": null,
     "jitter_rms_s": null,
     "max_edge_error_s": null,
@@ -60,7 +60,7 @@
   "observed": {
     "frames": [
       {
-        "time_s": 6.7148e-05,
+        "time_s": 6.715e-05,
         "raw": 25563700,
         "start": 0,
         "op": 0,
@@ -78,6 +78,6 @@
         "data": 51966
       }
     ],
-    "mdc_hz": 996875.9321182437
+    "mdc_hz": 996891.5821532859
   }
 }

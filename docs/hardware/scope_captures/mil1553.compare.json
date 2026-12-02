@@ -7,7 +7,7 @@
     {
       "name": "command_sync_3t",
       "passed": true,
-      "detail": "sync_to_first_fall=2612.5 ns vs nominal 2492.9 ns (+1.5T/-1.5T Command Sync)"
+      "detail": "sync_to_first_fall=2613.0 ns vs nominal 2492.9 ns (+1.5T/-1.5T Command Sync)"
     },
     {
       "name": "interval_sequence_match",
@@ -17,7 +17,7 @@
     {
       "name": "timing_tolerance",
       "passed": true,
-      "detail": "max_err=0.35 ns (rms=0.24 ns, tol=80.0 ns)"
+      "detail": "max_err=0.35 ns (rms=0.26 ns, tol=80.0 ns)"
     }
   ],
   "timing": {
@@ -27,23 +27,23 @@
     "nominal_rate_hz": 2005714.2840065632,
     "rate_error_pct": 0.0,
     "jitter_pp_s": 6.509979999997314e-10,
-    "jitter_rms_s": 2.3761355444734356e-10,
+    "jitter_rms_s": 2.590073060559491e-10,
     "max_edge_error_s": 3.4900200000004136e-10,
-    "rms_edge_error_s": 2.3761355444734356e-10,
-    "worst_edge_index": 8,
+    "rms_edge_error_s": 2.590073060559491e-10,
+    "worst_edge_index": 2,
     "edge_error_count": 12,
     "per_edge_errors_s": [
-      2.7350300000034624e-10,
+      -2.264969999996538e-10,
       -3.0199599999968997e-10,
-      -1.5099799999984499e-10,
-      2.7350300000034624e-10,
+      3.4900200000004136e-10,
+      -2.264969999996538e-10,
       -1.5099799999984499e-10,
       2.7350300000034624e-10,
       -1.5099799999984499e-10,
       -2.264969999996538e-10,
       3.4900200000004136e-10,
-      -1.5099799999984499e-10,
-      2.7350300000034624e-10,
+      3.4900200000004136e-10,
+      -2.264969999996538e-10,
       -1.5099799999984499e-10
     ]
   },
@@ -72,6 +72,6 @@
     "matched_offset": 1,
     "interval_count": 12,
     "max_error_ns": 0.35,
-    "rms_error_ns": 0.24
+    "rms_error_ns": 0.26
   }
 }

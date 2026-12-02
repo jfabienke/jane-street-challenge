@@ -7,12 +7,12 @@
     {
       "name": "interval_sequence_match",
       "passed": true,
-      "detail": "matched 15/15 intervals at offset 0"
+      "detail": "matched 15/15 intervals at offset 1"
     },
     {
       "name": "timing_tolerance",
       "passed": true,
-      "detail": "max_err=0.77 ns (rms=0.41 ns, tol=30.0 ns)"
+      "detail": "max_err=0.85 ns (rms=0.34 ns, tol=30.0 ns)"
     }
   ],
   "timing": {
@@ -21,27 +21,27 @@
     "measured_rate_hz": 5014285.725102245,
     "nominal_rate_hz": 5014285.725102245,
     "rate_error_pct": 0.0,
-    "jitter_pp_s": 1.2094030000002931e-09,
-    "jitter_rms_s": 4.11749204490296e-10,
-    "max_edge_error_s": 7.6781100000062e-10,
-    "rms_edge_error_s": 4.11749204490296e-10,
-    "worst_edge_index": 10,
+    "jitter_pp_s": 1.290596999999707e-09,
+    "jitter_rms_s": 3.3542392192309655e-10,
+    "max_edge_error_s": 8.490050000000338e-10,
+    "rms_edge_error_s": 3.3542392192309655e-10,
+    "worst_edge_index": 7,
     "edge_error_count": 15,
     "per_edge_errors_s": [
-      3.490050000000338e-10,
+      -1.5099499999985256e-10,
       5.84080000000995e-11,
-      -4.4159199999967315e-10,
-      5.584080000000995e-10,
+      5.84080000000995e-11,
+      5.84080000000995e-11,
       -4.4159199999967315e-10,
       2.678110000001652e-10,
-      5.84080000000995e-11,
-      -1.5099499999985256e-10,
-      5.84080000000995e-11,
       -4.4159199999967315e-10,
-      7.6781100000062e-10,
+      8.490050000000338e-10,
       -4.4159199999967315e-10,
-      -1.5099499999985256e-10,
-      7.6781100000062e-10,
+      5.84080000000995e-11,
+      -2.3218899999938005e-10,
+      5.84080000000995e-11,
+      3.490050000000338e-10,
+      2.678110000001652e-10,
       -1.5099499999985256e-10
     ]
   },
@@ -74,9 +74,9 @@
     "bit_rate_hz": 626785.71
   },
   "observed": {
-    "matched_offset": 0,
+    "matched_offset": 1,
     "interval_count": 15,
-    "max_error_ns": 0.77,
-    "rms_error_ns": 0.41
+    "max_error_ns": 0.85,
+    "rms_error_ns": 0.34
   }
 }

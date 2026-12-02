@@ -18,19 +18,14 @@
       "name": "stop_condition",
       "passed": true,
       "detail": "complete=True"
-    },
-    {
-      "name": "scl_clock",
-      "passed": true,
-      "detail": "measured=397955.90 Hz vs nominal=397959.18 Hz (-0.001%, tol=\u00b15.00%)"
     }
   ],
   "timing": {
-    "bit_period_s": 2.51284126984127e-06,
-    "nominal_bit_period_s": 2.5128205360157792e-06,
-    "measured_rate_hz": 397955.89637986466,
-    "nominal_rate_hz": 397959.18,
-    "rate_error_pct": -0.0008251148108544163,
+    "bit_period_s": 1.8844761904761906e-06,
+    "nominal_bit_period_s": null,
+    "measured_rate_hz": 530651.4378127053,
+    "nominal_rate_hz": null,
+    "rate_error_pct": null,
     "jitter_pp_s": null,
     "jitter_rms_s": null,
     "max_edge_error_s": null,

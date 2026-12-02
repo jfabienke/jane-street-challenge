@@ -7,25 +7,25 @@
     {
       "name": "decoded",
       "passed": true,
-      "detail": "rigold native jtag decoded cleanly"
+      "detail": "jtag decoded cleanly"
     },
     {
       "name": "shift_dr_32b",
       "passed": true,
-      "detail": "shifts=[{'time_s': 3.7174e-05, 'register': 'data', 'bits': 32, 'tdi': [], 'tdo': []}]"
+      "detail": "shifts=[{'time_s': 1.3174000000000001e-05, 'register': 'data', 'bits': 32, 'tdi': [], 'tdo': []}]"
     },
     {
       "name": "tck_rate",
       "passed": true,
-      "detail": "tck_hz=993847.6100331282 vs nominal=1002857.14 (-0.898%)"
+      "detail": "tck_hz=993859.3688993007 vs nominal=1002857.14 (-0.897%)"
     }
   ],
   "timing": {
-    "bit_period_s": 1.0061904761904763e-06,
+    "bit_period_s": 1.0061785714285714e-06,
     "nominal_bit_period_s": 9.971509971509971e-07,
-    "measured_rate_hz": 993847.6100331282,
+    "measured_rate_hz": 993859.3688993007,
     "nominal_rate_hz": 1002857.1428571428,
-    "rate_error_pct": -0.8983864639330861,
+    "rate_error_pct": -0.897213927420157,
     "jitter_pp_s": null,
     "jitter_rms_s": null,
     "max_edge_error_s": null,
@@ -36,21 +36,22 @@
   },
   "expected": {
     "tck_edges": 43,
-    "shift_dr_bits": 32
+    "shift_dr_bits": 32,
+    "tap_sequence": "TLR->RTI->SelectDR->CaptureDR->32xShiftDR->Exit1DR->UpdateDR->RTI"
   },
   "observed": {
     "jtag": {
       "shifts_total": 1,
       "shifts": [
         {
-          "time_s": 3.7174e-05,
+          "time_s": 1.3174000000000001e-05,
           "register": "data",
           "bits": 32,
           "tdi": [],
           "tdo": []
         }
       ],
-      "clock_hz": 993847.6100331282,
+      "clock_hz": 993859.3688993007,
       "final_state": "run_test_idle",
       "resets": 5
     }

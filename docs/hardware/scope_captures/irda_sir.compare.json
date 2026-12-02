@@ -12,7 +12,7 @@
     {
       "name": "pulse_ratio",
       "passed": true,
-      "detail": "pulse_ratio=1.040 (3/16 nominal=1.000, tol=\u00b10.25)"
+      "detail": "pulse_ratio=1.036 (3/16 nominal=1.000, tol=\u00b10.25)"
     },
     {
       "name": "integrity_failures",
@@ -27,17 +27,17 @@
     {
       "name": "baud",
       "passed": true,
-      "detail": "measured=115200.00 Hz vs nominal=115200.00 Hz (+0.000%, tol=\u00b12.00%)"
+      "detail": "measured=115120.78 Hz vs nominal=115200.00 Hz (-0.069%, tol=\u00b12.00%)"
     }
   ],
   "timing": {
-    "bit_period_s": 8.680555555555556e-06,
+    "bit_period_s": 8.68652873563218e-06,
     "nominal_bit_period_s": 8.680555555555556e-06,
-    "measured_rate_hz": 115200.0,
+    "measured_rate_hz": 115120.78419748908,
     "nominal_rate_hz": 115200.0,
-    "rate_error_pct": 0.0,
+    "rate_error_pct": -0.06876371745739915,
     "jitter_pp_s": null,
-    "jitter_rms_s": 1.7386265332791313e-08,
+    "jitter_rms_s": 1.8125488499164207e-08,
     "max_edge_error_s": null,
     "rms_edge_error_s": null,
     "worst_edge_index": null,
@@ -59,10 +59,10 @@
       "0xA5",
       "0x00"
     ],
-    "baud": 115200.0,
-    "pulse_width_us": 1.6935000000000002,
-    "pulse_width_stddev_us": 0.017386265332791313,
-    "pulse_ratio": 1.0404864000000003,
+    "baud": 115120.78419748908,
+    "pulse_width_us": 1.6880000000000002,
+    "pulse_width_stddev_us": 0.01812548849916421,
+    "pulse_ratio": 1.0363940465352617,
     "looks_like_sir": true,
     "integrity_failures": 0
   }

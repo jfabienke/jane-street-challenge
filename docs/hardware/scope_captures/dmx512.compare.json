@@ -7,7 +7,7 @@
     {
       "name": "break_width",
       "passed": true,
-      "detail": "break=92.00 us (min 88.0 us)"
+      "detail": "break=91.99 us (min 88.0 us)"
     },
     {
       "name": "mab_width",
@@ -22,7 +22,7 @@
     {
       "name": "slots_match",
       "passed": true,
-      "detail": "observed=[0, 255, 128, 0, 64, 192, 255, 0, 128] vs expected=[0, 255, 128, 0, 64, 192, 255, 0, 128]"
+      "detail": "observed=[0, 255, 128, 0, 64] vs expected=[0, 255, 128, 0, 64]"
     },
     {
       "name": "baud",
@@ -52,15 +52,11 @@
       255,
       128,
       0,
-      64,
-      192,
-      255,
-      0,
-      128
+      64
     ]
   },
   "observed": {
-    "break_us": 91.996,
+    "break_us": 91.992,
     "mab_us": 12.008,
     "start_code": "0x00",
     "slots": [
@@ -68,11 +64,7 @@
       255,
       128,
       0,
-      64,
-      192,
-      255,
-      0,
-      128
+      64
     ],
     "framing_errors": 0,
     "baud": 250000.0

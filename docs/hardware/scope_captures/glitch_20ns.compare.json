@@ -12,18 +12,18 @@
     {
       "name": "pulse_width",
       "passed": true,
-      "detail": "measured=20.20 ns vs nominal=19.94 ns (err=+0.26 ns, tol=\u00b13.0 ns)"
+      "detail": "measured=20.33 ns vs nominal=19.94 ns (err=+0.39 ns, tol=\u00b13.0 ns)"
     }
   ],
   "timing": {
-    "bit_period_s": 2.0200000000000006e-08,
+    "bit_period_s": 2.0332982073926543e-08,
     "nominal_bit_period_s": 1.9943000000000002e-08,
     "measured_rate_hz": null,
     "nominal_rate_hz": null,
     "rate_error_pct": null,
     "jitter_pp_s": null,
     "jitter_rms_s": null,
-    "max_edge_error_s": 2.570000000000015e-10,
+    "max_edge_error_s": 3.899820739265394e-10,
     "rms_edge_error_s": null,
     "worst_edge_index": null,
     "edge_error_count": 0,
@@ -35,8 +35,8 @@
     "polarity": 1
   },
   "observed": {
-    "measured_width_ns": 20.2,
-    "error_ns": 0.257,
+    "measured_width_ns": 20.333,
+    "error_ns": 0.39,
     "pulses_found": 1
   }
 }

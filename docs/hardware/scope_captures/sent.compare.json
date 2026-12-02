@@ -7,12 +7,12 @@
     {
       "name": "tick_period",
       "passed": true,
-      "detail": "calibrated tick=3.0000 us vs nominal=3.0000 us (+0.00%, tol=\u00b15.0%)"
+      "detail": "calibrated tick=3.0000 us vs nominal=3.0000 us (-0.00%, tol=\u00b15.0%)"
     },
     {
       "name": "pulse_grid",
       "passed": true,
-      "detail": "max pulse rounding err=0.003 ticks (tol=0.45 ticks)"
+      "detail": "max pulse rounding err=0.007 ticks (tol=0.45 ticks)"
     },
     {
       "name": "crc4",
@@ -26,14 +26,14 @@
     }
   ],
   "timing": {
-    "bit_period_s": 3.000017857142857e-06,
+    "bit_period_s": 2.9999999999999992e-06,
     "nominal_bit_period_s": 3e-06,
-    "measured_rate_hz": 333331.3492181594,
+    "measured_rate_hz": 333333.33333333343,
     "nominal_rate_hz": 333333.3333333333,
-    "rate_error_pct": -0.0005952345521802416,
+    "rate_error_pct": 1.4802973661668758e-14,
     "jitter_pp_s": null,
     "jitter_rms_s": null,
-    "max_edge_error_s": 8.642857142858918e-09,
+    "max_edge_error_s": 2.000000000000845e-08,
     "rms_edge_error_s": null,
     "worst_edge_index": null,
     "edge_error_count": 0,
@@ -56,7 +56,7 @@
   },
   "observed": {
     "tick_us": 3.0,
-    "sync_us": 168.001,
+    "sync_us": 168.0,
     "status": 0,
     "ch1": "0x123",
     "ch2": "0x456",
@@ -70,6 +70,6 @@
     ],
     "crc4": "0x8",
     "crc_kind": "legacy",
-    "max_nibble_error_ticks": 0.0029
+    "max_nibble_error_ticks": 0.0067
   }
 }

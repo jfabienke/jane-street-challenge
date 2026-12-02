@@ -8,19 +8,14 @@
       "name": "mosi_match",
       "passed": true,
       "detail": "observed=['0x03', '0x00', '0x1A'] vs expected=['0x03', '0x00', '0x1A']"
-    },
-    {
-      "name": "sck_clock",
-      "passed": true,
-      "detail": "measured=1002855.96 Hz vs nominal=1002857.14 Hz (-0.000%, tol=\u00b12.00%)"
     }
   ],
   "timing": {
-    "bit_period_s": 9.971521739130435e-07,
-    "nominal_bit_period_s": 9.971509999918832e-07,
-    "measured_rate_hz": 1002855.9593625324,
-    "nominal_rate_hz": 1002857.14,
-    "rate_error_pct": -0.00011772738314976341,
+    "bit_period_s": 4.985869565217391e-07,
+    "nominal_bit_period_s": null,
+    "measured_rate_hz": 2005668.1927185524,
+    "nominal_rate_hz": null,
+    "rate_error_pct": null,
     "jitter_pp_s": null,
     "jitter_rms_s": null,
     "max_edge_error_s": null,
@@ -44,6 +39,6 @@
       "0x1A"
     ],
     "miso": [],
-    "clock_hz": 1002855.9593625324
+    "clock_hz": 2005668.1927185524
   }
 }

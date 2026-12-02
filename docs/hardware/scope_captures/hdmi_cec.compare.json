@@ -12,12 +12,12 @@
     {
       "name": "timing_tolerance",
       "passed": true,
-      "detail": "max_err=863.25 ns (rms=396.71 ns, tol=40000.0 ns)"
+      "detail": "max_err=863.25 ns (rms=309.93 ns, tol=40000.0 ns)"
     },
     {
       "name": "start_and_data_pulse_decode",
       "passed": true,
-      "detail": "Start=3.70ms (37T), Data=0x40, EOM=1, ACK_pulse=0.60ms (6T)"
+      "detail": "Start=3.70ms (37T), Data=0x40, EOM=1, ACK_pulse=0.65ms (6T)"
     }
   ],
   "timing": {
@@ -26,22 +26,22 @@
     "measured_rate_hz": 10000.569832469055,
     "nominal_rate_hz": 10000.569832469055,
     "rate_error_pct": 0.0,
-    "jitter_pp_s": 1.5e-06,
-    "jitter_rms_s": 3.9671149134308886e-07,
+    "jitter_pp_s": 1.1196579999998212e-06,
+    "jitter_rms_s": 3.099277453917651e-07,
     "max_edge_error_s": 8.632479999996722e-07,
-    "rms_edge_error_s": 3.9671149134308886e-07,
-    "worst_edge_index": 1,
+    "rms_edge_error_s": 3.099277453917651e-07,
+    "worst_edge_index": 6,
     "edge_error_count": 10,
     "per_edge_errors_s": [
       2.5641000000014903e-07,
+      1.3675200000032783e-07,
+      1.3675200000032783e-07,
+      1.3675200000032783e-07,
+      1.3675200000032783e-07,
+      1.3675200000032783e-07,
       -8.632479999996722e-07,
-      6.367520000003278e-07,
-      1.3675200000032783e-07,
-      -3.632480000001379e-07,
       1.3675200000032783e-07,
       1.3675200000032783e-07,
-      1.3675200000032783e-07,
-      -3.632480000001379e-07,
       1.3675200000032783e-07
     ]
   },
@@ -68,19 +68,19 @@
     "matched_offset": 0,
     "interval_count": 10,
     "max_error_ns": 863.25,
-    "rms_error_ns": 396.71,
+    "rms_error_ns": 309.93,
     "low_pulses_ms": [
       3.7,
       1.5,
-      0.65,
-      1.5,
-      1.5,
-      1.5,
-      1.5,
-      1.5,
-      1.5,
       0.6,
-      0.6
+      1.5,
+      1.5,
+      1.5,
+      1.45,
+      1.55,
+      1.55,
+      0.65,
+      0.65
     ]
   }
 }

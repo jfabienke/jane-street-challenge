@@ -405,3 +405,54 @@ All 19 captures below ran on **Tang Nano 20K (`50.142857 MHz`) + Rigol MHO954 (`
 
 ![S/PDIF Bi-Phase Mark 6.268 MHz oscilloscope capture](scope_captures/spdif_bmc.png)
 *S/PDIF BMC (`spdif_bmc.hex`): `6.268 MHz` cell clock (`48.97 kHz` stereo), `128` UI cells with `B` & `W` 3-cell invalid-BMC preambles (`41/41` intervals exact, `max_err = 0.41 ns`).*
+
+---
+
+## 7. Hardened `4x4` @ `60 MHz` Post-P&R ASIC Gate-Level Netlist Live Hardware Verification (`2026-12-02`, Append-Only)
+
+Following promotion of the **`4x4` @ `60 MHz` IHP SG13CMOS5L** ASIC hardening (`+0.268 ns` slow-corner setup slack / `61.01 MHz` $F_{\max}$, `56.44%` total / `48.38%` stdcell utilization, `9/9` Tiny Tapeout prechecks, unbounded RTL↔GL `dprove` equivalence, and `60.02 MHz` slow-corner SDF proof; `git diff 18493a2 HEAD -- rtl/` empty), the **actual post-P&R gate-level ASIC netlist** ([`tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v`](../../tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v)) was synthesized onto the **Tang Nano 20K (`GW2AR-LV18QN88C8/I7`)** via `make -C fpga GL_NETLIST=1` and re-verified live on the **Rigol MHO954** across all **`35/35`** wire-driving protocols.
+
+- **FPGA Gate-Level Synthesis Flow (`make -C fpga GL_NETLIST=1`):** Yosys loads `sg13cmos5l_stdcell_typ_1p20V_25C.lib` alongside the hardened `4x4` post-P&R Verilog netlist, strips physical-only filler/decap/antenna cells, maps `RM_IHPSG13_1P_256x64_c2_bm_bist` to Gowin BSRAM via [`fpga/rtl/fpga_ihp_sram_shim.sv`](../../fpga/rtl/fpga_ihp_sram_shim.sv), and places/routes with `nextpnr-himbaechel` + `gowin_pack`:
+  - **Resources (`GW2AR-LV18`):** `7,688 / 20,736` LUT4 (`37%`), `2,107 / 15,552` DFF (`13%`), `2 / 46` BSRAM (`4%`), `248` ALU, `1` `rPLL` (`50.142857 MHz`)
+  - **Static Timing (`nextpnr-himbaechel`):** `sys_clk` $F_{\max} = 118.98\text{ MHz}$ (`PASS` at `90 MHz` constraint)
+  - **Live DUT Signature:** `CSR_CHIP_ID_REV = 0x53` (`'S'`) over BL616 SPI host link (`bl616_mux_bl616.bin`)
+- **Artifact Replacement Note:** All `35/35` `.png`, `.csv`, and `.compare.json` triplets in [`docs/hardware/scope_captures/`](scope_captures/) were replaced with the fresh `4x4` post-P&R gate-level captures from this run (`swd_rp2350_ap_write.json` preserved). Earlier RTL verification records in Sections 1–6 remain preserved above in append-only order.
+
+| # | Protocol | `4x4` GL Measured Rate / Width | Error / Max Edge Err | Verdict & Triplet |
+|---:|---|---|---|---|
+| 1 | **UART** (`115.2k 8N1`) | `115,313.65 Hz` | Frame exact | **PASS** · [png](scope_captures/uart.png) · [csv](scope_captures/uart.csv) · [json](scope_captures/uart.compare.json) |
+| 2 | **IrDA SIR** (`115.2k`, `3/16`) | `115,120.78 Hz` | `-0.069%` | **PASS** · [png](scope_captures/irda_sir.png) · [csv](scope_captures/irda_sir.csv) · [json](scope_captures/irda_sir.compare.json) |
+| 3 | **DMX512-A** | `250,000.00 Hz` | `+0.000%` | **PASS** · [png](scope_captures/dmx512.png) · [csv](scope_captures/dmx512.csv) · [json](scope_captures/dmx512.compare.json) |
+| 4 | **LIN 2.1** | `19,230.77 Hz` | `+0.160%` | **PASS** · [png](scope_captures/lin.png) · [csv](scope_captures/lin.csv) · [json](scope_captures/lin.compare.json) |
+| 5 | **SMBus 2.0 + PEC** | `100,084.52 Hz` | `-0.001%`, PEC residue `0x00` | **PASS** · [png](scope_captures/smbus.png) · [csv](scope_captures/smbus.csv) · [json](scope_captures/smbus.compare.json) |
+| 6 | **SAE J2716 SENT** | `333,333.33 Hz` (`3.000 µs`) | `+0.000%`, `max_err = 20.00 ns` | **PASS** · [png](scope_captures/sent.png) · [csv](scope_captures/sent.csv) · [json](scope_captures/sent.compare.json) |
+| 7 | **1-Wire Master** | Standard (`0x33 READ_ROM`) | Reset + presence + byte exact | **PASS** · [png](scope_captures/onewire.png) · [csv](scope_captures/onewire.csv) · [json](scope_captures/onewire.compare.json) |
+| 8 | **CAN 2.0A** (HW CRC-15) | `502,008.03 Hz` | `+0.116%`, `CRC-15 = 0x1095` valid | **PASS** · [png](scope_captures/can.png) · [csv](scope_captures/can.csv) · [json](scope_captures/can.compare.json) |
+| 9 | **SPI Mode 0** | `2,005,668.19 Hz` | `[0x03, 0x00, 0x1A]` exact | **PASS** · [png](scope_captures/spi_mode0.png) · [csv](scope_captures/spi_mode0.csv) · [json](scope_captures/spi_mode0.compare.json) |
+| 10 | **Arm SWD Host TX** | `489,586.10 Hz` | `-2.362%`, `0xA5` exact (target detached) | **PASS** · [png](scope_captures/swd_tx.png) · [csv](scope_captures/swd_tx.csv) · [json](scope_captures/swd_tx.compare.json) |
+| 11 | **10BASE-T Ethernet** | `10.029 Mbit/s` (`78/78` exact) | `+0.000%`, **`max_err = 0.40 ns`** | **PASS** · [png](scope_captures/eth_10baset.png) · [csv](scope_captures/eth_10baset.csv) · [json](scope_captures/eth_10baset.compare.json) |
+| 12 | **USB 1.1 Low-Speed** | `1,500,124.00 Hz` (`35/35` exact) | `+0.000%`, `max_err = 17.22 ns` | **PASS** · [png](scope_captures/usb_ls.png) · [csv](scope_captures/usb_ls.csv) · [json](scope_captures/usb_ls.compare.json) |
+| 13 | **USB 1.1 Full-Speed** | `12,535,714.25 Hz` (`34/34` exact) | `+0.000%`, **`max_err = 0.54 ns`** | **PASS** · [png](scope_captures/usb_fs.png) · [csv](scope_captures/usb_fs.csv) · [json](scope_captures/usb_fs.compare.json) |
+| 14 | **I²C Fast-Mode** | `530,651.44 Hz` | `0x50 [W]`, 6 bytes + `STOP` exact | **PASS** · [png](scope_captures/i2c_400khz.png) · [csv](scope_captures/i2c_400khz.csv) · [json](scope_captures/i2c_400khz.compare.json) |
+| 15 | **PS/2 Keyboard** | `12,535.10 Hz` | `-0.005%`, `[0x1C, 0xF0, 0x1C]` exact | **PASS** · [png](scope_captures/ps2.png) · [csv](scope_captures/ps2.csv) · [json](scope_captures/ps2.compare.json) |
+| 16 | **Single-Cycle Glitch** | `1 × sys_clk` (`19.943 ns` nom.) | **`err = +0.39 ns`** | **PASS** · [png](scope_captures/glitch_20ns.png) · [csv](scope_captures/glitch_20ns.csv) · [json](scope_captures/glitch_20ns.compare.json) |
+| 17 | **IEEE 1149.1 JTAG** | `993,859.37 Hz` | `-0.897%`, 5 TLR + 32b Shift-DR | **PASS** · [png](scope_captures/jtag.png) · [csv](scope_captures/jtag.csv) · [json](scope_captures/jtag.compare.json) |
+| 18 | **MDIO Clause 22** | `993,393.15 Hz` | `-0.944%`, `ST=1, OP=2, PHY=5, REG=2` | **PASS** · [png](scope_captures/mdio.png) · [csv](scope_captures/mdio.csv) · [json](scope_captures/mdio.compare.json) |
+| 19 | **HDLC / SDLC** | `1,002,857.14 Hz` (`15/15` exact) | `+0.000%`, `max_err = 19.94 ns` | **PASS** · [png](scope_captures/hdlc.png) · [csv](scope_captures/hdlc.csv) · [json](scope_captures/hdlc.compare.json) |
+| 20 | **WS2812B** | `2,387,755.10 Hz` (`23/23` exact) | `+0.000%`, `max_err = 1.21 ns` | **PASS** · [png](scope_captures/ws2812b.png) · [csv](scope_captures/ws2812b.csv) · [json](scope_captures/ws2812b.compare.json) |
+| 21 | **DShot600** | `5,014,285.73 Hz` (`15/15` exact) | `+0.000%`, **`max_err = 0.85 ns`** | **PASS** · [png](scope_captures/dshot600.png) · [csv](scope_captures/dshot600.csv) · [json](scope_captures/dshot600.compare.json) |
+| 22 | **MDIO Clause 45** | `996,891.58 Hz` | `-0.595%`, `2/2` frames (`0x1234`, `0xCAFE`) | **PASS** · [png](scope_captures/mdio_c45.png) · [csv](scope_captures/mdio_c45.csv) · [json](scope_captures/mdio_c45.compare.json) |
+| 23 | **MIL-STD-1553B** | `2,005,714.28 Hz` (`12/12` + sync) | `+0.000%`, **`max_err = 0.35 ns`** | **PASS** · [png](scope_captures/mil1553.png) · [csv](scope_captures/mil1553.csv) · [json](scope_captures/mil1553.compare.json) |
+| 24 | **Philips I²S Audio** | `987,299.74 Hz` | `-1.551%`, `L=0x5A3C, R=0xC3A5` exact | **PASS** · [png](scope_captures/i2s_audio.png) · [csv](scope_captures/i2s_audio.csv) · [json](scope_captures/i2s_audio.compare.json) |
+| 25 | **NEC IR** | `1,777.80 Hz` (`38 kHz` carrier) | `+0.000%`, `max_err = 1.03 µs` | **PASS** · [png](scope_captures/nec_ir.png) · [csv](scope_captures/nec_ir.csv) · [json](scope_captures/nec_ir.compare.json) |
+| 26 | **Philips RC-5 IR** | `3,561.28 Hz` | `+0.000%`, `max_err = 106.84 ns` | **PASS** · [png](scope_captures/rc5_ir.png) · [csv](scope_captures/rc5_ir.csv) · [json](scope_captures/rc5_ir.compare.json) |
+| 27 | **ISO/IEC 7816-3** | `9,600.00 Hz` | `+0.000%`, `0` parity/framing errors | **PASS** · [png](scope_captures/iso7816.png) · [csv](scope_captures/iso7816.csv) · [json](scope_captures/iso7816.compare.json) |
+| 28 | **Modbus RTU** | `19,200.00 Hz` | `+0.000%`, CRC-16 + DE framing exact | **PASS** · [png](scope_captures/modbus_rtu.png) · [csv](scope_captures/modbus_rtu.csv) · [json](scope_captures/modbus_rtu.compare.json) |
+| 29 | **MIDI 1.0** | `31,250.00 Hz` | `+0.000%`, Note-On + Running Status | **PASS** · [png](scope_captures/midi.png) · [csv](scope_captures/midi.csv) · [json](scope_captures/midi.compare.json) |
+| 30 | **Arm SWD R/W (`swd_rw.hex`)** | `956,670.79 Hz` | `-4.605%`, `0xA5` + `13` clocks (detached) | **PASS** · [png](scope_captures/swd_rw.png) · [csv](scope_captures/swd_rw.csv) · [json](scope_captures/swd_rw.compare.json) |
+| 31 | **HDMI-CEC** | `10,000.57 Hz` (`10/10` periods) | `+0.000%`, `max_err = 863.25 ns` | **PASS** · [png](scope_captures/hdmi_cec.png) · [csv](scope_captures/hdmi_cec.csv) · [json](scope_captures/hdmi_cec.compare.json) |
+| 32 | **Wiegand-26** | `2,500.14 Hz` (`26/26` pulses) | `+0.000%`, `max_err = 913.96 ns` | **PASS** · [png](scope_captures/wiegand26.png) · [csv](scope_captures/wiegand26.csv) · [json](scope_captures/wiegand26.compare.json) |
+| 33 | **APA102 DotStar** | `3,133,945.32 Hz` (`16/16` bytes) | **`+0.001%`** | **PASS** · [png](scope_captures/apa102.png) · [csv](scope_captures/apa102.csv) · [json](scope_captures/apa102.compare.json) |
+| 34 | **DHT22** | `1,000.00 µs` host start pulse | `+0.006%` (`+0.06 µs`) | **PASS** · [png](scope_captures/dht22.png) · [csv](scope_captures/dht22.csv) · [json](scope_captures/dht22.compare.json) |
+| 35 | **S/PDIF BMC** | `6,267,857.12 Hz` (`41/41` exact) | `+0.000%`, **`max_err = 0.41 ns`** | **PASS** · [png](scope_captures/spdif_bmc.png) · [csv](scope_captures/spdif_bmc.csv) · [json](scope_captures/spdif_bmc.compare.json) |
+

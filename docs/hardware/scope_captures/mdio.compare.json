@@ -48,7 +48,7 @@
   },
   "observed": {
     "frame": {
-      "time_s": 5.0069000000000005e-05,
+      "time_s": 5.007e-05,
       "raw": 1653080064,
       "start": 1,
       "op": 2,
@@ -57,10 +57,6 @@
       "data": 0
     },
     "mdc_hz": 993393.1471640989,
-    "unframed_bits": 32,
-    "fpga_rx_fifo": [
-      "0x0",
-      "0x10004010"
-    ]
+    "unframed_bits": 32
   }
 }

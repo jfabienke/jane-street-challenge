@@ -157,25 +157,7 @@ module fpga_top (
 `endif
 
   // --------------------------------------------------------------------------
-  // 2. Inferred 256x64 Gowin BSRAM Microcode Memory
-  // --------------------------------------------------------------------------
-  wire        mem_en;
-  wire        mem_we;
-  wire [7:0]  mem_addr;
-  wire [63:0] mem_wdata;
-  wire [63:0] mem_rdata;
-
-  fpga_sram_macro u_bsram (
-      .clk   (sys_clk),
-      .en    (mem_en),
-      .we    (mem_we),
-      .addr  (mem_addr),
-      .wdata (mem_wdata),
-      .rdata (mem_rdata)
-  );
-
-  // --------------------------------------------------------------------------
-  // 3. Unified ASIC/FPGA Protocol Emulator Core
+  // 2 & 3. Unified ASIC/FPGA Protocol Emulator Core (or Hardened 4x4 GL Netlist)
   // --------------------------------------------------------------------------
   wire        core_run;
   wire        trapped;
@@ -196,6 +178,42 @@ module fpga_top (
       assign core_uio_in[gi] = ext_uio[gi];
     end
   endgenerate
+
+`ifdef USE_GL_NETLIST
+  // Hardened Tiny Tapeout post-P&R gate-level netlist (uses fpga_ihp_sram_shim
+  // to map u_sram RM_IHPSG13_1P_256x64_c2_bm_bist onto Gowin BSRAM).
+  tt_um_jfabienke_proto_emu u_tt_gl (
+      .ui_in   (ui_in),
+      .uo_out  (uo_out),
+      .uio_in  (core_uio_in),
+      .uio_out (core_uio_out),
+      .uio_oe  (core_uio_oe),
+      .ena     (1'b1),
+      .clk     (sys_clk),
+      .rst_n   (rst_n)
+  );
+  assign core_run      = 1'b1;
+  assign trapped       = 1'b0;
+  assign halted        = 1'b0;
+  assign exec_pc       = 8'h00;
+  assign tx_serial_out = core_uio_out[0];
+  assign tx_frame_busy = 1'b0;
+  assign tx_frame_done = 1'b0;
+`else
+  wire        mem_en;
+  wire        mem_we;
+  wire [7:0]  mem_addr;
+  wire [63:0] mem_wdata;
+  wire [63:0] mem_rdata;
+
+  fpga_sram_macro u_bsram (
+      .clk   (sys_clk),
+      .en    (mem_en),
+      .we    (mem_we),
+      .addr  (mem_addr),
+      .wdata (mem_wdata),
+      .rdata (mem_rdata)
+  );
 
   proto_core u_core (
       .clk           (sys_clk),
@@ -218,6 +236,7 @@ module fpga_top (
       .tx_frame_busy (tx_frame_busy),
       .tx_frame_done (tx_frame_done)
   );
+`endif
 
   // --------------------------------------------------------------------------
   // 4. In-Fabric Built-In Self-Test (BIST) Engine (Autonomous Oracle Verification)

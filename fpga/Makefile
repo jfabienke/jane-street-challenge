@@ -31,6 +31,14 @@ FPGA_SRCS      = rtl/fpga_sram_macro.sv rtl/fpga_spi_shim.sv rtl/fpga_oracle_bis
 ALL_SRCS       = $(PKG_SRC) $(CORE_SRCS) $(FPGA_SRCS)
 HOST          ?= spi
 CLK_PROFILE   ?= 50mhz
+GL_NETLIST    ?= 0
+PDK_ROOT      ?= $(HOME)/.pdk
+STDCELL_LIB   ?= $(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib
+TT_GL_NETLIST ?= ../tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v
+BIST_RTL_SRCS  = $(RTL_DIR)/sbb01_shift/sbb01_galois_crc.sv \
+                 $(RTL_DIR)/sbb05_time/sbb05_down_counter.sv \
+                 $(RTL_DIR)/sbb05_time/sbb05_frac_baud.sv
+
 ifeq ($(HOST),pico)
   CONSTRAINTS  = constraints/tangnano20k_pico.cst
   SYNTH_DEFS   = -DFPGA_SYNTH -DPICO_HOST_BUS
@@ -49,6 +57,11 @@ else
   OUT_NAME     = $(PROJECT)
 endif
 
+ifeq ($(GL_NETLIST),1)
+  SYNTH_DEFS  += -DUSE_GL_NETLIST
+  OUT_NAME    := $(OUT_NAME)_gl
+endif
+
 BUILD_DIR      = build
 
 .PHONY: all synth pnr pack prog clean
@@ -61,8 +74,17 @@ $(BUILD_DIR):
 # 1. Synthesis with Yosys synth_gowin
 synth: $(BUILD_DIR)/$(OUT_NAME).json
 
+ifeq ($(GL_NETLIST),1)
+$(BUILD_DIR)/$(OUT_NAME).json: $(TT_GL_NETLIST) $(FPGA_SRCS) rtl/fpga_ihp_sram_shim.sv | $(BUILD_DIR)
+	$(YOSYS) -p "read_liberty -ignore_miss_func -ignore_miss_dir -ignore_miss_data_latch $(STDCELL_LIB); \
+	             read_verilog -noautowire $(TT_GL_NETLIST); \
+	             delete t:sg13cmos5l_decap_* t:sg13cmos5l_fill_* t:sg13cmos5l_antennanp; \
+	             read_verilog -sv $(SYNTH_DEFS) -I$(RTL_DIR)/include $(PKG_SRC) $(BIST_RTL_SRCS) $(FPGA_SRCS) rtl/fpga_ihp_sram_shim.sv; \
+	             synth_gowin -family gw2a -nowidelut -top $(TOP_MODULE) -json $@"
+else
 $(BUILD_DIR)/$(OUT_NAME).json: $(ALL_SRCS) | $(BUILD_DIR)
 	$(YOSYS) -p "read_verilog -sv $(SYNTH_DEFS) -I$(RTL_DIR)/include $(ALL_SRCS); synth_gowin -family gw2a -nowidelut -top $(TOP_MODULE) -json $@"
+endif
 
 # 2. Place and Route with nextpnr-himbaechel (default 50.143 MHz rPLL, >= 90 MHz timing signoff)
 FREQ ?= 90

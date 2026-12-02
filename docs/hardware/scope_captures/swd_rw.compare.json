@@ -17,15 +17,15 @@
     {
       "name": "swclk_rate",
       "passed": true,
-      "detail": "measured=956632.65 Hz vs nominal=1002857.14 Hz (-4.609%, includes turnaround handoff)"
+      "detail": "measured=956670.79 Hz vs nominal=1002857.14 Hz (-4.605%, includes turnaround handoff)"
     }
   ],
   "timing": {
-    "bit_period_s": 1.0453333333333334e-06,
+    "bit_period_s": 1.0452916666666668e-06,
     "nominal_bit_period_s": 9.971509971509971e-07,
-    "measured_rate_hz": 956632.6530612245,
+    "measured_rate_hz": 956670.7856658826,
     "nominal_rate_hz": 1002857.1428571428,
-    "rate_error_pct": -4.609279609279607,
+    "rate_error_pct": -4.6054772128037245,
     "jitter_pp_s": null,
     "jitter_rms_s": null,
     "max_edge_error_s": null,
@@ -44,6 +44,6 @@
       "0xa5"
     ],
     "swclk_transitions": 26,
-    "swclk_hz": 956632.6530612245
+    "swclk_hz": 956670.7856658826
   }
 }

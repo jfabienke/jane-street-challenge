@@ -7,7 +7,7 @@
     {
       "name": "break_length",
       "passed": true,
-      "detail": "break=13.00 bits (min 12.5)"
+      "detail": "break=13.02 bits (min 12.5)"
     },
     {
       "name": "sync_byte",
@@ -37,15 +37,15 @@
     {
       "name": "bitrate",
       "passed": true,
-      "detail": "measured=19207.13 Hz vs nominal=19200.00 Hz (+0.037%, tol=\u00b12.00%)"
+      "detail": "measured=19230.77 Hz vs nominal=19200.00 Hz (+0.160%, tol=\u00b12.00%)"
     }
   ],
   "timing": {
-    "bit_period_s": 5.2064e-05,
+    "bit_period_s": 5.2000000000000004e-05,
     "nominal_bit_period_s": 5.208333333333334e-05,
-    "measured_rate_hz": 19207.129686539643,
+    "measured_rate_hz": 19230.76923076923,
     "nominal_rate_hz": 19200.0,
-    "rate_error_pct": 0.03713378406064294,
+    "rate_error_pct": 0.1602564102564088,
     "jitter_pp_s": null,
     "jitter_rms_s": null,
     "max_edge_error_s": null,
@@ -80,7 +80,7 @@
     "checksum_kind": "enhanced",
     "sync_ok": true,
     "parity_ok": true,
-    "break_bits": 13.004917025199754,
-    "bitrate": 19207.129686539643
+    "break_bits": 13.021153846153846,
+    "bitrate": 19230.76923076923
   }
 }

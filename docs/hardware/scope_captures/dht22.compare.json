@@ -1,7 +1,7 @@
 {
   "verdict": "PASS",
   "protocol": "dht22",
-  "mode": "csv_pulse_width",
+  "mode": "mho954_hw_pulse_width",
   "frame_match": true,
   "checks": [
     {

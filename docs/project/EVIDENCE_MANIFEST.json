@@ -1102,7 +1102,7 @@
       {
         "name": "dht22",
         "protocol": "dht22",
-        "mode": "csv_pulse_width",
+        "mode": "mho954_hw_pulse_width",
         "verdict": "PASS",
         "png": "docs/hardware/scope_captures/dht22.png",
         "csv": "docs/hardware/scope_captures/dht22.csv",

@@ -12,7 +12,7 @@
     {
       "name": "timing_tolerance",
       "passed": true,
-      "detail": "max_err=9.12 ns (rms=6.41 ns, tol=10000.0 ns)"
+      "detail": "max_err=106.84 ns (rms=54.31 ns, tol=10000.0 ns)"
     }
   ],
   "timing": {
@@ -21,21 +21,21 @@
     "measured_rate_hz": 3561.282464967014,
     "nominal_rate_hz": 3561.282464967014,
     "rate_error_pct": 0.0,
-    "jitter_pp_s": 4.5579999999608845e-09,
-    "jitter_rms_s": 6.405571317165687e-09,
-    "max_edge_error_s": 9.115999999921769e-09,
-    "rms_edge_error_s": 6.405571317165687e-09,
-    "worst_edge_index": 4,
+    "jitter_pp_s": 2.0227899999998045e-07,
+    "jitter_rms_s": 5.4312718067704754e-08,
+    "max_edge_error_s": 1.0683699999982492e-07,
+    "rms_edge_error_s": 5.4312718067704754e-08,
+    "worst_edge_index": 2,
     "edge_error_count": 10,
     "per_edge_errors_s": [
       4.5579999999608845e-09,
-      4.5579999999608845e-09,
-      6.836999999941327e-09,
+      -9.544200000015554e-08,
+      1.0683699999982492e-07,
       4.5579999999608845e-09,
       9.115999999921769e-09,
       9.115999999921769e-09,
       4.5579999999608845e-09,
-      6.836999999941327e-09,
+      -9.31630000001751e-08,
       6.836999999941327e-09,
       4.5579999999608845e-09
     ]
@@ -68,7 +68,7 @@
   "observed": {
     "matched_offset": 0,
     "interval_count": 10,
-    "max_error_ns": 9.12,
-    "rms_error_ns": 6.41
+    "max_error_ns": 106.84,
+    "rms_error_ns": 54.31
   }
 }
