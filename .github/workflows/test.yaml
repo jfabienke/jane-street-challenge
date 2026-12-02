@@ -17,10 +17,9 @@ jobs:
 
       - name: Install OSS CAD Suite (Icarus Verilog 13 + modern Verilator)
         run: |
-          TAG=$(curl -sS https://api.github.com/repos/YosysHQ/oss-cad-suite-build/releases/latest \
-            | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'])")
+          TAG="2026-12-01"
           STAMP="${TAG//-/}"
-          curl -sSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${TAG}/oss-cad-suite-linux-x64-${STAMP}.tgz" \
+          curl -fsSL --retry 3 "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${TAG}/oss-cad-suite-linux-x64-${STAMP}.tgz" \
             | tar -xz -C "$HOME"
           echo "$HOME/oss-cad-suite/bin" >> "$GITHUB_PATH"
           "$HOME/oss-cad-suite/bin/iverilog" -V | head -n 1
@@ -119,10 +118,9 @@ jobs:
 
       - name: Install OSS CAD Suite (Icarus Verilog 13 for SG13CMOS5L stdcells) & uv
         run: |
-          TAG=$(curl -sS https://api.github.com/repos/YosysHQ/oss-cad-suite-build/releases/latest \
-            | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'])")
+          TAG="2026-12-01"
           STAMP="${TAG//-/}"
-          curl -sSL "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${TAG}/oss-cad-suite-linux-x64-${STAMP}.tgz" \
+          curl -fsSL --retry 3 "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${TAG}/oss-cad-suite-linux-x64-${STAMP}.tgz" \
             | tar -xz -C "$HOME"
           # Prevent oss-cad-suite's vvp wrapper & bundled tabbypy3 from overriding uv's cocotb Python
           sed -i '/export PYTHON/d' "$HOME/oss-cad-suite/bin/vvp"
