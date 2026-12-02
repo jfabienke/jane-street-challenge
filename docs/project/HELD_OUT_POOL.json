@@ -1,0 +1,209 @@
+{
+  "schema_version": "1.0",
+  "title": "ProtoSeq Held-Out Sealed-Draw Protocol Round (Frozen Gate G1 RTL 18493a2)",
+  "rtl_freeze_commit": "18493a2",
+  "rtl_freeze_check": "git diff 18493a2 HEAD -- rtl/",
+  "asic_target": "4x4 @ 60 MHz IHP SG13CMOS5L (tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v)",
+  "beacon": {
+    "provider": "League of Entropy drand mainnet",
+    "endpoint": "https://api.drand.sh/public/6692565",
+    "chain_hash": "8990e7a9aaed2ffed73dbd7092123d6f289930540d7651336225dc172e51b2ce",
+    "target_round": 6692565,
+    "target_utc": "2026-12-02T10:39:30Z",
+    "draw_count": 8
+  },
+  "pool": [
+    {
+      "id": "dali",
+      "name": "DALI (IEC 62386 Lighting)",
+      "sigrok_decoder": "dali",
+      "wires": "1-wire (Manchester 1200 bps, 16b forward / 8b backward)",
+      "prediction": "FIT",
+      "rationale": "SBB-02 Manchester + SBB-01 16-bit/8-bit shifter + SBB-05 prescaled Timer0"
+    },
+    {
+      "id": "dsi",
+      "name": "DSI Lighting (Tridonic)",
+      "sigrok_decoder": "dsi",
+      "wires": "1-wire (Manchester 1200 bps, 1 start + 8b level + 4 stop)",
+      "prediction": "FIT",
+      "rationale": "SBB-02 Manchester + SBB-01 9-bit shifter"
+    },
+    {
+      "id": "ir_rc6",
+      "name": "Philips RC-6 IR",
+      "sigrok_decoder": "ir_rc6",
+      "wires": "1-wire (Bi-phase Manchester + 6T/2T leader + 2T trailer)",
+      "prediction": "FIT",
+      "rationale": "SBB-03 leader/trailer timing + SBB-02 Manchester"
+    },
+    {
+      "id": "microwire",
+      "name": "National Microwire (93C46 EEPROM)",
+      "sigrok_decoder": "microwire",
+      "wires": "3-wire (active-high CS + SK + SI/SO, variable opcode+addr+data)",
+      "prediction": "FIT",
+      "rationale": "SBB-04 active-high CS/SCK + SBB-01 variable-length MSB shifter"
+    },
+    {
+      "id": "avr_pdi",
+      "name": "Atmel/Microchip AVR PDI",
+      "sigrok_decoder": "avr_pdi",
+      "wires": "2-wire (PDI_CLK + BiDi PDI_DATA, 12b 1S+8D+EvenPar+2Stop)",
+      "prediction": "FIT",
+      "rationale": "SBB-04 spi_sck + SBB-01 12-bit LSB shifter"
+    },
+    {
+      "id": "swim",
+      "name": "STM8 SWIM Debug Bus",
+      "sigrok_decoder": "swim",
+      "wires": "1-wire (asymmetric pulse-width 1=short/0=long + parity + ACK)",
+      "prediction": "FIT",
+      "rationale": "SBB-03 bit-loop + SBB-05 Timer0 ticks + SBB-04 BiDi pin"
+    },
+    {
+      "id": "nes_gamepad",
+      "name": "Nintendo NES/SNES Gamepad",
+      "sigrok_decoder": "nes_gamepad",
+      "wires": "3-wire (LATCH pulse + CLK + DATA, 8b/16b shift register)",
+      "prediction": "FIT",
+      "rationale": "SBB-04 LATCH/CLK + SBB-01 MSB shifter"
+    },
+    {
+      "id": "max7219",
+      "name": "Maxim MAX7219/7221 LED Driver",
+      "sigrok_decoder": "max7219",
+      "wires": "3-wire (CS + CLK + DIN, 16-bit addr+data frames)",
+      "prediction": "FIT",
+      "rationale": "SBB-01 16-bit MSB shifter + SBB-04 CS/SCK"
+    },
+    {
+      "id": "tlc5620",
+      "name": "TI TLC5620 4-Ch 8-Bit DAC",
+      "sigrok_decoder": "tlc5620",
+      "wires": "4-wire (CLK + DATA + LOAD + LDAC, 11-bit frames)",
+      "prediction": "FIT",
+      "rationale": "SBB-01 11-bit MSB shifter + SBB-04 LOAD/LDAC strobes"
+    },
+    {
+      "id": "dcf77",
+      "name": "DCF77 Atomic Timecode",
+      "sigrok_decoder": "dcf77",
+      "wires": "1-wire (100ms=0 / 200ms=1 PWM, 59-bit BCD + even parity)",
+      "prediction": "FIT",
+      "rationale": "SBB-05 prescaler + SBB-03 pulse-width bit loop"
+    },
+    {
+      "id": "ssi32",
+      "name": "SSI 32-Bit Rotary Encoder",
+      "sigrok_decoder": "ssi32",
+      "wires": "2-wire (idle-high CLK + DATA + monoflop timeout, 32b MSB)",
+      "prediction": "FIT",
+      "rationale": "SBB-04 CPOL=1 spi_sck + SBB-01 32-bit MSB shifter"
+    },
+    {
+      "id": "tdm_audio",
+      "name": "TDM Multi-Channel Audio",
+      "sigrok_decoder": "tdm_audio",
+      "wires": "3-wire (1-BCLK FSYNC + BCLK + SDATA, chained PCM slots)",
+      "prediction": "FIT",
+      "rationale": "SBB-04 FSYNC/BCLK + SBB-01 chained PCM slots"
+    },
+    {
+      "id": "sdcard_spi",
+      "name": "SD Card SPI Mode (CMD + HW CRC-7)",
+      "sigrok_decoder": "sdcard_spi",
+      "wires": "4-wire (SPI + 48-bit command frame with HW CRC-7 x^7+x^3+1)",
+      "prediction": "FIT",
+      "rationale": "SBB-01 hardware 7-bit Galois CRC + SPI Mode 0"
+    },
+    {
+      "id": "usb_pd_bmc",
+      "name": "USB Power Delivery BMC (300 kbps)",
+      "sigrok_decoder": "usb_power_delivery",
+      "wires": "1-wire (300 kbps BMC + 4b/5b K-code SOP + CRC-32)",
+      "prediction": "FIT",
+      "rationale": "SBB-02 BMC + SBB-01 32-bit CRC-32 + chained TX"
+    },
+    {
+      "id": "flexray",
+      "name": "FlexRay Automotive Bus",
+      "sigrok_decoder": "flexray",
+      "wires": "1-wire (TSS/FSS/BSS framing + CRC-11 header + CRC-24 frame)",
+      "prediction": "FIT",
+      "rationale": "SBB-01 chained TX + HW CRC-11/CRC-24 + SBB-05 bit timer"
+    },
+    {
+      "id": "em4100",
+      "name": "RFID EM4100 (64-Bit Manchester)",
+      "sigrok_decoder": "em4100",
+      "wires": "1-wire (64-bit Manchester: 9-bit 1s + 10x(4b+P) + 4b col P + 0)",
+      "prediction": "FIT",
+      "rationale": "SBB-02 Manchester + SBB-01 2x32-bit auto-chain"
+    },
+    {
+      "id": "morse",
+      "name": "ITU Morse Code (CW/OOK)",
+      "sigrok_decoder": "morse",
+      "wires": "1-wire (1T dit / 3T dah / 1T-3T-7T spacing)",
+      "prediction": "FIT",
+      "rationale": "SBB-01 1T-quantized shift stream + SBB-05 Timer0"
+    },
+    {
+      "id": "sda2506",
+      "name": "Siemens SDA 2506-5 EEPROM",
+      "sigrok_decoder": "sda2506",
+      "wires": "3-wire (CE + CLK + DATA, LSB-first 8b data + 6b addr + 2b ctrl)",
+      "prediction": "FIT",
+      "rationale": "SBB-01 LSB-first shifter + SBB-04 CE/CLK"
+    },
+    {
+      "id": "x2444m",
+      "name": "Xicor X2444M/P NOVRAM",
+      "sigrok_decoder": "x2444m",
+      "wires": "3-wire (active-high CE + SK + DI/DO, 8b cmd + 16b data)",
+      "prediction": "FIT",
+      "rationale": "SBB-04 active-high CE/SK + SBB-01 8b/16b shifter"
+    },
+    {
+      "id": "miller_rfid",
+      "name": "Modified Miller Coding (NFC/RFID)",
+      "sigrok_decoder": "miller",
+      "wires": "1-wire (transition mid-bit on 1, boundary on consecutive 0s)",
+      "prediction": "FIT",
+      "rationale": "SBB-01 half-bit shift stream or SBB-03 2-state FSM"
+    },
+    {
+      "id": "qi_wpc",
+      "name": "Qi Wireless Power (2 kbps Biphase)",
+      "sigrok_decoder": "qi",
+      "wires": "1-wire (2 kbps differential biphase + 11b UART bytes + XOR)",
+      "prediction": "FIT",
+      "rationale": "SBB-02 BMC + SBB-01 11-bit frames"
+    },
+    {
+      "id": "stepper_motor",
+      "name": "Stepper Motor Step/Dir Controller",
+      "sigrok_decoder": "stepper_motor",
+      "wires": "2-wire (STEP pulse train + DIR polarity, deterministic ramp)",
+      "prediction": "FIT",
+      "rationale": "SBB-05 dynamic Timer0 reload + SBB-04 STEP/DIR outputs"
+    },
+    {
+      "id": "gpib_ieee488",
+      "name": "IEEE-488 GPIB Parallel Bus",
+      "sigrok_decoder": "ieee488",
+      "wires": "16-wire parallel (DIO[7:0] + DAV/NRFD/NDAC + 5 control lines)",
+      "prediction": "REFUSAL",
+      "rationale": "Requires 16 bidirectional I/O pins; Tiny Tapeout uio[7:0] exposes 8 I/O pins"
+    },
+    {
+      "id": "z80_bus",
+      "name": "Zilog Z80 Parallel CPU Bus",
+      "sigrok_decoder": "z80",
+      "wires": "28-wire parallel (D[7:0] + A[15:0] + M1/MREQ/RD/WR)",
+      "prediction": "REFUSAL",
+      "rationale": "Parallel address+data bus exceeds Tiny Tapeout 8-pin uio[7:0] pad count"
+    }
+  ]
+}
