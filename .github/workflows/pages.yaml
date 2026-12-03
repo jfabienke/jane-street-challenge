@@ -20,6 +20,9 @@ concurrency:
 
 jobs:
   deploy:
+    # GitHub Pages requires a public repo on Free plans; skip cleanly while private
+    # and auto-enable + deploy as soon as the repository is made public.
+    if: ${{ github.event.repository.private == false }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -27,6 +30,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - name: Stage viewer and scope PNG assets
         run: |
           mkdir -p _site/viewer _site/hardware/scope_captures
