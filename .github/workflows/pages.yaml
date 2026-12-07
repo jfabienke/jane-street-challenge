@@ -1,6 +1,12 @@
 name: pages
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'docs/viewer/**'
+      - 'docs/hardware/scope_captures/*.png'
+      - '.github/workflows/pages.yaml'
   workflow_dispatch:
 
 permissions:
