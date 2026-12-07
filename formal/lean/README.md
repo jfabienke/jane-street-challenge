@@ -25,13 +25,13 @@ This follows the **translation-validation** pattern:
 
 **What remains in the TCB / trust boundary:**
 1. Lean 4.36.0's kernel and standard axioms (`propext`, `Quot.sound`, `Classical.choice`).
-2. Faithfulness of the small-step `stepSeq` / `SBB-02` / `SBB-05` Lean definitions to the frozen Gate `G1` SystemVerilog in `rtl/` — bridged experimentally and formally by the `67/67` SV regression benches, Hardcaml-style `SBB-03` `Cyclesim` checks (`407/407`), Yosys `sat` proofs (`formal/sbb02/`, `sbb04/`, `sbb06/`), and unbounded Yosys+ABC `dprove` equivalence against the `4x4` post-P&R netlist (`formal/equiv/check_equiv.sh`).
+2. Faithfulness of the small-step `stepSeq` / `SBB-02` / `SBB-05` Lean definitions to the frozen Gate `G1` SystemVerilog in `rtl/` — bridged experimentally and formally by the `67/67` SV regression benches, Hardcaml-style `SBB-03` `Cyclesim` checks (`408/408`), Yosys `sat` proofs (`formal/sbb02/`, `sbb04/`, `sbb06/`), and unbounded Yosys+ABC `dprove` equivalence against the `4x4` post-P&R netlist (`formal/equiv/check_equiv.sh`).
 3. WCET pacing barriers (`isPacingBarrier` in `Sbb03Cert.lean`) exclude asynchronous hardware-event poll backedges, `tx_fifo_empty` FIFO-drain loops (`eth_10baset`, `can_2_0b`), `NEXT_WAIT_COND`, `timer_start`, cross-timer `pace_wait`, `halt`, and explicit `NEXT_TRAP_VEC` — matching `timing_cert.ml` transparently in the theorem statement. `verifySafety_sound` itself requires **zero** barriers or approximations.
 4. Asynchronous external hardware `stuff_err` traps are outside `stepSeq` (verified by `sbb03_pc_gen.sv` hardware benches and TLA+ host-bus models).
 
 ## Subtle Hardware Observations Captured During Formalization
 
-- **`sbb03_seq.sv:209` `BRANCH_ABS` gating:** Hardware forces `imm_val = 0` when `imm_dest ≠ IMM_DEST_BRANCH_ABS (2)`. `verifySafety` explicitly checks `imm_dest == 2` on every reachable `NEXT_BRANCH_ABS` (all `44/44` pass) and `reject_branch_abs_wrong_imm_dest` confirms violations are caught.
+- **`sbb03_seq.sv:209` `BRANCH_ABS` gating:** Hardware forces `imm_val = 0` when `imm_dest ≠ IMM_DEST_BRANCH_ABS (2)`. `verifySafety` explicitly checks `imm_dest == 2` on every reachable `NEXT_BRANCH_ABS` (all `44/44` pass) and `reject_branch_abs_wrong_imm_dest` confirms violations are caught. This observation was also backported into OCaml `compiler/proto-dsl/lib/timing_cert.ml` (`Invalid_branch_abs_imm_dest` + negative test 4 in `test_c1.ml`, zero edits to frozen `rtl/`).
 - **`sbb02_tx_stuffer.sv:14` CAN `n = 1` corner case:** Invertibility (`can_destuff_stuff`) holds universally for all `n ≥ 1`, while strict run-length bound `noIdenticalRunOver n` requires `n ≥ 2` (for `n = 1`, RTL resets `postRun = 0` to guarantee forward progress, allowing run length `2`).
 - **`sbb05_down_counter.sv:64` initial unstretched period:** Periodic fractional reloads keep cumulative phase error strictly `< 1` clock cycle forever (`zero_cumulative_drift`), while including the unstretched initial `N`-cycle period after `start_strobe` yields `< 2` clock cycles total (`fromStart_phase_error_lt_two_cycles`).
 

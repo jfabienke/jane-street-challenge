@@ -1235,7 +1235,26 @@ let test_timing_certificates () =
     "Timing_cert (negative 3): rejects out-of-bounds branch target"
     (List.exists
        (function Timing_cert.Out_of_bounds_target _ -> true | _ -> false)
-       r_oob.violations)
+       r_oob.violations);
+
+  (* Negative Soundness Test 4 (surfaced by Lean 4 Sbb03Cert formalization):
+     NEXT_BRANCH_ABS with imm_dest <> 2 (IMM_DEST_BRANCH_ABS) is gated to 0 by
+     rtl/sbb03_seq/sbb03_seq.sv:209 and MUST be rejected. *)
+  let bad_abs_imm_dest =
+    Int64.logor (Int64.shift_left 1L 56) (Int64.shift_left 2L 38)
+  in
+  let r_bad_imm =
+    Timing_cert.certify_program ~name:"neg_bad_imm_dest" ~hex_path:"<mem>"
+      ~budget_cycles:10 ~clock_hz:50_000_000 [| bad_abs_imm_dest; 0L |]
+  in
+  check
+    "Timing_cert (negative 4): rejects NEXT_BRANCH_ABS with imm_dest <> 2"
+    (List.exists
+       (function
+         | Timing_cert.Invalid_branch_abs_imm_dest { from_pc = 0; imm_dest = 0 } ->
+             true
+         | _ -> false)
+       r_bad_imm.violations)
 
 let () =
   Printf.printf "=== Running Milestones C1-C6 OCaml Compiler Verification Suite ===\n%!";

@@ -85,7 +85,7 @@ jobs:
         run: cargo check --manifest-path firmware/host-bus/Cargo.toml --no-default-features --target thumbv6m-none-eabi
 
   ocaml-proto-dsl:
-    name: OCaml proto-dsl, Hardcaml & Timing Certifier (407 checks)
+    name: OCaml proto-dsl, Hardcaml & Timing Certifier (408 checks)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -103,7 +103,7 @@ jobs:
       - name: Install dune
         run: opam install -y dune
 
-      - name: Run 407 C1-C6 + 47-protocol + Timing_cert checks
+      - name: Run 408 C1-C6 + 47-protocol + Timing_cert checks
         run: |
           cd compiler/proto-dsl
           opam exec -- dune test

@@ -44,6 +44,7 @@ type violation =
   | Sram_overflow of { words : int; max_words : int }
   | Out_of_bounds_target of { from_pc : int; target : int; prog_len : int }
   | Illegal_delay_slot of { branch_pc : int; delay_pc : int }
+  | Invalid_branch_abs_imm_dest of { from_pc : int; imm_dest : int }
   | Late_paced_edge of {
       src_pc : int;
       dst_pc : int;
@@ -80,6 +81,10 @@ let violation_to_string = function
       Printf.sprintf
         "Illegal branch in delay slot: branch at PC %d followed by branch at PC %d"
         branch_pc delay_pc
+  | Invalid_branch_abs_imm_dest { from_pc; imm_dest } ->
+      Printf.sprintf
+        "Invalid NEXT_BRANCH_ABS at PC %d: imm_dest=%d (expected 2 = IMM_DEST_BRANCH_ABS; sbb03_seq.sv:209 gates target to 0)"
+        from_pc imm_dest
   | Late_paced_edge { src_pc; dst_pc; timer_sel; wcet_cycles; budget_cycles } ->
       Printf.sprintf
         "LATE EDGE on timer%d: PC %d -> PC %d takes %d cycles > budget %d (slack = %d)"
@@ -163,7 +168,9 @@ let branch_target_of (ins : decoded_insn) : int option =
   else
     match ins.next_sel with
     | 1 -> Some ((ins.pc + ins.branch_off) land 0xFF) (* NEXT_BRANCH_REL *)
-    | 2 -> Some (ins.imm land 0xFF) (* NEXT_BRANCH_ABS *)
+    | 2 ->
+        (* Mirror rtl/sbb03_seq/sbb03_seq.sv:209: is_branch_imm ? raw_imm_val : 8'd0 *)
+        Some (if ins.imm_dest = 2 then ins.imm land 0xFF else 0) (* NEXT_BRANCH_ABS *)
     | 3 -> Some ((ins.pc + ins.branch_off) land 0xFF) (* NEXT_LOOP_RET *)
     | _ -> None
 
@@ -274,6 +281,11 @@ let certify_program ~(name : string) ~(hex_path : string) ~(budget_cycles : int)
           if is_any_branch_insn ins then
             add_v (Illegal_delay_slot { branch_pc = pc - 1; delay_pc = pc })
       | None ->
+          if (not (is_loop_branch_insn ins)) && ins.next_sel = 2 && ins.imm_dest <> 2
+          then
+            add_v
+              (Invalid_branch_abs_imm_dest
+                 { from_pc = pc; imm_dest = ins.imm_dest });
           if is_any_branch_insn ins then
             match branch_target_of ins with
             | Some tgt when tgt < 0 || tgt >= n ->
