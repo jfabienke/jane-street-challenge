@@ -1,0 +1,6 @@
+name = "ProtoSeq"
+version = "0.1.0"
+defaultTargets = ["ProtoSeq"]
+
+[[lean_lib]]
+name = "ProtoSeq"

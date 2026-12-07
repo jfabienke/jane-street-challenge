@@ -20,6 +20,9 @@ target/
 # OCaml & Dune Build Artifacts
 _build/
 
+# Lean 4 / Lake Build Artifacts
+.lake/
+
 # EDA, Waveforms & Simulation Outputs
 *.vcd
 *.fst

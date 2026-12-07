@@ -102,3 +102,26 @@ jobs:
 
       - name: Run TLA+ current-RTL (G3 / F2) safety & liveness properties
         run: python3 formal/tla/run_tlc.py --only '^(irq_G3|tx_d1_b44_s2_F2|tx_d4_wm0_F2|rx_current)$'
+
+  lean4-formal:
+    name: Lean 4 Proof-Carrying Binary Certifier & Universal Proofs
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache elan Lean 4 toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('formal/lean/lean-toolchain') }}
+
+      - name: Install elan & pinned Lean 4 toolchain
+        run: |
+          if [ ! -x "$HOME/.elan/bin/lake" ]; then
+            curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+              | sh -s -- -y --default-toolchain "$(cat formal/lean/lean-toolchain)"
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Run Lean 4 artifact sync, pure-kernel build, and strict axiom audit
+        run: ./formal/lean/run_formal.sh
