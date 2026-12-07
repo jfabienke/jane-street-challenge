@@ -270,7 +270,9 @@ A single-source generator ([`scripts/gen_lean_artifacts.py`](scripts/gen_lean_ar
            x=0                                             x=787.84  x=854.40
 ```
 
-![4x4 IHP SG13CMOS5L KLayout GDS render](tinytapeout/signoff/tt_um_jfabienke_proto_emu_4x4.png)
+![4x4 IHP SG13CMOS5L post-P&R die shot with SBB module floorplan overlay](tinytapeout/signoff/tt_um_jfabienke_proto_emu_4x4_annotated.png)
+
+*Post-P&R module territories computed directly from the final LibreLane DEF placement via [`scripts/annotate_die_shot.py`](scripts/annotate_die_shot.py) ([unannotated KLayout GDS render](tinytapeout/signoff/tt_um_jfabienke_proto_emu_4x4.png)).*
 
 * **Companion PMOD PHY Board ([`hardware/tt-proto-wing/`](hardware/tt-proto-wing/README.md)):** Editable KiCad schematic, routed four-layer PCB, fabrication files, netlist, and BOM for a 2×6 PMOD transceiver wing (`SN65HVD230` CAN PHY, 10BASE-T differential driver/comparator, USB low-speed host with switched 5 V VBUS and 15 kΩ data pulldowns, I2C/1-Wire pull-ups, SPI flash, and I2C EEPROM).
 
