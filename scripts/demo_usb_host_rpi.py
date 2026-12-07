@@ -308,7 +308,7 @@ def main():
         sys.path.insert(0, str(tang_scripts))
     sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-    from demo_uart_hardware import EmulatorDriver, bring_spi_up  # noqa: E402
+    from demo_uart_hardware import EmulatorDriver, bring_spi_up, poke, PRD0, PRD1  # noqa: E402
     from host_control import HostControl  # noqa: E402
     from mux_program import Mux  # noqa: E402
 
@@ -331,9 +331,14 @@ def main():
     mux = Mux()
     hc = HostControl(mux)
     bring_spi_up(hc)
+    # Slow BL616 SPI clock to reliable rate for 24/48 MHz FPGA core clock
+    poke(hc, PRD0, (0x27 << 24) | (0x27 << 16) | 0x0303)
+    poke(hc, PRD1, 0x27)
     drv = EmulatorDriver(hc)
     chip_id = drv.read_csr(CSR_CHIP_ID_REV)
     print(f"DUT Silicon Signature: 0x{chip_id:02X}")
+    if chip_id != 0x53:
+        raise RuntimeError(f"Expected CSR_CHIP_ID_REV=0x53, got 0x{chip_id:02X} (check FPGA bitstream/SPI divider)")
 
     drv.reset_to_known_state()
     for pc, w in enumerate(words):

@@ -174,8 +174,23 @@ module fpga_top (
   genvar gi;
   generate
     for (gi = 0; gi < 8; gi = gi + 1) begin : gen_uio_pads
+`ifdef USB_HOST_DIFF_PHY
+      // Carrier-board stand-in for the external 2-gate differential USB driver
+      // (ProtoSeq Wing Rev B U12 / 74HC04 + 74HC125): while uio[7]=TX_FRAME_BUSY
+      // is high, uio[5] (K-leg) is driven with ~uio[4] (J-leg). Core RTL untouched.
+      if (gi == 5) begin : gen_k_leg
+        wire diff_en = core_uio_oe[7] & core_uio_out[7];
+        assign ext_uio[5]     = diff_en ? ~core_uio_out[4]
+                                        : (core_uio_oe[5] ? core_uio_out[5] : 1'bz);
+        assign core_uio_in[5] = ext_uio[5];
+      end else begin : gen_plain
+        assign ext_uio[gi]     = core_uio_oe[gi] ? core_uio_out[gi] : 1'bz;
+        assign core_uio_in[gi] = ext_uio[gi];
+      end
+`else
       assign ext_uio[gi]     = core_uio_oe[gi] ? core_uio_out[gi] : 1'bz;
       assign core_uio_in[gi] = ext_uio[gi];
+`endif
     end
   endgenerate
 
