@@ -28,6 +28,28 @@ action and `tt_tool.py --harden` run from the root.
 
 ## Floorplan
 
+```text
+  y=710.64 ┌──────────────┬───────────────────────────────────────────┐
+           │ TT pins (43) │                                           │
+           │ (top left,   │                                           │
+           │ x≈30..191 µm)│                                           │
+           ├──────────────┘                                           │
+           │                                                          │
+           │                     standard cells                       │
+           │          17,984 cells · 1,580 flops · 48.38% util        │
+           │     (SBB-01..07: VLIW seq, shifters/CRC/HFT, line        │
+           │      coder/stuffer, crossbar, frac-N timers, FIFOs,      │
+           │      host-bus · ~584 µm rows · M4 PDN over SRAM)         │
+           │                                                          │
+           │                ▲ 346 SRAM pins facing UP (y=122.56)      │
+  y=122.56 ├───────────────────────────────────────────────────┬──────┤
+           │          u_sram: RM_IHPSG13_1P_256x64_c2_bm_bist  │ ch.  │
+           │          784.48 × 118.78 µm · orientation FS      │ 63.7 │
+           │          (256 × 64 microcode SRAM, 1 macro)       │  µm  │
+    y=0.00 └───────────────────────────────────────────────────┴──────┘
+           x=0                                             x=787.84  x=854.40
+```
+
 - Die 854.40 x 710.64 um (4x4; compacted from 1724.16 x 710.64 um 8x4 in the 13th harden), core from (2.88, 3.78). All 43 TT signal
   pins are Metal4 stubs on the top edge, x 29.76 to 191.04.
 - `u_sram` (784.48 x 118.78 um) sits flush left on the bottom rows at

@@ -248,6 +248,28 @@ A single-source generator ([`scripts/gen_lean_artifacts.py`](scripts/gen_lean_ar
   * **SRAM Integration & Signoff:** Custom LibreLane plugin ([`tinytapeout/librelane_plugin_proto_emu.py`](tinytapeout/librelane_plugin_proto_emu.py)) aligns `Metal4` PDN stripes across the SRAM macro (`Project.ExtendPowerStripes`) and inserts antenna diodes on SRAM inputs (`Project.DiodesOnSramPins`), achieving **`0` routing DRC, `0` KLayout DRC, `0` LVS errors, `0` antenna violations, `0.195 mV` worst IR drop**, **9/9 Tiny Tapeout prechecks** ([`precheck_results.md`](tinytapeout/signoff/precheck_results.md)), **unbounded RTL↔GL equivalence**, **43/43 black-box gate-level cocotb tests**, and **`60.02 MHz` slow-corner SDF causal perturbation proof** ([`SDF_TIMING_FEASIBILITY.md`](docs/reviews/SDF_TIMING_FEASIBILITY.md)).
   * **Committed Submission Package:** [`tt_um_jfabienke_proto_emu.gds`](tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.gds) · [`tt_um_jfabienke_proto_emu.oas`](tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.oas) · [`tt_um_jfabienke_proto_emu.lef`](tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.lef) · [`tt_um_jfabienke_proto_emu.v`](tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v) · [`metrics.json`](tinytapeout/signoff/metrics.json)
 
+```text
+  y=710.64 ┌──────────────┬───────────────────────────────────────────┐
+           │ TT pins (43) │                                           │
+           │ (top left,   │                                           │
+           │ x≈30..191 µm)│                                           │
+           ├──────────────┘                                           │
+           │                                                          │
+           │                     standard cells                       │
+           │          17,984 cells · 1,580 flops · 48.38% util        │
+           │     (SBB-01..07: VLIW seq, shifters/CRC/HFT, line        │
+           │      coder/stuffer, crossbar, frac-N timers, FIFOs,      │
+           │      host-bus · ~584 µm rows · M4 PDN over SRAM)         │
+           │                                                          │
+           │                ▲ 346 SRAM pins facing UP (y=122.56)      │
+  y=122.56 ├───────────────────────────────────────────────────┬──────┤
+           │          u_sram: RM_IHPSG13_1P_256x64_c2_bm_bist  │ ch.  │
+           │          784.48 × 118.78 µm · orientation FS      │ 63.7 │
+           │          (256 × 64 microcode SRAM, 1 macro)       │  µm  │
+    y=0.00 └───────────────────────────────────────────────────┴──────┘
+           x=0                                             x=787.84  x=854.40
+```
+
 ![4x4 IHP SG13CMOS5L KLayout GDS render](tinytapeout/signoff/tt_um_jfabienke_proto_emu_4x4.png)
 
 * **Companion PMOD PHY Board ([`hardware/tt-proto-wing/`](hardware/tt-proto-wing/README.md)):** Editable KiCad schematic, routed four-layer PCB, fabrication files, netlist, and BOM for a 2×6 PMOD transceiver wing (`SN65HVD230` CAN PHY, 10BASE-T differential driver/comparator, USB low-speed host with switched 5 V VBUS and 15 kΩ data pulldowns, I2C/1-Wire pull-ups, SPI flash, and I2C EEPROM).
