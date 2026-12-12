@@ -95,7 +95,7 @@ def main():
     #   50.142857 MHz / 5 = 10.02857 Mbit/s (+0.29%)
     #   40.000000 MHz / 4 = 10.00000 Mbit/s (0.000 ppm)
     t_bit = max(2, round(args.sys_clk_mhz / 10.0))
-    sample_pt = t_bit // 2
+    sample_pt = t_bit - 1 - t_bit // 2  # countdown from N-1
     actual_mbps = args.sys_clk_mhz / t_bit
     err_pct = (actual_mbps - 10.0) / 10.0 * 100.0
 

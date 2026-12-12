@@ -1,20 +1,22 @@
 # ProtoSeq Sealed-Draw Held-Out Protocol Round
 
-To provide tamper-proof evidence of true architectural flexibility on **frozen Gate `G1` RTL (`18493a2`, `git diff 18493a2 HEAD -- rtl/` empty)** and the hardened **`4x4 @ 60 MHz` IHP SG13CMOS5L** post-P&R ASIC gate-level netlist, we pre-register a 24-protocol pool **before** drawing 8 protocols via a **future League of Entropy `drand` public randomness beacon round**.
+To test architectural flexibility on **frozen Gate `G1` RTL (`18493a2`, `git diff 18493a2 -- rtl/` empty)** and the hardened **`4x4 @ 60 MHz` IHP SG13CMOS5L** post-P&R ASIC gate-level netlist, we pre-register a 24-protocol pool **before** drawing 8 protocols via a **future League of Entropy `drand` public randomness beacon round**.
 
 ## 1. Pre-Registration & Cryptographic Commitment
 
-- **Frozen RTL anchor:** `18493a2` (`git diff 18493a2 HEAD -- rtl/` must remain empty throughout)
+- **Frozen RTL anchor:** `18493a2` (`git diff 18493a2 -- rtl/` must remain empty throughout)
 - **Canonical pool file:** [`docs/project/HELD_OUT_POOL.json`](HELD_OUT_POOL.json) (24 distinct real-world protocols with **zero overlap** with ProtoSeq's existing 36 protocols; all 24 backed by official `libsigrokdecode` / `sigrok-cli` decoders)
 - **Randomness beacon:** League of Entropy `drand` mainnet (`chain_hash = 8990e7a9aaed2ffed73dbd7092123d6f289930540d7651336225dc172e51b2ce`)
 - **Pre-committed future round:** **`6692565`** (scheduled emission: **`2026-12-02T10:39:30Z`**, strictly *after* this pre-registration commit is pushed to GitHub)
-- **Selection algorithm:** Unbiased Fisher-Yates draw of **8 protocols** seeded by `SHA-256(pool_sha256 || drand_randomness || step)` implemented in [`scripts/held_out_draw.py`](../../scripts/held_out_draw.py)
+- **Selection algorithm:** Draw **8 protocols** without replacement. Take the first eight bytes of `SHA-256(pool_sha256:drand_randomness:step)` as a big-endian index modulo the remaining pool size, as implemented in [`scripts/held_out_draw.py`](../../scripts/held_out_draw.py)
 - **Independent judge verification:**
   ```bash
-  curl -sS https://api.drand.sh/public/6692565   # confirm BLS-signed randomness
-  python3 scripts/held_out_draw.py --verify      # confirm exact 8 drawn protocols
-  git diff 18493a2 HEAD -- rtl/                  # confirm zero RTL edits
+  # A full Git checkout is required to compare the original pool with 626a316.
+  uv run --with py-ecc==8.0.0 scripts/held_out_draw.py --verify      # confirm exact 8 drawn protocols
+  git diff 18493a2 -- rtl/                  # confirm zero RTL edits
   ```
+
+The verifier pins the [drand mainnet key](https://api.drand.sh/info), authenticates the chained BLS signature over the previous signature and round, then checks the randomness and all eight records. After installing `py-ecc` this works offline. The signature authenticates the beacon. The Git record separately identifies the pool.
 
 ## 2. Pre-Registered 24-Protocol Pool & Predictions (Committed Prior to Round `6692565`)
 
@@ -51,7 +53,7 @@ To provide tamper-proof evidence of true architectural flexibility on **frozen G
 - **Target `drand` round:** `6692565` (emitted `2026-12-02T10:39:30Z`)
 - **`pool_sha256`:** `b04f09fc4852fca3efd93076a2d27d66d938487a2875bb1fbe6a6ae35e75f0cf`
 - **`drand` randomness:** `26ad4d33d66feaa7704bdeb3c260d718ebe9f9e7fc19c4245a0505cab2493dc3`
-- **Sealed draw artifact:** [`docs/project/HELD_OUT_DRAW.json`](HELD_OUT_DRAW.json) (`python3 scripts/held_out_draw.py --verify`)
+- **Sealed draw artifact:** [`docs/project/HELD_OUT_DRAW.json`](HELD_OUT_DRAW.json) (`uv run --with py-ecc==8.0.0 scripts/held_out_draw.py --verify`)
 
 | Rank | ID | Protocol | SRAM | `Timing_cert` | SV Bench | `4x4` GL cocotb | Independent `sigrok-cli` Decode |
 |---:|---|---|---:|:---:|:---:|:---:|---|
@@ -76,7 +78,7 @@ To eliminate self-authored-decoder circularity across both the held-out round an
 
 ## 5. Why This Round Matters: Methodological & Architectural Significance
 
-The 8 protocols drawn at `drand` round `6692565` are not simply an increment from `36` to `44` protocols. Together, they close the two deepest methodological objections against any programmable protocol-emulator submission and stress every engine-let (`SBB-01`–`SBB-06`) across eight distinct physical and framing domains — with **zero edits to `rtl/`** (`git diff 18493a2 HEAD -- rtl/` empty) and **`20–55` SRAM words (`7.8%–21.5%` of `256×64` SRAM)** per protocol.
+The 8 protocols drawn at `drand` round `6692565` are not simply an increment from `36` to `44` protocols. Together, they close the two deepest methodological objections against any programmable protocol-emulator submission and stress every engine-let (`SBB-01`–`SBB-06`) across eight distinct physical and framing domains — with **zero edits to `rtl/`** (`git diff 18493a2 -- rtl/` empty) and **`20–55` SRAM words (`7.8%–21.5%` of `256×64` SRAM)** per protocol.
 
 ### 5.1 Eliminating Selection Bias
 

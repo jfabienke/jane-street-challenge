@@ -140,6 +140,131 @@ module tb_eth_10baset;
   time pulse_start, pulse_end;
   real pulse_width_ns;
 
+  // Read only via the host bus. At 40 MHz a word arrives every 128 clocks.
+  // A command and eight tagged nibbles take 72 clocks in this host model.
+  task automatic read_rx(input bit status, output logic [31:0] word_v);
+    logic [5:0] nib;
+    int wait_clks;
+    begin
+      for (wait_clks = 0; wait_clks < 600 && uo_out[6] !== 1; wait_clks++)
+        @(posedge clk);
+      if (uo_out[6] !== 1) $fatal(1, "FAIL: ARP RX timed out waiting for DREQ");
+      host_beat(1, 6'b100011, nib);
+      for (int j = 0; j < 8; j++) begin
+        host_beat(0, {1'b0,j[0],4'd0}, nib);
+        if (nib[5:4] !== {status,j[0]}) $fatal(1, "FAIL: ARP RX tag %b", nib[5:4]);
+        word_v[j*4 +: 4] = nib[3:0];
+      end
+    end
+  endtask
+
+  task automatic arp_request(input bit corrupt, output logic [511:0] received);
+    // Broadcast request for 192.0.2.2 from 02:00:00:00:00:01, 192.0.2.1.
+    // 18 pad octets. Python zlib.crc32 over the 60 bytes gives 0x1c8da751.
+    logic [575:0] bits;
+    logic [31:0] word_v;
+    begin
+      bits = '0;
+      bits[0 +: 64] = 64'hd555_5555_5555_5555;
+      bits[64 +: 112] = 112'h0608_010000000002_ffffffffffff;
+      bits[176 +: 64] = 64'h0100_0406_0008_0100;
+      bits[240 +: 80] = 80'h010200c0_010000000002;
+      bits[320 +: 80] = 80'h020200c0_000000000000;
+      bits[544 +: 32] = 32'h1c8da751 ^ {31'd0,corrupt};
+      fork
+        begin
+          // The receiver locks to a falling bit-start edge. Model the
+          // comparator at idle high before the first preamble half-bit.
+          uio_in[2] = 1;
+          repeat (24) @(posedge clk);
+          // Independent 10 Mbit/s Manchester source, LSB first on RD.
+          #7;
+          for (int i = 0; i < 576; i++) begin
+            uio_in[2] = ~bits[i]; #50;
+            uio_in[2] =  bits[i]; #50;
+          end
+          uio_in[2] = 1;
+        end
+        begin
+          for (int w = 0; w < 16; w++) begin
+            read_rx(0, word_v);
+            received[w*32 +: 32] = word_v;
+            if (word_v !== bits[64+w*32 +: 32])
+              $fatal(1, "FAIL: ARP RX word %0d got %08x expected %08x", w, word_v, bits[64+w*32 +: 32]);
+          end
+        end
+      join
+      // Snapshot the CRC and overrun flags after the last word. A stale
+      // payload or extra word after the FCS would fail the status tag check.
+      host_write_csr(CSR_PUSH_RX_STATUS, 8'ha5);
+      read_rx(1, word_v);
+      if (word_v[31:24] !== 8'ha5 || word_v[14] !== !corrupt || word_v[12] !== 0 || uo_out[6] !== 0)
+        $fatal(1, "FAIL: ARP status %08x (corrupt=%b)", word_v, corrupt);
+      $display("  [PASS] 10BASE-T ARP request, 16 words drained, CRC valid=%b", word_v[14]);
+    end
+  endtask
+
+  // The host model constructs one reply from the words read through CMD_RX_FIFO.
+  // Compute its FCS independently of the serial hardware and check against zlib.
+  task automatic arp_reply(input logic [511:0] request);
+    logic [575:0] reply;
+    logic [31:0] fcs;
+    logic feedback;
+    begin
+      if (request[96 +: 16] !== 16'h0608 || request[160 +: 16] !== 16'h0100 ||
+          request[304 +: 32] !== 32'h020200c0)
+        $fatal(1, "FAIL: expected ARP who-has 192.0.2.2");
+      reply = '0;
+      reply[0 +: 64] = 64'hd555_5555_5555_5555;
+      reply[64 +: 48] = request[48 +: 48];   // destination MAC
+      reply[112 +: 48] = 48'h020000000002;    // local MAC
+      reply[160 +: 64] = request[96 +: 64];  // EtherType and ARP header
+      reply[224 +: 16] = 16'h0200;           // reply opcode
+      reply[240 +: 48] = reply[112 +: 48];
+      reply[288 +: 32] = request[304 +: 32]; // local IP
+      reply[320 +: 80] = request[176 +: 80]; // requester MAC and IP
+      fcs = '1;
+      for (int i = 64; i < 544; i++) begin
+        feedback = fcs[0] ^ reply[i];
+        fcs = (fcs >> 1) ^ (feedback ? 32'hedb88320 : 32'd0);
+      end
+      reply[544 +: 32] = ~fcs;
+      if (~fcs !== 32'h6ad935b8) $fatal(1, "FAIL: ARP reply FCS %08x", ~fcs);
+
+      // Return the shared carrier-sense input to the TX profile's idle low.
+      uio_in[2] = 0;
+      host_write_csr(CSR_RX_SHIFTER_CTRL, 0);
+      host_write_csr(CSR_SYNC_CTRL, 0);
+      host_write_csr(CSR_DMA_CTRL, 1);
+      host_write_csr(CSR_IRQ_STATUS, 8'hff);
+      fork
+        begin
+          for (int w = 0; w < 18; w++) begin
+            wait (uo_out[6] === 1'b1);
+            host_push_tx(reply[w*32 +: 32]);
+          end
+        end
+        begin
+          wait (dut.tx_frame_busy);
+          @(posedge clk); #1;
+          // Free-running monitor. Do not realign at word boundaries.
+          for (int i = 0; i < 576; i++) begin
+            if (td_plus !== ~reply[i]) $fatal(1, "FAIL: ARP TX bit %0d first half", i);
+            #50;
+            if (td_plus !== reply[i]) $fatal(1, "FAIL: ARP TX bit %0d second half", i);
+            #50;
+          end
+        end
+      join
+      for (int poll = 0; poll < 32; poll++) begin
+        host_read_csr(CSR_IRQ_STATUS, irq_status);
+        if (irq_status[4] === 1) poll = 32;
+      end
+      if (irq_status[4] !== 1) $fatal(1, "FAIL: missing ARP TX completion IRQ");
+      $display("  [PASS] ARP reply, 18 TX words, 1152 Manchester half-bits, FCS %08x", ~fcs);
+    end
+  endtask
+
   // TX Busy edge counter for stale packet retransmission detection
   reg check_tx_busy;
   integer tx_busy_rising_edges;
@@ -201,7 +326,7 @@ module tb_eth_10baset;
     // Timer 0: 40 MHz clock -> 100 ns bit time = 4 clocks (Bit clock for 10 Mbps)
     host_write_csr(CSR_TIMER0_RELOAD_LO, 8'd4);
     host_write_csr(CSR_TIMER0_RELOAD_HI, 8'd0);
-    host_write_csr(CSR_TIMER_SAMPLE_PT, 8'd2); // 50 ns half-bit
+    host_write_csr(CSR_TIMER_SAMPLE_PT, 8'd1); // 50 ns half-bit
     host_write_csr(CSR_PRESCALER_DIV, 8'h00);
 
     // Timer 1: Normal Link Pulse (NLP) Beacon Interval
@@ -422,7 +547,7 @@ module tb_eth_10baset;
     repeat (4) @(posedge clk);
     uio_in[2] = 1'b0;
 
-    // Verify TX serializer is NOT aborted (csr_tx_shifter_ctrl stays 0x41) while frame finishes
+    // Verify TX serializer is NOT aborted (CSR_TX_SHIFTER_CTRL stays nonzero) while frame finishes
     while (dut.tx_frame_busy) begin
       @(posedge clk);
       if (dut.u_sbb07.u_csr_bank.csr_tx_shifter_ctrl == 8'h00) begin
@@ -593,31 +718,26 @@ module tb_eth_10baset;
         host_push_tx(payload);
         begin
           wait (dut.tx_frame_busy);
-          // Bit 0 begins on shift_load (timer0 already free-running); lock onto
-          // timer0_zero edges to verify all 31 full bits (62 half-bits) bit-exact,
-          // plus verify bit 0's initial Manchester half-bit.
-          @(posedge clk); #1;
-          if (td_plus !== ~payload[0]) begin
-            $display("  [FAIL] Manchester bit 0 h0 (val=%b): got %b, want %b",
-                     payload[0], td_plus, ~payload[0]);
-            half_mism = half_mism + 1;
-          end
-          for (bit_idx = 1; bit_idx < 32; bit_idx = bit_idx + 1) begin
-            while (!dut.timer0_zero) @(posedge clk);
-            // timer0_zero is active before posedge +1 (sbb02 loads h0);
-            // sbb04 pad register outputs h0 after posedge +2, and h1 after posedge +4.
-            @(posedge clk);
-            @(posedge clk); #1;
-            h0 = td_plus;
-            @(posedge clk);
-            @(posedge clk); #1;
-            h1 = td_plus;
-            exp_h0 = ~payload[bit_idx]; // IEEE 802.3: 0 -> [1,0], 1 -> [0,1]
-            exp_h1 =  payload[bit_idx];
-            if (h0 !== exp_h0 || h1 !== exp_h1) begin
-              $display("  [FAIL] Manchester bit %0d (val=%b): got [%b,%b], want [%b,%b]",
-                       bit_idx, payload[bit_idx], h0, h1, exp_h0, exp_h1);
-              half_mism = half_mism + 1;
+          // Check both 25 ns clocks of every half-bit without resynchronizing
+          // to the DUT timer. The first pad sample follows the load by one clock.
+          for (bit_idx = 0; bit_idx < 32; bit_idx++) begin
+            exp_h0 = ~payload[bit_idx];
+            exp_h1 = payload[bit_idx];
+            repeat (2) begin
+              @(posedge clk); #1;
+              h0 = td_plus;
+              if (h0 !== exp_h0) begin
+                $display("  [FAIL] Manchester bit %0d first half got %b expected %b", bit_idx, h0, exp_h0);
+                half_mism = half_mism + 1;
+              end
+            end
+            repeat (2) begin
+              @(posedge clk); #1;
+              h1 = td_plus;
+              if (h1 !== exp_h1) begin
+                $display("  [FAIL] Manchester bit %0d second half got %b expected %b", bit_idx, h1, exp_h1);
+                half_mism = half_mism + 1;
+              end
             end
           end
         end
@@ -630,6 +750,35 @@ module tb_eth_10baset;
       wait (dut.u_sbb07.u_csr_bank.csr_irq_status[4] == 1'b1);
       host_write_csr(CSR_IRQ_STATUS, 8'h10);
       $display("  [PASS] 0xCAFEBABE verified bit-exact across IEEE 802.3 Manchester half-bits (0 mismatches).");
+    end
+
+    // Exercise the receive engine while the Ethernet program polls for TX.
+    // CRC-32 serial polynomial and unreflected residue (bit-reversed DEBB20E3).
+    host_write_csr(CSR_TIMER1_RELOAD_LO, 4);
+    host_write_csr(CSR_TIMER1_RELOAD_HI, 0);
+    host_write_csr(CSR_DESER_IN_PIN, 2);
+    host_write_csr(CSR_RX_FRAME_LEN, 0);
+    host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h52);
+    host_write_csr(CSR_CRC_CONFIG, 8'h1f);
+    host_write_csr(CSR_CRC_POLY_B0, 8'hb7);
+    host_write_csr(CSR_CRC_POLY_B1, 8'h1d);
+    host_write_csr(CSR_CRC_POLY_B2, 8'hc1);
+    host_write_csr(CSR_CRC_POLY_B3, 8'h04);
+    for (int b = 0; b < 4; b++) host_write_csr(CSR_CRC_SEED_B0 + 7'(b), 8'hff);
+    host_write_csr(CSR_CRC_EXPECT_B0, 8'h7b);
+    host_write_csr(CSR_CRC_EXPECT_B1, 8'hdd);
+    host_write_csr(CSR_CRC_EXPECT_B2, 8'h04);
+    host_write_csr(CSR_CRC_EXPECT_B3, 8'hc7);
+    host_write_csr(CSR_SYNC_PAT_LO, 8'hab);
+    host_write_csr(CSR_SYNC_PAT_HI, 8'haa);
+    host_write_csr(CSR_SYNC_CTRL, 8'h3f);
+    host_write_csr(CSR_DMA_CTRL, 8'h03);
+    begin : verify_arp
+      logic [511:0] request;
+      arp_request(0, request);
+      arp_request(1, request);
+      arp_request(0, request);
+      arp_reply(request);
     end
 
     $display("\n==================================================================");

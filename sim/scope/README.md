@@ -27,11 +27,18 @@ produces a self-contained [animated SVG](../../docs/architecture/protocol-switch
 for the README. Reduced-motion viewers see both complete waveforms.
 
 The capture assembles `uart_tx.pasm` and passes it to the SPI flash bench
-with `+UART_IMAGE`. One core sends a UART character, halts, and accepts the SPI
-image over the host bus. The generator checks the address and value of every
+with `+UART_IMAGE`. One core sends a UART character, pauses in its idle loop and accepts the SPI
+image over the host bus without a reset. The generator checks the address and value of every
 SRAM write, decodes the UART start, data and stop bits, and samples MOSI and
 MISO on all 32 rising SCK edges. The bench also reads the ID through the RX
 FIFO. The sweep speeds and upload interval are scaled separately for playback.
+
+The same run produces [protocol-switch.json](protocol-switch.json) for the viewer.
+Run `python3 scripts/build_viewer_data.py` to refresh the offline bundle.
+Run `node sim/scope/render-tour.mjs` with `rsvg-convert` and FFmpeg (libx264)
+to render the [18-second walkthrough](../../docs/architecture/protocol-switch.mp4).
+The UART, upload and SPI sections use separate time scales. The independent
+pad-7 timestamp is checked in the [bench](../regress/tb_spi_flash.sv).
 
 ## Replaying the VLIW sequencer
 

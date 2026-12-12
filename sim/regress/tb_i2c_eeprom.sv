@@ -120,7 +120,15 @@ module tb_i2c_eeprom;
 
   task automatic host_push_tx_word(input logic [31:0] data);
     begin
-      while (dut.tx_fifo_full === 1'b1) @(posedge clk);
+      // At ten clocks per half-bit a byte plus ACK takes ~180 clocks.
+      // Bound the wait even if a bad polling branch stops draining TX.
+      int waited;
+      waited = 0;
+      while (dut.tx_fifo_full === 1'b1 && waited < 1000) begin
+        @(posedge clk);
+        waited++;
+      end
+      if (dut.tx_fifo_full !== 1'b0) $fatal(1, "FAIL: TX FIFO stalled for 1000 clocks");
       host_stream_tx_word(data);
     end
   endtask

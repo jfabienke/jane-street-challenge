@@ -4,10 +4,10 @@ This document specifies the low-cost breadboard physical-layer bring-up procedur
 
 > [!IMPORTANT]
 > ### Scope of Cut-Off Cable Bench Tests vs. Full Round-Trip Interop
-> * **What cut-off cables + BL616 USB-SPI prove cleanly:**
+> * **Planned cable tests with the BL616 USB-SPI bridge**
 >   1. **10BASE-T physical link-up (`10Mb/s Half Duplex, Link detected: yes`)** via autonomous `16 ms` Normal Link Pulses (`sbb05_glitch_gen`), plus `4`-word (`128`-bit) Manchester TX bursts on an oscilloscope.
 >   2. **USB 1.1 Device-side attach + NRZI / 6-ones bit-stuffed `DATA0` + `SE0` EOP packets** at exact `0.000 ppm` bit rates using the Tang Nano 20K `24 MHz` (`CLK_PROFILE=24mhz`) or `48 MHz` (`CLK_PROFILE=48mhz`) `rPLL` bitstreams.
->   3. **Full Bidirectional USB 1.1 Low-Speed (`1.500 Mbit/s`) & Full-Speed (`12.000 Mbit/s`) Host Enumeration & Live HID Mouse Polling** using a sacrificial **USB-A Female** cut-off cable + 2 common 74HC DIP ICs (`74HC04` + `74HC125`) on a breadboard (§3.4 below)! Because `usb_ls_host.hex` (`24 MHz`) and `usb_fs_host.hex` (`48 MHz`) autonomously handle the 100 ms debounce, 12 ms SE0 Reset, 1.000 ms LS Keep-Alive, and hardware USB `ACK` (`SYNC 0x80 + PID 0xD2` via `SBB-01` CRC seed load) directly in silicon, full enumeration and live HID mouse clicks/movement run cleanly even over the slow BL616 USB-SPI bridge with **zero** RX FIFO overflow.
+>   3. **USB host enumeration and polling** are physical test targets. Current LS mouse and FS hub evidence comes from digital peripheral models.
 > * **What requires the parallel RP2040/RP2350 `PICO_HOST_BUS` + [ProtoSeq Wing Rev B](../../hardware/tt-proto-wing/README.md):**
 >   1. **Full `≥ 64`-byte Wireshark-accepted 10BASE-T frames & bidirectional ARP/UDP round-trip:** `SBB-06`'s TX FIFO holds `4` words (`16` bytes = `12.8 µs` at `10 Mbit/s`), whereas the BL616 USB-SPI bridge takes `~150 µs/word` (causing mid-frame underrun beyond 16 bytes), and a bare AC-coupled `RD+` cap cannot cross `3.3 V` LVCMOS `V_IH` into Pin 26's onboard `5.1 kΩ` pull-down `R46`. Full ARP/UDP round-trips stream through the parallel RP2350 host bus (`~300 ns/word`, [`firmware/host-bus/`](../../firmware/host-bus/README.md)) and `ProtoSeq Wing` Rev B's `HR911105A` MagJack + `U5` RX comparator (`~150 mV` squelch threshold).
 
@@ -147,7 +147,7 @@ make -C fpga CLK_PROFILE=48mhz prog
 python3 scripts/demo_usb_host_rpi.py --device keyboard-hub
 ```
 
-Both `usb_ls_host.hex` (`250 / 256` words) and `usb_fs_host.hex` (`243 / 256` words) are verified end-to-end on the frozen Gate `G1` RTL (`sim/regress/tb_usb_ls_host.sv`, `sim/regress/tb_usb_fs_host.sv`) and on the `4×4` post-P&R IHP SG13CMOS5L gate-level netlist (`test_usb_ls_host_gl`, `test_usb_fs_host_gl` in `tinytapeout/test/test.py`).
+Both `usb_ls_host.hex` (`255 / 256` words) and `usb_fs_host.hex` (`222 / 256` words) have passed scripted transfers with simulated peripherals on the frozen Gate `G1` RTL (`sim/regress/tb_usb_ls_host.sv`, `sim/regress/tb_usb_fs_host.sv`) and on the `4×4` post-P&R IHP SG13CMOS5L gate-level netlist (`test_usb_ls_host_gl`, `test_usb_fs_host_gl` in `tinytapeout/test/test.py`).
 
 ---
 

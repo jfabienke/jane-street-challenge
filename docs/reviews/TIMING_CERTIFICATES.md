@@ -6,7 +6,7 @@
 
 ## Guarantee
 
-Because `SBB-03` executes every non-stalling instruction in exact 1 clock cycle with zero caches or branch-prediction jitter, certifying that every static CFG path between consecutive `pace_wait` ticks has `WCET <= T_bit` proves **no paced pin edge can ever arrive late in any execution**, while hardware-autonomous bit streams (`SBB-01`/`SBB-02`/`SBB-05`) are clocked directly by the hardware timer strobe.
+Each non-stalling instruction takes one clock. The certifier checks the longest static control-flow path between consecutive paced edges within a timer epoch. Timer restarts, conditional waits and external event polls delimit the analysis. The certificate leaves the duration of these waits, asynchronous sampling, FIFO service and electrical timing to separate checks.
 
 | Program | SRAM Words | Bit Budget (`T`) | `pace_wait` / `shift_load` | Paced Paths | Worst Segment (WCET) | Min Slack | Delay Slots OK | Status |
 | :--- | ---: | ---: | :---: | ---: | :---: | ---: | ---: | :---: |
@@ -52,6 +52,6 @@ Because `SBB-03` executes every non-stalling instruction in exact 1 clock cycle 
 | `sdcard_spi` | `55/256` | `16 clks` | `1` / `4` | `1` | `PC 34 -> 34` (**3** clks) | **`+13 clks`** | `8` | **CERTIFIED** |
 | `microwire` | `40/256` | `16 clks` | `0` / `2` | `0` | HW-autonomous (`0` sw) | **`+16 clks`** | `4` | **CERTIFIED** |
 | `hft_tick_trigger` | `35/256` | `16 clks` | `1` / `1` | `0` | HW-autonomous (`0` sw) | **`+16 clks`** | `6` | **CERTIFIED** |
-| `usb_ls_host` | `250/256` | `16 clks` | `27` / `4` | `22` | `PC 96 -> 119` (**6** clks) | **`+10 clks`** | `56` | **CERTIFIED** |
-| `usb_fs_host` | `243/256` | `4 clks` | `23` / `4` | `17` | `PC 30 -> 34` (**4** clks) | **`+0 clks`** | `58` | **CERTIFIED** |
+| `usb_ls_host` | `255/256` | `16 clks` | `27` / `4` | `22` | `PC 103 -> 126` (**6** clks) | **`+10 clks`** | `48` | **CERTIFIED** |
+| `usb_fs_host` | `222/256` | `4 clks` | `23` / `4` | `17` | `PC 37 -> 41` (**4** clks) | **`+0 clks`** | `41` | **CERTIFIED** |
 

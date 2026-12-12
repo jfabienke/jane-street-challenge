@@ -52,6 +52,11 @@ module tb_sbb03_pace_trap;
     // Words 1..7 carry marker = address in PIN_OUT_VAL[3:0]; word 2 is a PACE_WAIT on Timer 0
     for (i = 1; i < 8; i = i + 1) mem[i][25:22] = i[3:0];
     mem[2][PACE_WAIT_BIT] = 1'b1;
+    // Timer 1 is tied low. This relative branch must fall through to
+    // words 4..7, without suppressing or re-executing any marker.
+    mem[3][NEXT_ADDR_MSB:NEXT_ADDR_LSB] = NEXT_BRANCH_REL;
+    mem[3][COND_CODE_MSB:COND_CODE_LSB] = COND_TIMER1_ZERO;
+    mem[3][BRANCH_TARGET_MSB:BRANCH_TARGET_LSB] = 6'd9;
     // Trap handler at 0x80..0x82 carries markers 8,9,10 (0x80 -> exec_pc[3:0]=0 so markers use 8..10 with pc check disabled below)
     mem[8'h80][25:22] = 4'd8; mem[8'h81][25:22] = 4'd9; mem[8'h82][25:22] = 4'd10;
     // Word 0x0A: another PACE_WAIT used for the trap-during-stall case (marker 11)

@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1000" height="586" viewBox="0 0 1000 586" role="img" aria-labelledby="title desc">
 <title id="title">One ASIC switches from UART to SPI</title>
-<desc id="desc">One simulated core sends ASCII A on pad 0. The host stops and resets the sequencer, sets SPI registers and replaces a seven-word UART program with thirteen SPI words in the same SRAM. After restart pad 0 sends the SPI command 9F and the flash returns ID 85 60 17. Pin transitions and memory writes are sampled from one RTL run.</desc>
+<desc id="desc">One simulated core sends ASCII A on pad 0. The host pauses the polling loop, sets SPI registers and replaces a seven-word UART program with thirteen SPI words in the same SRAM. After resume pad 0 sends the SPI command 9F and the flash returns ID 85 60 17. Pin transitions and memory writes are sampled from one RTL run.</desc>
 <style>
 text{font-family:system-ui,sans-serif} text:not([fill]){fill:#e9efec}
 .title{font-size:32px;font-weight:680}.body{font-size:16px}.small{font-size:13px}
@@ -34,7 +34,7 @@ text{font-family:system-ui,sans-serif} text:not([fill]){fill:#e9efec}
 <path d="M292 99h40m-5 -4 5 4-5 4M584 99h52m-5 -4 5 4-5 4" fill="none" stroke="#58727f"/>
 <g transform="translate(0 40)">
 <rect x="32" y="89" width="283" height="62" rx="9" fill="#16242d" stroke="#30434e"/><g class="sending" opacity="0"><rect x="32" y="89" width="283" height="62" rx="9" fill="#20323a" stroke="#ffbf75"/></g><text x="46" y="111" class="label" text-anchor="start" fill="#ffbf75">UART</text><text x="46" y="136" class="body" text-anchor="start">Send “A” on pad 0</text>
-<rect x="325" y="89" width="343" height="62" rx="9" fill="#16242d" stroke="#30434e"/><g class="loading" opacity="0"><rect x="325" y="89" width="343" height="62" rx="9" fill="#20323a" stroke="#9ebfff"/></g><text x="339" y="111" class="label" text-anchor="start" fill="#9ebfff">RECONFIGURE</text><text x="339" y="136" class="body" text-anchor="start">Halt at PC 0 · set CSRs · write SRAM</text>
+<rect x="325" y="89" width="343" height="62" rx="9" fill="#16242d" stroke="#30434e"/><g class="loading" opacity="0"><rect x="325" y="89" width="343" height="62" rx="9" fill="#20323a" stroke="#9ebfff"/></g><text x="339" y="111" class="label" text-anchor="start" fill="#9ebfff">RECONFIGURE</text><text x="339" y="136" class="body" text-anchor="start">Pause · set CSRs · write SRAM</text>
 <rect x="678" y="89" width="290" height="62" rx="9" fill="#16242d" stroke="#30434e"/><g class="reading" opacity="0"><rect x="678" y="89" width="290" height="62" rx="9" fill="#20323a" stroke="#79e4c4"/></g><text x="692" y="111" class="label" text-anchor="start" fill="#79e4c4">SPI FLASH</text><text x="692" y="136" class="body" text-anchor="start">Run · read JEDEC ID</text>
 <rect x="32" y="167" width="936" height="110" rx="9" fill="#14212a" stroke="#405563"/>
 <text x="52" y="194" class="label" text-anchor="start" fill="#9ebfff">256 × 64 CONTROL SRAM</text>

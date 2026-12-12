@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   yosys-sat-bmc:
-    name: Yosys SAT Formal (SBB-02, SBB-04 & SBB-06)
+    name: Yosys SAT Formal (SBB-01 through SBB-06)
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -20,6 +20,9 @@ jobs:
           curl -fsSL --retry 3 "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${TAG}/oss-cad-suite-linux-x64-${STAMP}.tgz" \
             | tar -xz -C "$HOME"
           echo "$HOME/oss-cad-suite/bin" >> "$GITHUB_PATH"
+
+      - name: Prove USB CRC, PC and fractional baud contracts
+        run: ./formal/enginelets/run_formal.sh
 
       - name: Prove SBB-02 stuffer, roundtrip, and SYNC hunter properties
         run: ./formal/sbb02/run_formal.sh

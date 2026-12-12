@@ -101,7 +101,7 @@ const uartBits = [...uartFrame].map((bit, i) =>
   text(scale(uartStart + 8 + i * 16, uBegin, uEnd, 52, 260), 402, bit, 'mono', amber, 'middle')).join('');
 const stages = [
   [32, 283, 'sending', amber, 'UART', 'Send “A” on pad 0'],
-  [325, 343, 'loading', blue, 'RECONFIGURE', 'Halt at PC 0 · set CSRs · write SRAM'],
+  [325, 343, 'loading', blue, 'RECONFIGURE', 'Pause · set CSRs · write SRAM'],
   [678, 290, 'reading', mint, 'SPI FLASH', 'Run · read JEDEC ID'],
 ].map(([x, width, cls, color, name, subtitle]) =>
   box(x, 89, width, 62, '#16242d', '#30434e') +
@@ -110,7 +110,7 @@ const stages = [
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="586" viewBox="0 0 1000 586" role="img" aria-labelledby="title desc">
 <title id="title">One ASIC switches from UART to SPI</title>
-<desc id="desc">One simulated core sends ASCII A on pad 0. The host stops and resets the sequencer, sets SPI registers and replaces a seven-word UART program with thirteen SPI words in the same SRAM. After restart pad 0 sends the SPI command 9F and the flash returns ID 85 60 17. Pin transitions and memory writes are sampled from one RTL run.</desc>
+<desc id="desc">One simulated core sends ASCII A on pad 0. The host pauses the polling loop, sets SPI registers and replaces a seven-word UART program with thirteen SPI words in the same SRAM. After resume pad 0 sends the SPI command 9F and the flash returns ID 85 60 17. Pin transitions and memory writes are sampled from one RTL run.</desc>
 <style>
 text{font-family:system-ui,sans-serif} text:not([fill]){fill:#e9efec}
 .title{font-size:32px;font-weight:680}.body{font-size:16px}.small{font-size:13px}
@@ -156,3 +156,8 @@ ${text(968, 527, 'RX FIFO → host   85 60 17', 'mono', mint, 'end')}
 </svg>
 `;
 writeFileSync(local('../../docs/architecture/protocol-switch.svg'), svg);
+
+// The interactive viewer consumes the very same checked pin transitions.
+writeFileSync(local('protocol-switch.json'), JSON.stringify({
+  uartStart, spiStart, spiEnd, uart, spi, reload
+}) + '\n');

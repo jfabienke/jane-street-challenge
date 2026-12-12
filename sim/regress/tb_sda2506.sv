@@ -134,6 +134,11 @@ module tb_sda2506;
   logic is_st;
   string vcd_path;
 
+  // Reject an extra command bit even when the first 16 data bits match.
+  int command_edges = 0;
+  bit count_command = 0;
+  always @(posedge sclk) if (count_command && ce) command_edges++;
+
   initial begin
     if ($value$plusargs("SIGROK_VCD=%s", vcd_path)) begin
       $dumpfile(vcd_path);
@@ -163,6 +168,7 @@ module tb_sda2506;
     // Write Data=0xA5 to Addr=0x2A (CB=1 -> {1'b1, 7'h2A, 8'hA5} = 16'hAAA5)
     cap_cmd = 16'h0;
     data_at_ce_fall = 1'b1;
+    count_command = 1;
     fork
       host_push_tx(32'h0000_AAA5);
       begin
@@ -172,6 +178,7 @@ module tb_sda2506;
           cap_cmd[b] = data; // LSB-first
         end
         @(negedge ce);
+        count_command = 0;
         data_at_ce_fall = data;
         @(posedge ce);
       end
@@ -179,6 +186,8 @@ module tb_sda2506;
     repeat (60) @(posedge clk);
 
     host_pop_rx_tagged(st_word, is_st);
+    check(command_edges == 16,
+          $sformatf("Expected 16 command clocks before CE# fell, observed %0d", command_edges));
     check(cap_cmd == 16'hAAA5 && cap_cmd[15] == 1'b1 &&
           cap_cmd[14:8] == 7'h2A && cap_cmd[7:0] == 8'hA5,
           $sformatf("SDA2506 16-bit LSB-first cmd = 0x%04X (CB=%0d, Addr=0x%02X, Data=0x%02X)",

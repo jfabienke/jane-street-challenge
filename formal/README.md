@@ -9,20 +9,24 @@ Layered formal methods covering asynchronous host-bus protocols, datapath bit-st
 | **Host-Bus, IRQ & FIFO TLA+ Models** | [`formal/tla/`](tla/README.md) | TLA+ / TLC + RTL trace replay | `SBB07Irq`, `SBB07TxStream`, `SBB07RxStream` (`68/68` RTL trace replay pass); uncovered hazards `F1`–`F6` prior to Gate `G1` freeze |
 | **Line-Coder & FIFO Bounded Proofs** | [`formal/sbb02/`](sbb02/), [`formal/sbb06/`](sbb06/) | Yosys `sat` BMC | Proves `sbb02` stuffer/destuffer, round-trip, and SYNC hunter (`fv_sbb02_*`) + `sbb06` Gray/FIFO pointer safety |
 | **I/O Crossbar Open-Drain & Arb-Loss Proofs** | [`formal/sbb04/`](sbb04/) | Yosys `sat` (`-tempinduct` + BMC + cover) | **PROVED UNBOUNDED (k-induction)** across all 8 pads: open-drain pads never drive logic-1 (`!(uio_oe[p] && uio_out[p])`) & arbitration loss forces pad Hi-Z; 24-cycle BMC proves exact OD drive-low/release across all 6 data sources + **3/3 non-vacuous cover witnesses** (`drive_low`, `release_after_low`, `arb_loss_release`) |
-| **Unbounded RTL ↔ `8x4` Post-P&R GL Equivalence** | [`formal/equiv/check_equiv.sh`](equiv/check_equiv.sh) | Yosys + ABC `dprove` | **PROVED (unbounded, `32 s`)** — frozen Gate `G1` RTL vs. extracted `8x4` netlist `tt_um_jfabienke_proto_emu.v` (`3,166` latches, `39,343` nodes → `Networks are equivalent`) |
+| **Engine-let induction** | [`contracts.sv`](enginelets/contracts.sv) | Yosys `sat -tempinduct` | Reset at step 1. SBB-01 checks the USB CRC-16 recurrence and residue. SBB-03 checks fall-through, pause, illegal delay slots and trap redirection. SBB-05 checks fractional accumulator carry, hold and clear. Inputs are symbolic within each monitor's profile. |
+| **RTL and 4×4 gate-level equivalence** | [`check_equiv.sh`](equiv/check_equiv.sh) | Yosys + ABC `dprove` | Unbounded sequential equivalence between the frozen core and the submitted LibreLane post-route netlist under the [miter](equiv/equiv_miter.sv) assumptions. |
 | **Mutation Equivalence Proof (`A114`)** | [`formal/equiv/prove_a114_equiv.sh`](equiv/prove_a114_equiv.sh) | Yosys + ABC `dprove` | **PROVED (unbounded, `0.04 s`)** — proves sole surviving RTL mutant `A114` (`sbb02_rx_decode.sv:287`) is sequentially equivalent, bringing full non-equivalent mutation kill rate to **`162/162` (`100.0%`)** |
 | **Rust Codec & Typestate CBMC Proofs** | [`firmware/host-bus/src/generated_host.rs`](../firmware/host-bus/src/generated_host.rs) | Kani `0.68.0` / CBMC | **5/5 harnesses (`307/307` CBMC checks)** including `K5` arbitrary 32-bit `RxStatus` round-trip proof |
-| **Whole-Program Static CFG Timing Certifier** | [`compiler/proto-dsl/lib/timing_cert.ml`](../compiler/proto-dsl/lib/timing_cert.ml) | OCaml `Timing_cert` | **`33/33` committed `.hex` images CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches — [`TIMING_CERTIFICATES.md`](../docs/reviews/TIMING_CERTIFICATES.md); expanded to `44/44` below) |
+| **Whole-Program Static CFG Timing Certifier** | [`compiler/proto-dsl/lib/timing_cert.ml`](../compiler/proto-dsl/lib/timing_cert.ml) | OCaml `Timing_cert` | **`44/44` committed `.hex` images CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches — [`TIMING_CERTIFICATES.md`](../docs/reviews/TIMING_CERTIFICATES.md)) |
 | **Lean 4 Kernel-Checked Binary Certifier & Universal Proofs** | [`formal/lean/`](lean/README.md) | Lean `4.36.0` (zero Mathlib, pure `decide`) | **`53` top-level theorems (`0` `sorry`, `0` `ofReduceBool`, `0` custom axioms):** 64-bit VLIW ISA bijection (`spec/isa_csr.toml`), universal `SBB-05` fractional-N zero-drift bound (`∀ N F k`), arbitrary-length `SBB-02` NRZI/Manchester/USB/HDLC/CAN codec proofs, `SBB-03` Shannon expansion & loop count, and **`44/44` committed `.hex` binaries** certified directly in Lean's kernel (`42/44` trap-free forever; `4/4` negative non-vacuity checks) |
 
 ## Reproduce Commands
 
 ```sh
-# Unbounded RTL <-> 8x4 post-P&R gate-level sequential equivalence
+# Unbounded RTL <-> 4x4 post-P&R gate-level sequential equivalence
 ./formal/equiv/check_equiv.sh
 
 # Unbounded equivalence proof of sole surviving RTL mutant A114
 ./formal/equiv/prove_a114_equiv.sh
+
+# CRC, sequencer and timer induction
+./formal/enginelets/run_formal.sh
 
 # Yosys SAT proofs for SBB-02, SBB-04 (unbounded OD + cover), and SBB-06
 ./formal/sbb02/run_formal.sh 24

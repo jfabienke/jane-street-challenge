@@ -22,7 +22,12 @@
 
 .org 0
 
+    branch_abs init always
+    nop
+    branch_abs reject always
+    nop
 init:
+    csr_write 0x06, 0x02
     // Differential K-leg enable on uio[7] during active TX frames
     // (CSRs 0x11, 0x12, 0x17, 0x1E, 0x32, 0x34, 0x36 reset to 0x00)
     csr_write 0x37, 0x02            // CH3 OE = TX_FRAME_BUSY
@@ -31,13 +36,14 @@ init:
     csr_write 0x18, 0x01            // LINE_MOD_CONFIG = NRZI
     csr_write 0x19, 0xB6            // STUFFER_CONFIG = stream=1, usb=1, N=6, en=1
     csr_write 0x15, 0x04            // DESER_IN_PIN = uio[4] (D+ = J in FS)
-    csr_write 0x47, 0x15            // TIMER_RESYNC = en, both edges, half-bit, ignore_own_tx
+    csr_write 0x47, 0x1D            // TIMER_RESYNC = en, both edges, sample_pt=2, ignore_own_tx
     csr_write 0x16, 0x01            // SYNC_PAT_LO = 0x01 (KJKJKJKK)
-    // Preload SBB-01 CRC seed with 16-bit USB ACK packet (SYNC=0x80, PID=0xD2)
-    csr_write 0x20, 0x0F            // CRC_CONFIG = 16-bit, no reflect, no xor
-    csr_write 0x25, 0x80            // CRC_SEED_B0 = 0x80 (USB SYNC)
-    csr_write 0x26, 0xD2            // CRC_SEED_B1 = 0xD2 (USB ACK PID)
-    // Crossbar: CH0=line_coder on uio[4] (D+), CH1=latch on uio[4], CH2=latch on uio[5] (D-)
+    // USB CRC-16, serial MSB-shift recurrence. The PID resets the seed.
+    csr_write 0x20, 0x0F
+    csr_write 0x21, 0x05
+    csr_write 0x22, 0x80
+    csr_write 0x29, 0x0D
+    csr_write 0x2A, 0x80
     csr_write 0x30, 0x02            // CH0_OUT_SRC = line_coder_out
     csr_write 0x31, 0x02            // CH0_OE_SRC  = tx_frame_busy
     csr_write 0x33, 0x00            // CH1_OE_SRC  = pin_latch OE (resets to 1!)
@@ -157,9 +163,9 @@ wait_data0:
     nop
 
 flag0_hi:
-    branch_abs tx_out_zlp if pin_high
-    nop
-    branch_abs rx_enter always
+    // IN must arm RX before the first SYNC sample at four clocks per bit.
+    // Branch directly for mode 01. Mode 11 falls through to the OUT ZLP.
+    branch_abs rx_enter if pin_low
     nop
 
 tx_out_zlp:
@@ -181,157 +187,116 @@ wait_zlp:
 // ----------------------------------------------------------------------------
 // 4. Unified 12.000 Mbit/s Device RX Handler + Autonomous Hardware ACK
 // ----------------------------------------------------------------------------
+// Shared receive path in specs_usb_host.ml. Status 10 returns a handshake,
+// 11 confirms DATA and ACK, 12 indicates no SYNC and 13 rejects the packet.
+// The driver discards all FIFO payload words on rejected transactions.
 rx_enter:
-    csr_write 0x13, 0x08, timer1 stop  // RX_FRAME_LEN = 8b; halt any EOP-rearmed Timer1!
-    csr_write 0x12, 0x02            // RX on: Timer1 (T=4), LSB-first
-    csr_write 0x1E, 0x2F            // Arm 8-bit SYNC hunter (0x01)
-    csr_write 0x07, 0x0F            // signal 15 = sync_locked
-    loop_load 60                    // ~240 clks (~60 bit times) FS response timeout
+    csr_write 0x13, 0x08, timer1 stop
+    csr_write 0x1E, 0x2F
+    csr_write 0x12, 0x42
+    csr_write 0x07, 0x0F
+    loop_load 60
 wait_sync:
     branch_abs sync_ok if pin_high
     nop
     loop_decr_branch wait_sync
     nop
-    csr_write 0x12, 0x00
-    csr_write 0x1E, 0x00
-    csr_write 0x1F, 0x12            // Status 0x12 = RX timeout
-    irq_assert
-    branch_abs idle_reset_rx always
+    csr_write 0x1F, 0x12
+    branch_abs cleanup always
     nop
-
 sync_ok:
-    csr_write 0x07, 0x0B            // host_flag0
-    branch_abs rx_mode_ctrl_or_out if pin_high
-    csr_write 0x07, 0x0C            // delay slot: host_flag1 for both paths
-    branch_abs rx_mode_hid16 if pin_high
+    csr_write 0x25, 0xFF
+    csr_write 0x26, 0xFF
+    csr_write 0x07, 0x0B
+    branch_abs ctrl_out if pin_high
+    csr_write 0x07, 0x0C
+    branch_abs hsk if pin_low
     nop
-    branch_abs rx_mode_hsk always
+    wait_until rx_frame_done, crc_reset, csr_write 0x13, 0x10
+    branch_abs pid always
     nop
-
-rx_mode_ctrl_or_out:
-    branch_abs rx_mode_hsk if pin_high
+ctrl_out:
+    branch_abs hsk if pin_high
     nop
-
-// ---- Mode 01: 12 Mbit/s Control IN (2B/8B/12B -> PID + 1..3 x 32b; NAK -> PID) ----
-rx_mode_ctrl32:
-    wait_until rx_frame_done, csr_write 0x13, 0x00   // T0+1: 32b chunks (3 clks early!)
-    rx_push, csr_write 0x07, 0x04                    // T0+2: push PID + select J
-    branch_abs ctrl_w1 if pin_high                   // T0+3: J==1 -> DATAx (>=32b)
-    csr_write 0x07, 0x05                             // T0+4: select K
-    branch_abs ctrl_w1 if pin_high                   // T0+5: K==1 -> DATAx (>=32b)
+    wait_until rx_frame_done, crc_reset, csr_write 0x13, 0x00
+pid:
+    // The HFT comparator and sticky event latch admit DATA0 or DATA1.
+    rx_push, csr_write 0x48, 0xC3
+    csr_write 0x4B, 0xF0
+    csr_write 0x48, 0x4B
+    csr_write 0x07, 0x0A
+    csr_write 0x25, 0x80
+    branch_abs data if pin_high
+    csr_write 0x26, 0xD2
+    csr_write 0x48, 0x5A
+    csr_write 0x48, 0x1E
     nop
-    branch_abs rx_hsk_finish always                  // SE0 right after PID -> NAK/STALL
+    branch_abs hsk_end if pin_high
+    nop
     csr_write 0x12, 0x00, timer1 stop
-ctrl_w1:
-    wait_until rx_frame_done                         // DATAx guaranteed >= 32b (2B+CRC16)
-    rx_push                                          // push Word 1 (D0..D3 or D16..17|CRC)
-ctrl_w2:
-    branch_abs ctrl_got_w2 if rx_frame_done
-    csr_write 0x07, 0x04
-    branch_abs ctrl_w2 if pin_high
-    csr_write 0x07, 0x05
-    branch_abs ctrl_w2 if pin_high
-    csr_write 0x07, 0x04
-    branch_abs ctrl_w2 if pin_high
-    nop
-    branch_abs rx_push_and_ack if rx_frame_done      // W2 completed right at SE0!
-    nop
-    branch_abs rx_data_finish always                 // SE0 after W1 -> 2B short packet
-    csr_write 0x12, 0x00, timer1 stop
-ctrl_got_w2:
-    rx_push                                          // push Word 2 (D4..D7)
-ctrl_w3:
-    branch_abs ctrl_got_w3 if rx_frame_done
-    csr_write 0x07, 0x04
-    branch_abs ctrl_w3 if pin_high
-    csr_write 0x07, 0x05
-    branch_abs ctrl_w3 if pin_high
-    csr_write 0x07, 0x04
-    branch_abs ctrl_w3 if pin_high
-    nop
-    branch_abs rx_push_and_ack if rx_frame_done      // W3 completed right at SE0!
-    nop
-    branch_abs rx_data_finish always                 // SE0 after W2+CRC16 -> 8B packet!
-    csr_write 0x12, 0x00, timer1 stop
-ctrl_got_w3:
-    rx_push                                          // push Word 3 (D8..D11 = VID:PID!)
-    branch_abs rx_wait_se0_data always               // skip trailing CRC16 -> wait SE0 -> Auto-ACK!
-    csr_write 0x12, 0x00, timer1 stop
-
-// ---- Mode 10: 12 Mbit/s ZLP / 2B / 4B HID IN (PID + 16b * N; NAK -> PID) ----
-rx_mode_hid16:
-    wait_until rx_frame_done, csr_write 0x13, 0x10   // T0+1: 16b chunks
-    rx_push, csr_write 0x07, 0x04                    // T0+2: push PID + select J
-    branch_abs hid_w1 if pin_high                    // T0+3: J==1 -> DATAx (>=16b)
-    csr_write 0x07, 0x05                             // T0+4: select K
-    branch_abs hid_w1 if pin_high                    // T0+5: K==1 -> DATAx (>=16b)
-    nop
-    branch_abs rx_hsk_finish always                  // SE0 right after PID -> NAK/STALL
-    csr_write 0x12, 0x00, timer1 stop
-hid_w1:
-    wait_until rx_frame_done                         // DATAx guaranteed >= 16b (ZLP CRC16)
-hid_got_w1:
-    rx_push, csr_write 0x07, 0x04                    // push 16b chunk + select J
-    branch_abs hid_more if pin_high                  // T0+3: J==1 -> more chunks
-    csr_write 0x07, 0x05                             // T0+4: select K
-    branch_abs hid_more if pin_high                  // T0+5: K==1 -> more chunks
-    nop
-    branch_abs rx_data_finish always                 // SE0 right after 16b chunk -> Auto-ACK!
-    csr_write 0x12, 0x00, timer1 stop
-hid_more:
-    branch_abs hid_got_w1 if rx_frame_done
-    csr_write 0x07, 0x04
-    branch_abs hid_more if pin_high
-    csr_write 0x07, 0x05
-    branch_abs hid_more if pin_high
-    csr_write 0x07, 0x04
-    branch_abs hid_more if pin_high
-    nop
-    branch_abs rx_push_and_ack if rx_frame_done      // Final 16b chunk finished right at SE0!
-    nop
-    branch_abs rx_data_finish always
-    csr_write 0x12, 0x00, timer1 stop
-
-rx_push_and_ack:
-    rx_push
-    branch_abs rx_data_finish always
-    csr_write 0x12, 0x00, timer1 stop
-
-// ---- Modes 00 / 11: Handshake-only RX (ACK/NAK/STALL) ----
-rx_mode_hsk:
-    wait_until rx_frame_done, csr_write 0x07, 0x05   // all USB handshakes end in K (D-=1)
-    rx_push
-    csr_write 0x12, 0x00, timer1 stop
-    wait until pin_low                               // 1-clk SE0 detect (K: 1 -> 0)
-rx_hsk_finish:
     csr_write 0x1E, 0x00
+    loop_load 115
+drain:
+    nop
+    nop
+    nop
+    nop
+    nop
+    loop_decr_branch drain
+    nop
+    branch_abs reject always
+    nop
+hsk:
+    wait_until rx_frame_done
+    rx_push
+hsk_end:
+    csr_write 0x12, 0x00, timer1 stop
+    csr_write 0x1E, 0x00
+    loop_load 4
+hsk_gap:
+    loop_decr_branch hsk_gap
+    nop
+    csr_write 0x1F, 0x10
+    branch_abs cleanup always
+    nop
+data:
+    csr_write 0x4B, 0x80
+watch:
+    csr_write 0x12, 0x52
+    loop_load 80
     csr_write 0x07, 0x04
-    wait until pin_high
-    stuff_err_clr
-    csr_write 0x1F, 0x10                             // Status 0x10 = Handshake RX complete
-    irq_assert
+poll_crc:
+    // Look for raw residue 800D. Confirm SE0 before transmitting ACK.
+    branch_abs candidate if crc_valid
+    csr_write 0x4B, 0xAD
+    branch_abs candidate if crc_valid
+    csr_write 0x4B, 0xAD
+    branch_abs candidate if crc_valid
+    csr_write 0x4B, 0xAD
+    branch_abs candidate if crc_valid
+    csr_write 0x4B, 0xAD
+    loop_decr_branch poll_crc
+    nop
+reject:
+    csr_write 0x1F, 0x13
+cleanup:
+    csr_write 0x12, 0x00, timer1 stop
+    csr_write 0x1E, 0x00
+    stuff_err_clr, irq_assert
     branch_abs idle_reset_rx always
     nop
-
-// ---- DATAx received: wait EOP SE0 -> J, then autonomously transmit 12 Mbit/s ACK! ----
-rx_wait_se0_data:
-data_wait_se0:
+candidate:
+    branch_abs resume if pin_high
+    csr_write 0x07, 0x0A
+    branch_abs poll_crc if pin_high
     csr_write 0x07, 0x04
-data_wait_se0_chk:
-    branch_abs data_wait_se0 if pin_high
-    csr_write 0x07, 0x05
-    branch_abs data_wait_se0_chk if pin_high
-    csr_write 0x07, 0x04
-    branch_abs data_wait_se0 if pin_high
-    nop
-rx_data_finish:
+    branch_abs reject if stuff_err
+    csr_write 0x12, 0x00, timer1 stop
     csr_write 0x1E, 0x00
-    csr_write 0x07, 0x04
-    wait until pin_high                              // EOP J seen!
-    // Autonomous 12.000 Mbit/s hardware USB ACK (SYNC=0x80 + PID=0xD2 from CRC seed!)
+    wait_until pin_high
     crc_reset
-    csr_write 0x10, 0x11                             // load_src=CRC(1), Timer0, LSB
-    csr_write 0x11, 0x10                             // 16 bits
+    csr_write 0x10, 0x11
+    csr_write 0x11, 0x10
     timer0 start oneshot
     pace_wait timer0
     shift_load, timer0 start periodic, line_mod_en, stuff_en
@@ -342,7 +307,10 @@ wait_ack_tx:
     pace_wait timer0
     pace_wait timer0, pin_oe 0x6, pin_out 0x2
     pace_wait timer0, pin_out 0x6, stuff_err_clr
-    csr_write 0x1F, 0x11                             // Status 0x11 = DATAx RX + Auto-ACK sent
+    csr_write 0x1F, 0x11
     irq_assert
     branch_abs idle_reset_rx always
     nop
+resume:
+    branch_abs poll_crc always
+    csr_write 0x07, 0x04

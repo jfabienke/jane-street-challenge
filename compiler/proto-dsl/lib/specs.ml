@@ -426,6 +426,9 @@ let eth_10baset_spec : protocol_spec =
           [
             Timer0_reload { cycles = 4; frac = 0 };
             Line_mod Manchester;
+            (* Timer 0 counts down. At four clocks/bit, sample count 1
+               switches halves two clocks after the registered zero pulse. *)
+            Csr_init (Isa_csr.CSR_TIMER_SAMPLE_PT, 1);
             Tx_shifter_ctrl 0x41;
             Tx_frame_len 32;
             Channel_map { ch = 0; pin = 0; out_src = 4; oe_src = 0 };

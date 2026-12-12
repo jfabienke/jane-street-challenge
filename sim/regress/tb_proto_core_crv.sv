@@ -505,6 +505,14 @@ module tb_proto_core_crv;
   // --------------------------------------------------------------------------
   // Global Watchdog
   // --------------------------------------------------------------------------
+  // Suite 1A can wait directly on SCK edges. Bound that wait even if
+  // a faulty sequencer stops producing clocks before the injected bit.
+  integer spi_fault_budget = 0;
+  always @(posedge clk) begin
+    if (spi_fault_budget == 1) $fatal(1, "FAIL Suite 1A: missing SCK during fault injection");
+    if (spi_fault_budget > 0) spi_fault_budget = spi_fault_budget - 1;
+  end
+
   initial begin
     #120_000_000; // 120 ms sim timeout
     $display("FAIL tb_proto_core_crv: global watchdog expired!");
@@ -688,6 +696,7 @@ module tb_proto_core_crv;
       if (fault_en) begin
         total_bits = (n_payload + 1) * crc_w;
         rng_range(1, total_bits - 2, flip_bit);
+        spi_fault_budget = 10000;
         // Wait for flip_bit rising edges on SPI_SCK (uio_out[1]), then invert uio_in[5] for 1 bit period
         for (bit_pos = 0; bit_pos < flip_bit; bit_pos = bit_pos + 1) begin
           @(posedge uio_out[1]);
@@ -697,6 +706,7 @@ module tb_proto_core_crv;
         @(posedge uio_out[1]);
         @(negedge uio_out[1]);
         spi_fault_flip = 1'b0;
+        spi_fault_budget = 0;
       end
 
       // Wait until microcode pushes terminating status word (irq_assert -> CSR_IRQ_STATUS[4])
@@ -1146,8 +1156,14 @@ module tb_proto_core_crv;
             end
             begin : can_tx_peer_and_check
               int bi, bit_errs;
-              while (dut.u_sbb01.u_tx_serializer.tx_frame_busy !== 1'b1) @(posedge clk);
-              while (uio_out[0] !== 1'b0) @(posedge clk); // SOF edge
+              // Bound the CAN peer's wait independently of the global watchdog.
+              for (bi = 0; bi < 6000 && dut.u_sbb01.u_tx_serializer.tx_frame_busy !== 1'b1; bi++)
+                @(posedge clk);
+              if (dut.u_sbb01.u_tx_serializer.tx_frame_busy !== 1'b1)
+                $fatal(1, "FAIL Suite 3 TX iter %0d: transmitter failed to start", iter);
+              for (bi = 0; bi < 500 && uio_out[0] !== 1'b0; bi++) @(posedge clk);
+              if (uio_out[0] !== 1'b0)
+                $fatal(1, "FAIL Suite 3 TX iter %0d: missing SOF", iter);
               repeat (8) @(posedge clk);                  // Mid-bit 0
               bit_errs = 0;
               for (bi = 0; bi < can_cwn; bi = bi + 1) begin

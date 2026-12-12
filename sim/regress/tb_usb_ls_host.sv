@@ -278,12 +278,26 @@ module tb_usb_ls_host;
     end
   endtask
 
+  // The device clock may run independently of the host core.
+  integer phase_ps, bit_ps;
+  initial begin
+    if (!$value$plusargs("phase=%d", phase_ps)) phase_ps = 0;
+    if (!$value$plusargs("bitps=%d", bit_ps)) bit_ps = 0;
+    #5000000;
+    $fatal(1, "USB enumeration watchdog");
+  end
+  task automatic device_bit;
+    if (bit_ps > 0) #(bit_ps / 1000.0);
+    else repeat (T_BIT) @(posedge clk);
+  endtask
+
   task automatic dev_send_packet(input logic [127:0] pkt_vec, input int n_bytes);
     int i, b, ones;
     logic cur_j, bit_val;
     logic [7:0] sync_b;
     begin
       repeat (2 * T_BIT) @(posedge clk);
+      #(phase_ps / 1000.0);
       dev_drv_en = 1'b1;
       cur_j = 1'b1;
       sync_b = 8'h80;
@@ -292,7 +306,7 @@ module tb_usb_ls_host;
         if (!bit_val) cur_j = ~cur_j;
         dev_j = cur_j;
         dev_k = ~cur_j;
-        repeat (T_BIT) @(posedge clk);
+        device_bit();
       end
       ones = 1;
       for (i = 0; i < n_bytes; i = i + 1) begin
@@ -306,23 +320,26 @@ module tb_usb_ls_host;
           end
           dev_j = cur_j;
           dev_k = ~cur_j;
-          repeat (T_BIT) @(posedge clk);
+          device_bit();
           if (ones == 6) begin
             cur_j = ~cur_j;
             ones = 0;
             dev_j = cur_j;
             dev_k = ~cur_j;
-            repeat (T_BIT) @(posedge clk);
+            device_bit();
           end
         end
       end
       dev_j = 1'b0; dev_k = 1'b0;
-      repeat (2 * T_BIT) @(posedge clk);
+      if (bit_ps > 0) #(2 * bit_ps / 1000.0);
+      else repeat (2 * T_BIT) @(posedge clk);
       dev_j = 1'b1; dev_k = 1'b0;
-      repeat (T_BIT) @(posedge clk);
+      device_bit();
       dev_drv_en = 1'b0;
     end
   endtask
+
+  `include "regress/usb_host_checks.svh"
 
   // Background Official Raspberry Pi Mouse (VID=0x093A, PID=0x2510) responder
   initial begin : mouse_bfm
@@ -334,22 +351,27 @@ module tb_usb_ls_host;
     wait (bus_j == 1'b1 && bus_k == 1'b0);
 
     // 1. SETUP + DATA0 (GET_DESCRIPTOR Device, 18B) -> ACK
-    dev_recv_packet(10000);
-    dev_recv_packet(10000);
+    expect_setup(0, 64'h0012_0000_0100_0680);
     tx_vec = 128'hD2;
     dev_send_packet(tx_vec, 1);
 
     // 2. IN #1 -> DATA1 bytes 0..7 (12 01 00 02 00 00 00 08) + CRC16 -> Auto-ACK
-    dev_recv_packet(10000);
+    expect_token(8'h69, 0, 0);
     crc_vec = 128'h0800_0000_0200_0112;
     c16 = usb_crc16(crc_vec, 8);
     tx_vec = {40'h0, c16, crc_vec[63:0], 8'h4B};
+    // Bad CRC, then a PID with invalid complement. Expect IN retries,
+    // never an ACK. Keep DATA1 unchanged until the first good transfer.
+    dev_send_packet(tx_vec ^ (128'h1 << 72), 11);
+    expect_token(8'h69, 0, 0);
+    dev_send_packet(tx_vec ^ 128'h10, 11);
+    expect_token(8'h69, 0, 0);
     dev_send_packet(tx_vec, 11);
     dev_recv_packet(2000);
     if (rx_pkt_len == 1 && rx_pkt[0] == 8'hD2) host_auto_acks = host_auto_acks + 1;
 
     // 3. IN #2 -> DATA0 bytes 8..15 (3A 09 10 25 00 01 01 02 = VID:PID 093A:2510) -> Auto-ACK
-    dev_recv_packet(10000);
+    expect_token(8'h69, 0, 0);
     crc_vec = 128'h0201_0100_2510_093A;
     c16 = usb_crc16(crc_vec, 8);
     tx_vec = {40'h0, c16, crc_vec[63:0], 8'hC3};
@@ -358,7 +380,7 @@ module tb_usb_ls_host;
     if (rx_pkt_len == 1 && rx_pkt[0] == 8'hD2) host_auto_acks = host_auto_acks + 1;
 
     // 4. IN #3 -> DATA1 short 2-byte final chunk (00 01) -> Auto-ACK
-    dev_recv_packet(10000);
+    expect_token(8'h69, 0, 0);
     crc_vec = 128'h0100;
     c16 = usb_crc16(crc_vec, 2);
     tx_vec = {88'h0, c16, 16'h0100, 8'h4B};
@@ -367,29 +389,29 @@ module tb_usb_ls_host;
     if (rx_pkt_len == 1 && rx_pkt[0] == 8'hD2) host_auto_acks = host_auto_acks + 1;
 
     // 5. OUT + DATA1 ZLP Status Stage -> ACK
-    dev_recv_packet(10000);
-    dev_recv_packet(10000);
+    expect_status_out(0);
     tx_vec = 128'hD2;
     dev_send_packet(tx_vec, 1);
 
     // 6. SET_ADDRESS(5): SETUP+DATA0 -> ACK, IN -> ZLP DATA1 -> Auto-ACK
-    dev_recv_packet(10000);
-    dev_recv_packet(10000);
+    expect_setup(0, 64'h0000_0000_0005_0500);
     tx_vec = 128'hD2;
     dev_send_packet(tx_vec, 1);
-    dev_recv_packet(10000);
+    expect_token(8'h69, 0, 0);
     tx_vec = {104'h0, 16'h0000, 8'h4B};
     dev_send_packet(tx_vec, 3);
     dev_recv_packet(2000);
     if (rx_pkt_len == 1 && rx_pkt[0] == 8'hD2) host_auto_acks = host_auto_acks + 1;
 
+    device_configure(5);
+
     // 7. HID EP1 IN #1 -> Mouse NAK (0x5A)
-    dev_recv_packet(10000);
+    expect_token(8'h69, 5, 1);
     tx_vec = 128'h5A;
     dev_send_packet(tx_vec, 1);
 
     // 8. HID EP1 IN #2 -> 4-byte RPi Mouse Report [LeftClick=0x01, dX=+12, dY=-5, Wheel=+1]
-    dev_recv_packet(10000);
+    expect_token(8'h69, 5, 1);
     crc_vec = 128'h01FB_0C01;
     c16 = usb_crc16(crc_vec, 4);
     tx_vec = {72'h0, c16, 32'h01FB_0C01, 8'hC3};
@@ -448,6 +470,8 @@ module tb_usb_ls_host;
 
     // 2. IN #1 (bytes 0..7)
     host_write_csr(CSR_COND_PIN_SEL, 8'h60);
+    expect_rejected_in(8'h4B, 8'h13);
+    expect_rejected_in(8'h5B, 8'h13);
     host_push_tx(make_token(8'h69, 7'd0, 4'd0));
     wait_irq(10000);
     host_pop_rx_tagged(w0, is_st);
@@ -513,6 +537,8 @@ module tb_usb_ls_host;
     check(w0[7:0] == 8'h4B && w1[15:0] == 16'h0000 && is_st && st[31:24] == 8'h11,
           $sformatf("SET_ADDRESS(5) IN ZLP -> DATA1 + Auto-ACK (pid=0x%02x, crc=0x%04x)", w0[7:0], w1[15:0]));
 
+    host_configure(5);
+
     // 7. HID EP1 IN #1 -> Mouse NAK (0x5A)
     host_push_tx(make_token(8'h69, 7'd5, 4'd1));
     wait_irq(10000);
@@ -534,7 +560,7 @@ module tb_usb_ls_host;
                     w1[7:0], $signed(w1[15:8]), $signed(w2[7:0]), $signed(w2[15:8])));
 
     repeat (200) @(posedge clk);
-    check(host_auto_acks == 5, $sformatf("Mouse BFM received 5/5 autonomous hardware ACKs (got %0d)", host_auto_acks));
+    check(host_auto_acks == 6, $sformatf("Mouse BFM received 6/6 autonomous hardware ACKs (got %0d)", host_auto_acks));
     check(diff_errors == 0, $sformatf("Zero differential D-/D+ bus violations (got %0d)", diff_errors));
     check(!trapped, "Core did not trap");
 

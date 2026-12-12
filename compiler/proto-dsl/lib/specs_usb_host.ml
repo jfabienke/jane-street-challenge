@@ -11,6 +11,145 @@
 open Units
 open Ast
 
+(* Both PHY rates use the same receive path. Reset the autonomous CRC on
+   the PID boundary (reset wins over the final registered PID sample).
+   HFT + the sticky event latch compare the complete PID against both
+   DATA PIDs before allowing an ACK. Keep the four-entry FIFO ABI. *)
+let host_rx ~fs ~idle =
+  let open Isa_csr in
+  let wr r n = Csr_write_stmt (r,n) in
+  let sel n = Op_csr (CSR_COND_PIN_SEL,n) in
+  let br ?(slot=[]) c target =
+    Branch_if {cond = Cond_code c; target; slot; loc = "usb_host:" ^ target} in
+  (* Arm K-high on the cycle before testing J. The latch observes K
+     on the same clock as the J comparison, even at four clocks per bit. *)
+  let arm_k = Op_csr (CSR_EVENT_LATCH_CTRL,0xad) in
+  let go target = Goto_slot {target; slot=[]} in
+  let done_pid n = Vliw [Op_wait_until RxFrameDone; Op_crc_reset;
+                         Op_csr (CSR_RX_FRAME_LEN,n)] in
+  [
+    Label "rx_enter";
+    Vliw [Op_csr (CSR_RX_FRAME_LEN,8); Op_timer_stop Timer1];
+    (* Gate the deserializer before enabling Timer 1. An EOP edge
+       may have rearmed the timer during the preceding TX. *)
+    wr CSR_SYNC_CTRL 0x2f;
+    wr CSR_RX_SHIFTER_CTRL 0x42;
+    wr CSR_COND_PIN_SEL 15;
+    Vliw [Op_loop_load (if fs then 60 else 120)];
+    Label "wait_sync";
+    br PinHigh "sync_ok";
+    Loop_decr_branch {target="wait_sync"; slot=[]};
+    wr CSR_PUSH_RX_STATUS 0x12;
+    go "cleanup";
+    Label "sync_ok";
+    wr CSR_CRC_SEED_B0 0xff;
+    wr CSR_CRC_SEED_B1 0xff;
+    wr CSR_COND_PIN_SEL 11;
+    br PinHigh "ctrl_out" ~slot:[sel 12];
+    br PinLow "hsk";
+    done_pid 16;
+    go "pid";
+    Label "ctrl_out";
+    br PinHigh "hsk";
+    done_pid 0;
+    Label "pid";
+    Vliw [Op_rx_push; Op_csr (CSR_HFT_HASH_LO,0xc3)];
+    wr CSR_EVENT_LATCH_CTRL 0xf0;
+    wr CSR_HFT_HASH_LO 0x4b;
+    wr CSR_COND_PIN_SEL 10;
+    wr CSR_CRC_SEED_B0 0x80;
+    br PinHigh "data" ~slot:[Op_csr (CSR_CRC_SEED_B1,0xd2)];
+    (* Only NAK and STALL are legal handshake responses to IN. *)
+    wr CSR_HFT_HASH_LO 0x5a;
+    wr CSR_HFT_HASH_LO 0x1e;
+    Vliw [Op_nop];
+    br PinHigh "hsk_end";
+    (* A bad PID can still be followed by payload. Let it drain before
+       resetting the deserializer using the idle J level. *)
+    Vliw [Op_csr (CSR_RX_SHIFTER_CTRL,0); Op_timer_stop Timer1];
+    wr CSR_SYNC_CTRL 0;
+    Vliw [Op_loop_load (if fs then 115 else 255)];
+    Label "drain";
+    Vliw [Op_nop];
+    Vliw [Op_nop];
+    Vliw [Op_nop];
+    Vliw [Op_nop];
+    Vliw [Op_nop];
+    Loop_decr_branch {target="drain";slot=[]};
+    go "reject";
+    Label "hsk";
+    Vliw [Op_wait_until RxFrameDone];
+    Vliw [Op_rx_push];
+    Label "hsk_end";
+    Vliw [Op_csr (CSR_RX_SHIFTER_CTRL,0); Op_timer_stop Timer1];
+    wr CSR_SYNC_CTRL 0;
+    Vliw [Op_loop_load (if fs then 4 else 15)];
+    Label "hsk_gap";
+    Loop_decr_branch {target="hsk_gap";slot=[]};
+    wr CSR_PUSH_RX_STATUS 0x10;
+    go "cleanup";
+    Label "data";
+    wr CSR_EVENT_LATCH_CTRL 0x80;
+
+  ] @ (if fs then [] else [
+    (* LS control transfers also return the final CRC as a halfword.
+       Switch to 16 bits at the boundary after the second payload word. *)
+    wr CSR_COND_PIN_SEL 11;
+    br PinLow "watch";
+    Vliw [Op_wait_until RxFrameDone];
+    Vliw [Op_rx_push];
+    (* Check for a short response before switching the NEXT word to 16b. *)
+    Vliw [sel 4];
+    br CrcValid "candidate" ~slot:[Op_loop_load 180];
+    Vliw [Op_wait_until RxFrameDone; Op_csr (CSR_RX_FRAME_LEN,16)];
+    Vliw [Op_rx_push];
+  ]) @ [
+    Label "watch";
+    wr CSR_RX_SHIFTER_CTRL 0x52;
+    Vliw [Op_loop_load (if fs then 80 else 180)];
+    Vliw [sel 4];
+    (* Check for the USB residue while the final partial word is still
+       shifting. Do not ACK a prefix whose CRC happens to match. *)
+    Label "poll_crc";
+    br CrcValid "candidate" ~slot:[arm_k];
+    br CrcValid "candidate" ~slot:[arm_k];
+    br CrcValid "candidate" ~slot:[arm_k];
+    br CrcValid "candidate" ~slot:[arm_k];
+    Loop_decr_branch {target="poll_crc";slot=[]};
+    Label "reject";
+    wr CSR_PUSH_RX_STATUS 0x13;
+    Label "cleanup";
+    Vliw [Op_csr (CSR_RX_SHIFTER_CTRL,0); Op_timer_stop Timer1];
+    wr CSR_SYNC_CTRL 0;
+    Vliw [Op_stuff_err_clr; Op_irq_assert];
+    go idle;
+    Label "candidate";
+  ] @ (if fs then [] else [Vliw [Op_loop_load 5]; Label "tail_gap"; Loop_decr_branch {target="tail_gap"; slot=[arm_k]}]) @ [
+    br PinHigh "resume" ~slot:[sel 10];
+    br PinHigh "poll_crc" ~slot:[sel 4];
+
+    br StuffErr "reject" ~slot:[Op_csr (CSR_RX_SHIFTER_CTRL,0); Op_timer_stop Timer1];
+    wr CSR_SYNC_CTRL 0;
+    Vliw [Op_wait_until PinHigh];
+    Vliw [Op_crc_reset];
+    wr CSR_TX_SHIFTER_CTRL 0x11;
+    wr CSR_TX_FRAME_LEN 16;
+    Vliw [Op_timer_start (Timer0, `Oneshot)];
+    Vliw [Op_pace_wait Timer0];
+    Vliw [Op_shift_load; Op_timer_start (Timer0, `Periodic); Op_line_mod_en; Op_stuff_en];
+    Vliw [Op_pin_oe 6];
+    Label "wait_ack_tx";
+    br TxFrameBusy "wait_ack_tx";
+    Vliw [Op_pace_wait Timer0];
+    Vliw [Op_pace_wait Timer0; Op_pin_oe 6; Op_pin_out 2];
+    Vliw [Op_pace_wait Timer0; Op_pin_out 6; Op_stuff_err_clr];
+    wr CSR_PUSH_RX_STATUS 0x11;
+    Vliw [Op_irq_assert];
+    go idle;
+    Label "resume";
+    Goto_slot {target="poll_crc";slot=[sel 4]};
+  ]
+
 (* 1. Autonomous USB 1.1 Low-Speed Host (1.500 Mbit/s @ 24 MHz, RPi Mouse) *)
 let usb_ls_host_spec : protocol_spec =
   {
@@ -47,7 +186,11 @@ let usb_ls_host_spec : protocol_spec =
               loc = "usb_ls_host:main";
               stmts =
                 [
+                  Goto_slot {target="init"; slot=[]};
+                  (* A stuffing violation redirects to Word 2, even mid-wait. *)
+                  Goto_slot {target="reject"; slot=[]};
                   Label "init";
+                  Csr_write_stmt (Isa_csr.CSR_TRAP_VECTOR, 2);
                   Csr_write_stmt (Isa_csr.CSR_CH3_OE_SRC, 0x02);
                   Csr_write_stmt (Isa_csr.CSR_IO_CROSSBAR_CH3, 0x07);
                   Csr_write_stmt (Isa_csr.CSR_LINE_MOD_CONFIG, 0x01);
@@ -57,8 +200,10 @@ let usb_ls_host_spec : protocol_spec =
                   Csr_write_stmt (Isa_csr.CSR_TIMER_RESYNC, 0x15);
                   Csr_write_stmt (Isa_csr.CSR_SYNC_PAT_LO, 0x01);
                   Csr_write_stmt (Isa_csr.CSR_CRC_CONFIG, 0x0F);
-                  Csr_write_stmt (Isa_csr.CSR_CRC_SEED_B0, 0x80);
-                  Csr_write_stmt (Isa_csr.CSR_CRC_SEED_B1, 0xD2);
+                  Csr_write_stmt (Isa_csr.CSR_CRC_POLY_B0, 0x05);
+                  Csr_write_stmt (Isa_csr.CSR_CRC_POLY_B1, 0x80);
+                  Csr_write_stmt (Isa_csr.CSR_CRC_EXPECT_B0, 0x0D);
+                  Csr_write_stmt (Isa_csr.CSR_CRC_EXPECT_B1, 0x80);
                   Csr_write_stmt (Isa_csr.CSR_CH0_OUT_SRC, 0x02);
                   Csr_write_stmt (Isa_csr.CSR_CH0_OE_SRC, 0x02);
                   Csr_write_stmt (Isa_csr.CSR_CH1_OE_SRC, 0x00);
@@ -174,110 +319,7 @@ let usb_ls_host_spec : protocol_spec =
                   Vliw [ Op_pace_wait Timer0 ];
                   Vliw [ Op_pace_wait Timer0; Op_pin_oe 0x6; Op_pin_out 0x2 ];
                   Vliw [ Op_pace_wait Timer0; Op_pin_out 0x6; Op_stuff_err_clr ];
-                  Label "rx_enter";
-                  Vliw [ Op_csr (Isa_csr.CSR_RX_FRAME_LEN, 0x08); Op_timer_stop Timer1 ];
-                  Csr_write_stmt (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x02);
-                  Csr_write_stmt (Isa_csr.CSR_SYNC_CTRL, 0x2F);
-                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0x0F);
-                  Vliw [ Op_loop_load 120 ];
-                  Label "wait_sync";
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "sync_ok"; slot = []; loc = "usb_ls_host:sync_ok" };
-                  Loop_decr_branch { target = "wait_sync"; slot = [] };
-                  Csr_write_stmt (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00);
-                  Csr_write_stmt (Isa_csr.CSR_SYNC_CTRL, 0x00);
-                  Csr_write_stmt (Isa_csr.CSR_PUSH_RX_STATUS, 0x12);
-                  Vliw [ Op_irq_assert ];
-                  Goto_slot { target = "idle_arm_ka"; slot = [] };
-                  Label "sync_ok";
-                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0x0B);
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "rx_mode_ctrl_or_out"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x0C)]; loc = "usb_ls_host:rx_mode_ctrl_or_out" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "rx_mode_hid16"; slot = []; loc = "usb_ls_host:rx_mode_hid16" };
-                  Goto_slot { target = "rx_mode_hsk"; slot = [] };
-                  Label "rx_mode_ctrl_or_out";
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "rx_mode_hsk"; slot = []; loc = "usb_ls_host:rx_mode_hsk" };
-                  Label "rx_mode_ctrl32";
-                  Vliw [ Op_wait_until Isa_csr.RxFrameDone; Op_csr (Isa_csr.CSR_RX_FRAME_LEN, 0x00) ];
-                  Vliw [ Op_rx_push ];
-                  Label "ctrl_w1";
-                  Branch_if { cond = Cond_code Isa_csr.RxFrameDone; target = "ctrl_got_w1"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_ls_host:ctrl_got_w1" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w1"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05)]; loc = "usb_ls_host:ctrl_w1" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w1"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_ls_host:ctrl_w1" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w1"; slot = []; loc = "usb_ls_host:ctrl_w1" };
-                  Goto_slot { target = "rx_hsk_finish"; slot = [Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00)] };
-                  Label "ctrl_got_w1";
-                  Vliw [ Op_rx_push ];
-                  Label "ctrl_w2";
-                  Branch_if { cond = Cond_code Isa_csr.RxFrameDone; target = "ctrl_got_w2"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_ls_host:ctrl_got_w2" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w2"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05)]; loc = "usb_ls_host:ctrl_w2" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w2"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_ls_host:ctrl_w2" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w2"; slot = []; loc = "usb_ls_host:ctrl_w2" };
-                  Goto_slot { target = "rx_data_finish"; slot = [Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00)] };
-                  Label "ctrl_got_w2";
-                  Csr_write_stmt (Isa_csr.CSR_RX_FRAME_LEN, 0x10);
-                  Vliw [ Op_rx_push ];
-                  Vliw [ Op_wait_until Isa_csr.RxFrameDone ];
-                  Vliw [ Op_rx_push ];
-                  Goto_slot { target = "rx_wait_se0_data"; slot = [Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00)] };
-                  Label "rx_mode_hid16";
-                  Vliw [ Op_wait_until Isa_csr.RxFrameDone; Op_csr (Isa_csr.CSR_RX_FRAME_LEN, 0x10) ];
-                  Vliw [ Op_rx_push ];
-                  Label "hid_w1";
-                  Branch_if { cond = Cond_code Isa_csr.RxFrameDone; target = "hid_got_w1"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_ls_host:hid_got_w1" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hid_w1"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05)]; loc = "usb_ls_host:hid_w1" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hid_w1"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_ls_host:hid_w1" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hid_w1"; slot = []; loc = "usb_ls_host:hid_w1" };
-                  Goto_slot { target = "rx_hsk_finish"; slot = [Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00)] };
-                  Label "hid_got_w1";
-                  Vliw [ Op_rx_push ];
-                  Label "hid_more";
-                  Branch_if { cond = Cond_code Isa_csr.RxFrameDone; target = "hid_got_w1"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_ls_host:hid_got_w1" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hid_more"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05)]; loc = "usb_ls_host:hid_more" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hid_more"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_ls_host:hid_more" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hid_more"; slot = []; loc = "usb_ls_host:hid_more" };
-                  Goto_slot { target = "rx_data_finish"; slot = [Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00)] };
-                  Label "rx_mode_hsk";
-                  Vliw [ Op_wait_until Isa_csr.RxFrameDone ];
-                  Vliw [ Op_rx_push ];
-                  Csr_write_stmt (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00);
-                  Label "hsk_wait_se0";
-                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0x04);
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hsk_wait_se0"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05)]; loc = "usb_ls_host:hsk_wait_se0" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hsk_wait_se0"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_ls_host:hsk_wait_se0" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hsk_wait_se0"; slot = []; loc = "usb_ls_host:hsk_wait_se0" };
-                  Label "rx_hsk_finish";
-                  Csr_write_stmt (Isa_csr.CSR_SYNC_CTRL, 0x00);
-                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0x04);
-                  Vliw [ Op_wait_until Isa_csr.PinHigh ];
-                  Vliw [ Op_stuff_err_clr ];
-                  Csr_write_stmt (Isa_csr.CSR_PUSH_RX_STATUS, 0x10);
-                  Vliw [ Op_irq_assert ];
-                  Goto_slot { target = "idle_arm_ka"; slot = [] };
-                  Label "rx_wait_se0_data";
-                  Label "data_wait_se0";
-                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0x04);
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "data_wait_se0"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05)]; loc = "usb_ls_host:data_wait_se0" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "data_wait_se0"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_ls_host:data_wait_se0" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "data_wait_se0"; slot = []; loc = "usb_ls_host:data_wait_se0" };
-                  Label "rx_data_finish";
-                  Csr_write_stmt (Isa_csr.CSR_SYNC_CTRL, 0x00);
-                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0x04);
-                  Vliw [ Op_wait_until Isa_csr.PinHigh ];
-                  Vliw [ Op_crc_reset ];
-                  Csr_write_stmt (Isa_csr.CSR_TX_SHIFTER_CTRL, 0x11);
-                  Csr_write_stmt (Isa_csr.CSR_TX_FRAME_LEN, 0x10);
-                  Vliw [ Op_timer_start (Timer0, `Oneshot) ];
-                  Vliw [ Op_pace_wait Timer0 ];
-                  Vliw [ Op_shift_load; Op_timer_start (Timer0, `Periodic); Op_line_mod_en; Op_stuff_en ];
-                  Vliw [ Op_pin_oe 0x6 ];
-                  Label "wait_ack_tx";
-                  Branch_if { cond = Cond_code Isa_csr.TxFrameBusy; target = "wait_ack_tx"; slot = []; loc = "usb_ls_host:wait_ack_tx" };
-                  Vliw [ Op_pace_wait Timer0 ];
-                  Vliw [ Op_pace_wait Timer0; Op_pin_oe 0x6; Op_pin_out 0x2 ];
-                  Vliw [ Op_pace_wait Timer0; Op_pin_out 0x6; Op_stuff_err_clr ];
-                  Csr_write_stmt (Isa_csr.CSR_PUSH_RX_STATUS, 0x11);
-                  Vliw [ Op_irq_assert ];
-                  Goto_slot { target = "idle_arm_ka"; slot = [] };
-                ];
+                ] @ host_rx ~fs:false ~idle:"idle_arm_ka";
             };
           ];
         transactions = [];
@@ -334,7 +376,8 @@ let usb_fs_host_spec : protocol_spec =
             Channel_map { ch = 2; pin = 5; out_src = 0; oe_src = 0 };
             Channel_map { ch = 3; pin = 7; out_src = 0; oe_src = 2 };
             Csr_init (Isa_csr.CSR_DESER_IN_PIN, 0x04);
-            Csr_init (Isa_csr.CSR_TIMER_RESYNC, 0x15);
+            Csr_init (Isa_csr.CSR_TIMER_RESYNC, 0x1D);
+            Csr_init (Isa_csr.CSR_TIMER_SAMPLE_PT, 2);
             Csr_init (Isa_csr.CSR_SYNC_PAT_LO, 0x01);
             Csr_init (Isa_csr.CSR_STUFFER_CONFIG, 0xB6);
           ];
@@ -347,17 +390,23 @@ let usb_fs_host_spec : protocol_spec =
               loc = "usb_fs_host:main";
               stmts =
                 [
+                  Goto_slot {target="init"; slot=[]};
+                  (* A stuffing violation redirects to Word 2, even mid-wait. *)
+                  Goto_slot {target="reject"; slot=[]};
                   Label "init";
+                  Csr_write_stmt (Isa_csr.CSR_TRAP_VECTOR, 2);
                   Csr_write_stmt (Isa_csr.CSR_CH3_OE_SRC, 0x02);
                   Csr_write_stmt (Isa_csr.CSR_IO_CROSSBAR_CH3, 0x07);
                   Csr_write_stmt (Isa_csr.CSR_LINE_MOD_CONFIG, 0x01);
                   Csr_write_stmt (Isa_csr.CSR_STUFFER_CONFIG, 0xB6);
                   Csr_write_stmt (Isa_csr.CSR_DESER_IN_PIN, 0x04);
-                  Csr_write_stmt (Isa_csr.CSR_TIMER_RESYNC, 0x15);
+                  Csr_write_stmt (Isa_csr.CSR_TIMER_RESYNC, 0x1D);
                   Csr_write_stmt (Isa_csr.CSR_SYNC_PAT_LO, 0x01);
                   Csr_write_stmt (Isa_csr.CSR_CRC_CONFIG, 0x0F);
-                  Csr_write_stmt (Isa_csr.CSR_CRC_SEED_B0, 0x80);
-                  Csr_write_stmt (Isa_csr.CSR_CRC_SEED_B1, 0xD2);
+                  Csr_write_stmt (Isa_csr.CSR_CRC_POLY_B0, 0x05);
+                  Csr_write_stmt (Isa_csr.CSR_CRC_POLY_B1, 0x80);
+                  Csr_write_stmt (Isa_csr.CSR_CRC_EXPECT_B0, 0x0D);
+                  Csr_write_stmt (Isa_csr.CSR_CRC_EXPECT_B1, 0x80);
                   Csr_write_stmt (Isa_csr.CSR_CH0_OUT_SRC, 0x02);
                   Csr_write_stmt (Isa_csr.CSR_CH0_OE_SRC, 0x02);
                   Csr_write_stmt (Isa_csr.CSR_CH1_OE_SRC, 0x00);
@@ -443,8 +492,10 @@ let usb_fs_host_spec : protocol_spec =
                   Vliw [ Op_pace_wait Timer0; Op_pin_out 0x6; Op_stuff_err_clr ];
                   Goto_slot { target = "rx_enter"; slot = [] };
                   Label "flag0_hi";
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "tx_out_zlp"; slot = []; loc = "usb_fs_host:tx_out_zlp" };
-                  Goto_slot { target = "rx_enter"; slot = [] };
+                  (* At four clocks per bit the extra jump and delay slot
+                     lose the first SYNC sample on an early IN response.
+                     Branch straight to RX and let OUT fall through. *)
+                  Branch_if { cond = Cond_code Isa_csr.PinLow; target = "rx_enter"; slot = []; loc = "usb_fs_host:rx_enter" };
                   Label "tx_out_zlp";
                   Vliw [ Op_timer_start (Timer0, `Periodic) ];
                   Vliw [ Op_pace_wait Timer0 ];
@@ -458,118 +509,7 @@ let usb_fs_host_spec : protocol_spec =
                   Vliw [ Op_pace_wait Timer0 ];
                   Vliw [ Op_pace_wait Timer0; Op_pin_oe 0x6; Op_pin_out 0x2 ];
                   Vliw [ Op_pace_wait Timer0; Op_pin_out 0x6; Op_stuff_err_clr ];
-                  Label "rx_enter";
-                  Vliw [ Op_csr (Isa_csr.CSR_RX_FRAME_LEN, 0x08); Op_timer_stop Timer1 ];
-                  Csr_write_stmt (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x02);
-                  Csr_write_stmt (Isa_csr.CSR_SYNC_CTRL, 0x2F);
-                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0x0F);
-                  Vliw [ Op_loop_load 60 ];
-                  Label "wait_sync";
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "sync_ok"; slot = []; loc = "usb_fs_host:sync_ok" };
-                  Loop_decr_branch { target = "wait_sync"; slot = [] };
-                  Csr_write_stmt (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00);
-                  Csr_write_stmt (Isa_csr.CSR_SYNC_CTRL, 0x00);
-                  Csr_write_stmt (Isa_csr.CSR_PUSH_RX_STATUS, 0x12);
-                  Vliw [ Op_irq_assert ];
-                  Goto_slot { target = "idle_reset_rx"; slot = [] };
-                  Label "sync_ok";
-                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0x0B);
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "rx_mode_ctrl_or_out"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x0C)]; loc = "usb_fs_host:rx_mode_ctrl_or_out" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "rx_mode_hid16"; slot = []; loc = "usb_fs_host:rx_mode_hid16" };
-                  Goto_slot { target = "rx_mode_hsk"; slot = [] };
-                  Label "rx_mode_ctrl_or_out";
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "rx_mode_hsk"; slot = []; loc = "usb_fs_host:rx_mode_hsk" };
-                  Label "rx_mode_ctrl32";
-                  Vliw [ Op_wait_until Isa_csr.RxFrameDone; Op_csr (Isa_csr.CSR_RX_FRAME_LEN, 0x00) ];
-                  Vliw [ Op_rx_push; Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04) ];
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w1"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05)]; loc = "usb_fs_host:ctrl_w1" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w1"; slot = []; loc = "usb_fs_host:ctrl_w1" };
-                  Goto_slot { target = "rx_hsk_finish"; slot = [Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00); Op_timer_stop Timer1] };
-                  Label "ctrl_w1";
-                  Vliw [ Op_wait_until Isa_csr.RxFrameDone ];
-                  Vliw [ Op_rx_push ];
-                  Label "ctrl_w2";
-                  Branch_if { cond = Cond_code Isa_csr.RxFrameDone; target = "ctrl_got_w2"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_fs_host:ctrl_got_w2" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w2"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05)]; loc = "usb_fs_host:ctrl_w2" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w2"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_fs_host:ctrl_w2" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w2"; slot = []; loc = "usb_fs_host:ctrl_w2" };
-                  Branch_if { cond = Cond_code Isa_csr.RxFrameDone; target = "rx_push_and_ack"; slot = []; loc = "usb_fs_host:rx_push_and_ack" };
-                  Goto_slot { target = "rx_data_finish"; slot = [Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00); Op_timer_stop Timer1] };
-                  Label "ctrl_got_w2";
-                  Vliw [ Op_rx_push ];
-                  Label "ctrl_w3";
-                  Branch_if { cond = Cond_code Isa_csr.RxFrameDone; target = "ctrl_got_w3"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_fs_host:ctrl_got_w3" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w3"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05)]; loc = "usb_fs_host:ctrl_w3" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w3"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_fs_host:ctrl_w3" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "ctrl_w3"; slot = []; loc = "usb_fs_host:ctrl_w3" };
-                  Branch_if { cond = Cond_code Isa_csr.RxFrameDone; target = "rx_push_and_ack"; slot = []; loc = "usb_fs_host:rx_push_and_ack" };
-                  Goto_slot { target = "rx_data_finish"; slot = [Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00); Op_timer_stop Timer1] };
-                  Label "ctrl_got_w3";
-                  Vliw [ Op_rx_push ];
-                  Goto_slot { target = "rx_wait_se0_data"; slot = [Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00); Op_timer_stop Timer1] };
-                  Label "rx_mode_hid16";
-                  Vliw [ Op_wait_until Isa_csr.RxFrameDone; Op_csr (Isa_csr.CSR_RX_FRAME_LEN, 0x10) ];
-                  Vliw [ Op_rx_push; Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04) ];
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hid_w1"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05)]; loc = "usb_fs_host:hid_w1" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hid_w1"; slot = []; loc = "usb_fs_host:hid_w1" };
-                  Goto_slot { target = "rx_hsk_finish"; slot = [Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00); Op_timer_stop Timer1] };
-                  Label "hid_w1";
-                  Vliw [ Op_wait_until Isa_csr.RxFrameDone ];
-                  Label "hid_got_w1";
-                  Vliw [ Op_rx_push; Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04) ];
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hid_more"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05)]; loc = "usb_fs_host:hid_more" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hid_more"; slot = []; loc = "usb_fs_host:hid_more" };
-                  Goto_slot { target = "rx_data_finish"; slot = [Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00); Op_timer_stop Timer1] };
-                  Label "hid_more";
-                  Branch_if { cond = Cond_code Isa_csr.RxFrameDone; target = "hid_got_w1"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_fs_host:hid_got_w1" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hid_more"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05)]; loc = "usb_fs_host:hid_more" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hid_more"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_fs_host:hid_more" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "hid_more"; slot = []; loc = "usb_fs_host:hid_more" };
-                  Branch_if { cond = Cond_code Isa_csr.RxFrameDone; target = "rx_push_and_ack"; slot = []; loc = "usb_fs_host:rx_push_and_ack" };
-                  Goto_slot { target = "rx_data_finish"; slot = [Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00); Op_timer_stop Timer1] };
-                  Label "rx_push_and_ack";
-                  Vliw [ Op_rx_push ];
-                  Goto_slot { target = "rx_data_finish"; slot = [Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00); Op_timer_stop Timer1] };
-                  Label "rx_mode_hsk";
-                  Vliw [ Op_wait_until Isa_csr.RxFrameDone; Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05) ];
-                  Vliw [ Op_rx_push ];
-                  Vliw [ Op_csr (Isa_csr.CSR_RX_SHIFTER_CTRL, 0x00); Op_timer_stop Timer1 ];
-                  Vliw [ Op_wait_until Isa_csr.PinLow ];
-                  Label "rx_hsk_finish";
-                  Csr_write_stmt (Isa_csr.CSR_SYNC_CTRL, 0x00);
-                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0x04);
-                  Vliw [ Op_wait_until Isa_csr.PinHigh ];
-                  Vliw [ Op_stuff_err_clr ];
-                  Csr_write_stmt (Isa_csr.CSR_PUSH_RX_STATUS, 0x10);
-                  Vliw [ Op_irq_assert ];
-                  Goto_slot { target = "idle_reset_rx"; slot = [] };
-                  Label "rx_wait_se0_data";
-                  Label "data_wait_se0";
-                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0x04);
-                  Label "data_wait_se0_chk";
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "data_wait_se0"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x05)]; loc = "usb_fs_host:data_wait_se0" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "data_wait_se0_chk"; slot = [Op_csr (Isa_csr.CSR_COND_PIN_SEL, 0x04)]; loc = "usb_fs_host:data_wait_se0_chk" };
-                  Branch_if { cond = Cond_code Isa_csr.PinHigh; target = "data_wait_se0"; slot = []; loc = "usb_fs_host:data_wait_se0" };
-                  Label "rx_data_finish";
-                  Csr_write_stmt (Isa_csr.CSR_SYNC_CTRL, 0x00);
-                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0x04);
-                  Vliw [ Op_wait_until Isa_csr.PinHigh ];
-                  Vliw [ Op_crc_reset ];
-                  Csr_write_stmt (Isa_csr.CSR_TX_SHIFTER_CTRL, 0x11);
-                  Csr_write_stmt (Isa_csr.CSR_TX_FRAME_LEN, 0x10);
-                  Vliw [ Op_timer_start (Timer0, `Oneshot) ];
-                  Vliw [ Op_pace_wait Timer0 ];
-                  Vliw [ Op_shift_load; Op_timer_start (Timer0, `Periodic); Op_line_mod_en; Op_stuff_en ];
-                  Vliw [ Op_pin_oe 0x6 ];
-                  Label "wait_ack_tx";
-                  Branch_if { cond = Cond_code Isa_csr.TxFrameBusy; target = "wait_ack_tx"; slot = []; loc = "usb_fs_host:wait_ack_tx" };
-                  Vliw [ Op_pace_wait Timer0 ];
-                  Vliw [ Op_pace_wait Timer0; Op_pin_oe 0x6; Op_pin_out 0x2 ];
-                  Vliw [ Op_pace_wait Timer0; Op_pin_out 0x6; Op_stuff_err_clr ];
-                  Csr_write_stmt (Isa_csr.CSR_PUSH_RX_STATUS, 0x11);
-                  Vliw [ Op_irq_assert ];
-                  Goto_slot { target = "idle_reset_rx"; slot = [] };
-                ];
+                ] @ host_rx ~fs:true ~idle:"idle_reset_rx";
             };
           ];
         transactions = [];

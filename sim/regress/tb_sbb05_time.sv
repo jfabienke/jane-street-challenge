@@ -144,6 +144,12 @@ module tb_sbb05_time;
   integer frozen_val, captured_ts;
   bit saw_sample_strobe;
 
+  // A stopped counter must fail in simulation time, even on a slow CI host.
+  initial begin
+    repeat (1000) @(posedge clk);
+    $fatal(1, "FAIL tb_sbb05_time: missing timer event after 1000 clocks");
+  end
+
   initial begin
     clk                  = 0;
     rst_n                = 0;

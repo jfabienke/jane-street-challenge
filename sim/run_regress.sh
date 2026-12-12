@@ -46,10 +46,11 @@ run_one() {
       $INC --Mdir obj_dir/regress/$name --top-module $name $PKG $srcs regress/$name.sv >"$log" 2>&1 \
       && obj_dir/regress/$name/V$name >>"$log" 2>&1
   fi
+  local rc=$?
   # A bench passes only with its pass line and no FAIL line: under Verilator,
   # $finish(1) ends the simulation after the current time step, so statements
   # after it (including the pass line) can still print.
-  if grep -q "REGRESS PASS: $name" "$log" && ! grep -qE "^[[:space:]]*FAIL" "$log"; then
+  if [ "$rc" -eq 0 ] && grep -q "REGRESS PASS: $name" "$log" && ! grep -qE "^[[:space:]]*(FAIL|\[FAIL\]|FATAL:)" "$log"; then
     echo "PASS  $name"
   else
     echo "FAIL  $name  (see $log)"; grep -E "FAIL|rror" "$log" | head -20; fail=1

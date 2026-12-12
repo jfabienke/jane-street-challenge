@@ -7,6 +7,8 @@
     "license": "MIT",
     "readme": "README.md",
     "post_freeze_census": "docs/project/POST_FREEZE_CENSUS.md",
+    "handoff_replay": "sim/scope/protocol-switch.json",
+    "verify_usb_clocks": "python3 scripts/check_usb_clocks.py",
     "static_trace_viewer": "docs/viewer/index.html",
     "preflight_command": "./scripts/preflight.sh --full"
   },
@@ -68,7 +70,7 @@
       "rtl/sbb07_host/sbb07_host.sv",
       "rtl/sbb07_host/sbb07_sram_boot.sv"
     ],
-    "verify_command": "git diff 18493a2 HEAD -- rtl/"
+    "verify_command": "git diff 18493a2 -- rtl/"
   },
   "asic_signoff": {
     "flow": "LibreLane 3.1.0.dev3 on IHP 130nm SG13CMOS5L (PDK 2bbec75)",
@@ -546,7 +548,7 @@
         {
           "name": "eth_10baset",
           "hex": "compiler/proto-asm/examples/eth_10baset.hex",
-          "hex_sha256": "bd990b67d3a42b73f28858810d8fe24cc49407cf844b3b1efdd5a45cacd39c73",
+          "hex_sha256": "bdc7aee908953c9448fe7d6b2dc65cfc354ad678f6191407cab4750644b08561",
           "pasm": "compiler/proto-asm/examples/eth_10baset.pasm",
           "words": 111,
           "timing_cert": {
@@ -1022,14 +1024,14 @@
         {
           "name": "usb_fs_host",
           "hex": "compiler/proto-asm/examples/usb_fs_host.hex",
-          "hex_sha256": "5af2092c2094c05b6ef67005a1539b8e3f45e0a9fb15c124df0850ff02769377",
+          "hex_sha256": "c05e3cc0fad3bc479c813d5f02053ed4da179d035fb7d733a4deb2cb8ef249b0",
           "pasm": "compiler/proto-asm/examples/usb_fs_host.pasm",
-          "words": 243,
+          "words": 222,
           "timing_cert": {
-            "words": 243,
+            "words": 222,
             "bit_budget": "4 clks",
             "min_slack": "+0 clks",
-            "delay_slots_ok": 58,
+            "delay_slots_ok": 41,
             "status": "CERTIFIED"
           }
         },
@@ -1050,14 +1052,14 @@
         {
           "name": "usb_ls_host",
           "hex": "compiler/proto-asm/examples/usb_ls_host.hex",
-          "hex_sha256": "0b01f663832e715be1bdd8d01a6c73d6b9457730076f46c5ac5b74b66e559ace",
+          "hex_sha256": "2594c08bcac2eda71a8a8b497ead28d5cef236015aba1d5eb982130f8b3a4056",
           "pasm": "compiler/proto-asm/examples/usb_ls_host.pasm",
-          "words": 250,
+          "words": 255,
           "timing_cert": {
-            "words": 250,
+            "words": 255,
             "bit_budget": "16 clks",
             "min_slack": "+10 clks",
-            "delay_slots_ok": 56,
+            "delay_slots_ok": 48,
             "status": "CERTIFIED"
           }
         },
@@ -1249,6 +1251,7 @@
       "sdf_gz": "tinytapeout/tt_submission/tt_um_jfabienke_proto_emu__nom_slow_1p08V_125C.sdf.gz",
       "sdf_gz_sha256": "b576b47b0261d295d3e1130715e38c42bbebd7b8af916ea88cd6167fedc848c7",
       "runner": "tinytapeout/test/sdf/run_sdf_feasibility.py",
+      "usb_host_command": "python3 tinytapeout/test/sdf/run_sdf_feasibility.py --usb-host",
       "testbench": "tinytapeout/test/sdf/tb_sdf_feasibility.sv",
       "report": "docs/reviews/SDF_TIMING_FEASIBILITY.md"
     }
@@ -1264,12 +1267,13 @@
       "rtl_trace_replay_checks": 68
     },
     "yosys_sat_bmc": {
+      "sbb01_sbb03_sbb05_runner": "formal/enginelets/run_formal.sh",
       "sbb02_runner": "formal/sbb02/run_formal.sh",
       "sbb04_runner": "formal/sbb04/run_formal.sh",
       "sbb06_runner": "formal/sbb06/run_formal.sh"
     },
     "unbounded_equiv_dprove": {
-      "rtl_vs_8x4_gl_script": "formal/equiv/check_equiv.sh",
+      "rtl_vs_4x4_gl_script": "formal/equiv/check_equiv.sh",
       "a114_mutant_equiv_script": "formal/equiv/prove_a114_equiv.sh"
     },
     "kani_cbmc": {
@@ -1290,18 +1294,19 @@
     "harness": "scripts/run_mutations.py",
     "report": "docs/reviews/MUTATION_REPORT.md",
     "preflight_curated_rtl_mutants": 12,
-    "preflight_fw_mutants": 31,
-    "preflight_total": 43,
+    "preflight_fw_mutants": 41,
+    "preflight_total": 53,
     "full_rtl_mutants": 132,
     "full_rtl_killed": 131,
     "full_rtl_equivalent_proved": [
       "A114"
     ],
     "full_rtl_equivalent_proof": "formal/equiv/prove_a114_equiv.sh",
-    "full_fw_mutants": 31,
-    "full_fw_killed": 31,
+    "full_fw_mutants": 41,
+    "full_fw_killed": 41,
     "non_equivalent_kill_rate_pct": 100.0,
-    "verify_preflight_command": "python3 scripts/run_mutations.py --fw-mutants --timeout 10 --min-kill-pct 100.0"
+    "verify_release_command": "python3 scripts/run_mutations.py --release",
+    "verify_preflight_command": "python3 scripts/run_mutations.py --fw-mutants --timeout 60 --min-kill-pct 100.0"
   },
   "held_out_sealed_draw": {
     "pool_file": "docs/project/HELD_OUT_POOL.json",
@@ -1322,7 +1327,7 @@
       "sdcard_spi",
       "microwire"
     ],
-    "verify_command": "python3 scripts/held_out_draw.py --verify"
+    "verify_command": "uv run --with py-ecc==8.0.0 scripts/held_out_draw.py --verify"
   },
   "sigrok_independent_verification": {
     "report_json": "docs/project/SIGROK_VERIFICATION.json",

@@ -2,7 +2,7 @@
 # ==============================================================================
 # File: scripts/preflight.sh
 # Description: Single-command release preflight gate for tt_um_jfabienke_proto_emu.
-#              Fails fast (or collects full summary with --keep-going) if any
+#              Collects all stage results and fails if any
 #              artifact, binding, regression, gate-level netlist, or mutation
 #              check drifts. Never modifies committed rtl/.
 #
@@ -130,6 +130,20 @@ echo "========================================================================"
 run_stage "rtl_sync" make -C tinytapeout check-sync
 run_stage "submission_artifacts" check_submission_artifacts
 run_stage "evidence_manifest" python3 scripts/gen_evidence_manifest.py --check
+run_stage "viewer_data" python3 scripts/build_viewer_data.py --check
+run_stage "usb_driver" python3 scripts/demo_usb_host_rpi.py --self-test
+run_stage "isa_bindings" python3 scripts/gen_isa_csr.py --check
+if [ "$MODE" = "full" ]; then
+  run_stage "signed_draw" uv run --with py-ecc==8.0.0 scripts/held_out_draw.py --verify
+  run_stage "decoder_checks" python3 scripts/verify_sigrok.py
+  run_stage "usb_clock_sweep" python3 scripts/check_usb_clocks.py
+  run_stage "lean_corpus" ./formal/lean/run_formal.sh
+  run_stage "enginelet_contracts" ./formal/enginelets/run_formal.sh
+  run_stage "line_coder" ./formal/sbb02/run_formal.sh
+  run_stage "fifo_contracts" ./formal/sbb06/run_formal.sh
+  run_stage "wing_profiles" ./hardware/tt-proto-wing/test-profiles.sh
+  run_stage "sdf" python3 tinytapeout/test/sdf/run_sdf_feasibility.py --pdk-root "$PDK_ROOT" --usb-host
+fi
 
 # 2. Rust toolchain (assembler, host-bus driver, desktop telemetry CLI, bare-metal RP2040/RP2350 check)
 run_stage "rust_proto_asm" cargo test --manifest-path compiler/proto-asm/Cargo.toml
@@ -146,7 +160,7 @@ else
   skip_stage "ocaml_proto_dsl" "dune not found"
 fi
 
-# 4. Full 56-bench SystemVerilog RTL regression
+# 4. Full 67-bench SystemVerilog RTL regression
 if [ "$MODE" = "fast" ]; then
   skip_stage "rtl_regress" "--fast mode"
 else
@@ -188,11 +202,13 @@ else
   skip_stage "a114_mutant_equiv" "yosys/yosys-abc not found"
 fi
 
-# 8. Isolated RTL + Firmware Mutation Testing (12 curated RTL + 31 .hex firmware mutants = 43/43)
+# 8. Isolated RTL + Firmware Mutation Testing (12 curated RTL, plus 120 auto in release mode, and 41 firmware mutants)
 if [ "$MODE" = "fast" ]; then
   skip_stage "rtl_fw_mutations" "--fast mode"
+elif [ "$MODE" = "full" ]; then
+  run_stage "rtl_fw_mutations" python3 scripts/run_mutations.py --release
 else
-  run_stage "rtl_fw_mutations" python3 scripts/run_mutations.py --fw-mutants --timeout 10 --min-kill-pct 100.0
+  run_stage "rtl_fw_mutations" python3 scripts/run_mutations.py --fw-mutants --timeout 60 --min-kill-pct 100.0
 fi
 
 TOTAL_DT=$(( $(date +%s) - TOTAL_T0 ))

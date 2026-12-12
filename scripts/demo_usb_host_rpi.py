@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Live Hardware Demonstration: Autonomous USB 1.1 Low-Speed & Full-Speed Host
+"""Experimental hardware driver for Autonomous USB 1.1 Low-Speed & Full-Speed Host
 on the Sipeed Tang Nano 20K FPGA (frozen Gate G1 RTL) via the 2-IC
 (74HC04 + 74HC125) Breadboard USB-A Female Host Cable.
 
 Target Peripherals:
   1. --device mouse (default, 1.500 Mbit/s Low-Speed @ 24.000 MHz, T=16):
        Official Raspberry Pi Mouse (VID:PID 093A:2510, PixArt HID Boot Mouse)
-       or any standard USB 1.1 Low-Speed HID mouse.
+       with the modeled packet sizes and endpoint layout.
        Bitstream: make -C fpga CLK_PROFILE=24mhz prog
        Cable:     Pin 29 (uio[4]) = White D-, Pin 30 (uio[5]) = Green D+,
                   Pin 71 (uio[7]) = 74HC125 diff enable, Tang Nano 5V = Red VBUS.
 
   2. --device keyboard-hub (12.000 Mbit/s Full-Speed @ 48.000 MHz, T=4):
        Official Raspberry Pi Keyboard's built-in 4-port USB 2.0 Hub
-       (VID:PID 0424:2514 Microchip USB2514B) or any Full-Speed USB device/hub.
+       (VID:PID 0424:2514 Microchip USB2514B).
        Bitstream: make -C fpga CLK_PROFILE=48mhz prog
        Cable:     Same breadboard cable — simply SWAP Green D+ and White D-!
                   Pin 29 (uio[4]) = Green D+, Pin 30 (uio[5]) = White D-.
@@ -155,6 +155,17 @@ class UsbHostSession:
     def __init__(self, drv, speed: str):
         self.drv = drv
         self.speed = speed  # "ls" or "fs"
+        self.next_in_pid: dict[tuple[int, int], int] = {}
+        self.pending_configuration: set[int] = set()
+
+    def _accept_data(self, addr: int, ep: int, pid: int) -> bool:
+        # The wire engine ACKs valid duplicates. Deliver them only once.
+        key = (addr, ep)
+        expected = self.next_in_pid.get(key, PID_DATA1 if ep == 0 else PID_DATA0)
+        if pid != expected:
+            return False
+        self.next_in_pid[key] = PID_DATA0 if expected == PID_DATA1 else PID_DATA1
+        return True
 
     def _drain_rx(self) -> list[int]:
         self.drv.write_csr(CSR_DMA_CTRL, DMA_RX)
@@ -201,54 +212,71 @@ class UsbHostSession:
         d0 = make_setup_data0(bm_req_type, b_request, w_value, w_index, w_length)
         for _ in range(retries):
             st, words = self._run_txn(MODE_SETUP_DATA0, [tok] + d0)
-            if st == 0x10 and words and (words[0] & 0xFF) == PID_ACK:
+            if st == 0x10 and words == [PID_ACK]:
+                self.next_in_pid[addr, 0] = PID_DATA1
+                self.pending_configuration.discard(addr)
+                if (bm_req_type, b_request) == (0, 9):
+                    self.pending_configuration.add(addr)
                 return True
             time.sleep(0.002)
         return False
 
     def ctrl_in(self, addr: int, ep: int = 0, expect_bytes: int = 8, retries: int = 40) -> bytes | None:
+        # Control lengths here are per packet. LS returns the 8-byte
+        # packet's CRC as a halfword. FS leaves partial words in the PHY.
+        counts = {2: 2, 8: 4} if self.speed == "ls" else {2: 2, 8: 3, 12: 4}
+        if expect_bytes not in counts:
+            raise ValueError(f"Unsupported {self.speed} control packet size {expect_bytes}")
         tok = make_token(PID_IN, addr, ep)
         for _ in range(retries):
             st, words = self._run_txn(MODE_IN_CTRL32, [tok])
-            if st == 0x10 and words and (words[0] & 0xFF) == PID_NAK:
-                time.sleep(0.002)
-                continue
-            if st == 0x11 and len(words) >= 2:
-                raw = bytearray()
-                # LS Mode 01 pushes [PID, W1(32b), W2(32b), CRC16(16b)] for 8B or [PID, W1(32b)] for 2B
-                # FS Mode 01 pushes [PID, W1(32b), W2(32b)] for 8B or [PID, W1, W2, W3] for 12B
-                data_words = words[1:]
-                if self.speed == "ls" and len(data_words) == 3:
-                    data_words = data_words[:2]  # strip trailing 16-bit CRC word
-                for w in data_words:
-                    raw.extend(w.to_bytes(4, "little"))
-                return bytes(raw[:expect_bytes])
+            if st == 0x10 and words == [PID_STALL]:
+                return None
+            if st == 0x11 and len(words) == counts[expect_bytes] and words[0] in (PID_DATA0, PID_DATA1):
+                raw = b"".join(w.to_bytes(4, "little") for w in words[1:])
+                data = raw[:expect_bytes]
+                if len(raw) > expect_bytes:
+                    crc = int.from_bytes(raw[expect_bytes:expect_bytes + 2], "little")
+                    if crc != usb_crc16(data):
+                        raise ValueError("Host FIFO CRC16 mismatch")
+                if self._accept_data(addr, ep, words[0]):
+                    return data
             time.sleep(0.002)
         return None
 
     def in_hid16(self, addr: int, ep: int, retries: int = 1) -> tuple[str, list[int]]:
         tok = make_token(PID_IN, addr, ep)
+        result = "TIMEOUT"
         for _ in range(retries):
             st, words = self._run_txn(MODE_IN_HID16, [tok])
-            if st == 0x10 and words:
-                pid = words[0] & 0xFF
-                if pid == PID_NAK:
-                    if retries > 1:
-                        time.sleep(0.002)
-                        continue
-                    return "NAK", []
-                if pid == PID_STALL:
-                    return "STALL", []
-            if st == 0x11 and words:
-                return "DATA", [w & 0xFFFF for w in words[1:]]
-        return "TIMEOUT", []
+            if st == 0x10 and words == [PID_STALL]:
+                return "STALL", []
+            if st == 0x10 and words == [PID_NAK]:
+                result = "NAK"
+            elif st == 0x11 and 2 <= len(words) <= 4 and words[0] in (PID_DATA0, PID_DATA1):
+                payload = words[1:-1]
+                raw = b"".join(w.to_bytes(2, "little") for w in payload)
+                if words[-1] != usb_crc16(raw) or (ep == 0 and payload):
+                    raise ValueError("Invalid interrupt data or control status ZLP")
+                if self._accept_data(addr, ep, words[0]):
+                    if ep == 0 and addr in self.pending_configuration:
+                        self.pending_configuration.remove(addr)
+                        self.next_in_pid = {key: pid for key, pid in self.next_in_pid.items()
+                                            if key[0] != addr or key[1] == 0}
+                    return "DATA", payload
+                result = "DUPLICATE"
+            else:
+                result = "INVALID" if st != 0x12 else "TIMEOUT"
+            if retries > 1:
+                time.sleep(0.002)
+        return result, []
 
     def out_zlp(self, addr: int, ep: int = 0, retries: int = 20) -> bool:
         tok = make_token(PID_OUT, addr, ep)
         zlp = 0x0000_4B80  # SYNC 0x80 + DATA1 0x4B + CRC16 0x0000
         for _ in range(retries):
             st, words = self._run_txn(MODE_OUT_ZLP, [tok, zlp])
-            if st == 0x10 and words and (words[0] & 0xFF) == PID_ACK:
+            if st == 0x10 and words == [PID_ACK]:
                 return True
             time.sleep(0.002)
         return False
@@ -273,6 +301,28 @@ def run_self_test() -> None:
         assert p.exists(), f"Missing {p}"
         lines = [ln.strip() for ln in p.read_text().splitlines() if ln.strip()]
         assert 1 <= len(lines) <= 256, f"{fn} has {len(lines)} words"
+    from unittest.mock import Mock
+    session = UsbHostSession(None, "fs")
+    packet = [0x02000112, 0x40010009]
+    report = [PID_DATA0, 2, usb_crc16([2, 0])]
+    session._run_txn = Mock(side_effect=[
+        (0x10, [PID_ACK]), (0x13, [PID_DATA1, *packet]), (0x10, [PID_NAK]),
+        (0x11, [PID_DATA1, *packet]), (0x11, [PID_DATA1, *packet]),
+        (0x11, [PID_DATA0, *packet]), (0x10, [PID_STALL]),
+        (0x11, [0x5B, *report[1:]]), (0x11, report), (0x11, report), (0x10, [PID_ACK]), (0x11, [PID_DATA1, 0]),
+        (0x11, report),
+    ])
+    assert session.setup(2, 0x80, 6, 0x100, 0, 16)
+    assert session.ctrl_in(2, retries=3) == bytes.fromhex("1201000209000140")
+    assert session.ctrl_in(2, retries=1) is None  # ACKed duplicate
+    assert session.ctrl_in(2, retries=1) == bytes.fromhex("1201000209000140")
+    assert session.in_hid16(2, 1) == ("STALL", [])
+    assert session.in_hid16(2, 1) == ("INVALID", [])
+    assert session.in_hid16(2, 1) == ("DATA", [2])
+    assert session.in_hid16(2, 1) == ("DUPLICATE", [])
+    assert session.setup(2, 0, 9, 1, 0, 0)
+    assert session.in_hid16(2, 0) == ("DATA", [])
+    assert session.in_hid16(2, 1) == ("DATA", [2])
     print("SELF-TEST PASS: CRC5/CRC16, SETUP builder, RPi Mouse & Keyboard Hub decoders, and .hex images OK.")
 
 
@@ -371,7 +421,8 @@ def main():
         c2 = host.ctrl_in(0, 0, 2)
         if not (c0 and c1 and c2):
             raise RuntimeError("Failed reading 18-byte Device Descriptor")
-        host.out_zlp(0)
+        if not host.out_zlp(0):
+            raise RuntimeError("GET_DESCRIPTOR status OUT was not acknowledged")
         desc = c0 + c1 + c2
         info = decode_device_descriptor(desc)
         print(f"\nDevice Descriptor (18B): {desc.hex(' ')}")
@@ -426,7 +477,8 @@ def main():
         d8 = host.ctrl_in(0, 0, 8)
         if not d8:
             raise RuntimeError("Failed reading 8-byte FS Device Descriptor")
-        host.out_zlp(0)
+        if not host.out_zlp(0):
+            raise RuntimeError("GET_DESCRIPTOR status OUT was not acknowledged")
         info8 = decode_device_descriptor(d8)
         print(f"\nFS Device Descriptor[0..7]: {d8.hex(' ')}")
         print(f"  USB Version:     USB {info8['bcdUSB']} | Class=0x{info8['bDeviceClass']:02X} | MaxPacketSize0={info8['bMaxPacketSize0']}")
@@ -446,7 +498,8 @@ def main():
         d12 = host.ctrl_in(2, 0, 12)
         if not d12:
             raise RuntimeError("Failed reading 12-byte FS Device Descriptor")
-        host.out_zlp(2)
+        if not host.out_zlp(2):
+            raise RuntimeError("GET_DESCRIPTOR status OUT was not acknowledged")
         info12 = decode_device_descriptor(d12)
         print(f"\nFS Device Descriptor[0..11]: {d12.hex(' ')}")
         print(f"  Device:          {info12['name']}")
@@ -454,15 +507,18 @@ def main():
         print(f"  Class / MaxPkt0: 0x{info12['bDeviceClass']:02X} / {info12['bMaxPacketSize0']} bytes")
 
         # 4. SET_CONFIGURATION(1)
-        if host.setup(2, 0x00, 0x09, 0x0001, 0x0000, 0):
-            kind, _ = host.in_hid16(2, 0, retries=30)
-            print(f"SET_CONFIGURATION(1): {kind}")
+        if not host.setup(2, 0x00, 0x09, 0x0001, 0x0000, 0):
+            raise RuntimeError("FS SET_CONFIGURATION SETUP failed")
+        kind, _ = host.in_hid16(2, 0, retries=30)
+        if kind != "DATA":
+            raise RuntimeError(f"FS SET_CONFIGURATION status failed ({kind})")
 
         # 5. If USB Hub (class 0x09), read Hub Descriptor (0x29) to show downstream port count
         if info12["bDeviceClass"] == 0x09:
             if host.setup(2, 0xA0, 0x06, 0x2900, 0x0000, 8):
                 hub_d = host.ctrl_in(2, 0, 8)
-                host.out_zlp(2)
+                if not host.out_zlp(2):
+                    raise RuntimeError("GET_DESCRIPTOR status OUT was not acknowledged")
                 if hub_d and len(hub_d) >= 3:
                     print(f"USB 2.0 Hub Descriptor: {hub_d.hex(' ')} -> bNbrPorts={hub_d[2]} downstream ports!")
 

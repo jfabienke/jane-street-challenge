@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Post-P&R slow-corner SDF timing-annotation feasibility check for the 8x4
+"""Post-P&R slow-corner SDF timing-annotation feasibility check for the 4x4
 IHP SG13CMOS5L submission (tt_um_jfabienke_proto_emu).
 
 Proves non-vacuous SDF timing annotation under Icarus Verilog 13.0
 (`-gspecify -ginterconnect -Tmax`, without `-DFUNCTIONAL` or `-DUNIT_DELAY`)
-by running three 50 MHz simulations against the OpenSTA 2.7.0 slow-corner SDF
+by running three simulations at the configured clock against the OpenSTA 2.7.0 slow-corner SDF
 (`nom_slow_1p08V_125C`, 1.08 V, 125 C):
   1. Unperturbed slow-corner SDF
   2. Perturbed +5.000 ns on output flip-flop `_23601_` (`CLK -> Q` driving `uo_out[0]`)
@@ -24,6 +24,7 @@ import re
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -156,6 +157,40 @@ def run_case(name: str, sdf_path: Path, udp: Path, stdcell: Path, work: Path, ha
     }
 
 
+def run_usb_host(sdf: Path, udp: Path, stdcell: Path, work: Path, phases_ps: list[int]) -> None:
+    """Run the same wire-level BFM on the routed netlist at the 48 MHz USB profile."""
+    sim = REPO_ROOT / "sim"
+    rtl = REPO_ROOT / "rtl/include"
+    image = work / "usb_fs.vvp"
+    words = (REPO_ROOT / "compiler/proto-asm/examples/usb_fs_host.hex").read_text().split()
+    if not 0 < len(words) <= 256:
+        raise ValueError("Invalid host program length")
+    build = subprocess.run([
+        "iverilog", "-g2012", "-gspecify", "-ginterconnect", "-Tmax",
+        "-s", "tb_usb_fs_host", "-I", rtl, f'-DUSB_HOST_SDF="{sdf}"',
+        f"-DUSB_HOST_WORDS={len(words)}", "-o", image, rtl / "proto_pkg.sv",
+        udp, stdcell, SRAM_CORE, SRAM_WRAP, NETLIST, "regress/tb_usb_fs_host.sv",
+    ], cwd=sim, capture_output=True, text=True)
+    if build.returncode:
+        raise RuntimeError(build.stderr[-2000:])
+
+    def simulate(phase_ps: int) -> None:
+        # Each process boots the same image through the pins, with a fresh
+        # peripheral clock. Offset zero exercises capture on the earlier edge.
+        run = subprocess.run(["vvp", "-N", image, f"+phase={phase_ps}", "+bitps=83336"],
+                             cwd=sim, capture_output=True, text=True, timeout=600)
+        log = run.stderr + run.stdout
+        if (run.returncode or "REGRESS PASS: tb_usb_fs_host" not in log
+                or "SDF ERROR" in log or "[FAIL]" in log
+                or f"SDF host booted {len(words)} words" not in log):
+            raise RuntimeError(f"Slow-corner USB FS host failed at {phase_ps} ps\n{log[-2400:]}")
+        print(f"PASS USB FS host @ 48 MHz, {len(words)} words, phase {phase_ps} ps, 0 SDF errors, "
+              f"{log.count('TIMINGCHECK not supported')} unsupported timing checks", flush=True)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(simulate, phases_ps))
+
+
 def main() -> int:
     import json
 
@@ -165,7 +200,13 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--pdk-root", default=os.environ.get("PDK_ROOT", str(Path.home() / ".pdk")))
     ap.add_argument("--period-ns", type=float, default=default_period)
+    ap.add_argument("--usb-host", action="store_true", help="Also run the full FS hub bench at 48 MHz")
+    ap.add_argument("--usb-phase-ps", type=int, action="append",
+                    help="USB launch offset in ps (repeatable, defaults to 0, 1000, 10417, 19834)")
     args = ap.parse_args()
+    phases = args.usb_phase_ps or [0, 1000, 10417, 19834]
+    if any(not 0 <= phase < 20834 for phase in phases):
+        ap.error("USB launch offset must lie in [0, 20834) ps")
     pdk_root = Path(args.pdk_root)
     half_period = args.period_ns / 2.0
 
@@ -178,6 +219,9 @@ def main() -> int:
         print(f"  Post-P&R Slow-Corner SDF Timing-Annotation Feasibility Check ({1000.0/args.period_ns:.2f} MHz / {args.period_ns:.2f} ns)")
         print(f"  Corner : nom_slow_1p08V_125C (1.08 V, 125 C) | u_sram max=({rise_max})/({fall_max}) ns")
         print("==========================================================================")
+
+        if args.usb_host or args.usb_phase_ps:
+            run_usb_host(real_sdf, udp, ivl_stdcell, work, phases)
 
         r_real = run_case("real", real_sdf, udp, ivl_stdcell, work, half_period)
         r_ff5 = run_case("ff_plus5ns", plus5_sdf, udp, ivl_stdcell, work, half_period)

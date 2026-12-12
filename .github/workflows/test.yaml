@@ -33,6 +33,14 @@ jobs:
         run: |
           make -C tinytapeout check-sync
           python3 scripts/gen_evidence_manifest.py --check
+          node sim/scope/render-switch.mjs
+          git diff --exit-code -- sim/scope/protocol-switch.json docs/architecture/protocol-switch.svg
+          python3 scripts/build_viewer_data.py --check
+
+      - name: Verify the two USB host models and independent device clocks
+        run: |
+          python3 scripts/demo_usb_host_rpi.py --self-test
+          python3 scripts/check_usb_clocks.py
 
       - name: Run 67-bench RTL & protocol regression suite
         run: ./sim/run_regress.sh
@@ -56,7 +64,9 @@ jobs:
       - name: Verify Gate G1 RTL freeze (18493a2) & sealed drand 6692565 draw
         run: |
           test -z "$(git diff 18493a2 HEAD -- rtl/)"
-          python3 scripts/held_out_draw.py --verify
+          python3 -m venv "$RUNNER_TEMP/draw"
+          "$RUNNER_TEMP/draw/bin/pip" install py-ecc==8.0.0
+          "$RUNNER_TEMP/draw/bin/python" scripts/held_out_draw.py --verify
 
       - name: Run 29/29 independent sigrok-cli proofs (8 held-out RTL + 21 live 4x4 GL scope)
         run: python3 scripts/verify_sigrok.py
@@ -111,7 +121,8 @@ jobs:
       - name: Verify whole-program timing certificates (44/44 .hex)
         run: |
           cd compiler/proto-dsl
-          opam exec -- dune exec proto-dsl -- --certify-all --repo-root ../..
+          opam exec -- dune exec proto-dsl -- --certify-all --repo-root ../.. --out-cert-md "$RUNNER_TEMP/cert.md"
+          diff -u ../../docs/reviews/TIMING_CERTIFICATES.md "$RUNNER_TEMP/cert.md"
 
   cocotb-rtl:
     name: Tiny Tapeout Black-Box Cocotb (43 RTL)
@@ -180,6 +191,10 @@ jobs:
           cp tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v tinytapeout/test/gate_level_netlist.v
           uv run --with-requirements tinytapeout/test/requirements.txt \
             make -C tinytapeout/test GATES=yes NO_WAVES=1 PDK_ROOT="$HOME/.pdk" TESTCASE="$TESTS"
+
+      - name: Check slow-corner SDF perturbations and USB FS traffic
+        if: matrix.shard == 0
+        run: python3 tinytapeout/test/sdf/run_sdf_feasibility.py --usb-host
 
   lean4-certifier:
     name: Lean 4 Pure-Kernel Proofs & 44/44 .hex Certifier

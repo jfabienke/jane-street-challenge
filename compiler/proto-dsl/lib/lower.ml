@@ -1045,10 +1045,16 @@ tx_cleanup:
               if spec.wire.schedule_prescaler_switch then (
                 emitf "    csr_write 0x%02X, 0x00 // Prescaler /1 for active frame"
                   (Isa_csr.csr_addr Isa_csr.CSR_PRESCALER_DIV);
-                emit "    timer0 start periodic";
+                (* Auto-prefetch during a stream. Waiting for !tx_frame_busy
+                   before each load would leave a hole at every word boundary. *)
+                let ctrl = List.find_map
+                    (function Tx_shifter_ctrl v -> Some v | _ -> None) spec.wire.config
+                  |> Option.value ~default:0x01 in
+                emitf "    csr_write 0x%02X, 0x%02X // TX chain and FIFO prefetch"
+                  (Isa_csr.csr_addr Isa_csr.CSR_TX_SHIFTER_CTRL) (ctrl lor 0xc0);
                 emitf "    csr_write 0x%02X, 0x02 // CH0 -> Line Coder"
                   (Isa_csr.csr_addr Isa_csr.CSR_CH0_OUT_SRC);
-                emitf "    csr_write 0x%02X, 0x9A // Clear RD event_latch"
+                emitf "    csr_write 0x%02X, 0x9A, timer0 start periodic // Start one cycle before load"
                   (Isa_csr.csr_addr Isa_csr.CSR_EVENT_LATCH_CTRL));
               emit "    shift_load, tx_pop, line_mod_en";
               emitf "%s:" mon_lbl;

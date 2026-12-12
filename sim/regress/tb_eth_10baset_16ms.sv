@@ -198,7 +198,7 @@ module tb_eth_10baset_16ms;
     // Timer 0: 40 MHz clock -> 100 ns bit time = 4 clocks (Bit clock for 10 Mbps)
     host_write_csr(CSR_TIMER0_RELOAD_LO, 8'd4);
     host_write_csr(CSR_TIMER0_RELOAD_HI, 8'd0);
-    host_write_csr(CSR_TIMER_SAMPLE_PT, 8'd2); // 50 ns half-bit
+    host_write_csr(CSR_TIMER_SAMPLE_PT, 8'd1); // 50 ns half-bit
     host_write_csr(CSR_PRESCALER_DIV, 8'h00);
 
     // Timer 1: Normal Link Pulse (NLP) Beacon Interval
@@ -407,7 +407,7 @@ module tb_eth_10baset_16ms;
     repeat (4) @(posedge clk);
     uio_in[2] = 1'b0;
 
-    // Verify TX serializer is NOT aborted (csr_tx_shifter_ctrl stays 0x41) while frame finishes
+    // Verify TX serializer is NOT aborted (CSR_TX_SHIFTER_CTRL stays nonzero) while frame finishes
     while (dut.tx_frame_busy) begin
       @(posedge clk);
       if (dut.u_sbb07.u_csr_bank.csr_tx_shifter_ctrl == 8'h00) begin

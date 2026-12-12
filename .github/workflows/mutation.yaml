@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       auto_rtl:
-        description: 'Number of auto-generated stratified RTL mutants (0 = curated 12 + 31 FW)'
+        description: 'Number of auto-generated stratified RTL mutants (0 = curated 12 + 41 FW)'
         required: false
         default: '120'
         type: string
@@ -28,7 +28,9 @@ jobs:
       - name: Run parallel RTL + Firmware mutation campaign
         run: |
           AUTO_N="${{ github.event.inputs.auto_rtl || '0' }}"
-          if [ "$AUTO_N" -gt 0 ] 2>/dev/null; then
+          if [ "$AUTO_N" = 120 ]; then
+            python3 scripts/run_mutations.py --release
+          elif [ "$AUTO_N" -gt 0 ] 2>/dev/null; then
             python3 scripts/run_mutations.py --auto-rtl "$AUTO_N" --fw-mutants --timeout 60 --min-kill-pct 95.0
           else
             python3 scripts/run_mutations.py --fw-mutants --timeout 60 --min-kill-pct 100.0

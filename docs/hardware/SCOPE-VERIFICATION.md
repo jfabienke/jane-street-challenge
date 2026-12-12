@@ -491,4 +491,6 @@ Running the unmodified **`4x4 @ 60 MHz` post-P&R ASIC gate-level bitstream** (`f
 |---:|---|---|---|---|
 | 44 | **Line-Rate HFT Symbol Filter → `20 ns` HW Glitcher (`hft_tick_trigger`)** | **4/4** CH1 symbols decoded (`0x1111`, **`0xCAFE`**, `0x2222`, **`0xCAFE`**) @ `3.134 Mbit/s`; **2/2** CH2 triggers (**`0` false pulses** on `0x1111`/`0x2222`); widths = **`19.908 ns`** (`3.58 V`) & **`19.820 ns`** (`3.53 V`) vs `19.943 ns` 1-clk period (Rigol badge: **`20.000 ns`**); rising edge fires **`21.3 ns` *before* bit 15 ends** (`-21.29 ns` & `-21.27 ns` vs `bit15_end`, **`0.021 ns` = `21 ps` pulse-to-pulse jitter**!) | `SBB-05` 32-bit HFT timestamp captured (`0xFF8DEAFC`); `tb_hft_tick_trigger` (`22/22`) + `test_hft_tick_trigger_gl` (RTL & `4x4` GL PASS) | **PASS** · [png](scope_captures/hft_tick_trigger.png) · [csv](scope_captures/hft_tick_trigger.csv) · [json](scope_captures/hft_tick_trigger.compare.json) |
 
+### 2026-12-12 interpretation of capture 44
 
+The two leading-edge offsets relative to the final bit differ by roughly 21 ps. The two measured widths differ by 88 ps. These are pairwise differences in a single capture. Two observations cannot establish a jitter distribution or picosecond timing accuracy. This clarification supersedes the jitter wording above.

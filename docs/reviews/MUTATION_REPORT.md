@@ -274,3 +274,82 @@
 | `F30` | `ps2` | `tb_ps2` | ps2.hex[PC 1]: corrupt CSR init data LSB (addr 0x10) | **KILLED** |
 | `F31` | `ps2` | `tb_ps2` | ps2.hex[PC 19]: corrupt branch condition code | **KILLED** |
 
+## Run — 2026-12-12 15:20 UTC (`HEAD e32bcb0 + working tree`, Scaled Parallel RTL + Firmware, Icarus Verilog, `8` workers)
+
+- **RTL Mutation Kill Score:** **131/132 (99.2%)** (`12` curated + `120` auto-generated, seed `0x532026`)
+- **Firmware (`.hex`) Mutation Kill Score:** **41/41 (100.0%)**
+- **Combined Kill Score:** **172/173 (99.4%)** in `55.73s`
+
+### Per-Block RTL Kill Breakdown
+
+| Block | Killed | Total | Kill Rate |
+| :--- | ---: | ---: | ---: |
+| `SBB-01` | `20` | `20` | **`100.0%`** |
+| `SBB-02` | `19` | `20` | **`95.0%`** |
+| `SBB-03` | `19` | `19` | **`100.0%`** |
+| `SBB-04` | `19` | `19` | **`100.0%`** |
+| `SBB-05` | `18` | `18` | **`100.0%`** |
+| `SBB-06` | `18` | `18` | **`100.0%`** |
+| `SBB-07` | `18` | `18` | **`100.0%`** |
+
+### Surviving RTL Mutants (Explicitly Triaged)
+
+| ID | Block | Location | Description |
+| :--- | :--- | :--- | :--- |
+| `A114` | `SBB-02` | `rtl/sbb02_line/sbb02_rx_decode.sv:287` | `rval <= 1'b1;` -> `rval <= 1'b0;` |
+
+### Firmware (`.hex`) Mutation Results
+
+| ID | Protocol | Bench | Injected Fault | Outcome |
+| :--- | :--- | :--- | :--- | :---: |
+| `F01` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 31]: clear line_mod_en on shift_load | **KILLED** |
+| `F02` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 31]: drop tx_pop on shift_load | **KILLED** |
+| `F03` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 0]: corrupt CSR init data LSB (addr 0x40) | **KILLED** |
+| `F04` | `eth_10baset` | `tb_eth_10baset` | eth_10baset.hex[PC 9]: corrupt branch condition code | **KILLED** |
+| `F05` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 28]: clear line_mod_en on shift_load | **KILLED** |
+| `F06` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 1]: zero CSR_STUFFER_CONFIG (disable bit stuffing) | **KILLED** |
+| `F07` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 28]: drop tx_pop on shift_load | **KILLED** |
+| `F08` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 0]: corrupt CSR init data LSB (addr 0x18) | **KILLED** |
+| `F09` | `usb_fs` | `tb_usb_fs` | usb_fs.hex[PC 22]: corrupt branch condition code | **KILLED** |
+| `F10` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 28]: clear line_mod_en on shift_load | **KILLED** |
+| `F11` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 1]: zero CSR_STUFFER_CONFIG (disable bit stuffing) | **KILLED** |
+| `F12` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 28]: drop tx_pop on shift_load | **KILLED** |
+| `F13` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 0]: corrupt CSR init data LSB (addr 0x18) | **KILLED** |
+| `F14` | `usb_ls` | `tb_usb_ls` | usb_ls.hex[PC 22]: corrupt branch condition code | **KILLED** |
+| `F15` | `swd` | `tb_swd` | swd.hex[PC 18]: drop tx_pop on shift_load | **KILLED** |
+| `F16` | `swd` | `tb_swd` | swd.hex[PC 0]: corrupt CSR init data LSB (addr 0x10) | **KILLED** |
+| `F17` | `swd` | `tb_swd` | swd.hex[PC 13]: corrupt branch condition code | **KILLED** |
+| `F18` | `jtag` | `tb_jtag` | jtag.hex[PC 16]: drop tx_pop on shift_load | **KILLED** |
+| `F19` | `jtag` | `tb_jtag` | jtag.hex[PC 0]: corrupt CSR init data LSB (addr 0x10) | **KILLED** |
+| `F20` | `jtag` | `tb_jtag` | jtag.hex[PC 12]: corrupt branch condition code | **KILLED** |
+| `F21` | `spi_flash` | `tb_spi_flash` | spi_flash.hex[PC 3]: drop tx_pop on shift_load | **KILLED** |
+| `F22` | `spi_flash` | `tb_spi_flash` | spi_flash.hex[PC 0]: corrupt branch condition code | **KILLED** |
+| `F23` | `onewire` | `tb_onewire` | onewire_master.hex[PC 68]: corrupt branch condition code | **KILLED** |
+| `F24` | `onewire` | `tb_onewire` | onewire_master.hex[PC 10]: invert pin_out[0] on paced pin-drive word | **KILLED** |
+| `F25` | `smbus` | `tb_smbus` | smbus_pec.hex[PC 30]: corrupt branch condition code | **KILLED** |
+| `F26` | `smbus` | `tb_smbus` | smbus_pec.hex[PC 6]: invert pin_out[1] on paced pin-drive word | **KILLED** |
+| `F27` | `i2c_eeprom` | `tb_i2c_eeprom` | i2c_eeprom_looped.hex[PC 7]: drop tx_pop on shift_load | **KILLED** |
+| `F28` | `i2c_eeprom` | `tb_i2c_eeprom` | i2c_eeprom_looped.hex[PC 5]: corrupt branch condition code | **KILLED** |
+| `F29` | `ps2` | `tb_ps2` | ps2.hex[PC 29]: drop tx_pop on shift_load | **KILLED** |
+| `F30` | `ps2` | `tb_ps2` | ps2.hex[PC 1]: corrupt CSR init data LSB (addr 0x10) | **KILLED** |
+| `F31` | `ps2` | `tb_ps2` | ps2.hex[PC 19]: corrupt branch condition code | **KILLED** |
+| `F32` | `tdm_audio` | `tb_tdm_audio` | tdm_audio.hex[PC 17] flip bit 0 of TX frame length | **KILLED** |
+| `F33` | `sda2506` | `tb_sda2506` | sda2506.hex[PC 2] flip bit 0 of TX frame length | **KILLED** |
+| `F34` | `swim` | `tb_swim` | swim.hex[PC 2] flip bit 0 of TX frame length | **KILLED** |
+| `F35` | `morse` | `tb_morse` | morse.hex[PC 2] flip bit 0 of TX frame length | **KILLED** |
+| `F36` | `dsi` | `tb_dsi` | dsi.hex[PC 3] flip bit 0 of TX frame length | **KILLED** |
+| `F37` | `qi_wpc` | `tb_qi_wpc` | qi_wpc.hex[PC 2] flip bit 0 of TX frame length | **KILLED** |
+| `F38` | `sdcard_spi` | `tb_sdcard_spi` | sdcard_spi.hex[PC 21] flip bit 0 of TX frame length | **KILLED** |
+| `F39` | `microwire` | `tb_microwire` | microwire.hex[PC 20] flip bit 0 of TX frame length | **KILLED** |
+| `F40` | `usb_ls_host` | `tb_usb_ls_host` | usb_ls_host.hex[PC 16] flip bit 0 of CRC16 residue | **KILLED** |
+| `F41` | `usb_fs_host` | `tb_usb_fs_host` | usb_fs_host.hex[PC 15] flip bit 0 of CRC16 residue | **KILLED** |
+
+### Release interpretation and reproduction
+
+Run `python3 scripts/run_mutations.py --release` and `./formal/equiv/prove_a114_equiv.sh`. The 12 curated and 120 seeded RTL mutations accompany 41 firmware mutations. This run supersedes the earlier 31-firmware campaign. It covers the eight drawn profiles and both USB host CRC residue checks. The curated run (`--fw-mutants`) detected 53/53.
+
+The first expanded run detected 171/173. F33 added an unnoticed seventeenth SDA2506 clock. The bench now counts every clock under chip enable. Bounded waits in I²C, CAN, SPI and timer tests expose missing events directly. An untaken relative branch in the sequencer test exercises normal fall-through. Intermediate runs that exceeded wall-clock limits are inconclusive. The harness now rejects those runs and compile failures.
+
+The sole survivor was A114 at `sbb02_rx_decode.sv:287`. The [equivalence proof](../../formal/equiv/prove_a114_equiv.sh) and its negative control still pass. Excluding that one equivalent transformation gives **172/172** for this sample. The raw score remains **172/173**.
+
+An additional Ethernet control run disabled automatic FIFO prefetch in a temporary image (PC 28, `0xC1` to `0x41`). The independent ARP waveform check failed at bit 32, the first bit of the second word. This diagnostic is outside the registered 173 mutations.

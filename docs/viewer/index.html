@@ -218,15 +218,15 @@
         <span class="pill">4×4 @ 60 MHz IHP SG13CMOS5L</span>
         <span class="pill" style="background:rgba(56,189,248,0.14);color:var(--accent);border-color:rgba(56,189,248,0.35);">Frozen RTL 18493a2</span>
       </h1>
-      <p>Zero-install static oscilloscope &amp; evidence explorer — 43/43 live Rigol MHO954 4×4 post-P&amp;R GL hardware captures (35 baseline/census + 8 sealed-draw held-out via drand round 6692565) + 29/29 independent sigrok-cli proofs.</p>
+      <p id="traceSummary">Measured waveforms from the Tang Nano 20K and a separate, cycle-by-cycle RTL replay.</p>
     </div>
   </div>
   <div class="metrics" id="heroMetrics"></div>
 </header>
 
 <nav class="tabs">
-  <button class="active" data-tab="explorer">Oscilloscope &amp; Trace Explorer (43)</button>
-  <button data-tab="handoff">Live UART → SPI Dynamic Handoff</button>
+  <button class="active" data-tab="explorer">Oscilloscope &amp; Trace Explorer</button>
+  <button data-tab="handoff">UART → SPI · RTL replay</button>
   <button data-tab="heldout">Sealed-Draw Audit (drand 6692565)</button>
   <button data-tab="signoff">4×4 @ 60 MHz ASIC Signoff</button>
 </nav>
@@ -238,10 +238,10 @@
       <div class="sidebar-controls">
         <input class="search-input" id="searchBox" type="text" placeholder="Search protocol (e.g. sdcard, can, dsi, uart)..." />
         <div class="filter-pills" id="filterPills">
-          <span class="fpill active" data-filter="all">All Live Scope (43)</span>
-          <span class="fpill" data-filter="held_out">Held-Out (8)</span>
-          <span class="fpill" data-filter="live_scope">Baseline &amp; Census (35)</span>
-          <span class="fpill" data-filter="sigrok">sigrok-cli (24)</span>
+          <span class="fpill active" data-filter="all">All captures</span>
+          <span class="fpill" data-filter="held_out">Held-Out</span>
+          <span class="fpill" data-filter="live_scope">Other captures</span>
+          <span class="fpill" data-filter="sigrok">sigrok-cli</span>
         </div>
       </div>
       <div class="trace-list" id="traceList"></div>
@@ -281,15 +281,15 @@
   </div>
 </section>
 
-<!-- TAB 2: LIVE UART -> SPI DYNAMIC HANDOFF -->
+<!-- TAB 2: UART -> SPI RTL HANDOFF -->
 <section class="tab-panel" id="tab-handoff">
   <div class="page-wrap">
-    <h2 style="margin-top:0;">Dynamic Zero-Reset Protocol Handoff: 115,200-baud UART → 2.0 MHz SPI Mode 0</h2>
+    <h2 style="margin-top:0;">One core, two programs, one shared data pin</h2>
     <p style="color:var(--muted);font-size:0.9rem;">
-      ProtoSeq switches live between completely different wire protocols on the same physical pins (<code>uio[0..2]</code>)
-      by pausing <code>SBB-03</code> (<code>CSR_CORE_CTRL = 0x00</code>), streaming new 64-bit VLIW words into the on-chip
-      <code>256×64</code> IHP SRAM over the 6-bit host bus, and resuming — with <strong>zero hard reset</strong> and <strong>zero RTL reconfiguration</strong>.
-      Both waveforms below are rendered from the real Rigol MHO954 captures taken on the Tang Nano 20K running the hardened 4×4 post-P&amp;R ASIC gate-level netlist.
+      This replay comes from one continuous <code>tb_spi_flash</code> simulation.
+      The host pauses the UART polling loop, changes the channel map, replaces the program
+      and resumes without reset. The UART and SPI windows have separate horizontal scales.
+      Each violet mark is a recorded SRAM write. The oscilloscope tab contains separate FPGA measurements.
     </p>
 
     <div class="btn-group" style="margin-bottom:12px;">
@@ -301,25 +301,25 @@
     </div>
 
     <div class="handoff-stage" id="handoffStages">
-      <div class="stage-card active" data-phase="0">
-        <div class="num">PHASE 1 · 0–350 µs</div>
-        <div class="stitle">UART 8N1 Active (115.2 kbaud)</div>
-        <div class="sdesc">SBB-01 LSB-first + SBB-05 Fractional-N baud transmits <code>0x55 0x41 0x00 0xFF</code> on <code>uio[0]</code> (sigrok-cli verified).</div>
+      <div class="stage-card" data-phase="0">
+        <div class="num">01 · UART · 8N1</div>
+        <div class="stitle">Send ASCII A</div>
+        <div class="sdesc">Pad 0 sends 0x41, LSB first. Each bit lasts 16 core clocks.</div>
       </div>
       <div class="stage-card" data-phase="1">
-        <div class="num">PHASE 2 · +0.2 µs</div>
-        <div class="stitle">Pause Core (Zero Reset)</div>
-        <div class="sdesc">Host writes <code>CSR_CORE_CTRL = 0x00</code> via 6-bit PIO host bus. Pin states &amp; crossbar remain glitch-free.</div>
+        <div class="num">02 · Pause</div>
+        <div class="stitle">Hold the sequencer</div>
+        <div class="sdesc">The host clears RUN at the idle loop and maps SCK to pad 4 and CS# to pad 6.</div>
       </div>
       <div class="stage-card" data-phase="2">
-        <div class="num">PHASE 3 · +22 µs</div>
-        <div class="stitle">256×64 SRAM Hot-Swap</div>
-        <div class="sdesc">Host streams 13 words (<code>spi_flash.hex</code>) into <code>RM_IHPSG13_1P_256x64</code> SRAM + updates crossbar CH1→SCK.</div>
+        <div class="num">03 · SRAM</div>
+        <div class="stitle">Load SPI flash</div>
+        <div class="sdesc">The host writes 13 words. Each 64-bit write takes 19 bus beats in this bench.</div>
       </div>
       <div class="stage-card" data-phase="3">
-        <div class="num">PHASE 4 · 2.006 MHz</div>
-        <div class="stitle">SPI Mode 0 Active</div>
-        <div class="sdesc">Host sets <code>CSR_CORE_CTRL = 0x01</code>; ASIC clocks <code>0x03 0x00 0x1A</code> (24 SCK edges) on <code>uio[0..1]</code> (sigrok-cli verified).</div>
+        <div class="num">04 · SPI · Mode 0</div>
+        <div class="stitle">Read JEDEC ID</div>
+        <div class="sdesc">Pad 0 sends 0x9F. Pad 5 returns 85 60 17 while pad 7 captures a separate event.</div>
       </div>
     </div>
 
@@ -350,9 +350,9 @@
     </table>
     <h3 style="margin-top:20px;">Independent Judge Verification Commands</h3>
     <pre class="cmd">curl -sS https://api.drand.sh/public/6692565   # confirm BLS-signed public randomness
-python3 scripts/held_out_draw.py --verify      # confirm exact 8 drawn protocols from pool_sha256
+uv run --with py-ecc==8.0.0 scripts/held_out_draw.py --verify    # verify signature and selection
 git diff 18493a2 HEAD -- rtl/                  # confirm 0 lines changed in rtl/
-python3 scripts/verify_sigrok.py               # run all 24 independent sigrok-cli proofs</pre>
+python3 scripts/verify_sigrok.py               # run all 29 independent sigrok-cli proofs</pre>
   </div>
 </section>
 
@@ -386,7 +386,14 @@ python3 scripts/verify_sigrok.py               # run all 24 independent sigrok-c
   const CH_COLORS = ["#fbbf24", "#38bdf8", "#f472b6", "#34d399"];
 
   // 1. Hero Metrics
-  const s = D.summary;
+  const s = D.summary, mutations = D.mutations;
+  document.getElementById("traceSummary").textContent =
+    `${D.traces.length} Rigol MHO954 captures from the routed design on the Tang Nano 20K · ${s.sigrok_independent_proofs_passed} independent decoder checks across RTL and FPGA traces.`;
+  document.querySelectorAll("[data-filter]").forEach(el => {
+    const key = el.dataset.filter;
+    const count = D.traces.filter(t => key === "all" || t.category === key || (key === "sigrok" && t.sigrok)).length;
+    el.textContent += ` (${count})`;
+  });
   const heroData = [
     { k: "Frozen Gate G1 RTL", v: s.rtl_frozen_at_18493a2 ? "0 lines diff" : "MODIFIED", s: `anchor ${D.rtl_freeze.freeze_commit}` },
     { k: "Hardened ASIC", v: `${s.asic_tiles} @ 60 MHz`, s: `+${s.asic_slow_setup_slack_ns} ns (${s.asic_slow_fmax_mhz} MHz)` },
@@ -395,7 +402,7 @@ python3 scripts/verify_sigrok.py               # run all 24 independent sigrok-c
     { k: "Sealed Held-Out", v: `${s.held_out_protocols_drawn}/8 FIT`, s: `drand #${s.held_out_drand_round}` },
     { k: "sigrok-cli Proofs", v: `${s.sigrok_independent_proofs_passed}/${s.sigrok_independent_proofs_total} PASS`, s: D.sigrok_tool },
     { k: "Black-Box GL cocotb", v: `${s.blackbox_cocotb_tests_rtl_and_gl}/${s.blackbox_cocotb_tests_rtl_and_gl} PASS`, s: `${s.sv_regression_benches} SV benches` },
-    { k: "Mutation Kill Rate", v: `${s.mutation_non_equivalent_kill_rate_pct}%`, s: `${s.tinytapeout_prechecks_passed}/${s.tinytapeout_prechecks_total} TT prechecks` },
+    { k: "Mutations detected", v: `${mutations.full_rtl_killed + mutations.full_fw_killed}/${mutations.full_rtl_mutants + mutations.full_fw_mutants}`, s: "A114 proved equivalent" },
   ];
   document.getElementById("heroMetrics").innerHTML = heroData.map(m =>
     `<div class="metric"><div class="k">${m.k}</div><div class="v">${m.v}</div><div class="s">${m.s}</div></div>`
@@ -521,13 +528,13 @@ python3 scripts/verify_sigrok.py               # run all 24 independent sigrok-c
     // Card 1: Microcode & Timing_cert
     const tc = t.timing_cert;
     cards.push(`<div class="card">
-      <h3>Microcode &amp; Timing_cert ${tc ? `<span class="badge b-pass">${tc.status}</span>` : ""}</h3>
+      <h3>Current microcode &amp; Timing_cert ${tc ? `<span class="badge b-pass">${tc.status}</span>` : ""}</h3>
       <div class="kv-list">
         <div class="k">SRAM Footprint</div><div class="v">${t.hex_words != null ? `${t.hex_words} / 256 words (${(100*t.hex_words/256).toFixed(1)}%)` : "Host-loaded profile"}</div>
         <div class="k">Bit Budget</div><div class="v">${tc ? tc.bit_budget : "—"}</div>
         <div class="k">Min Timing Slack</div><div class="v" style="color:var(--green)">${tc ? tc.min_slack : "—"}</div>
         <div class="k">Delay Slots Verified</div><div class="v">${tc ? `${tc.delay_slots_ok} (0 hazards)` : "—"}</div>
-        <div class="k">Sample Rate</div><div class="v">${fmtFreq(1 / t.waveform.dt_s)} (${t.waveform.n} pts, ${t.waveform.kind})</div>
+        <div class="k">CSV sample rate</div><div class="v">${fmtFreq(1 / t.waveform.dt_s)} (${t.waveform.n} pts, ${t.waveform.kind})</div>
         <div class="k">Channels</div><div class="v">${t.waveform.channels.map(c => c.name).join(", ")}</div>
       </div>
     </div>`);
@@ -772,8 +779,7 @@ python3 scripts/verify_sigrok.py               # run all 24 independent sigrok-c
   });
 
   // 3. UART -> SPI Dynamic Handoff Replay
-  const uartTrace = D.traces.find(t => t.id === "uart");
-  const spiTrace = D.traces.find(t => t.id === "spi_mode0");
+  const {uart, spi, uartStart, spiStart, spiEnd, reload} = D.handoff;
   const hCanvas = document.getElementById("handoffCanvas");
   const hCtx = hCanvas.getContext("2d");
   let hProgress = 0; // 0..100
@@ -791,78 +797,65 @@ python3 scripts/verify_sigrok.py               # run all 24 independent sigrok-c
     hCtx.fillStyle = "#070a10";
     hCtx.fillRect(0, 0, W, H);
 
-    // Phase layout: [0..42] UART, [42..58] SRAM Hot-Swap Gap, [58..100] SPI Mode 0
-    const padL = 56, padR = 16, padT = 22, padB = 26;
-    const plotW = W - padL - padR, plotH = H - padT - padB;
-    const xUartEnd = padL + plotW * 0.42;
-    const xSpiStart = padL + plotW * 0.58;
-    const xCur = padL + plotW * (hProgress / 100);
-
-    // Shaded SRAM swap zone
-    hCtx.fillStyle = "rgba(167, 139, 250, 0.12)";
-    hCtx.fillRect(xUartEnd, padT, xSpiStart - xUartEnd, plotH);
+    const padL = 52, plotW = W - padL - 14, padT = 28, plotH = H - 52;
+    const xCur = padL + plotW * hProgress / 100;
+    const a = padL + plotW * 0.30, b = padL + plotW * 0.54;
+    const writeX = t => padL + plotW * (0.36 + 0.16 * (t - reload[0]) / (reload.at(-1) - reload[0]));
+    hCtx.font = "11px monospace";
+    hCtx.fillStyle = "rgba(167,139,250,.1)";
+    hCtx.fillRect(a, padT, b - a, plotH);
     hCtx.fillStyle = "#a78bfa";
-    hCtx.font = "bold 11px monospace";
-    hCtx.fillText("256×64 SRAM SWAP", xUartEnd + 8, padT + 14);
-    hCtx.font = "10px monospace";
-    hCtx.fillText("13 words · ~22 µs", xUartEnd + 8, padT + 28);
-    hCtx.fillText("0 hard resets", xUartEnd + 8, padT + 42);
-
-    // Plot real UART CH1 in left region
-    if (uartTrace) {
-      const sU = uartTrace.waveform.channels[0].samples;
-      const laneH = plotH / 2;
-      hCtx.strokeStyle = "#fbbf24"; hCtx.lineWidth = 1.6; hCtx.beginPath();
-      for (let i = 0; i < sU.length; i++) {
-        const x = padL + (i / (sU.length - 1)) * (xUartEnd - padL);
-        if (x > xCur) break;
-        const y = padT + 16 + (laneH - 24) * (1 - (sU[i] + 0.3) / 4.1);
-        if (i === 0) hCtx.moveTo(x, y); else hCtx.lineTo(x, y);
+    hCtx.fillText("SRAM", a + 5, 17);
+    for (const tick of reload) {
+      if (writeX(tick) <= xCur) hCtx.fillRect(writeX(tick), padT + 8, 2, plotH - 16);
+    }
+    const row = plotH / 4;
+    function trace(events, pin, lane, start, end, left, right, color) {
+      const y = bits => padT + row * (lane + (bits[pin] === "1" ? .2 : .8));
+      const x = t => left + (t - start) * (right - left) / (end - start);
+      if (xCur <= left) return;
+      let level = y(events[0][1]);
+      hCtx.beginPath();
+      hCtx.strokeStyle = color;
+      hCtx.lineWidth = 1.6;
+      hCtx.moveTo(left, level);
+      for (const [t, bits] of events) {
+        if (t <= start) continue;
+        if (t > end || x(t) > xCur) break;
+        hCtx.lineTo(x(t), level);
+        level = y(bits);
+        hCtx.lineTo(x(t), level);
       }
+      hCtx.lineTo(Math.min(xCur, right), level);
       hCtx.stroke();
-      hCtx.fillStyle = "#fbbf24"; hCtx.font = "bold 11px monospace";
-      hCtx.fillText("uio[0]", 8, padT + laneH / 2);
-      hCtx.fillText("UART 115.2k: 55 41 00 FF", padL + 6, padT + 12);
     }
-
-    // Plot real SPI Mode 0 (CH1=CLK, CH2=MOSI) in right region
-    if (spiTrace) {
-      const chs = spiTrace.waveform.channels;
-      const laneH = plotH / 2;
-      chs.forEach((ch, ci) => {
-        const samp = ch.samples;
-        hCtx.strokeStyle = ci === 0 ? "#38bdf8" : "#fbbf24";
-        hCtx.lineWidth = 1.6; hCtx.beginPath();
-        let started = false;
-        for (let i = 0; i < samp.length; i++) {
-          const x = xSpiStart + (i / (samp.length - 1)) * (padL + plotW - xSpiStart);
-          if (x > xCur) break;
-          const top = padT + (1 - ci) * laneH;
-          const y = top + 16 + (laneH - 24) * (1 - (samp[i] + 0.3) / 4.1);
-          if (!started) { hCtx.moveTo(x, y); started = true; } else hCtx.lineTo(x, y);
-        }
-        hCtx.stroke();
-      });
-      hCtx.fillStyle = "#38bdf8"; hCtx.font = "bold 11px monospace";
-      hCtx.fillText("uio[1]", 8, padT + laneH * 1.5);
-      hCtx.fillText("SPI Mode 0 @ 2.0 MHz: 03 00 1A", xSpiStart + 6, padT + 12);
-    }
+    hCtx.fillStyle = "#e2e8f0";
+    hCtx.fillText("UART", padL, 17);
+    hCtx.fillText("SPI", b + 5, 17);
+    ["TX/DO", "SCK", "CS#", "MISO"].forEach((label, i) => {
+      hCtx.fillText(label, 6, padT + row * (i + .5));
+    });
+    trace(uart, 2, 0, uartStart - 12, uartStart + 172, padL, a, CH_COLORS[0]);
+    [2,1,0,3].forEach((pin, lane) => {
+      trace(spi, pin, lane, spiStart - 12, spiEnd + 12, b, padL + plotW, CH_COLORS[lane]);
+    });
 
     // Playhead
     hCtx.strokeStyle = "#34d399"; hCtx.lineWidth = 2;
     hCtx.beginPath(); hCtx.moveTo(xCur, padT); hCtx.lineTo(xCur, padT + plotH); hCtx.stroke();
 
     // Update phase cards
-    const phase = hProgress < 42 ? 0 : (hProgress < 48 ? 1 : (hProgress < 58 ? 2 : 3));
+    const phase = hProgress < 30 ? 0 : (hProgress < 36 ? 1 : (hProgress < 54 ? 2 : 3));
     document.querySelectorAll("#handoffStages .stage-card").forEach(c => {
       c.classList.toggle("active", Number(c.dataset.phase) === phase);
     });
     document.getElementById("handoffPct").textContent = `Phase ${phase + 1} / 4 (${Math.round(hProgress)}%)`;
+    const issued = reload.filter(t => writeX(t) <= xCur);
     const msgs = [
-      "Streaming real 115,200 baud UART capture (0x55 0x41 0x00 0xFF) from 4×4 post-P&R GL bitstream on Tang Nano 20K.",
-      "Core paused (CSR_CORE_CTRL=0x00) — zero hard reset, output pads remain glitch-free.",
-      "Uploading 13×64-bit spi_flash.hex into 256×64 IHP SRAM via 6-bit host bus (~22 µs @ 10 beats/word).",
-      "Resumed (CSR_CORE_CTRL=0x01) — clocking real 2.006 MHz SPI Mode 0 capture (0x03 0x00 0x1A) on identical pins!",
+      `Cycle ${uartStart} · UART start bit on pad 0. Program length 7 words.`,
+      "RUN clear · the host changes the channel map while the sequencer is paused.",
+      `SRAM · ${issued.length}/${reload.length} words written · ${reload[1] - reload[0]} clocks per write.`,
+      `Cycles ${spiStart}–${spiEnd} · 32 SPI clocks · JEDEC ID 85 60 17.`,
     ];
     document.getElementById("handoffInfo").textContent = msgs[phase];
   }
@@ -882,8 +875,8 @@ python3 scripts/verify_sigrok.py               # run all 24 independent sigrok-c
     }, 45);
   };
   document.getElementById("btnStepHandoff").onclick = () => {
-    const stops = [35, 45, 55, 100];
-    hProgress = stops.find(v => v > hProgress + 1) ?? 35;
+    const stops = [29, 34, 53, 100];
+    hProgress = stops.find(v => v > hProgress + 1) ?? 29;
     document.getElementById("handoffSlider").value = hProgress;
     drawHandoff();
   };

@@ -167,7 +167,8 @@ module tb_spi_flash;
 
   wire miso_val = cs_n ? 1'b0 : sh_out[7];
 
-  assign uio_in[7:6] = 2'b11;
+  logic event_pin = 0;
+  assign uio_in[7:6] = {event_pin, 1'b1};
   assign uio_in[5]   = miso_val;
   assign uio_in[4]   = sck;
   assign uio_in[3:1] = 3'b111;
@@ -245,6 +246,27 @@ module tb_spi_flash;
   int got_words;
   string uart_image;
 
+  // Independent of the SPI sequencer. Mirror the free-running counter
+  // from reset and read the captured timestamp over the public CSR bus.
+  logic [31:0] ticks, event_tick, captured;
+  always @(posedge clk) ticks <= rst_n ? ticks + 1 : 0;
+
+  task automatic read_timestamp(output logic [31:0] stamp);
+    logic [5:0] dummy, lo, hi;
+    logic [7:0] addr;
+    begin
+      for (int k = 0; k < 4; k++) begin
+        addr = CSR_TIMESTAMP_B0 + k;
+        host_beat(1, 6'b100000, dummy);
+        host_beat(1, {2'b00,addr[3:0]}, dummy);
+        host_beat(1, {2'b01,addr[7:4]}, dummy);
+        host_beat(0, 6'b000000, lo);
+        host_beat(0, 6'b010000, hi);
+        stamp[k*8 +: 8] = {hi[3:0], lo[3:0]};
+      end
+    end
+  endtask
+
   // Optional scope scenario: use the same DUT, host bus and SRAM for both images.
   task automatic uart_before_spi(input string filename);
     reg [63:0] program_words [0:6];
@@ -261,8 +283,8 @@ module tb_spi_flash;
       repeat (200) @(posedge clk);
       if (tx_frame_busy !== 1'b0 || uio_out[0] !== 1'b1)
         $fatal(1, "UART did not finish at idle");
-      $display("[Scope reload] Reset the sequencer to PC 0 and leave RUN clear");
-      host_write_csr(CSR_CORE_CTRL, 8'h04);
+      $display("[Scope reload] Pause at the UART polling loop with RUN clear");
+      host_write_csr(CSR_CORE_CTRL, 8'h00);
       if (halted !== 1'b1 || core_run !== 1'b0)
         $fatal(1, "Core must be halted before replacing the UART image");
     end
@@ -325,6 +347,11 @@ module tb_spi_flash;
     host_write_csr(CSR_SHIFT_CLK_PIN, 8'h04);     // SCK on uio[4], rising edge sampling
     host_write_csr(CSR_RX_SHIFTER_CTRL, 8'h17);   // External clock, MSB first, auto-push
 
+    host_write_csr(CSR_COND_PIN_SEL, 7);
+    host_write_csr(CSR_TIMESTAMP_CFG, 8'h04); // rising edge on independent pad 7
+    read_timestamp(captured);
+    if (captured !== 0) $fatal(1, "Stale timestamp before SPI transfer");
+
     // Clear IRQ status and start core
     host_write_csr(CSR_IRQ_STATUS, 8'hFF);
     host_write_csr(CSR_CORE_CTRL, 8'h01);         // RUN
@@ -340,12 +367,30 @@ module tb_spi_flash;
 
     // 3. Test JEDEC ID Transaction (Command 0x9F + 3 dummy bytes)
     $display("[Step 3] Executing JEDEC ID Query (0x9F)...");
-    host_stream_tx_word({8'h9F, 24'h0});
-    host_stream_tx_word({8'h00, 24'h0});
-    host_stream_tx_word({8'h00, 24'h0});
-    host_stream_tx_word({8'h00, 24'h0});
-
-    repeat (800) @(posedge clk); #1;
+    fork
+      begin : async_event
+        @(negedge cs_n);
+        repeat (5) @(posedge sck);
+        @(negedge clk); #2;
+        if (cs_n !== 0 || uio_oe[7] !== 0) $fatal(1, "Expected spare input during SPI");
+        event_tick = ticks;
+        event_pin = 1;
+        repeat (4) @(negedge clk);
+        event_pin = 0;
+        if (cs_n !== 0) $fatal(1, "Event missed JEDEC transfer");
+      end
+      begin : spi_burst
+        host_stream_tx_word({8'h9F, 24'h0});
+        host_stream_tx_word({8'h00, 24'h0});
+        host_stream_tx_word({8'h00, 24'h0});
+        host_stream_tx_word({8'h00, 24'h0});
+        repeat (800) @(posedge clk); #1;
+      end
+    join
+    read_timestamp(captured);
+    if (captured !== event_tick + 2)
+      $fatal(1, "Timestamp %0d, expected synchronized rising edge %0d", captured, event_tick+2);
+    $display("Concurrent SPI + pad 7 timestamp %0d (edge at %0d)", captured, event_tick);
 
     rx_read_words(4, got_words);
     if (got_words != 4) begin

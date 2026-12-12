@@ -29,6 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Reject stale trace data before publishing
+        run: python3 scripts/build_viewer_data.py --check
       - uses: actions/configure-pages@v5
         with:
           enablement: true

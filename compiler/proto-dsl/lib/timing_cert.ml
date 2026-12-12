@@ -781,7 +781,7 @@ let format_markdown_report (rows : (program_entry * cert_result) list) : string 
   Buffer.add_string buf
     "## Guarantee\n\n";
   Buffer.add_string buf
-    "Because `SBB-03` executes every non-stalling instruction in exact 1 clock cycle with zero caches or branch-prediction jitter, certifying that every static CFG path between consecutive `pace_wait` ticks has `WCET <= T_bit` proves **no paced pin edge can ever arrive late in any execution**, while hardware-autonomous bit streams (`SBB-01`/`SBB-02`/`SBB-05`) are clocked directly by the hardware timer strobe.\n\n";
+    "Each non-stalling instruction takes one clock. The certifier checks the longest static control-flow path between consecutive paced edges within a timer epoch. Timer restarts, conditional waits and external event polls delimit the analysis. The certificate leaves the duration of these waits, asynchronous sampling, FIFO service and electrical timing to separate checks.\n\n";
   Buffer.add_string buf
     "| Program | SRAM Words | Bit Budget (`T`) | `pace_wait` / `shift_load` | Paced Paths | Worst Segment (WCET) | Min Slack | Delay Slots OK | Status |\n";
   Buffer.add_string buf

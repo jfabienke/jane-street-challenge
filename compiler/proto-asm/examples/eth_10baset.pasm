@@ -11,11 +11,11 @@
 //        terminal count (CSR_GLITCH_TRIGGER=3, CSR_GLITCH_WIDTH=4, CSR_CH0_OUT_SRC=4)
 //      - Non-blocking: the idle loop leaves for a queued frame within a few clocks
 //        after the ~2-bit-time (200 ns) carrier-sense window confirms RD is idle
-//      - Interval: the bench uses 40 clocks (1.0 us). 16 ms is NOT reachable on the
-//        current RTL while Timer 0 runs the bit clock: both timers share one
-//        prescaler (CSR_PRESCALER_DIV), Timer 1 is 16-bit and needs /16 for 16 ms,
-//        and Timer 0 needs /1 for its 4-clock bit time. Needs prescaler switching
-//        (/16 idle, /1 for frames) or a per-timer prescaler in RTL.
+//      - The timers share a prescaler. Idle uses /16 for a 16 ms beacon with
+//        Timer 1 reload 40,000. The short regression uses reload 40 instead.
+//        Active TX switches to /1. At 40 MHz use Timer 0 reload 4 and sample
+//        point 1. Supply each next FIFO word before the final bit of its
+//        predecessor so the serializer can prefetch without a gap.
 //   2. Carrier Sense Deferral: Clears dedicated RD event_latch (0x4B), waits ~2 bit
 //      times (8 clocks = 200 ns), and checks event_latch (signal 10) to defer while
 //      remote Manchester carrier (or static carrier) is active on RD
@@ -81,15 +81,15 @@ check_defer:
     branch_abs check_defer if pin_high
     csr_write 0x4B, 0x9A
 
-    // Return prescaler to /1 for the 10 Mbit/s bit clock and restart Timer 0
+    // Return prescaler to /1 for the 10 Mbit/s bit clock and prefetch each following FIFO word
     csr_write 0x0F, 0x00
-    timer0 start periodic
+    csr_write 0x10, 0xC1 // auto-chain during TX, including across 32-bit boundaries
 
     // Switch Channel 0 to Line Coder (OUT_SRC = 2) for Manchester frame
     csr_write 0x30, 0x02
 
-    // Clear RD both-edges event_latch immediately before starting transmission
-    csr_write 0x4B, 0x9A
+    // Start the down-counter one cycle before SHIFT_LOAD. For T=4 use sample_pt=1.
+    csr_write 0x4B, 0x9A, timer0 start periodic
 
     // Load first 32-bit word from TX FIFO into serializer and pop FIFO (engage SBB-02 Manchester coder)
     shift_load, tx_pop, line_mod_en
@@ -109,7 +109,7 @@ tx_monitor_loop:
     nop
 
 tx_load_next:
-    // Chain next word from TX FIFO into holding register and pop FIFO (keep SBB-02 Manchester engaged)
+    // A word arriving after the prefetch deadline cannot extend the prior bit cell.
     shift_load, tx_pop, line_mod_en
     branch_abs tx_monitor_loop always
     nop

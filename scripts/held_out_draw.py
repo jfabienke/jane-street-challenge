@@ -5,15 +5,15 @@ Uses the League of Entropy drand public randomness beacon at a pre-registered
 future round committed BEFORE the beacon pulse was emitted.
 
 Usage:
-  python3 scripts/held_out_draw.py --fetch    # fetch drand round & write HELD_OUT_DRAW.json
-  python3 scripts/held_out_draw.py --verify   # verify HELD_OUT_DRAW.json against HELD_OUT_POOL.json
+  uv run --with py-ecc==8.0.0 scripts/held_out_draw.py --fetch    # fetch drand round & write HELD_OUT_DRAW.json
+  uv run --with py-ecc==8.0.0 scripts/held_out_draw.py --verify   # verify HELD_OUT_DRAW.json against HELD_OUT_POOL.json
 """
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
-import sys
+import subprocess
 import urllib.request
 from pathlib import Path
 
@@ -27,7 +27,7 @@ def sha256_bytes(data: bytes) -> str:
 
 
 def deterministic_draw(pool: list[dict], pool_sha256: str, randomness_hex: str, k: int) -> list[dict]:
-    """Unbiased Fisher-Yates selection seeded strictly by SHA-256(pool_sha256 || randomness_hex)."""
+    """Replay the registered 64-bit index modulo remaining pool size."""
     items = list(pool)
     selected = []
     for step in range(k):
@@ -35,6 +35,35 @@ def deterministic_draw(pool: list[dict], pool_sha256: str, randomness_hex: str, 
         idx = int.from_bytes(digest[:8], "big") % len(items)
         selected.append(items.pop(idx))
     return selected
+
+
+# Default pedersen-bls-chained network, https://api.drand.sh/info
+CHAIN = "8990e7a9aaed2ffed73dbd7092123d6f289930540d7651336225dc172e51b2ce"
+KEY = bytes.fromhex("868f005eb8e6e4ca0a47c8a77ceaa5309a47978a7c71bc5c"
+                    "ce96366b5d7a569937c529eeda66c7293784a9402801af31")
+REGISTRATION = "626a316ec006ca88084ccd007584ec351e2f0d2c"
+
+
+def verify_beacon(pulse: dict, cfg: dict) -> None:
+    try:
+        from py_ecc.bls import G2Basic
+    except ImportError:
+        raise SystemExit("Run uv run --with py-ecc==8.0.0 scripts/held_out_draw.py --verify")
+    if cfg["chain_hash"] != CHAIN or pulse["round"] != cfg["target_round"]:
+        raise SystemExit("Unexpected drand chain or round")
+    sig = bytes.fromhex(pulse["signature"])
+    prev = bytes.fromhex(pulse["previous_signature"])
+    msg = hashlib.sha256(prev + pulse["round"].to_bytes(8, "big")).digest()
+    if len(prev) != 96 or not G2Basic.Verify(KEY, msg, sig):
+        raise SystemExit("Invalid drand BLS signature")
+    if sha256_bytes(sig) != pulse["randomness"]:
+        raise SystemExit("Randomness does not match signed beacon")
+
+
+def draw_rows(pool, pool_sha, pulse, k):
+    selected = deterministic_draw(pool, pool_sha, pulse["randomness"], k)
+    return [{"rank": i, **{key: item[key] for key in ("id", "name", "sigrok_decoder", "prediction")}}
+            for i, item in enumerate(selected, 1)]
 
 
 def fetch_beacon(endpoint: str) -> dict:
@@ -55,11 +84,16 @@ def main() -> int:
     beacon_cfg = pool_doc["beacon"]
     k = int(beacon_cfg["draw_count"])
 
+    if args.fetch or args.verify:
+        registered = subprocess.check_output(
+            ["git", "show", f"{REGISTRATION}:docs/project/HELD_OUT_POOL.json"], cwd=REPO)
+        if registered != pool_raw:
+            raise SystemExit("Pool differs from the pre-registration commit")
     if args.fetch:
         pulse = fetch_beacon(beacon_cfg["endpoint"])
         if int(pulse["round"]) != int(beacon_cfg["target_round"]):
             raise SystemExit(f"Round mismatch: got {pulse['round']} expected {beacon_cfg['target_round']}")
-        drawn = deterministic_draw(pool_doc["pool"], pool_sha, pulse["randomness"], k)
+        verify_beacon(pulse, beacon_cfg)
         out = {
             "schema_version": "1.0",
             "pool_path": "docs/project/HELD_OUT_POOL.json",
@@ -71,16 +105,7 @@ def main() -> int:
             "signature": pulse["signature"],
             "previous_signature": pulse.get("previous_signature"),
             "draw_count": k,
-            "drawn": [
-                {
-                    "rank": i + 1,
-                    "id": item["id"],
-                    "name": item["name"],
-                    "sigrok_decoder": item["sigrok_decoder"],
-                    "prediction": item["prediction"],
-                }
-                for i, item in enumerate(drawn)
-            ],
+            "drawn": draw_rows(pool_doc["pool"], pool_sha, pulse, k),
         }
         DRAW_PATH.write_text(json.dumps(out, indent=2) + "\n")
         print(f"Wrote {DRAW_PATH.relative_to(REPO)} (round={pulse['round']}, pool_sha256={pool_sha[:16]}...)")
@@ -96,10 +121,12 @@ def main() -> int:
             raise SystemExit(f"pool_sha256 mismatch: record={rec['pool_sha256']} vs live={pool_sha}")
         if int(rec["round"]) != int(beacon_cfg["target_round"]):
             raise SystemExit(f"round mismatch: record={rec['round']} vs pool={beacon_cfg['target_round']}")
-        recomputed = [x["id"] for x in deterministic_draw(pool_doc["pool"], pool_sha, rec["randomness"], k)]
-        recorded = [x["id"] for x in rec["drawn"]]
-        if recomputed != recorded:
-            raise SystemExit(f"draw mismatch: recomputed={recomputed} vs recorded={recorded}")
+        verify_beacon(rec, beacon_cfg)
+        if (rec["chain_hash"] != CHAIN or rec["beacon_endpoint"] != beacon_cfg["endpoint"]
+                or rec["pool_path"] != str(POOL_PATH.relative_to(REPO)) or rec["draw_count"] != k
+                or rec["drawn"] != draw_rows(pool_doc["pool"], pool_sha, rec, k)):
+            raise SystemExit("Draw or recorded metadata mismatch")
+        recorded = [item["id"] for item in rec["drawn"]]
         print(f"OK: sealed draw verified (round={rec['round']}, {len(recorded)}/{len(pool_doc['pool'])} protocols: {recorded})")
         return 0
 

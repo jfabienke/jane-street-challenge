@@ -37,7 +37,7 @@ def rel(path: Path) -> str:
 
 def collect_rtl_freeze() -> dict:
     proc = subprocess.run(
-        ["git", "diff", FREEZE_COMMIT, "HEAD", "--", "rtl/"],
+        ["git", "diff", FREEZE_COMMIT, "--", "rtl/"],
         cwd=REPO_ROOT,
         capture_output=True,
         text=True,
@@ -53,7 +53,7 @@ def collect_rtl_freeze() -> dict:
         "rtl_frozen": diff_lines == 0,
         "rtl_file_count": len(rtl_sv_files),
         "rtl_files": rtl_sv_files,
-        "verify_command": f"git diff {FREEZE_COMMIT} HEAD -- rtl/",
+        "verify_command": f"git diff {FREEZE_COMMIT} -- rtl/",
     }
 
 
@@ -195,6 +195,8 @@ def collect_microcode_images() -> dict:
         pasm = hp.with_suffix(".pasm")
         cert_key = stem_alias.get(stem, stem)
         cert = cert_rows.get(cert_key)
+        if not cert or cert["words"] != len(lines) or cert["status"] != "CERTIFIED":
+            raise ValueError(f"{stem}: missing or stale Timing_cert row")
         images.append(
             {
                 "name": stem,
@@ -246,6 +248,7 @@ def collect_simulation_and_cocotb() -> dict:
                 REPO_ROOT / "tinytapeout/tt_submission/tt_um_jfabienke_proto_emu__nom_slow_1p08V_125C.sdf.gz"
             ),
             "runner": "tinytapeout/test/sdf/run_sdf_feasibility.py",
+            "usb_host_command": "python3 tinytapeout/test/sdf/run_sdf_feasibility.py --usb-host",
             "testbench": "tinytapeout/test/sdf/tb_sdf_feasibility.sv",
             "report": "docs/reviews/SDF_TIMING_FEASIBILITY.md",
         },
@@ -265,12 +268,13 @@ def collect_formal_verification() -> dict:
             "rtl_trace_replay_checks": 68,
         },
         "yosys_sat_bmc": {
+            "sbb01_sbb03_sbb05_runner": "formal/enginelets/run_formal.sh",
             "sbb02_runner": "formal/sbb02/run_formal.sh",
             "sbb04_runner": "formal/sbb04/run_formal.sh",
             "sbb06_runner": "formal/sbb06/run_formal.sh",
         },
         "unbounded_equiv_dprove": {
-            "rtl_vs_8x4_gl_script": "formal/equiv/check_equiv.sh",
+            "rtl_vs_4x4_gl_script": "formal/equiv/check_equiv.sh",
             "a114_mutant_equiv_script": "formal/equiv/prove_a114_equiv.sh",
         },
         "kani_cbmc": {
@@ -285,21 +289,37 @@ def collect_formal_verification() -> dict:
 
 def collect_mutation_testing() -> dict:
     report = (REPO_ROOT / "docs/reviews/MUTATION_REPORT.md").read_text()
+    # Ignore later curated-only entries when looking up the last full campaign.
+    campaigns = [section for section in report.split("## Run ") if "`120` auto-generated" in section]
+    if not campaigns:
+        raise ValueError("Missing full mutation campaign")
+
+    def score_for(label: str) -> tuple[int, int]:
+        score = re.search(rf"^- \*\*{label}.*?Kill Score:.*?(\d+)/(\d+)", campaigns[-1], re.M)
+        if not score:
+            raise ValueError(f"Missing full {label} score")
+        return int(score[1]), int(score[2])
+
+    rtl_killed, rtl_total = score_for("RTL")
+    fw_killed, fw_total = score_for("Firmware")
+    if rtl_total - rtl_killed != 1 or "`A114`" not in campaigns[-1]:
+        raise ValueError("Recheck the equivalent-mutant exclusion")
     curated_ids = sorted(set(re.findall(r"\|\s*`(M\d+)`\s*\|", report)))
     return {
         "harness": "scripts/run_mutations.py",
         "report": "docs/reviews/MUTATION_REPORT.md",
         "preflight_curated_rtl_mutants": len(curated_ids),
-        "preflight_fw_mutants": 31,
-        "preflight_total": len(curated_ids) + 31,
-        "full_rtl_mutants": 132,
-        "full_rtl_killed": 131,
+        "preflight_fw_mutants": fw_total,
+        "preflight_total": len(curated_ids) + fw_total,
+        "full_rtl_mutants": rtl_total,
+        "full_rtl_killed": rtl_killed,
         "full_rtl_equivalent_proved": ["A114"],
         "full_rtl_equivalent_proof": "formal/equiv/prove_a114_equiv.sh",
-        "full_fw_mutants": 31,
-        "full_fw_killed": 31,
-        "non_equivalent_kill_rate_pct": 100.0,
-        "verify_preflight_command": "python3 scripts/run_mutations.py --fw-mutants --timeout 10 --min-kill-pct 100.0",
+        "full_fw_mutants": fw_total,
+        "full_fw_killed": fw_killed,
+        "non_equivalent_kill_rate_pct": round(100 * (rtl_killed + fw_killed) / (rtl_total + fw_total - 1), 2),
+        "verify_release_command": "python3 scripts/run_mutations.py --release",
+        "verify_preflight_command": "python3 scripts/run_mutations.py --fw-mutants --timeout 60 --min-kill-pct 100.0",
     }
 
 
@@ -409,7 +429,7 @@ def collect_held_out_and_sigrok() -> tuple[dict | None, dict | None]:
             "drand_randomness": d.get("randomness"),
             "draw_count": d.get("draw_count"),
             "drawn_ids": [x["id"] for x in d.get("drawn", [])],
-            "verify_command": "python3 scripts/held_out_draw.py --verify",
+            "verify_command": "uv run --with py-ecc==8.0.0 scripts/held_out_draw.py --verify",
         }
     sigrok_path = REPO_ROOT / "docs/project/SIGROK_VERIFICATION.json"
     sigrok = None
@@ -444,6 +464,8 @@ def build_manifest() -> dict:
             "license": "MIT",
             "readme": "README.md",
             "post_freeze_census": "docs/project/POST_FREEZE_CENSUS.md",
+            "handoff_replay": "sim/scope/protocol-switch.json",
+            "verify_usb_clocks": "python3 scripts/check_usb_clocks.py",
             "static_trace_viewer": "docs/viewer/index.html",
             "preflight_command": "./scripts/preflight.sh --full",
         },

@@ -46,6 +46,17 @@ RTL_DIR = REPO_ROOT / "rtl"
 EXAMPLES_DIR = REPO_ROOT / "compiler" / "proto-asm" / "examples"
 
 
+# Maintain the original F01..F31 numbering. Probe framing on the sealed
+# images and residue checking on the two autonomous USB host images.
+EXTRA_FW = {
+    **{name: (0x11, "TX frame length") for name in (
+        "tdm_audio", "sda2506", "swim", "morse", "dsi", "qi_wpc", "sdcard_spi", "microwire",
+    )},
+    "usb_ls_host": (0x29, "CRC16 residue"),
+    "usb_fs_host": (0x29, "CRC16 residue"),
+}
+
+
 def rtl_groups(rtl: Path) -> dict[str, list[str]]:
     sbb01 = [
         str(rtl / "sbb01_shift/sbb01_tx_serializer.sv"),
@@ -103,6 +114,7 @@ def rtl_groups(rtl: Path) -> dict[str, list[str]]:
         "tb_layer1_stream": core,
         "tb_proto_core": core,
         "tb_proto_core_crv": core,
+        **{f"tb_{name}": core for name in EXTRA_FW},
         "tb_usb_fs": core,
         "tb_usb_ls": core,
         "tb_eth_10baset": core,
@@ -489,6 +501,21 @@ def generate_fw_mutants() -> list[FwMutant]:
                     mid += 1
                     break
 
+    for name, (addr, field) in EXTRA_FW.items():
+        filename = f"{name}.hex"
+        words = [int(line, 16) for line in (EXAMPLES_DIR / filename).read_text().splitlines()
+                 if line.strip() and not line.lstrip().startswith("//")]
+        for idx, word in enumerate(words):
+            if (word & 0xFF) == (0x80 | addr) and (word >> 54) & 3 == 3:
+                mutants.append(FwMutant(
+                    f"F{mid:02d}", name, filename, f"tb_{name}", idx, word, word ^ (1 << 56),
+                    f"{filename}[PC {idx}] flip bit 0 of {field}",
+                ))
+                mid += 1
+                break
+        else:
+            raise ValueError(f"{filename} has no {field} write")
+
     return mutants
 
 
@@ -529,7 +556,7 @@ def run_bench_sim(
     ]
     cproc = subprocess.run(cmd_compile, cwd=SIM_DIR, capture_output=True, text=True)
     if cproc.returncode != 0:
-        return False, f"compile_error: {(cproc.stdout + cproc.stderr).strip()[:120]}"
+        raise RuntimeError(f"{bench} compile failed: {(cproc.stdout + cproc.stderr).strip()[-500:]}")
 
     try:
         rproc = subprocess.run(
@@ -540,7 +567,7 @@ def run_bench_sim(
             timeout=timeout_s,
         )
     except subprocess.TimeoutExpired:
-        return False, "timeout (killed)"
+        raise RuntimeError(f"{build_dir.parent.name}: {bench} exceeded {timeout_s}s. Infrastructure timeouts are inconclusive.")
 
     out = rproc.stdout + "\n" + rproc.stderr
     passed = (
@@ -640,6 +667,8 @@ def main() -> int:
         default=0,
         help="Number of additional auto-generated RTL mutants stratified across SBB-01..07 (default: 0 = curated 12 only).",
     )
+    parser.add_argument("--release", action="store_true",
+                        help="Require the registered 132 RTL + 41 firmware campaign with only A114 surviving.")
     parser.add_argument("--fw-mutants", action="store_true", help="Also run firmware (.hex) mutation campaign.")
     parser.add_argument("--seed", type=int, default=0x532026, help="Deterministic seed for auto-mutant sampling.")
     parser.add_argument(
@@ -648,12 +677,12 @@ def main() -> int:
         default=min(12, max(1, os.cpu_count() or 4)),
         help="Parallel worker processes (default: min(12, ncpu)).",
     )
-    parser.add_argument("--timeout", type=int, default=60, help="Per-simulation timeout in seconds (default: 60).")
+    parser.add_argument("--timeout", type=int, default=120, help="Per-simulation timeout in seconds (default: 120).")
     parser.add_argument(
         "--min-kill-pct",
         type=float,
         default=None,
-        help="Minimum required kill percentage (default: 100.0 for curated-only, 90.0 when --auto-rtl > 0).",
+        help="Minimum required kill percentage (default: 100.0 for curated-only, 85.0 when --auto-rtl > 0).",
     )
     parser.add_argument(
         "--append-report",
@@ -663,6 +692,11 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if args.release:
+        if args.auto_rtl not in (0, 120) or args.seed != 0x532026:
+            parser.error("--release uses 120 auto RTL mutants and the registered seed")
+        args.auto_rtl = 120
+        args.fw_mutants = True
     ivl_flags = find_ivl_flags()
     t0 = time.monotonic()
 
@@ -749,6 +783,9 @@ def main() -> int:
         rev = subprocess.run(
             ["git", "rev-parse", "--short", "HEAD"], cwd=REPO_ROOT, capture_output=True, text=True
         ).stdout.strip()
+        if subprocess.run(["git", "diff", "--quiet", "HEAD", "--", "rtl", "sim/regress",
+                           "compiler/proto-asm/examples", "scripts/run_mutations.py"], cwd=REPO_ROOT).returncode:
+            rev += " + working tree"
         lines: list[str] = []
         if not args.append_report.exists():
             lines.append("# RTL & Firmware Mutation Testing Report\n\n")
@@ -797,6 +834,12 @@ def main() -> int:
             fh.writelines(lines)
         print(f"Appended report to {args.append_report}")
 
+    if args.release:
+        remaining = [(m.mutant_id, m.rel_file, m.line_no) for m, _ in survivors]
+        if (rtl_total != 132 or fw_total != 41 or fw_killed != fw_total or
+                remaining != [("A114", "sbb02_line/sbb02_rx_decode.sv", 287)]):
+            print("Release mutation census or survivors changed. Review the report.", file=sys.stderr)
+            return 1
     min_pct = args.min_kill_pct
     if min_pct is None:
         min_pct = 100.0 if args.auto_rtl == 0 else 85.0

@@ -7,6 +7,8 @@
 > **Submission Deadline:** January 18th, 2027 (winners announced early February 2027; ~4 designs taped out)  
 > **Target Shuttle:** March 2027 Tiny Tapeout CMOS5L Shuttle (`8x4` tiles)  
 
+**Submission snapshot, 2026-12-12.** The 8×4 figure in the brief is the area allowance. ProtoSeq uses 4×4 tiles and closes at 60 MHz in LibreLane post-route timing on IHP SG13CMOS5L. See the [submission record](../../tinytapeout/README.md), [Wing Rev B](../../hardware/tt-proto-wing/README.md) and [current counts](EVIDENCE_MANIFEST.json). Earlier planning figures below describe their respective milestones.
+
 ---
 
 ## 1. Executive Summary
@@ -64,6 +66,8 @@ As AI-assisted hardware design expands, **rigorous verification** becomes paramo
 - **Formal Verification:** Mathematical state-space proofs (e.g., SymbiYosys, SVA, TLA+ models).
 - **Constrained Random Testing & Coverage:** Modern testbenches (e.g., cocotb, Hardcaml simulation).
 - **Cycle-Accurate Emulation:** Golden software models and FPGA prototyping prior to tapeout.
+
+**ProtoSeq case study.** The [full-speed USB verification and validation case](../../README.md#full-speed-usb-verification-and-validation-case-study) follows a descriptor failure from post-route simulation through a two-instruction microcode fix on frozen RTL. The [replay](../reviews/SDF_TIMING_FEASIBILITY.md#replay-the-failure-on-frozen-rtl) runs both programs against the same simulated hub.
 
 ### 4.2 Modern Hardware Description & Tooling
 Jane Street builds production trading hardware using [Hardcaml](https://hardcaml.org/) (their open-source OCaml hardware library). They are excited to see:
