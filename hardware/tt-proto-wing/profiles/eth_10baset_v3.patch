@@ -1,0 +1,71 @@
+--- a/compiler/proto-asm/examples/eth_10baset.pasm
++++ b/hardware/tt-proto-wing/profiles/eth_10baset_v3.pasm
+@@ -44,13 +44,22 @@
+ .org 0
+ 
+ init:
++    // Wing V3: UIO7 is high during serializer data and pulled low at rest.
++    csr_write 0x36, 0x00 // CH3 data = reset-high pin latch
++    csr_write 0x37, 0x02 // CH3 output enable = TX_FRAME_BUSY
++    csr_write 0x3B, 0x07 // route CH3 to UIO7
+     csr_write 0x40, 0x04 // CSR_GLITCH_WIDTH = 4 clock cycles (100 ns)
+     csr_write 0x41, 0x03 // CSR_GLITCH_TRIGGER = 3 (timer1_zero)
+     csr_write 0x07, 0x0A // CSR_COND_PIN_SEL = 10 (event_latch on RD / uio[2])
+     csr_write 0x4B, 0x9A // CSR_EVENT_LATCH_CTRL = pin 2 (RD) both-edges latch, clear & arm
+     csr_write 0x30, 0x04 // CSR_CH0_OUT_SRC = 4 (glitch_pulse)
+     csr_write 0x0F, 0x04 // CSR_PRESCALER_DIV = /16 while idle: Timer 1 reaches the ~16 ms link-pulse interval
+-    pin_oe 0x1, timer0 start periodic
++    // SW1.1 connects UIO6 to ETH_OFF. Start only after CH0 is idle low.
++    // Open drain releases the pull-up on reset, including a core soft reset.
++    csr_write 0x3A, 0x06 // CH2 -> UIO6 (SW1.5 must be open)
++    csr_write 0x34, 0x00 // CH2 data = pin latch (high on reset)
++    csr_write 0x35, 0x03 // CH2 OE = open drain
++    pin_oe 0x5, timer0 start periodic // CH2 low arms U4 and wakes U5
+     timer1 start periodic
+     nop
+ 
+@@ -75,8 +84,8 @@
+     branch_abs check_defer if pin_high
+     nop
+ 
+-    // Also catch static-high RD (if held constant high without transitions):
+-    csr_write 0x4B, 0xAA
++    // Also catch static-low RD (if held constant low without transitions):
++    csr_write 0x4B, 0xB2
+     nop
+     branch_abs check_defer if pin_high
+     csr_write 0x4B, 0x9A
+@@ -117,7 +126,7 @@
+ verify_collision:
+     // Wait 5 clocks so a single 100 ns (4-clock) partner NLP link pulse has finished
+     // both its rising and falling edges, then clear event_latch and monitor ~2 bit times
+-    // (8 clocks = 200 ns) for further RD transitions (or sustained high level).
++    // (8 clocks = 200 ns) for further RD transitions (or sustained low level).
+     nop
+     nop
+     nop
+@@ -133,7 +142,7 @@
+     nop
+     branch_abs collision_trap if pin_high
+     nop
+-    csr_write 0x4B, 0xAA
++    csr_write 0x4B, 0xB2
+     nop
+     branch_abs collision_trap if pin_high
+     csr_write 0x4B, 0x9A
+@@ -190,6 +199,7 @@
+     csr_write 0x30, 0x00
+ 
+     // 3. Emit 32 bits of Jam: 16 iterations of (1 then 0) paced by Timer 0
++    csr_write 0x37, 0x04 // Hold TX_ACTIVE high for the software-generated jam
+     loop_load 15
+ jam_loop:
+     pin_oe 0x1, pin_out 0x1, pace_wait timer0  // 1 bit high (100 ns)
+@@ -197,6 +207,7 @@
+     loop_decr_branch jam_loop
+     nop
+ 
++    csr_write 0x37, 0x02 // Return to serializer pacing before idle
+     // 4. Drive TD+ low
+     pin_oe 0x1
+ 

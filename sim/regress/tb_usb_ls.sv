@@ -20,6 +20,7 @@ import proto_pkg::*;
 module tb_usb_ls;
   bit wing_mode;
   bit rev_b;
+  bit wing_v3;
   bit attached = 1;
   wire [2:0] dm_pin = rev_b ? 3'd4 : 3'd0;
   wire [2:0] dp_pin = rev_b ? 3'd5 : 3'd1;
@@ -82,8 +83,14 @@ module tb_usb_ls;
 
   wire bus_dm = uio_oe[dm_pin] ? uio_out[dm_pin] : (dev_drive ? dev_dm : attached);
   // U12 selects the inverted data leg only while the physical TX_ACTIVE pad is high.
-  wire wing_active = uio_oe[7] && uio_out[7];
-  wire bus_dp = (wing_mode && wing_active) ? !bus_dm : uio_oe[dp_pin] ? uio_out[dp_pin] : (dev_drive ? dev_dp : 1'b0);
+  // V3 timing stress case, not a characterized cable or component model.
+  // Budget 5 ns through U15 and 35 ns for the UIO7 pulldown / U12 handover.
+  wire select_pad = uio_oe[7] && uio_out[7];
+  wire #5 inverted_dm = !bus_dm;
+  wire #35 delayed_select = select_pad;
+  wire wing_active = wing_v3 ? delayed_select : select_pad;
+  wire bus_dp = (wing_mode && wing_active) ? (wing_v3 ? inverted_dm : !bus_dm) :
+                uio_oe[dp_pin] ? uio_out[dp_pin] : (dev_drive ? dev_dp : 1'b0);
 
   assign uio_in = rev_b ? {2'b11, bus_dp, bus_dm, 4'b1111} : {6'h3F, bus_dp, bus_dm};
 
@@ -302,7 +309,8 @@ module tb_usb_ls;
     $display("==================================================================");
 
     for (i = 0; i < 256; i = i + 1) sram[i] = 64'h0;
-    wing_mode = $test$plusargs("TT_PROTO_WING");
+    wing_v3 = $test$plusargs("TT_PROTO_WING_V3");
+    wing_mode = wing_v3 || $test$plusargs("TT_PROTO_WING");
     rev_b = wing_mode && !$test$plusargs("TT_PROTO_WING_A");
     attached = !rev_b;
     if (rev_b)

@@ -52,11 +52,13 @@ We froze the core at Gate `G1` (`18493a2`). The [62 protocol profiles](#2-verifi
   </tr>
 </table>
 
-## ProtoSeq Wing Rev B
+## ProtoSeq Wing V3
 
 [![3D view of the ProtoSeq Wing showing its RJ45 jack, USB-A socket, four-position CAN/DMX terminal and eight-position DIP switch](hardware/tt-proto-wing/TT-Proto-Wing.png)](hardware/tt-proto-wing/TT-Proto-Wing.png)
 
-The 65 × 55 mm, four-layer Wing plugs into the Tiny Tapeout demo board’s bidirectional Pmod. Load a protocol into the ASIC, then use the DIP switch and jumpers to connect its eight pins to the matching interface. The board also carries a temperature sensor, EEPROM, SPI flash and a 1-Wire serial ID for experiments without an external device. Rev B moves low-speed USB to UIO4/5, isolates both I²C lines with one switch, and adds a probe pad for the Ethernet receive comparator. Physical bring-up is pending.
+The 65 × 55 mm, four-layer Wing plugs into the Tiny Tapeout demo board’s bidirectional Pmod. Load a protocol into the ASIC, then use the DIP switch and jumpers to connect its eight pins to the matching interface. The board also carries a temperature sensor, EEPROM, SPI flash and a 1-Wire serial ID for experiments without an external device.
+
+V3 keeps the Ethernet drivers off during reset and lets the microcode enable them once both transmit legs are idle. It also adds DC blocking on the transmit pair, USB data-line protection and a probe for USB overcurrent. Ethernet and SPI flash share UIO6, so select only one at a time. [Switch settings and board profiles](hardware/tt-proto-wing/README.md#mode-selection) cover both modes. Physical bring-up is pending.
 
 [Board guide and switch settings](hardware/tt-proto-wing/README.md) · [More board views and design files](#wing-renders-and-design-files)
 
@@ -356,7 +358,7 @@ ProtoSeq achieves **approximately twice the functional density** while preservin
 | :---: | :---: | :---: |
 | [![Top view of the components](hardware/tt-proto-wing/renders/component-side.png)](hardware/tt-proto-wing/renders/component-side.png) | [![Oblique view from the Pmod header](hardware/tt-proto-wing/renders/pmod-side.png)](hardware/tt-proto-wing/renders/pmod-side.png) | [![Underside showing connector and switch legends](hardware/tt-proto-wing/renders/underside.png)](hardware/tt-proto-wing/renders/underside.png) |
 
-[Board guide and switch settings](hardware/tt-proto-wing/README.md) · [KiCad project](hardware/tt-proto-wing/TT-Proto-Wing.kicad_pro) · [Schematic PDF](hardware/tt-proto-wing/TT-Proto-Wing.pdf) · [BOM](hardware/tt-proto-wing/bom.csv) · [Fabrication and assembly ZIP](hardware/tt-proto-wing/TT-Proto-Wing-Rev-B.zip)
+[Board guide and switch settings](hardware/tt-proto-wing/README.md) · [KiCad project](hardware/tt-proto-wing/TT-Proto-Wing.kicad_pro) · [Schematic PDF](hardware/tt-proto-wing/TT-Proto-Wing.pdf) · [BOM](hardware/tt-proto-wing/bom.csv) · [V3 fabrication and assembly ZIP](hardware/tt-proto-wing/TT-Proto-Wing-V3.zip)
 
 ---
 

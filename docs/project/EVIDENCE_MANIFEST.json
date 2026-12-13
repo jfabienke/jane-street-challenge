@@ -1460,13 +1460,19 @@
     "swd_target_rp2350_crate": "firmware/swd-target-rp2350/Cargo.toml",
     "pemctl_crate": "tools/pemctl/Cargo.toml",
     "companion_pcb": {
-      "name": "ProtoSeq Wing Rev B",
+      "name": "ProtoSeq Wing V3",
       "dir": "hardware/tt-proto-wing",
       "readme": "hardware/tt-proto-wing/README.md",
       "fab_package_zip": {
-        "path": "hardware/tt-proto-wing/TT-Proto-Wing-Rev-B.zip",
-        "bytes": 207537,
-        "sha256": "de9d95cc776e800e1c9bec1883dde5bc5ebce95b73f6ca6de929963dfcf0b399"
+        "path": "hardware/tt-proto-wing/TT-Proto-Wing-V3.zip",
+        "bytes": 189307,
+        "sha256": "875dea2635ac3cbd4f7e6299afae28ce7d616505af31935f78d71d7634df68d2"
+      },
+      "eth_10baset_v3_profile": {
+        "patch": "hardware/tt-proto-wing/profiles/eth_10baset_v3.patch",
+        "hex": "hardware/tt-proto-wing/profiles/eth_10baset_v3.hex",
+        "words": 119,
+        "sha256": "100d359a2276932bff9812f3f0ddc323ed10916746ba214ffc6a712d62776de8"
       },
       "usb_ls_revb_profile": {
         "pasm": "hardware/tt-proto-wing/profiles/usb_ls_revb.pasm",

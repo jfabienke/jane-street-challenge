@@ -403,7 +403,8 @@ def collect_scope_captures() -> dict:
 
 def collect_companion_pcb() -> dict:
     wing_dir = REPO_ROOT / "hardware/tt-proto-wing"
-    rev_b_zip = wing_dir / "TT-Proto-Wing-Rev-B.zip"
+    v3_zip = wing_dir / "TT-Proto-Wing-V3.zip"
+    eth_v3_hex = wing_dir / "profiles/eth_10baset_v3.hex"
     usb_revb_hex = wing_dir / "profiles/usb_ls_revb.hex"
     usb_revb_lines = (
         [ln.strip() for ln in usb_revb_hex.read_text().splitlines() if ln.strip()]
@@ -411,13 +412,19 @@ def collect_companion_pcb() -> dict:
         else []
     )
     return {
-        "name": "ProtoSeq Wing Rev B",
+        "name": "ProtoSeq Wing V3",
         "dir": "hardware/tt-proto-wing",
         "readme": "hardware/tt-proto-wing/README.md",
         "fab_package_zip": {
-            "path": rel(rev_b_zip),
-            "bytes": rev_b_zip.stat().st_size,
-            "sha256": sha256_file(rev_b_zip),
+            "path": rel(v3_zip),
+            "bytes": v3_zip.stat().st_size,
+            "sha256": sha256_file(v3_zip),
+        },
+        "eth_10baset_v3_profile": {
+            "patch": rel(eth_v3_hex.with_suffix(".patch")),
+            "hex": rel(eth_v3_hex),
+            "words": len(eth_v3_hex.read_text().split()),
+            "sha256": sha256_file(eth_v3_hex),
         },
         "usb_ls_revb_profile": {
             "pasm": "hardware/tt-proto-wing/profiles/usb_ls_revb.pasm",

@@ -1,9 +1,9 @@
-# Rev B connectivity, cross-checked against the KiCad schematic XML export.
+# V3 connectivity, cross-checked against the KiCad schematic XML export.
 # The native schematic is the design source. NC means intentionally open.
 
 [board]
 name = "TT-Proto-Wing"
-revision = "B"
+revision = "V3"
 dimensions_mm = [65.0, 55.0]
 layers = 4
 supply_voltage_v = 3.3
@@ -42,7 +42,7 @@ pad_12 = "UIO6" # B5
 pad_13 = "VCC_3V3" # B4
 pad_14 = "GND" # B3
 pad_15 = "VCC_3V3" # B2
-pad_16 = "GND" # B1
+pad_16 = "UIO6" # B1
 
 [parts.J6]
 value = "Logic header"
@@ -189,7 +189,7 @@ pad_1 = "VCC_3V3" # 1
 pad_2 = "GND" # 2
 
 [parts.R6]
-value = "10k"
+value = "1k"
 footprint = "Resistor_SMD:R_0603_1608Metric"
 pad_1 = "ETH_OFF" # 1
 pad_2 = "VCC_3V3" # 2
@@ -261,13 +261,13 @@ pad_SH = "SHIELD" # Shield
 value = "18"
 footprint = "Resistor_SMD:R_0603_1608Metric"
 pad_1 = "TX_P_BUF" # 1
-pad_2 = "ETH_TX_P" # 2
+pad_2 = "TX_P_AC" # 2
 
 [parts.R8]
 value = "18"
 footprint = "Resistor_SMD:R_0603_1608Metric"
 pad_1 = "TX_N_BUF" # 1
-pad_2 = "ETH_TX_N" # 2
+pad_2 = "TX_N_AC" # 2
 
 [parts.R9]
 value = "100"
@@ -284,17 +284,17 @@ pad_2 = "RX_REF" # 2
 [parts.R11]
 value = "10k"
 footprint = "Resistor_SMD:R_0603_1608Metric"
-pad_1 = "VCC_3V3" # 1
+pad_1 = "GND" # 1
 pad_2 = "RX_REF" # 2
 
 [parts.R12]
-value = "10k"
+value = "1k"
 footprint = "Resistor_SMD:R_0603_1608Metric"
 pad_1 = "VCC_3V3" # 1
 pad_2 = "RX_MID" # 2
 
 [parts.R13]
-value = "10k"
+value = "1k"
 footprint = "Resistor_SMD:R_0603_1608Metric"
 pad_1 = "RX_MID" # 1
 pad_2 = "GND" # 2
@@ -337,7 +337,7 @@ value = "TPS2051BDBVR"
 footprint = "Package_TO_SOT_SMD:SOT-23-5"
 pad_1 = "VBUS" # OUT
 pad_2 = "GND" # GND
-pad_3 = "NC" # OC#
+pad_3 = "USB_OC_N" # OC#
 pad_4 = "USB_ON" # EN
 pad_5 = "EXT_5V" # IN
 
@@ -354,7 +354,7 @@ pad_1 = "EXT_5V" # 1
 pad_2 = "GND" # 2
 
 [parts.C14]
-value = "150u 10V"
+value = "150u 16V"
 footprint = "Capacitor_SMD:CP_Elec_6.3x7.7"
 pad_1 = "VBUS" # 1
 pad_2 = "GND" # 2
@@ -402,7 +402,7 @@ pad_1 = "DP_SER" # 1
 pad_2 = "USB_DP" # 2
 
 [parts.R18]
-value = "15k"
+value = "17.8k"
 footprint = "Resistor_SMD:R_0603_1608Metric"
 pad_1 = "USB_DM" # 1
 pad_2 = "GND" # 2
@@ -561,7 +561,7 @@ pad_1 = "VCC_3V3" # 1
 pad_2 = "GND" # 2
 
 [parts.U15]
-value = "SN74LVC1G04DBVR"
+value = "SN74LVC1G14DBVR"
 footprint = "Package_TO_SOT_SMD:SOT-23-5"
 pad_1 = "NC" # NC
 pad_2 = "UIO4" # A
@@ -579,3 +579,39 @@ pad_2 = "GND" # 2
 value = "ETH_COMP"
 footprint = "TestPoint:TestPoint_Pad_D1.0mm"
 pad_1 = "ETH_COMP" # RX
+
+[parts.C19]
+value = "1u"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "TX_P_AC"
+pad_2 = "ETH_TX_P"
+
+[parts.C20]
+value = "1u"
+footprint = "Capacitor_SMD:C_0603_1608Metric"
+pad_1 = "TX_N_AC"
+pad_2 = "ETH_TX_N"
+
+[parts.R27]
+value = "100k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "UIO4"
+pad_2 = "GND"
+
+[parts.R28]
+value = "10k"
+footprint = "Resistor_SMD:R_0603_1608Metric"
+pad_1 = "USB_OC_N"
+pad_2 = "EXT_5V"
+
+[parts.TP5]
+value = "USB_OC_N"
+footprint = "TestPoint:TestPoint_Pad_D1.0mm"
+pad_1 = "USB_OC_N"
+
+[parts.D1]
+value = "PESD5V0X2UT"
+footprint = "Package_TO_SOT_SMD:SOT-23"
+pad_1 = "USB_DP"
+pad_2 = "USB_DM"
+pad_3 = "GND"

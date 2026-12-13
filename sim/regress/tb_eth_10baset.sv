@@ -19,6 +19,7 @@ import proto_pkg::*;
 module tb_eth_10baset;
 
   bit wing_mode;
+  bit wing_v3;
   reg clk;
   reg rst_n;
   reg [7:0] ui_in;
@@ -130,6 +131,24 @@ module tb_eth_10baset;
 
   // Wire definitions
   wire wing_active = uio_oe[7] && uio_out[7];
+  // V3 with SW1.1 closed. R6 pulls both /OEs high when UIO6 is released.
+  wire eth_enabled = uio_oe[6] && !uio_out[6];
+  wire td_minus = eth_enabled && wing_active && !uio_out[0];
+  bit armed;
+  always @(negedge clk) begin
+    if (wing_v3) begin
+      if (uio_oe[6] && uio_out[6]) $fatal(1, "V3 UIO6 must be open drain");
+      if (!rst_n || !core_run) begin
+        // The pad register trails a host soft-reset write by one clock.
+        if ((!rst_n || !armed) && uio_oe[6]) $fatal(1, "V3 UIO6 driven during reset or programming");
+        armed = 0;
+      end else if (!armed && eth_enabled) begin
+        if (!uio_oe[0] || uio_out[0] || wing_active)
+          $fatal(1, "V3 enabled before both TX legs reached idle low");
+        armed = 1;
+      end else if (armed && !eth_enabled) $fatal(1, "V3 released ETH_OFF while running");
+    end
+  end
   wire td_plus = uio_out[0]; // Channel 0 -> uio[0] (TD+)
   // uio[2] = RD input (conditioned comparator input)
 
@@ -173,8 +192,8 @@ module tb_eth_10baset;
       bits[544 +: 32] = 32'h1c8da751 ^ {31'd0,corrupt};
       fork
         begin
-          // The receiver locks to a falling bit-start edge. Model the
-          // comparator at idle high before the first preamble half-bit.
+          // V3 biases RD high at idle so the first preamble edge is falling.
+          if (wing_v3 && uio_in[2] !== 1) $fatal(1, "V3 RD was not idle before ARP");
           uio_in[2] = 1;
           repeat (24) @(posedge clk);
           // Independent 10 Mbit/s Manchester source, LSB first on RD.
@@ -231,8 +250,8 @@ module tb_eth_10baset;
       reply[544 +: 32] = ~fcs;
       if (~fcs !== 32'h6ad935b8) $fatal(1, "FAIL: ARP reply FCS %08x", ~fcs);
 
-      // Return the shared carrier-sense input to the TX profile's idle low.
-      uio_in[2] = 0;
+      // V3 keeps the same comparator idle level across RX and TX.
+      if (!wing_v3) uio_in[2] = 0;
       host_write_csr(CSR_RX_SHIFTER_CTRL, 0);
       host_write_csr(CSR_SYNC_CTRL, 0);
       host_write_csr(CSR_DMA_CTRL, 1);
@@ -250,8 +269,12 @@ module tb_eth_10baset;
           // Free-running monitor. Do not realign at word boundaries.
           for (int i = 0; i < 576; i++) begin
             if (td_plus !== ~reply[i]) $fatal(1, "FAIL: ARP TX bit %0d first half", i);
+            if (wing_v3 && (!wing_active || td_minus !== reply[i]))
+              $fatal(1, "V3 ARP TD- bit %0d first half", i);
             #50;
             if (td_plus !== reply[i]) $fatal(1, "FAIL: ARP TX bit %0d second half", i);
+            if (wing_v3 && (!wing_active || td_minus !== ~reply[i]))
+              $fatal(1, "V3 ARP TD- bit %0d second half", i);
             #50;
           end
         end
@@ -295,10 +318,12 @@ module tb_eth_10baset;
     $display("  tb_eth_10baset: 10BASE-T MAC Collision / Jam / Link Regress");
     $display("==================================================================");
 
+    wing_v3 = $test$plusargs("TT_PROTO_WING_V3");
     // Initialize signals
     rst_n   = 1'b0;
     ui_in   = 8'h00;
-    uio_in  = 8'h00;
+    // V3's negative threshold gives idle high and active-low static carrier.
+    uio_in  = wing_v3 ? 8'h04 : 8'h00;
     for (u = 0; u < 256; u = u + 1) sram[u] = 64'd0;
 
     // Reset sequence
@@ -343,8 +368,10 @@ module tb_eth_10baset;
     // Load compiled eth_10baset.hex microcode into SRAM
     $display("[Step 2] Loading eth_10baset.hex microcode into SRAM...");
     for (u = 0; u < 256; u = u + 1) ucode_rom[u] = 64'd0;
-    wing_mode = $test$plusargs("TT_PROTO_WING");
-    if (wing_mode)
+    wing_mode = wing_v3 || $test$plusargs("TT_PROTO_WING");
+    if (wing_v3)
+      $readmemh("../hardware/tt-proto-wing/profiles/eth_10baset_v3.hex", ucode_rom);
+    else if (wing_mode)
       $readmemh("../hardware/tt-proto-wing/profiles/eth_10baset.hex", ucode_rom);
     else
       $readmemh("../compiler/proto-asm/examples/eth_10baset.hex", ucode_rom);
@@ -402,9 +429,9 @@ module tb_eth_10baset;
     $display("[Step 4] Testing Carrier Sense Deferral (100 ns toggling Manchester RD & static RD -> defer TX)...");
 
     // Assert realistic 10 Mbps Manchester carrier on RD (toggling every 100 ns = 4 clocks)
-    uio_in[2] = 1'b1;
+    uio_in[2] = !wing_v3;
     repeat (4) @(posedge clk);
-    uio_in[2] = 1'b0;
+    uio_in[2] = wing_v3;
     repeat (4) @(posedge clk);
 
     // Queue 32-bit frame in TX FIFO while RD is actively toggling
@@ -436,8 +463,8 @@ module tb_eth_10baset;
     end
     $display("  [PASS] Toggling RD (100 ns square wave) carrier sense deferral verified.");
 
-    // Also verify static-high RD deferral for 100 clocks
-    uio_in[2] = 1'b1;
+    // Also verify static RD deferral for 100 clocks
+    uio_in[2] = !wing_v3;
     repeat (100) @(posedge clk);
     if (dut.tx_frame_busy) begin
       $display("FAIL: DUT transmitted while RD carrier was active! Deferral failed.");
@@ -452,7 +479,7 @@ module tb_eth_10baset;
 
     // Release RD (line goes idle)
     t_rd_release = $time;
-    uio_in[2] = 1'b0;
+    uio_in[2] = wing_v3;
 
     // Measure non-blocking transmission start latency (includes ~2-bit-time = 200 ns carrier-sense window)
     wait (dut.tx_frame_busy);
@@ -543,9 +570,9 @@ module tb_eth_10baset;
     repeat (20) @(posedge clk);
 
     // Inject a single 100 ns (4-clock) Normal Link Pulse on RD mid-frame
-    uio_in[2] = 1'b1;
+    uio_in[2] = !wing_v3;
     repeat (4) @(posedge clk);
-    uio_in[2] = 1'b0;
+    uio_in[2] = wing_v3;
 
     // Verify TX serializer is NOT aborted (CSR_TX_SHIFTER_CTRL stays nonzero) while frame finishes
     while (dut.tx_frame_busy) begin
@@ -605,7 +632,7 @@ module tb_eth_10baset;
     $display("  [Collision] Collision injected on RD. DUT entered collision trap and aborted shifter (exec_pc=0x%02X).", dut.exec_pc);
 
     // Release RD
-    uio_in[2] = 1'b0;
+    uio_in[2] = wing_v3;
 
     // Count Jam pulses on TD+: exactly 16 high pulses of 100 ns = 32 bits alternating pattern
     begin : count_jam_pulses
@@ -779,6 +806,20 @@ module tb_eth_10baset;
       arp_request(1, request);
       arp_request(0, request);
       arp_reply(request);
+    end
+    if (wing_v3) begin
+      if (!armed) $fatal(1, "V3 Ethernet never armed");
+      host_write_csr(CSR_CORE_CTRL, 8'h04);
+      if (uio_oe[6]) $fatal(1, "V3 soft reset did not release PHY enable");
+      host_write_csr(CSR_CORE_CTRL, 8'h01);
+      repeat (40) @(negedge clk);
+      if (!armed) $fatal(1, "V3 did not re-arm after soft reset");
+      @(negedge clk); #1;
+      rst_n = 0;
+      #1;
+      if (uio_oe[6] || !uio_out[0]) $fatal(1, "V3 reset did not release PHY enable");
+      repeat (3) @(negedge clk);
+      $display("  [PASS] V3 host load, idle-low enable, differential ARP TX, soft and hard reset");
     end
 
     $display("\n==================================================================");

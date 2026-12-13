@@ -17,6 +17,7 @@ import proto_pkg::*;
 
 module tb_eth_10baset_16ms;
 
+  bit wing_v3;
   reg clk;
   reg rst_n;
   reg [7:0] ui_in;
@@ -168,9 +169,11 @@ module tb_eth_10baset_16ms;
     $display("==================================================================");
 
     // Initialize signals
+    wing_v3 = $test$plusargs("TT_PROTO_WING_V3");
     rst_n   = 1'b0;
     ui_in   = 8'h00;
-    uio_in  = 8'h00;
+    // V3's negative threshold gives idle high and active-low static carrier.
+    uio_in  = wing_v3 ? 8'h04 : 8'h00;
     for (u = 0; u < 256; u = u + 1) sram[u] = 64'd0;
 
     // Reset sequence
@@ -202,7 +205,7 @@ module tb_eth_10baset_16ms;
     host_write_csr(CSR_PRESCALER_DIV, 8'h00);
 
     // Timer 1: Normal Link Pulse (NLP) Beacon Interval
-    // In simulation: 40 clocks (1.0 us) representing 16 ms beacon interval
+    // 40,000 counts at 40 MHz with the idle /16 prescaler = 16 ms.
     host_write_csr(CSR_TIMER1_RELOAD_LO, 8'h40);
     host_write_csr(CSR_TIMER1_RELOAD_HI, 8'h9C);
 
@@ -214,7 +217,10 @@ module tb_eth_10baset_16ms;
     // Load compiled eth_10baset.hex microcode into SRAM
     $display("[Step 2] Loading eth_10baset.hex microcode into SRAM...");
     for (u = 0; u < 256; u = u + 1) ucode_rom[u] = 64'd0;
-    $readmemh("../compiler/proto-asm/examples/eth_10baset.hex", ucode_rom);
+    if (wing_v3)
+      $readmemh("../hardware/tt-proto-wing/profiles/eth_10baset_v3.hex", ucode_rom);
+    else
+      $readmemh("../compiler/proto-asm/examples/eth_10baset.hex", ucode_rom);
     for (u = 0; u < 128; u = u + 1) begin
       host_write_sram(8'(u), ucode_rom[u]);
     end
@@ -271,9 +277,9 @@ module tb_eth_10baset_16ms;
     $display("[Step 4] Testing Carrier Sense Deferral (100 ns toggling Manchester RD & static RD -> defer TX)...");
 
     // Assert realistic 10 Mbps Manchester carrier on RD (toggling every 100 ns = 4 clocks)
-    uio_in[2] = 1'b1;
+    uio_in[2] = !wing_v3;
     repeat (4) @(posedge clk);
-    uio_in[2] = 1'b0;
+    uio_in[2] = wing_v3;
     repeat (4) @(posedge clk);
 
     // Queue 32-bit frame in TX FIFO while RD is actively toggling
@@ -305,8 +311,8 @@ module tb_eth_10baset_16ms;
     end
     $display("  [PASS] Toggling RD (100 ns square wave) carrier sense deferral verified.");
 
-    // Also verify static-high RD deferral for 100 clocks
-    uio_in[2] = 1'b1;
+    // Also verify static RD deferral for 100 clocks
+    uio_in[2] = !wing_v3;
     repeat (100) @(posedge clk);
     if (dut.tx_frame_busy) begin
       $display("FAIL: DUT transmitted while RD carrier was active! Deferral failed.");
@@ -321,7 +327,7 @@ module tb_eth_10baset_16ms;
 
     // Release RD (line goes idle)
     t_rd_release = $time;
-    uio_in[2] = 1'b0;
+    uio_in[2] = wing_v3;
 
     // Measure non-blocking transmission start latency (includes ~2-bit-time = 200 ns carrier-sense window)
     wait (dut.tx_frame_busy);
@@ -403,9 +409,9 @@ module tb_eth_10baset_16ms;
     repeat (20) @(posedge clk);
 
     // Inject a single 100 ns (4-clock) Normal Link Pulse on RD mid-frame
-    uio_in[2] = 1'b1;
+    uio_in[2] = !wing_v3;
     repeat (4) @(posedge clk);
-    uio_in[2] = 1'b0;
+    uio_in[2] = wing_v3;
 
     // Verify TX serializer is NOT aborted (CSR_TX_SHIFTER_CTRL stays nonzero) while frame finishes
     while (dut.tx_frame_busy) begin
@@ -463,7 +469,7 @@ module tb_eth_10baset_16ms;
     $display("  [Collision] Collision injected on RD. DUT entered collision trap and aborted shifter (exec_pc=0x%02X).", dut.exec_pc);
 
     // Release RD
-    uio_in[2] = 1'b0;
+    uio_in[2] = wing_v3;
 
     // Count Jam pulses on TD+: exactly 16 high pulses of 100 ns = 32 bits alternating pattern
     begin : count_jam_pulses
