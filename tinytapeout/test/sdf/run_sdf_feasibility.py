@@ -49,6 +49,38 @@ def prepare_ivl_stdcell(pdk_root: Path, work: Path) -> tuple[Path, Path]:
     return udp, ivl_stdcell
 
 
+def prepare_ivl_sram_wrap(work: Path) -> Path:
+    """Create an Icarus 12/13-compatible copy of the SRAM wrapper.
+
+    Icarus 12 rejects `$setuphold` on vector data ports (`A_ADDR`, `A_DIN`,
+    `A_BM`, and BIST equivalents) at elaboration time, even though Icarus does
+    not enforce `TIMINGCHECK`s. Stripping those vector-port `$setuphold` lines
+    and driving the corresponding `*_DELAY` wires directly in a temporary copy
+    keeps the committed PDK model untouched and preserves the
+    `(posedge A_CLK *> (A_DOUT : A_DIN))` IOPATH delay intact.
+    """
+    text = SRAM_WRAP.read_text()
+    cleaned = re.sub(
+        r"^\s*\$setuphold\([^\n]*\b(A_ADDR|A_DIN|A_BM|A_BIST_ADDR|A_BIST_DIN|A_BIST_BM)\b[^\n]*;\s*\n",
+        "",
+        text,
+        flags=re.M,
+    )
+    wire_assigns = (
+        "    assign A_ADDR_DELAY = A_ADDR;\n"
+        "    assign A_DIN_DELAY = A_DIN;\n"
+        "    assign A_BM_DELAY = A_BM;\n"
+        "    assign A_BIST_ADDR_DELAY = A_BIST_ADDR;\n"
+        "    assign A_BIST_DIN_DELAY = A_BIST_DIN;\n"
+        "    assign A_BIST_BM_DELAY = A_BIST_BM;\n\n"
+        "    specify"
+    )
+    cleaned = cleaned.replace("    specify", wire_assigns, 1)
+    ivl_sram = work / "RM_IHPSG13_1P_256x64_c2_bm_bist_ivl.v"
+    ivl_sram.write_text(cleaned)
+    return ivl_sram
+
+
 def prepare_ivl_sdfs(work: Path) -> tuple[Path, Path, Path, str, str]:
     if not SDF_GZ.exists():
         raise FileNotFoundError(f"Missing slow-corner SDF archive: {SDF_GZ}")
@@ -111,7 +143,7 @@ def prepare_ivl_sdfs(work: Path) -> tuple[Path, Path, Path, str, str]:
     return real_path, plus5_path, sram3_path, rise_max, fall_max
 
 
-def run_case(name: str, sdf_path: Path, udp: Path, stdcell: Path, work: Path, half_period: float) -> dict:
+def run_case(name: str, sdf_path: Path, udp: Path, stdcell: Path, sram_wrap: Path, work: Path, half_period: float) -> dict:
     vvp_out = work / f"sim_{name}.vvp"
     compile_cmd = [
         "iverilog",
@@ -126,7 +158,7 @@ def run_case(name: str, sdf_path: Path, udp: Path, stdcell: Path, work: Path, ha
         str(udp),
         str(stdcell),
         str(SRAM_CORE),
-        str(SRAM_WRAP),
+        str(sram_wrap),
         str(NETLIST),
         str(TB_SV),
     ]
@@ -157,7 +189,7 @@ def run_case(name: str, sdf_path: Path, udp: Path, stdcell: Path, work: Path, ha
     }
 
 
-def run_usb_host(sdf: Path, udp: Path, stdcell: Path, work: Path, phases_ps: list[int]) -> None:
+def run_usb_host(sdf: Path, udp: Path, stdcell: Path, sram_wrap: Path, work: Path, phases_ps: list[int]) -> None:
     """Run the same wire-level BFM on the routed netlist at the 48 MHz USB profile."""
     sim = REPO_ROOT / "sim"
     rtl = REPO_ROOT / "rtl/include"
@@ -169,7 +201,7 @@ def run_usb_host(sdf: Path, udp: Path, stdcell: Path, work: Path, phases_ps: lis
         "iverilog", "-g2012", "-gspecify", "-ginterconnect", "-Tmax",
         "-s", "tb_usb_fs_host", "-I", rtl, f'-DUSB_HOST_SDF="{sdf}"',
         f"-DUSB_HOST_WORDS={len(words)}", "-o", image, rtl / "proto_pkg.sv",
-        udp, stdcell, SRAM_CORE, SRAM_WRAP, NETLIST, "regress/tb_usb_fs_host.sv",
+        udp, stdcell, SRAM_CORE, sram_wrap, NETLIST, "regress/tb_usb_fs_host.sv",
     ], cwd=sim, capture_output=True, text=True)
     if build.returncode:
         raise RuntimeError(build.stderr[-2000:])
@@ -213,6 +245,7 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="protoseq_sdf_") as td:
         work = Path(td)
         udp, ivl_stdcell = prepare_ivl_stdcell(pdk_root, work)
+        ivl_sram_wrap = prepare_ivl_sram_wrap(work)
         real_sdf, plus5_sdf, sram3_sdf, rise_max, fall_max = prepare_ivl_sdfs(work)
 
         print("==========================================================================")
@@ -221,11 +254,11 @@ def main() -> int:
         print("==========================================================================")
 
         if args.usb_host or args.usb_phase_ps:
-            run_usb_host(real_sdf, udp, ivl_stdcell, work, phases)
+            run_usb_host(real_sdf, udp, ivl_stdcell, ivl_sram_wrap, work, phases)
 
-        r_real = run_case("real", real_sdf, udp, ivl_stdcell, work, half_period)
-        r_ff5 = run_case("ff_plus5ns", plus5_sdf, udp, ivl_stdcell, work, half_period)
-        r_sr3 = run_case("sram_plus3ns", sram3_sdf, udp, ivl_stdcell, work, half_period)
+        r_real = run_case("real", real_sdf, udp, ivl_stdcell, ivl_sram_wrap, work, half_period)
+        r_ff5 = run_case("ff_plus5ns", plus5_sdf, udp, ivl_stdcell, ivl_sram_wrap, work, half_period)
+        r_sr3 = run_case("sram_plus3ns", sram3_sdf, udp, ivl_stdcell, ivl_sram_wrap, work, half_period)
 
         for r in (r_real, r_ff5, r_sr3):
             print(
