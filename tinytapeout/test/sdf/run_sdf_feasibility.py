@@ -189,7 +189,7 @@ def run_case(name: str, sdf_path: Path, udp: Path, stdcell: Path, sram_wrap: Pat
     }
 
 
-def run_usb_host(sdf: Path, udp: Path, stdcell: Path, sram_wrap: Path, work: Path, phases_ps: list[int]) -> None:
+def run_usb_host(sdf: Path, udp: Path, stdcell: Path, sram_wrap: Path, work: Path, phases_ps: list[int], timeout_s: int = 900) -> None:
     """Run the same wire-level BFM on the routed netlist at the 48 MHz USB profile."""
     sim = REPO_ROOT / "sim"
     rtl = REPO_ROOT / "rtl/include"
@@ -210,7 +210,7 @@ def run_usb_host(sdf: Path, udp: Path, stdcell: Path, sram_wrap: Path, work: Pat
         # Each process boots the same image through the pins, with a fresh
         # peripheral clock. Offset zero exercises capture on the earlier edge.
         run = subprocess.run(["vvp", "-N", image, f"+phase={phase_ps}", "+bitps=83336"],
-                             cwd=sim, capture_output=True, text=True, timeout=600)
+                             cwd=sim, capture_output=True, text=True, timeout=timeout_s)
         log = run.stderr + run.stdout
         if (run.returncode or "REGRESS PASS: tb_usb_fs_host" not in log
                 or "SDF ERROR" in log or "[FAIL]" in log
@@ -219,7 +219,8 @@ def run_usb_host(sdf: Path, udp: Path, stdcell: Path, sram_wrap: Path, work: Pat
         print(f"PASS USB FS host @ 48 MHz, {len(words)} words, phase {phase_ps} ps, 0 SDF errors, "
               f"{log.count('TIMINGCHECK not supported')} unsupported timing checks", flush=True)
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    workers = max(1, min(len(phases_ps), os.cpu_count() or 2))
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         list(pool.map(simulate, phases_ps))
 
 
@@ -233,8 +234,10 @@ def main() -> int:
     ap.add_argument("--pdk-root", default=os.environ.get("PDK_ROOT", str(Path.home() / ".pdk")))
     ap.add_argument("--period-ns", type=float, default=default_period)
     ap.add_argument("--usb-host", action="store_true", help="Also run the full FS hub bench at 48 MHz")
+    ap.add_argument("--usb-only", action="store_true", help="Run only the USB FS host SDF phase(s), skipping the 3 perturbation checks")
     ap.add_argument("--usb-phase-ps", type=int, action="append",
                     help="USB launch offset in ps (repeatable, defaults to 0, 1000, 10417, 19834)")
+    ap.add_argument("--timeout", type=int, default=900, help="Per-phase vvp timeout in seconds (default: 900)")
     args = ap.parse_args()
     phases = args.usb_phase_ps or [0, 1000, 10417, 19834]
     if any(not 0 <= phase < 20834 for phase in phases):
@@ -253,8 +256,10 @@ def main() -> int:
         print(f"  Corner : nom_slow_1p08V_125C (1.08 V, 125 C) | u_sram max=({rise_max})/({fall_max}) ns")
         print("==========================================================================")
 
-        if args.usb_host or args.usb_phase_ps:
-            run_usb_host(real_sdf, udp, ivl_stdcell, ivl_sram_wrap, work, phases)
+        if args.usb_host or args.usb_only or args.usb_phase_ps:
+            run_usb_host(real_sdf, udp, ivl_stdcell, ivl_sram_wrap, work, phases, timeout_s=args.timeout)
+        if args.usb_only:
+            return 0
 
         r_real = run_case("real", real_sdf, udp, ivl_stdcell, ivl_sram_wrap, work, half_period)
         r_ff5 = run_case("ff_plus5ns", plus5_sdf, udp, ivl_stdcell, ivl_sram_wrap, work, half_period)

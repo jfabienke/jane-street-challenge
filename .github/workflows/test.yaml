@@ -192,9 +192,15 @@ jobs:
           uv run --with-requirements tinytapeout/test/requirements.txt \
             make -C tinytapeout/test GATES=yes NO_WAVES=1 PDK_ROOT="$HOME/.pdk" TESTCASE="$TESTS"
 
-      - name: Check slow-corner SDF perturbations and USB FS traffic
-        if: matrix.shard == 0
-        run: python3 tinytapeout/test/sdf/run_sdf_feasibility.py --usb-host
+      - name: Check slow-corner SDF perturbations and USB FS traffic (sharded by phase)
+        run: |
+          PHASES=(0 1000 10417 19834)
+          PHASE="${PHASES[${{ matrix.shard }}]}"
+          if [ "${{ matrix.shard }}" = "0" ]; then
+            python3 tinytapeout/test/sdf/run_sdf_feasibility.py --usb-phase-ps "$PHASE"
+          else
+            python3 tinytapeout/test/sdf/run_sdf_feasibility.py --usb-only --usb-phase-ps "$PHASE"
+          fi
 
   lean4-certifier:
     name: Lean 4 Pure-Kernel Proofs & 44/44 .hex Certifier
