@@ -276,6 +276,8 @@ A single-source generator ([`scripts/gen_lean_artifacts.py`](scripts/gen_lean_ar
 
 ## 5. Physical Implementation & Compact `4x4` Tile Allocation (`IHP SG13CMOS5L`, `60 MHz`)
 
+ProtoSeq achieves **approximately twice the functional density** while preserving its 61 MHz slow-corner timing capability. Compacting the design from 8×4 to 4×4 tiles reduced maximum routed net length by **9.3%**, with no changes to the RTL, instruction set or protocol capabilities. The [LibreLane post-route reports](tinytapeout/README.md) show a slow-corner Fmax of 61.02 MHz for 8×4 and 61.01 MHz for 4×4.
+
 * **Footprint (`4x4` Final Submission — half the `8x4` die area):** Hardened on a compact **`4x4`** (`16`-tile, `854.40 × 710.64 µm`, `0.607 mm²`) IHP SG13CMOS5L allocation (`tt_block_4x4_pgvdd.def`) from the exact same frozen Gate `G1` RTL (LibreLane `3.1.0.dev3`, `IHP-Open-PDK @ 2bbec75`):
   * **Cells & Utilization:** **`17,984` stdcells (`1,580` flops)** + `RM_IHPSG13_1P_256x64_c2_bm_bist` (`784.48 × 118.78 µm`) occupy **`56.44%`** of `4x4` (**`48.38%`** stdcell), cutting die area by **50.4%** vs. the earlier `8x4` run (`1.225 mm²` → **`0.607 mm²`**) while shortening routed wirelength (`777.98 mm` → **`773.60 mm`**) and max net length (`1,308 µm` → **`1,186 µm`**).
   * **Timing Closure (`60 MHz`, `16.66 ns` period with scaled TT-mux IO SDC):** **`+0.268 ns` slow-corner setup slack** (`Fmax = 61.01 MHz` at `1.08 V, 125 °C`, `0` violations), **`+4.290 ns` typ** (`+6.459 ns` reg-to-reg ⇒ `98.03 MHz`), **`+4.721 ns` fast**, `0` hold violations (`+0.108 ns` fast min).
