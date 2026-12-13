@@ -275,6 +275,106 @@
         "i2c-1: Data write: 06",
         "i2c-1: Stop"
       ]
+    },
+    {
+      "id": "rc6_ir",
+      "decoder": "ir_rc6:ir=ir:polarity=active-high",
+      "passed": true,
+      "sample_rate_hz": 22500,
+      "matched_assertions": [
+        "Synchronisation",
+        "Startbit",
+        "Field: 0",
+        "Toggle: 1",
+        "Address: 04",
+        "Data: 0C"
+      ],
+      "annotations_count": 6,
+      "sample_annotations": [
+        "ir_rc6-1: Synchronisation",
+        "ir_rc6-1: Startbit",
+        "ir_rc6-1: Field: 0",
+        "ir_rc6-1: Toggle: 1",
+        "ir_rc6-1: Address: 04",
+        "ir_rc6-1: Data: 0C"
+      ]
+    },
+    {
+      "id": "avr_pdi",
+      "decoder": "avr_pdi:reset=pdi_clk:data=pdi_data",
+      "passed": true,
+      "sample_rate_hz": 50000000,
+      "matched_assertions": [
+        "Data: 07",
+        "Parity OK",
+        "Data: db"
+      ],
+      "annotations_count": 46,
+      "sample_annotations": [
+        "avr_pdi-1: 0",
+        "avr_pdi-1: 1",
+        "avr_pdi-1: 0",
+        "avr_pdi-1: 0",
+        "avr_pdi-1: 0",
+        "avr_pdi-1: 0",
+        "avr_pdi-1: 1",
+        "avr_pdi-1: 1",
+        "avr_pdi-1: 1",
+        "avr_pdi-1: 1",
+        "avr_pdi-1: 1",
+        "avr_pdi-1: Start bit"
+      ]
+    },
+    {
+      "id": "nes_snes",
+      "decoder": "spi:clk=nes_clk:mosi=nes_latch:miso=nes_data,nes_gamepad",
+      "passed": true,
+      "sample_rate_hz": 50000000,
+      "matched_assertions": [
+        "A + Select + South + East"
+      ],
+      "annotations_count": 1,
+      "sample_annotations": [
+        "nes_gamepad-1: A + Select + South + East"
+      ]
+    },
+    {
+      "id": "io_link",
+      "decoder": "uart:rx=iol:baudrate=38400:parity=even",
+      "passed": true,
+      "sample_rate_hz": 768000,
+      "matched_assertions": [
+        "uart-1: A2",
+        "uart-1: 03",
+        "uart-1: 55"
+      ],
+      "annotations_count": 3,
+      "sample_annotations": [
+        "uart-1: A2",
+        "uart-1: 03",
+        "uart-1: 55"
+      ]
+    },
+    {
+      "id": "mbus",
+      "decoder": "uart:rx=mbus:baudrate=2400:parity=even",
+      "passed": true,
+      "sample_rate_hz": 48000,
+      "matched_assertions": [
+        "uart-1: 10",
+        "uart-1: 40",
+        "uart-1: 01",
+        "uart-1: 41",
+        "uart-1: 16"
+      ],
+      "annotations_count": 5,
+      "sample_annotations": [
+        "uart-1: 10",
+        "uart-1: 40",
+        "uart-1: 01",
+        "uart-1: 41",
+        "uart-1: 16"
+      ]
     }
   ],
   "live_4x4_gl_scope": [
@@ -562,9 +662,9 @@
     }
   ],
   "summary": {
-    "total": 34,
-    "passed": 34,
-    "held_out_rtl_passed": 13,
+    "total": 39,
+    "passed": 39,
+    "held_out_rtl_passed": 18,
     "live_4x4_gl_scope_passed": 21,
     "verdict": "PASS"
   }

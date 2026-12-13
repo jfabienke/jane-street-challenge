@@ -4501,6 +4501,390 @@ async def test_can_fd_gl(dut):
     dut._log.info(f"CAN FD GL OK: BRS {min_arb}->{min_fast} clks/bit, status=0x10")
 
 
+# ============================================================================
+# Wave 5 (Stretch & Role Symmetry) & Blind-ISA Trial (Black-Box RTL & 4x4 GL)
+# ============================================================================
+
+@cocotb.test()
+async def test_usb_ls_device_gl(dut):
+    """Black-box RTL/GL test for usb_ls_device.hex (USB LS Device DATA1 + HW CRC-16 + SE0)."""
+    await reset(dut)
+    for pc, w in enumerate(load_hex_program("compiler/proto-asm/examples/usb_ls_device.hex")):
+        await sram_write(dut, pc, w)
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, 12)
+    await csr_write(dut, 0x09, 0)
+    await csr_write(dut, 0x00, 0x01)
+    await ClockCycles(dut.clk, 60)
+    assert (dut.uio_out.value.to_unsigned() & 1) == 1, "USB LS D- must idle HIGH (J)"
+
+    await tx_push(dut, 0x0000_4B80)
+    await tx_push(dut, 0x0200_0112)
+    edges, prev = 0, 1
+    for _ in range(2500):
+        await ClockCycles(dut.clk, 1)
+        dm = dut.uio_out.value.to_unsigned() & 1
+        if dm != prev:
+            edges += 1
+            prev = dm
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+    assert edges >= 20, f"USB LS Device NRZI edges={edges}"
+    assert (dut.uio_out.value.to_unsigned() & 1) == 1, "USB LS D- must return to J"
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"USB LS Device GL OK: {edges} NRZI edges + HW CRC-16 + SE0 EOP")
+
+
+@cocotb.test()
+async def test_flexray_gl(dut):
+    """Black-box RTL/GL test for flexray.hex (Mid-frame HW CRC-11 -> CRC-24)."""
+    await reset(dut)
+    for pc, w in enumerate(load_hex_program("compiler/proto-asm/examples/flexray.hex")):
+        await sram_write(dut, pc, w)
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, 12)
+    await csr_write(dut, 0x09, 0)
+    await tx_push(dut, 0x2A51C << 12)
+    await tx_push(dut, 0xCAFE_BABE)
+    await csr_write(dut, 0x00, 0x01)
+
+    edges, prev = 0, 1
+    for _ in range(3000):
+        await ClockCycles(dut.clk, 1)
+        v = dut.uio_out.value.to_unsigned() & 1
+        if v != prev:
+            edges += 1
+            prev = v
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+    assert edges >= 20, f"FlexRay edges={edges}"
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"FlexRay GL OK: dual-CRC frame ({edges} edges), status=0x10")
+
+
+@cocotb.test()
+async def test_irda_sir_gl(dut):
+    """Black-box RTL/GL test for irda_sir.hex (SBB-02 HW 3/16 IrDA SIR pulses)."""
+    await reset(dut)
+    for pc, w in enumerate(load_hex_program("compiler/proto-asm/examples/irda_sir.hex")):
+        await sram_write(dut, pc, w)
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, 32)
+    await csr_write(dut, 0x09, 0)
+    await csr_write(dut, 0x0E, 25)
+    await csr_write(dut, 0x0F, 0)
+    await csr_write(dut, 0x00, 0x01)
+    await ClockCycles(dut.clk, 60)
+    assert (dut.uio_out.value.to_unsigned() & 1) == 0, "IrDA LED must idle LOW"
+
+    await tx_push(dut, 0x0000_02AA)  # 8N1 0x55 -> 5 zeros = 5 LED pulses
+    pulses, prev = 0, 0
+    for _ in range(1000):
+        await ClockCycles(dut.clk, 1)
+        ir = dut.uio_out.value.to_unsigned() & 1
+        if ir == 0 and prev == 1:
+            pulses += 1
+        prev = ir
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+    assert pulses == 5, f"IrDA SIR expected 5 pulses, got {pulses}"
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info("IrDA SIR GL OK: 5/5 3/16-bit LED pulses")
+
+
+@cocotb.test()
+async def test_bus_probe_gl(dut):
+    """Black-box RTL/GL test for bus_probe.hex (Sniff -> Timestamp -> Reply)."""
+    await reset(dut)
+    for pc, w in enumerate(load_hex_program("compiler/proto-asm/examples/bus_probe.hex")):
+        await sram_write(dut, pc, w)
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    dut.uio_in.value = 0x02  # uio[1] idle HIGH
+    await csr_write(dut, 0x00, 0x01)
+    await ClockCycles(dut.clk, 60)
+
+    # Drive 300-cycle LOW pulse on uio[1] and read both edge timestamps
+    dut.uio_in.value = 0x00
+    st0 = await rx_pop_status(dut)
+    assert st0 is not None and ((st0 >> 24) & 0xFF) == 0x20
+    t0 = sum([(await csr_read(dut, 0x42 + i)) << (8 * i) for i in range(4)])
+    await ClockCycles(dut.clk, 300)
+    dut.uio_in.value = 0x02
+    st1 = await rx_pop_status(dut)
+    assert st1 is not None and ((st1 >> 24) & 0xFF) == 0x21
+    t1 = sum([(await csr_read(dut, 0x42 + i)) << (8 * i) for i in range(4)])
+    assert (t1 - t0) > 250, f"Bus probe measured delta={t1 - t0}"
+
+    await csr_write(dut, 0x08, 16)
+    await tx_push(dut, (1 << 9) | (0xA5 << 1))
+    await ClockCycles(dut.clk, 260)
+    st2 = await rx_pop_status(dut)
+    assert st2 is not None and ((st2 >> 24) & 0xFF) == 0x10
+    dut._log.info(f"Bus Probe GL OK: measured pulse={t1 - t0} clks, replied 0xA5")
+
+
+@cocotb.test()
+async def test_io_link_gl(dut):
+    """Black-box RTL/GL test for io_link.hex (IO-Link COM2 8E1 M-sequence)."""
+    await reset(dut)
+    for pc, w in enumerate(load_hex_program("compiler/proto-asm/examples/io_link.hex")):
+        await sram_write(dut, pc, w)
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, 16)
+    await csr_write(dut, 0x09, 0)
+    for b in (0xA2, 0x03, 0x55):
+        par = bin(b).count("1") & 1
+        await tx_push(dut, (1 << 10) | (par << 9) | (b << 1))
+    await csr_write(dut, 0x00, 0x01)
+    for _ in range(1500):
+        await ClockCycles(dut.clk, 1)
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info("IO-Link GL OK: COM2 8E1 M-sequence [A2 03 55]")
+
+
+@cocotb.test()
+async def test_mbus_gl(dut):
+    """Black-box RTL/GL test for mbus.hex (EN 13757-2 M-Bus 8E1 Short Frame)."""
+    await reset(dut)
+    for pc, w in enumerate(load_hex_program("compiler/proto-asm/examples/mbus.hex")):
+        await sram_write(dut, pc, w)
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, 16)
+    await csr_write(dut, 0x09, 0)
+    await csr_write(dut, 0x0F, 0)
+    for b in (0x10, 0x40, 0x01, 0x41):
+        par = bin(b).count("1") & 1
+        await tx_push(dut, (1 << 10) | (par << 9) | (b << 1))
+    await csr_write(dut, 0x00, 0x01)
+    for _ in range(2000):
+        await ClockCycles(dut.clk, 1)
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info("M-Bus GL OK: 8E1 Short Frame [10 40 01 41]")
+
+
+@cocotb.test()
+async def test_rc6_ir_gl(dut):
+    """Black-box RTL/GL test for Blind-ISA Trial #1 rc6_ir.hex (Philips RC-6 Mode 0)."""
+    await reset(dut)
+    for pc, w in enumerate(load_hex_program("compiler/proto-asm/examples/rc6_ir.hex")):
+        await sram_write(dut, pc, w)
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, 12)
+    await csr_write(dut, 0x09, 0)
+    await csr_write(dut, 0x00, 0x01)
+    await ClockCycles(dut.clk, 60)
+    assert (dut.uio_out.value.to_unsigned() & 1) == 0, "RC-6 must idle LOW"
+
+    await tx_push(dut, 0xFC95_9555)
+    await tx_push(dut, 0x5555_0000)
+    edges, prev = 0, 0
+    for _ in range(2000):
+        await ClockCycles(dut.clk, 1)
+        v = dut.uio_out.value.to_unsigned() & 1
+        if v != prev:
+            edges += 1
+            prev = v
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+    assert edges >= 16, f"RC-6 IR edges={edges}"
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"RC-6 IR GL OK: {edges} baseband edges, status=0x10")
+
+
+@cocotb.test()
+async def test_em4100_gl(dut):
+    """Black-box RTL/GL test for Blind-ISA Trial #2 em4100.hex (EM4100 RFID Manchester)."""
+    await reset(dut)
+    for pc, w in enumerate(load_hex_program("compiler/proto-asm/examples/em4100.hex")):
+        await sram_write(dut, pc, w)
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, 16)
+    await csr_write(dut, 0x09, 0)
+    await csr_write(dut, 0x0E, 8)
+    await csr_write(dut, 0x0F, 0)
+    await csr_write(dut, 0x00, 0x01)
+    await ClockCycles(dut.clk, 60)
+    await tx_push(dut, 0xFF8C_A64A)
+    await tx_push(dut, 0x98F8_CA96)
+    edges, prev = 0, 0
+    for _ in range(2500):
+        await ClockCycles(dut.clk, 1)
+        v = dut.uio_out.value.to_unsigned() & 1
+        if v != prev:
+            edges += 1
+            prev = v
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+    assert edges >= 60, f"EM4100 Manchester edges={edges}"
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"EM4100 GL OK: {edges} Manchester edges, status=0x10")
+
+
+@cocotb.test()
+async def test_avr_pdi_gl(dut):
+    """Black-box RTL/GL test for Blind-ISA Trial #3 avr_pdi.hex (AVR PDI 12-bit sync)."""
+    await reset(dut)
+    for pc, w in enumerate(load_hex_program("compiler/proto-asm/examples/avr_pdi.hex")):
+        await sram_write(dut, pc, w)
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, 16)
+    await csr_write(dut, 0x09, 0)
+    await csr_write(dut, 0x0E, 8)
+    for b in (0xC2, 0x07):
+        par = bin(b).count("1") & 1
+        await tx_push(dut, (0b11 << 10) | (par << 9) | (b << 1))
+    await csr_write(dut, 0x00, 0x01)
+    clks, prev = 0, 0
+    for _ in range(2000):
+        await ClockCycles(dut.clk, 1)
+        c = (dut.uio_out.value.to_unsigned() >> 1) & 1
+        if c == 1 and prev == 0:
+            clks += 1
+        prev = c
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+    assert clks == 24, f"AVR PDI expected 24 PDI_CLK edges, got {clks}"
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info("AVR PDI GL OK: 24 synchronous PDI clocks, status=0x10")
+
+
+@cocotb.test()
+async def test_nes_snes_gl(dut):
+    """Black-box RTL/GL test for Blind-ISA Trial #4 nes_snes.hex (NES gamepad reader)."""
+    await reset(dut)
+    for pc, w in enumerate(load_hex_program("compiler/proto-asm/examples/nes_snes.hex")):
+        await sram_write(dut, pc, w)
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, 24)
+    await csr_write(dut, 0x09, 0)
+    await csr_write(dut, 0x0E, 12)
+    await tx_push(dut, 0x1)
+    await csr_write(dut, 0x00, 0x01)
+
+    buttons = 0x5A
+    sr = 0xFF
+    prev_l, prev_c = 0, 0
+    for _ in range(2000):
+        await ClockCycles(dut.clk, 1)
+        u = dut.uio_out.value.to_unsigned()
+        latch, clk_o = u & 1, (u >> 1) & 1
+        if latch == 1 and prev_l == 0:
+            sr = buttons
+        elif clk_o == 0 and prev_c == 1:
+            sr = ((sr << 1) | 1) & 0xFF
+        dut.uio_in.value = (((sr >> 7) & 1) << 2) | (clk_o << 1) | latch
+        prev_l, prev_c = latch, clk_o
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+    rx_d = await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert (rx_d & 0xFF) == buttons, f"NES buttons=0x{rx_d & 0xFF:02X} != 0x{buttons:02X}"
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"NES/SNES GL OK: captured buttons=0x{rx_d & 0xFF:02X}")
+
+
+@cocotb.test()
+async def test_biss_c_gl(dut):
+    """Black-box RTL/GL test for Blind-ISA Trial #5 biss_c.hex (BiSS-C + HW CRC-6)."""
+    await reset(dut)
+    for pc, w in enumerate(load_hex_program("compiler/proto-asm/examples/biss_c.hex")):
+        await sram_write(dut, pc, w)
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, 16)
+    await csr_write(dut, 0x09, 0)
+    await csr_write(dut, 0x0E, 8)
+    stop_bfm = [False]
+
+    async def enc_bfm():
+        sr = 0xA956A0
+        prev_ma = 0
+        while not stop_bfm[0]:
+            await ClockCycles(dut.clk, 1)
+            ma = dut.uio_out.value.to_unsigned() & 1
+            if ma == 0 and prev_ma == 1:
+                sr = ((sr << 1) | 1) & 0xFFFFFF
+            dut.uio_in.value = (((sr >> 23) & 1) << 1) | ma
+            prev_ma = ma
+
+    bfm_task = cocotb.start_soon(enc_bfm())
+    await csr_write(dut, 0x00, 0x01)
+    await ClockCycles(dut.clk, 60)
+    await tx_push(dut, 0x1)
+    for _ in range(2000):
+        await ClockCycles(dut.clk, 1)
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+    stop_bfm[0] = True
+    await bfm_task
+    rx_d = await rx_pop(dut)
+    st = await rx_pop_status(dut)
+    assert (rx_d & 0xFFFFFF) == 0x52AD41, f"BiSS-C got 0x{rx_d & 0xFFFFFF:06X}"
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"BiSS-C GL OK: captured 24b SLO=0x{rx_d & 0xFFFFFF:06X}")
+
+
+@cocotb.test()
+async def test_spacewire_gl(dut):
+    """Black-box RTL/GL test for Blind-ISA Trial #6 spacewire.hex (2-wire DS TX)."""
+    await reset(dut)
+    for pc, w in enumerate(load_hex_program("compiler/proto-asm/examples/spacewire.hex")):
+        await sram_write(dut, pc, w)
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, 16)
+    await csr_write(dut, 0x09, 0)
+    await tx_push(dut, 0x1)
+    await csr_write(dut, 0x00, 0x01)
+    await ClockCycles(dut.clk, 10)
+
+    u = dut.uio_out.value.to_unsigned()
+    prev_d, prev_s = u & 1, (u >> 1) & 1
+    prev_c = prev_d ^ prev_s
+    cap, bits, dual = 0, 0, 0
+    for _ in range(1500):
+        await ClockCycles(dut.clk, 1)
+        u = dut.uio_out.value.to_unsigned()
+        d, s = u & 1, (u >> 1) & 1
+        c = d ^ s
+        if bits < 10:
+            if d != prev_d and s != prev_s:
+                dual += 1
+            if c != prev_c:
+                cap |= d << bits
+                bits += 1
+        prev_d, prev_s, prev_c = d, s, c
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+    assert dual == 0 and bits == 10 and cap == (0xA5 << 2), f"SpaceWire cap={cap:010b} bits={bits} dual={dual}"
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info("SpaceWire GL OK: 10b DS char 0xA5, 0 dual-toggles")
+
+
+
 
 
 

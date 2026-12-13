@@ -147,6 +147,8 @@ def collect_ocaml_specs() -> list[dict]:
         ("held_out", REPO_ROOT / "compiler/proto-dsl/lib/specs_held_out.ml"),
         ("usb_host", REPO_ROOT / "compiler/proto-dsl/lib/specs_usb_host.ml"),
         ("wave4", REPO_ROOT / "compiler/proto-dsl/lib/specs_wave4.ml"),
+        ("wave5", REPO_ROOT / "compiler/proto-dsl/lib/specs_wave5.ml"),
+        ("blind_trial", REPO_ROOT / "compiler/proto-dsl/lib/specs_blind_trial.ml"),
     ]
     pat = re.compile(r'let\s+([a-z0-9_]+_spec)\s*:\s*protocol_spec\s*=[\s\S]*?\bname\s*=\s*"([^"]+)"')
     for group, path in spec_files:

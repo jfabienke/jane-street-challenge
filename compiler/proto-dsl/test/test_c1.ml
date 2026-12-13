@@ -528,6 +528,18 @@ let test_positive_lowering_and_assembly () =
       ("sdcard_sd", "compiler/proto-asm/examples/sdcard_sd.hex");
       ("i3c", "compiler/proto-asm/examples/i3c.hex");
       ("can_fd", "compiler/proto-asm/examples/can_fd.hex");
+      ("usb_ls_device", "compiler/proto-asm/examples/usb_ls_device.hex");
+      ("flexray", "compiler/proto-asm/examples/flexray.hex");
+      ("irda_sir", "compiler/proto-asm/examples/irda_sir.hex");
+      ("bus_probe", "compiler/proto-asm/examples/bus_probe.hex");
+      ("io_link", "compiler/proto-asm/examples/io_link.hex");
+      ("mbus", "compiler/proto-asm/examples/mbus.hex");
+      ("rc6_ir", "compiler/proto-asm/examples/rc6_ir.hex");
+      ("em4100", "compiler/proto-asm/examples/em4100.hex");
+      ("avr_pdi", "compiler/proto-asm/examples/avr_pdi.hex");
+      ("nes_snes", "compiler/proto-asm/examples/nes_snes.hex");
+      ("biss_c", "compiler/proto-asm/examples/biss_c.hex");
+      ("spacewire", "compiler/proto-asm/examples/spacewire.hex");
     ]
   in
   List.iter
@@ -1166,8 +1178,8 @@ let test_timing_certificates () =
   in
   let rows = Timing_cert.certify_all ~repo_root in
   check
-    "Timing_cert: certifies all 50 committed .hex protocol binaries"
-    (List.length rows = 50);
+    "Timing_cert: certifies all 62 committed .hex protocol binaries"
+    (List.length rows = 62);
   List.iter
     (fun (_entry, (r : Timing_cert.cert_result)) ->
       if r.violations <> [] then

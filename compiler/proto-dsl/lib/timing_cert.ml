@@ -792,6 +792,90 @@ let all_committed_programs : program_entry list =
       entry_clock_hz = 50_000_000;
       timing_note = "CAN FD with mid-frame BRS baud switch (1 -> 4.17 Mbps) & HW CRC-17 (T=12 fast phase)";
     };
+    {
+      entry_name = "usb_ls_device";
+      rel_hex = "compiler/proto-asm/examples/usb_ls_device.hex";
+      entry_budget = 16;
+      entry_clock_hz = 24_000_000;
+      timing_note = "USB 1.1 Low-Speed Device DATA1 reply + HW CRC-16 + SE0 EOP (1.5 Mbit/s @ 24 MHz, T=16)";
+    };
+    {
+      entry_name = "flexray";
+      rel_hex = "compiler/proto-asm/examples/flexray.hex";
+      entry_budget = 20;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Automotive FlexRay with mid-frame dynamic HW CRC-11 -> CRC-24 switch (2.5 Mbps @ 50 MHz, T=20)";
+    };
+    {
+      entry_name = "irda_sir";
+      rel_hex = "compiler/proto-asm/examples/irda_sir.hex";
+      entry_budget = 217;
+      entry_clock_hz = 50_000_000;
+      timing_note = "IrDA 1.0 SIR 3/16 optical pulse modulator (115.2 kbps @ 50 MHz, T=217)";
+    };
+    {
+      entry_name = "bus_probe";
+      rel_hex = "compiler/proto-asm/examples/bus_probe.hex";
+      entry_budget = 50;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Hardware Sniff-Measure-Emulate timing probe via SBB-05 edge timestamps (T=50)";
+    };
+    {
+      entry_name = "io_link";
+      rel_hex = "compiler/proto-asm/examples/io_link.hex";
+      entry_budget = 1302;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Industrial IO-Link COM2 11-bit even-parity M-sequence master (38.4 kbps @ 50 MHz, T=1302)";
+    };
+    {
+      entry_name = "mbus";
+      rel_hex = "compiler/proto-asm/examples/mbus.hex";
+      entry_budget = 208;
+      entry_clock_hz = 50_000_000;
+      timing_note = "EN 13757-2 M-Bus metering 11-bit even-parity frame (2400 bps @ 50 MHz /100, T=208)";
+    };
+    {
+      entry_name = "rc6_ir";
+      rel_hex = "compiler/proto-asm/examples/rc6_ir.hex";
+      entry_budget = 22222;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Blind-ISA Trial #1: Philips RC-6 Mode 0 IR transmitter (444.4 us half-bit @ 50 MHz, T=22222)";
+    };
+    {
+      entry_name = "em4100";
+      rel_hex = "compiler/proto-asm/examples/em4100.hex";
+      entry_budget = 128;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Blind-ISA Trial #2: EM4100 125 kHz RFID 64-bit Manchester transponder (RF/64 @ 50 MHz /200, T=128)";
+    };
+    {
+      entry_name = "avr_pdi";
+      rel_hex = "compiler/proto-asm/examples/avr_pdi.hex";
+      entry_budget = 50;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Blind-ISA Trial #3: Atmel AVR PDI 12-bit synchronous programmer (1 MHz @ 50 MHz, T=50)";
+    };
+    {
+      entry_name = "nes_snes";
+      rel_hex = "compiler/proto-asm/examples/nes_snes.hex";
+      entry_budget = 600;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Blind-ISA Trial #4: Nintendo NES/SNES controller reader (12 us tick @ 50 MHz, T=600)";
+    };
+    {
+      entry_name = "biss_c";
+      rel_hex = "compiler/proto-asm/examples/biss_c.hex";
+      entry_budget = 50;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Blind-ISA Trial #5: BiSS-C industrial sensor controller + HW CRC-6 (1 MHz @ 50 MHz, T=50)";
+    };
+    {
+      entry_name = "spacewire";
+      rel_hex = "compiler/proto-asm/examples/spacewire.hex";
+      entry_budget = 25;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Blind-ISA Trial #6: ECSS-E-ST-50-12C SpaceWire 2-wire Data-Strobe TX (2 Mbit/s @ 50 MHz, T=25)";
+    };
   ]
 
 let certify_all ~(repo_root : string) : (program_entry * cert_result) list =

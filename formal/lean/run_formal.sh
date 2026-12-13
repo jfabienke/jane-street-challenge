@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # formal/lean/run_formal.sh
-# Verifies generated Lean 4 artifacts match spec/isa_csr.toml + all 44 .hex binaries,
+# Verifies generated Lean 4 artifacts match spec/isa_csr.toml + all 62 .hex binaries,
 # strips comments to check for forbidden proof escape hatches, runs pure-kernel
 # `lake build`, and audits `#print axioms` to guarantee zero `sorry`, zero
 # `native_decide` (`Lean.ofReduceBool`), and zero custom axioms.
@@ -11,7 +11,7 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 export PATH="/opt/zb/bin:$HOME/.elan/bin:$PATH"
 
-echo "[1/3] Checking generated Lean 4 artifacts against spec/isa_csr.toml & 44 .hex files..."
+echo "[1/3] Checking generated Lean 4 artifacts against spec/isa_csr.toml & 62 .hex files..."
 python3 "$REPO_ROOT/scripts/gen_lean_artifacts.py" --check
 
 echo "[2/3] Scanning non-comment Lean 4 code for forbidden escape hatches..."
@@ -95,5 +95,5 @@ for line in log.splitlines():
 if checked < 50:
     print(f"ERROR: Expected >= 50 audited theorems, saw {checked}", file=sys.stderr)
     sys.exit(1)
-print(f"\nLEAN FORMAL PASS: {checked} top-level theorems verified (0 sorry, 0 ofReduceBool, 0 custom axioms; 44/44 .hex certified).")
+print(f"\nLEAN FORMAL PASS: {checked} top-level theorems verified (0 sorry, 0 ofReduceBool, 0 custom axioms; 62/62 .hex certified).")
 PY

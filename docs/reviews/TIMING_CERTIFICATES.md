@@ -2,7 +2,7 @@
 
 > **Tool:** `compiler/proto-dsl/lib/timing_cert.ml` (`proto-dsl --certify-all`)  
 > **Scope:** Binary-level static CFG verification directly on the 64-bit VLIW `.hex` images loaded into the `256x64` IHP SRAM macro.  
-> **Verdict:** **50 / 50 programs CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches)
+> **Verdict:** **62 / 62 programs CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches)
 
 ## Guarantee
 
@@ -60,4 +60,16 @@ Each non-stalling instruction takes one clock. The certifier checks the longest 
 | `sdcard_sd` | `36/256` | `20 clks` | `0` / `4` | `0` | HW-autonomous (`0` sw) | **`+20 clks`** | `6` | **CERTIFIED** |
 | `i3c` | `43/256` | `20 clks` | `4` / `2` | `2` | `PC 18 -> 20` (**2** clks) | **`+18 clks`** | `4` | **CERTIFIED** |
 | `can_fd` | `40/256` | `12 clks` | `0` / `4` | `0` | HW-autonomous (`0` sw) | **`+12 clks`** | `6` | **CERTIFIED** |
+| `usb_ls_device` | `41/256` | `16 clks` | `2` / `3` | `1` | `PC 34 -> 35` (**1** clks) | **`+15 clks`** | `5` | **CERTIFIED** |
+| `flexray` | `43/256` | `20 clks` | `0` / `4` | `0` | HW-autonomous (`0` sw) | **`+20 clks`** | `6` | **CERTIFIED** |
+| `irda_sir` | `15/256` | `217 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+217 clks`** | `3` | **CERTIFIED** |
+| `bus_probe` | `24/256` | `50 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+50 clks`** | `5` | **CERTIFIED** |
+| `io_link` | `18/256` | `1302 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+1302 clks`** | `5` | **CERTIFIED** |
+| `mbus` | `18/256` | `208 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+208 clks`** | `5` | **CERTIFIED** |
+| `rc6_ir` | `20/256` | `22222 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+22222 clks`** | `3` | **CERTIFIED** |
+| `em4100` | `21/256` | `128 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+128 clks`** | `3` | **CERTIFIED** |
+| `avr_pdi` | `26/256` | `50 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+50 clks`** | `5` | **CERTIFIED** |
+| `nes_snes` | `34/256` | `600 clks` | `1` / `1` | `0` | HW-autonomous (`0` sw) | **`+600 clks`** | `3` | **CERTIFIED** |
+| `biss_c` | `32/256` | `50 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+50 clks`** | `3` | **CERTIFIED** |
+| `spacewire` | `26/256` | `25 clks` | `11` / `0` | `10` | `PC 10 -> 11` (**1** clks) | **`+24 clks`** | `2` | **CERTIFIED** |
 
