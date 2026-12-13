@@ -4212,6 +4212,296 @@ async def test_usb_fs_host_gl(dut):
     dut._log.info("USB FS Host GL OK: RPi Keyboard Hub VID:PID=0424:2514 @ 12 Mbit/s, 3/3 Auto-ACKs")
 
 
+# ============================================================================
+# Wave 4 Post-Freeze Protocols (Black-Box RTL & 4x4 Post-P&R Gate-Level)
+# ============================================================================
+
+@cocotb.test()
+async def test_usb_pd_gl(dut):
+    """Black-box RTL/GL test for usb_pd.hex (USB-PD 2.0/3.0 BMC GoodCRC)."""
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/usb_pd.hex")
+    for pc, w in enumerate(prog):
+        await sram_write(dut, pc, w)
+
+    # Compact fast UI cell period (16 clks/UI) for brisk GL simulation
+    await csr_write(dut, 0x02, 0x03)  # DMA_CTRL = RX DMA enabled (for DREQ)
+    await csr_write(dut, 0x04, 0x02)  # IRQ_MASK = rx_ready
+    await csr_write(dut, 0x08, 16)
+    await csr_write(dut, 0x09, 0)
+    await csr_write(dut, 0x0A, 0)
+
+    # Pre-load 2 BMC words (64 UI cells: alternating preamble + SOP transitions)
+    w0 = 0xAA55_C33C
+    w1 = 0x9966_5A00
+    await tx_push(dut, w0)
+    await tx_push(dut, w1)
+    await csr_write(dut, 0x00, 0x01)  # RUN
+
+    # Sample transitions on uio_out[0] (CC1) until IRQ asserts
+    edges = 0
+    prev = 0
+    seen_high = False
+    for _ in range(3000):
+        await ClockCycles(dut.clk, 1)
+        cc1 = dut.uio_out.value.to_unsigned() & 1
+        if cc1:
+            seen_high = True
+        if cc1 != prev:
+            edges += 1
+            prev = cc1
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+
+    assert seen_high and edges >= 20, f"USB-PD CC1 activity expected (>=20 edges), got {edges}"
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10, f"USB-PD status=0x{st:08X}"
+    assert (dut.uio_out.value.to_unsigned() & 1) == 0, "USB-PD CC1 must park LOW"
+    dut._log.info(f"USB-PD GL OK: {edges} BMC edges, status=0x10, parked LOW")
+
+
+@cocotb.test()
+async def test_dali_gl(dut):
+    """Black-box RTL/GL test for dali.hex (IEC 62386 DALI 17-bit Manchester)."""
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/dali.hex")
+    for pc, w in enumerate(prog):
+        await sram_write(dut, pc, w)
+
+    await csr_write(dut, 0x02, 0x03)  # DMA_CTRL = RX DMA enabled
+    await csr_write(dut, 0x04, 0x02)  # IRQ_MASK = rx_ready
+    await csr_write(dut, 0x08, 24)    # Timer0 = 24 clks/bit
+    await csr_write(dut, 0x09, 0)
+    await csr_write(dut, 0x0E, 12)    # Sample pt = 12 (mid-bit Manchester)
+    await csr_write(dut, 0x0F, 0)
+    await csr_write(dut, 0x00, 0x01)  # RUN
+    await ClockCycles(dut.clk, 60)
+    assert (dut.uio_out.value.to_unsigned() & 1) == 1, "DALI must idle HIGH"
+
+    expected = (1 << 16) | (0x03 << 8) | 0x05  # Start=1, Addr=0x03, Cmd=0x05
+    await tx_push(dut, expected << 15)
+
+    # Wait for Start bit falling edge
+    for _ in range(500):
+        await ClockCycles(dut.clk, 1)
+        if (dut.uio_out.value.to_unsigned() & 1) == 0:
+            break
+    assert (dut.uio_out.value.to_unsigned() & 1) == 0, "DALI start falling edge missing"
+
+    decoded = 0
+    await ClockCycles(dut.clk, 6)
+    for i in range(17):
+        h1 = dut.uio_out.value.to_unsigned() & 1
+        await ClockCycles(dut.clk, 12)
+        h2 = dut.uio_out.value.to_unsigned() & 1
+        assert h1 != h2, f"DALI bit {i} missing Manchester edge"
+        decoded = (decoded << 1) | (1 if (h1 == 0 and h2 == 1) else 0)
+        if i < 16:
+            await ClockCycles(dut.clk, 12)
+
+    assert decoded == expected, f"DALI decode 0x{decoded:05X} != 0x{expected:05X}"
+    for _ in range(400):
+        await ClockCycles(dut.clk, 1)
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    assert (dut.uio_out.value.to_unsigned() & 1) == 1, "DALI stop must hold HIGH"
+    dut._log.info(f"DALI GL OK: decoded 0x{decoded:05X} (17/17 Manchester bits)")
+
+
+@cocotb.test()
+async def test_lin_hex_gl(dut):
+    """Black-box RTL/GL test for lin.hex (13-bit Break + Sync 0x55 + PID 0xA3)."""
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/lin.hex")
+    for pc, w in enumerate(prog):
+        await sram_write(dut, pc, w)
+
+    t_bit = 20
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, t_bit)
+    await csr_write(dut, 0x09, 0)
+    await csr_write(dut, 0x0A, 0)
+
+    # Pre-load 14-bit Break + 3 UART bytes (Sync 0x55, PID 0xA3, Data 0x11)
+    await tx_push(dut, 0x0000_2000)
+    exp_bytes = [0x55, 0xA3, 0x11]
+    for b in exp_bytes:
+        await tx_push(dut, (1 << 9) | (b << 1))
+    await csr_write(dut, 0x00, 0x01)
+
+    # Measure 13-bit Break
+    for _ in range(500):
+        await ClockCycles(dut.clk, 1)
+        if (dut.uio_out.value.to_unsigned() & 1) == 0:
+            break
+    brk = 0
+    while (dut.uio_out.value.to_unsigned() & 1) == 0 and brk < 600:
+        await ClockCycles(dut.clk, 1)
+        brk += 1
+    assert 13 * t_bit - 3 <= brk <= 13 * t_bit + 3, f"LIN break={brk} clks"
+
+    for exp in exp_bytes:
+        for _ in range(200):
+            await ClockCycles(dut.clk, 1)
+            if (dut.uio_out.value.to_unsigned() & 1) == 0:
+                break
+        await ClockCycles(dut.clk, t_bit + t_bit // 2)
+        got = 0
+        for bit in range(8):
+            got |= (dut.uio_out.value.to_unsigned() & 1) << bit
+            await ClockCycles(dut.clk, t_bit)
+        assert got == exp, f"LIN byte 0x{got:02X} != 0x{exp:02X}"
+
+    for _ in range(400):
+        await ClockCycles(dut.clk, 1)
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"LIN GL OK: Break={brk} clks + bytes {[hex(x) for x in exp_bytes]}")
+
+
+@cocotb.test()
+async def test_sdcard_sd_gl(dut):
+    """Black-box RTL/GL test for sdcard_sd.hex (Native SD CMD0 + HW CRC-7 0x95)."""
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/sdcard_sd.hex")
+    for pc, w in enumerate(prog):
+        await sram_write(dut, pc, w)
+
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, 16)
+    await csr_write(dut, 0x09, 0)
+    await csr_write(dut, 0x0E, 8)
+    await tx_push(dut, 0x4000_0000)  # CMD0 upper 32b
+    await tx_push(dut, 0x0000_0000)  # CMD0 lower 8b
+    await tx_push(dut, 0xFFFF_FFFF)  # Stop + 8 idle clks
+    await csr_write(dut, 0x00, 0x01)
+
+    cap = 0
+    nbits = 0
+    prev_clk = 0
+    for _ in range(2500):
+        await ClockCycles(dut.clk, 1)
+        u = dut.uio_out.value.to_unsigned()
+        sd_clk = (u >> 1) & 1
+        cmd = u & 1
+        if sd_clk == 1 and prev_clk == 0 and nbits < 48:
+            cap = (cap << 1) | cmd
+            nbits += 1
+        prev_clk = sd_clk
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+
+    assert nbits == 48 and cap == 0x400000000095, f"SD CMD0 got 0x{cap:012X} ({nbits}b)"
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info("SD Native GL OK: CMD0 = 0x400000000095 (HW CRC-7 verified)")
+
+
+@cocotb.test()
+async def test_i3c_gl(dut):
+    """Black-box RTL/GL test for i3c.hex (Open-Drain 0x7E/W -> Push-Pull CCC 0x06)."""
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/i3c.hex")
+    for pc, w in enumerate(prog):
+        await sram_write(dut, pc, w)
+
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    await csr_write(dut, 0x08, 16)
+    await csr_write(dut, 0x09, 0)
+    await csr_write(dut, 0x0E, 8)
+    await tx_push(dut, 0b1_1111_1001 << 23)  # 0x7E/W + ACK release
+    await tx_push(dut, 0b0_0000_1101 << 23)  # CCC 0x06 + T-bit=1
+    await csr_write(dut, 0x00, 0x01)
+
+    od_oes, pp_oes, pp_bits = 0, 0, 0
+    idx = 0
+    prev_scl = 1
+    for _ in range(2500):
+        await ClockCycles(dut.clk, 1)
+        u_out = dut.uio_out.value.to_unsigned()
+        u_oe = dut.uio_oe.value.to_unsigned()
+        scl = (u_out >> 1) & 1 if ((u_oe >> 1) & 1) else 1
+        sda = (u_out & 1) if (u_oe & 1) else 1
+        if scl == 1 and prev_scl == 0:
+            if idx < 9:
+                od_oes = (od_oes << 1) | (u_oe & 1)
+            elif idx < 18:
+                pp_oes = (pp_oes << 1) | (u_oe & 1)
+                pp_bits = (pp_bits << 1) | sda
+            idx += 1
+        prev_scl = scl
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+
+    assert od_oes == 0b0_0000_0110, f"I3C Phase 1 OD oe={od_oes:09b}"
+    assert pp_oes == 0b1_1111_1111, f"I3C Phase 2 PP oe={pp_oes:09b}"
+    assert pp_bits == 0b0_0000_1101, f"I3C Phase 2 CCC={pp_bits:09b}"
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info("I3C GL OK: 0x7E/W OD -> CCC 0x06 PP mid-frame switch verified")
+
+
+@cocotb.test()
+async def test_can_fd_gl(dut):
+    """Black-box RTL/GL test for can_fd.hex (Mid-frame BRS 50->12 clks + HW CRC-17)."""
+    await reset(dut)
+    prog = load_hex_program("compiler/proto-asm/examples/can_fd.hex")
+    for pc, w in enumerate(prog):
+        await sram_write(dut, pc, w)
+
+    await csr_write(dut, 0x02, 0x03)
+    await csr_write(dut, 0x04, 0x02)
+    arb17 = (0 << 16) | (0x123 << 5) | 0b00101
+    data21 = (0 << 20) | (2 << 16) | 0xA55A
+    await tx_push(dut, arb17 << 15)
+    await tx_push(dut, data21 << 11)
+    await tx_push(dut, 0xFFFF_FFFF)
+    await csr_write(dut, 0x00, 0x01)
+
+    # Wait for SOF falling edge
+    for _ in range(600):
+        await ClockCycles(dut.clk, 1)
+        u_out = dut.uio_out.value.to_unsigned()
+        u_oe = dut.uio_oe.value.to_unsigned()
+        bus = (u_out & 1) if (u_oe & 1) else 1
+        if bus == 0:
+            break
+
+    prev = 0
+    last_edge = 0
+    min_arb = 9999
+    min_fast = 9999
+    for cyc in range(1, 3500):
+        await ClockCycles(dut.clk, 1)
+        u_out = dut.uio_out.value.to_unsigned()
+        u_oe = dut.uio_oe.value.to_unsigned()
+        bus = (u_out & 1) if (u_oe & 1) else 1
+        if bus != prev:
+            pw = cyc - last_edge
+            if cyc < 800:
+                min_arb = min(min_arb, pw)
+            elif cyc > 880:
+                min_fast = min(min_fast, pw)
+            last_edge = cyc
+            prev = bus
+        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
+            break
+
+    assert 48 <= min_arb <= 52, f"CAN FD nominal bit={min_arb} clks"
+    assert 11 <= min_fast <= 13, f"CAN FD BRS fast bit={min_fast} clks"
+    st = await rx_pop_status(dut)
+    assert st is not None and ((st >> 24) & 0xFF) == 0x10
+    dut._log.info(f"CAN FD GL OK: BRS {min_arb}->{min_fast} clks/bit, status=0x10")
+
+
+
 
 
 

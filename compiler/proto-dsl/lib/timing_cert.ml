@@ -750,6 +750,48 @@ let all_committed_programs : program_entry list =
       entry_clock_hz = 48_000_000;
       timing_note = "Autonomous USB 1.1/2.0 Full-Speed Host (12.000 Mbit/s @ 48 MHz, T=4, RPi Keyboard Hub enumeration + 12 Mbit/s Auto-ACK)";
     };
+    {
+      entry_name = "usb_pd";
+      rel_hex = "compiler/proto-asm/examples/usb_pd.hex";
+      entry_budget = 83;
+      entry_clock_hz = 50_000_000;
+      timing_note = "USB Power Delivery 2.0/3.0 (300 kbps BMC / 600 kHz UI cell @ 50 MHz, T=83)";
+    };
+    {
+      entry_name = "dali";
+      rel_hex = "compiler/proto-asm/examples/dali.hex";
+      entry_budget = 166;
+      entry_clock_hz = 50_000_000;
+      timing_note = "IEC 62386 DALI (1200 bps Manchester @ 50 MHz prescaled /250, T=166)";
+    };
+    {
+      entry_name = "lin";
+      rel_hex = "compiler/proto-asm/examples/lin.hex";
+      entry_budget = 2604;
+      entry_clock_hz = 50_000_000;
+      timing_note = "LIN 2.2A / ISO 17987 Master Frame (19.2 kbps @ 50 MHz, T=2604)";
+    };
+    {
+      entry_name = "sdcard_sd";
+      rel_hex = "compiler/proto-asm/examples/sdcard_sd.hex";
+      entry_budget = 20;
+      entry_clock_hz = 50_000_000;
+      timing_note = "Native 1-bit SD Bus Command Engine with HW CRC-7 (2.5 MHz @ 50 MHz, T=20)";
+    };
+    {
+      entry_name = "i3c";
+      rel_hex = "compiler/proto-asm/examples/i3c.hex";
+      entry_budget = 20;
+      entry_clock_hz = 50_000_000;
+      timing_note = "MIPI I3C Controller with mid-frame Open-Drain -> Push-Pull CCC switch (T=20)";
+    };
+    {
+      entry_name = "can_fd";
+      rel_hex = "compiler/proto-asm/examples/can_fd.hex";
+      entry_budget = 12;
+      entry_clock_hz = 50_000_000;
+      timing_note = "CAN FD with mid-frame BRS baud switch (1 -> 4.17 Mbps) & HW CRC-17 (T=12 fast phase)";
+    };
   ]
 
 let certify_all ~(repo_root : string) : (program_entry * cert_result) list =

@@ -14,12 +14,12 @@
   },
   "summary": {
     "rtl_frozen_at_18493a2": true,
-    "ocaml_protocol_specs": 47,
-    "committed_pasm_programs": 45,
-    "committed_hex_images": 44,
-    "timing_cert_certified_hex": 44,
-    "sv_regression_benches": 67,
-    "blackbox_cocotb_tests_rtl_and_gl": 43,
+    "ocaml_protocol_specs": 53,
+    "committed_pasm_programs": 51,
+    "committed_hex_images": 50,
+    "timing_cert_certified_hex": 50,
+    "sv_regression_benches": 73,
+    "blackbox_cocotb_tests_rtl_and_gl": 49,
     "tinytapeout_prechecks_passed": 9,
     "tinytapeout_prechecks_total": 9,
     "asic_tiles": "4x4",
@@ -30,8 +30,8 @@
     "live_swd_ap_rw_verified": true,
     "held_out_drand_round": 6692565,
     "held_out_protocols_drawn": 8,
-    "sigrok_independent_proofs_passed": 29,
-    "sigrok_independent_proofs_total": 29,
+    "sigrok_independent_proofs_passed": 34,
+    "sigrok_independent_proofs_total": 34,
     "kani_proof_harnesses": 5,
     "mutation_non_equivalent_kill_rate_pct": 100.0
   },
@@ -182,7 +182,7 @@
     "single_source_isa_csr": "spec/isa_csr.toml",
     "isa_codegen_check": "python3 scripts/gen_isa_csr.py --check",
     "ocaml_compiler_dir": "compiler/proto-dsl",
-    "ocaml_spec_count": 47,
+    "ocaml_spec_count": 53,
     "ocaml_specs": [
       {
         "name": "uart_tx",
@@ -465,14 +465,50 @@
         "symbol": "usb_fs_host_spec",
         "group": "usb_host",
         "source": "compiler/proto-dsl/lib/specs_usb_host.ml"
+      },
+      {
+        "name": "usb_pd",
+        "symbol": "usb_pd_spec",
+        "group": "wave4",
+        "source": "compiler/proto-dsl/lib/specs_wave4.ml"
+      },
+      {
+        "name": "dali",
+        "symbol": "dali_spec",
+        "group": "wave4",
+        "source": "compiler/proto-dsl/lib/specs_wave4.ml"
+      },
+      {
+        "name": "lin",
+        "symbol": "lin_spec",
+        "group": "wave4",
+        "source": "compiler/proto-dsl/lib/specs_wave4.ml"
+      },
+      {
+        "name": "sdcard_sd",
+        "symbol": "sdcard_sd_spec",
+        "group": "wave4",
+        "source": "compiler/proto-dsl/lib/specs_wave4.ml"
+      },
+      {
+        "name": "i3c",
+        "symbol": "i3c_spec",
+        "group": "wave4",
+        "source": "compiler/proto-dsl/lib/specs_wave4.ml"
+      },
+      {
+        "name": "can_fd",
+        "symbol": "can_fd_spec",
+        "group": "wave4",
+        "source": "compiler/proto-dsl/lib/specs_wave4.ml"
       }
     ],
     "hardcaml_sbb03_model": "compiler/proto-dsl/lib/sbb03_hardcaml.ml",
     "rust_assembler_dir": "compiler/proto-asm",
     "microcode": {
-      "pasm_count": 45,
-      "hex_count": 44,
-      "timing_cert_certified": 44,
+      "pasm_count": 51,
+      "hex_count": 50,
+      "timing_cert_certified": 50,
       "timing_cert_report": "docs/reviews/TIMING_CERTIFICATES.md",
       "images": [
         {
@@ -500,6 +536,34 @@
             "bit_budget": "50 clks",
             "min_slack": "+37 clks",
             "delay_slots_ok": 70,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "can_fd",
+          "hex": "compiler/proto-asm/examples/can_fd.hex",
+          "hex_sha256": "785558fc9c7e23eca519c1cbdfff597c6eb139a4a905a9d296ffcb61f3b61a86",
+          "pasm": "compiler/proto-asm/examples/can_fd.pasm",
+          "words": 40,
+          "timing_cert": {
+            "words": 40,
+            "bit_budget": "12 clks",
+            "min_slack": "+12 clks",
+            "delay_slots_ok": 6,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "dali",
+          "hex": "compiler/proto-asm/examples/dali.hex",
+          "hex_sha256": "28de7767a82571c756caa07cec79d52f6dc2e08ae5a3b6a9e993f302f91caf0f",
+          "pasm": "compiler/proto-asm/examples/dali.pasm",
+          "words": 21,
+          "timing_cert": {
+            "words": 21,
+            "bit_budget": "166 clks",
+            "min_slack": "+166 clks",
+            "delay_slots_ok": 3,
             "status": "CERTIFIED"
           }
         },
@@ -658,6 +722,20 @@
           }
         },
         {
+          "name": "i3c",
+          "hex": "compiler/proto-asm/examples/i3c.hex",
+          "hex_sha256": "8bd16664809b2b83949f4ef395051d00cb2f91f9fc681aa80e8d84e944ae55d2",
+          "pasm": "compiler/proto-asm/examples/i3c.pasm",
+          "words": 43,
+          "timing_cert": {
+            "words": 43,
+            "bit_budget": "20 clks",
+            "min_slack": "+18 clks",
+            "delay_slots_ok": 4,
+            "status": "CERTIFIED"
+          }
+        },
+        {
           "name": "iso7816",
           "hex": "compiler/proto-asm/examples/iso7816.hex",
           "hex_sha256": "93040793dd769c397baf744a883a2574754dc2a698b6a819d10de20f30083c08",
@@ -682,6 +760,20 @@
             "bit_budget": "16 clks",
             "min_slack": "+16 clks",
             "delay_slots_ok": 7,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "lin",
+          "hex": "compiler/proto-asm/examples/lin.hex",
+          "hex_sha256": "63f18c33d369afa3e322d2da2fe477aaa7a48507da591293fb4cb7df71a7c4cb",
+          "pasm": "compiler/proto-asm/examples/lin.pasm",
+          "words": 22,
+          "timing_cert": {
+            "words": 22,
+            "bit_budget": "2604 clks",
+            "min_slack": "+2604 clks",
+            "delay_slots_ok": 6,
             "status": "CERTIFIED"
           }
         },
@@ -864,6 +956,20 @@
             "bit_budget": "16 clks",
             "min_slack": "+12 clks",
             "delay_slots_ok": 4,
+            "status": "CERTIFIED"
+          }
+        },
+        {
+          "name": "sdcard_sd",
+          "hex": "compiler/proto-asm/examples/sdcard_sd.hex",
+          "hex_sha256": "65b6e7d4898788b84e5a284da777589a248eb6be17b1c3a7bda4359273f9782a",
+          "pasm": "compiler/proto-asm/examples/sdcard_sd.pasm",
+          "words": 36,
+          "timing_cert": {
+            "words": 36,
+            "bit_budget": "20 clks",
+            "min_slack": "+20 clks",
+            "delay_slots_ok": 6,
             "status": "CERTIFIED"
           }
         },
@@ -1064,6 +1170,20 @@
           }
         },
         {
+          "name": "usb_pd",
+          "hex": "compiler/proto-asm/examples/usb_pd.hex",
+          "hex_sha256": "e9071b6d8d2b423fec38456b33d8d6760ffea64e26c671858b7d96bb1f5fe7a0",
+          "pasm": "compiler/proto-asm/examples/usb_pd.pasm",
+          "words": 20,
+          "timing_cert": {
+            "words": 20,
+            "bit_budget": "83 clks",
+            "min_slack": "+83 clks",
+            "delay_slots_ok": 3,
+            "status": "CERTIFIED"
+          }
+        },
+        {
           "name": "wiegand26",
           "hex": "compiler/proto-asm/examples/wiegand26.hex",
           "hex_sha256": "a7bca3b89500463f332b10346a5d770dbe96c3eeb5657a5891baa4d4b7611a80",
@@ -1119,7 +1239,7 @@
   },
   "simulation_and_gate_level": {
     "sv_regression_benches": {
-      "count": 67,
+      "count": 73,
       "runner": "sim/run_regress.sh",
       "crv_bench": "sim/regress/tb_proto_core_crv.sv",
       "crv_coverage_bins": 36,
@@ -1127,6 +1247,8 @@
       "rp2350_pio_can_bench": "sim/regress/tb_rp2350_pio_can.sv",
       "benches": [
         "sim/regress/tb_apa102.sv",
+        "sim/regress/tb_can_fd.sv",
+        "sim/regress/tb_dali.sv",
         "sim/regress/tb_dht22.sv",
         "sim/regress/tb_dmx512.sv",
         "sim/regress/tb_dshot600.sv",
@@ -1142,10 +1264,12 @@
         "sim/regress/tb_i2c_eeprom.sv",
         "sim/regress/tb_i2c_target.sv",
         "sim/regress/tb_i2s_audio.sv",
+        "sim/regress/tb_i3c.sv",
         "sim/regress/tb_iso7816.sv",
         "sim/regress/tb_jtag.sv",
         "sim/regress/tb_layer1_stream.sv",
         "sim/regress/tb_lin.sv",
+        "sim/regress/tb_lin_hex.sv",
         "sim/regress/tb_mdio.sv",
         "sim/regress/tb_mdio_c45.sv",
         "sim/regress/tb_microwire.sv",
@@ -1177,6 +1301,7 @@
         "sim/regress/tb_sbb07_bus.sv",
         "sim/regress/tb_sbb07_host.sv",
         "sim/regress/tb_sda2506.sv",
+        "sim/regress/tb_sdcard_sd.sv",
         "sim/regress/tb_sdcard_spi.sv",
         "sim/regress/tb_sent.sv",
         "sim/regress/tb_smbus.sv",
@@ -1191,12 +1316,13 @@
         "sim/regress/tb_usb_fs_host.sv",
         "sim/regress/tb_usb_ls.sv",
         "sim/regress/tb_usb_ls_host.sv",
+        "sim/regress/tb_usb_pd.sv",
         "sim/regress/tb_wiegand26.sv",
         "sim/regress/tb_ws2812b.sv"
       ]
     },
     "tinytapeout_blackbox_cocotb": {
-      "count": 43,
+      "count": 49,
       "test_file": "tinytapeout/test/test.py",
       "tests": [
         "test_host_bus_and_sram",
@@ -1241,7 +1367,13 @@
         "test_microwire_gl",
         "test_hft_tick_trigger_gl",
         "test_usb_ls_host_gl",
-        "test_usb_fs_host_gl"
+        "test_usb_fs_host_gl",
+        "test_usb_pd_gl",
+        "test_dali_gl",
+        "test_lin_hex_gl",
+        "test_sdcard_sd_gl",
+        "test_i3c_gl",
+        "test_can_fd_gl"
       ],
       "verify_rtl_command": "uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test",
       "verify_gl_command": "uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test GATES=yes PDK_ROOT=\"${PDK_ROOT:-$HOME/.pdk}\""
@@ -1333,9 +1465,9 @@
     "report_json": "docs/project/SIGROK_VERIFICATION.json",
     "tool": "sigrok-cli 0.7.2",
     "summary": {
-      "total": 29,
-      "passed": 29,
-      "held_out_rtl_passed": 8,
+      "total": 34,
+      "passed": 34,
+      "held_out_rtl_passed": 13,
       "live_4x4_gl_scope_passed": 21,
       "verdict": "PASS"
     },

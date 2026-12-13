@@ -2,7 +2,7 @@
   AUTO-GENERATED FILE — DO NOT HAND EDIT.
   Sources:
     - `compiler/proto-dsl/lib/timing_cert.ml` (canonical program registry & budgets)
-    - All 44 committed `compiler/proto-asm/examples/*.hex` 64-bit VLIW images
+    - All 50 committed `compiler/proto-asm/examples/*.hex` 64-bit VLIW images
   Generator: `scripts/gen_lean_artifacts.py`
   Check: `python3 scripts/gen_lean_artifacts.py --check`
 
@@ -1785,6 +1785,175 @@ def prog_usb_fs_host : CorpusEntry :=
     }
   }
 
+def prog_usb_pd : CorpusEntry :=
+  {
+    name        := "usb_pd"
+    relPath     := "compiler/proto-asm/examples/usb_pd.hex"
+    sha256      := "e9071b6d8d2b423fec38456b33d8d6760ffea64e26c671858b7d96bb1f5fe7a0"
+    budget      := 83
+    clockHz     := 50000000
+    tightWcet   := 0
+    usesTrapVec := false
+    words       := [
+    0x0000000000080000, 0xC5C0000000000090, 0x00C0000000000091, 0x00C00000000000B8,
+    0x00C00000000000B9, 0x01C00000000000B0, 0x01C00000000000B1, 0x00C00000000000B2,
+    0x04C00000000000B3, 0x0980009800000000, 0x0000000000000000, 0x0000400000025000,
+    0x02C00000000000B1, 0x0D8000B800000000, 0x0000000000000000, 0x01C00000000000B1,
+    0x10C000000000009F, 0x0000000000000100, 0x0980008000000000, 0x0000000000000000
+  ]
+    witness     := {
+      reachBits := 0x9575755555
+      fwd0Bits  := 0x0
+      rem0Pairs := []
+      fwd1Bits  := 0x0
+      rem1Pairs := []
+    }
+  }
+
+def prog_dali : CorpusEntry :=
+  {
+    name        := "dali"
+    relPath     := "compiler/proto-asm/examples/dali.hex"
+    sha256      := "28de7767a82571c756caa07cec79d52f6dc2e08ae5a3b6a9e993f302f91caf0f"
+    budget      := 166
+    clockHz     := 50000000
+    tightWcet   := 0
+    usesTrapVec := false
+    words       := [
+    0x0000000000880000, 0x02C0000000000098, 0x05C0000000000090, 0x11C0000000000091,
+    0x00C00000000000B8, 0x00C00000000000B9, 0x02C00000000000B0, 0x01C00000000000B1,
+    0x00C00000000000B2, 0x04C00000000000B3, 0x0A80009800000000, 0x0000000000000000,
+    0x0000480000025000, 0x02C00000000000B1, 0x0E8000B800000000, 0x0000000000000000,
+    0x01C00000000000B1, 0x10C000000000009F, 0x0000000000000100, 0x0A80008000000000,
+    0x0000000000000000
+  ]
+    witness     := {
+      reachBits := 0x255d5d55555
+      fwd0Bits  := 0x0
+      rem0Pairs := []
+      fwd1Bits  := 0x0
+      rem1Pairs := []
+    }
+  }
+
+def prog_lin : CorpusEntry :=
+  {
+    name        := "lin"
+    relPath     := "compiler/proto-asm/examples/lin.hex"
+    sha256      := "63f18c33d369afa3e322d2da2fe477aaa7a48507da591293fb4cb7df71a7c4cb"
+    budget      := 2604
+    clockHz     := 50000000
+    tightWcet   := 0
+    usesTrapVec := false
+    words       := [
+    0x01C0000000000090, 0x00C00000000000B8, 0x01C00000000000B0, 0x04C00000000000B1,
+    0x0480009800000000, 0x0000000000000000, 0x0EC0000000000091, 0x0000400000025000,
+    0x088000B800000000, 0x0000000000000000, 0x0AC0000000000091, 0x1280009800000000,
+    0x0000000000000000, 0x0000400000025000, 0x0E8000B800000000, 0x0000000000000000,
+    0x0B80008000000000, 0x0000000000000000, 0x10C000000000009F, 0x0000000000000100,
+    0x0480008000000000, 0x0000000000000000
+  ]
+    witness     := {
+      reachBits := 0x959d75d5d55
+      fwd0Bits  := 0x0
+      rem0Pairs := []
+      fwd1Bits  := 0x0
+      rem1Pairs := []
+    }
+  }
+
+def prog_sdcard_sd : CorpusEntry :=
+  {
+    name        := "sdcard_sd"
+    relPath     := "compiler/proto-asm/examples/sdcard_sd.hex"
+    sha256      := "65b6e7d4898788b84e5a284da777589a248eb6be17b1c3a7bda4359273f9782a"
+    budget      := 20
+    clockHz     := 50000000
+    tightWcet   := 0
+    usesTrapVec := false
+    words       := [
+    0x00C00000000000BF, 0x46C00000000000A0, 0x09C00000000000A1, 0x00C00000000000A2,
+    0x00C00000000000A5, 0x00C00000000000B8, 0x01C00000000000B9, 0x01C00000000000B0,
+    0x04C00000000000B1, 0x05C00000000000B2, 0x04C00000000000B3, 0x0B80009800000000,
+    0x0000000000000000, 0x65C0000000000090, 0x00C0000000000091, 0x0000500000025000,
+    0x108000B800000000, 0x0000000000000000, 0x08C0000000000091, 0x0000400000001000,
+    0x148000B800000000, 0x0000000000000000, 0x51C0000000000090, 0x07C0000000000091,
+    0x0000400000000000, 0x198000B800000000, 0x0000000000000000, 0x05C0000000000090,
+    0x09C0000000000091, 0x0000400000001000, 0x1E8000B800000000, 0x0000000000000000,
+    0x10C000000000009F, 0x0000000000000100, 0x0B80008000000000, 0x0000000000000000
+  ]
+    witness     := {
+      reachBits := 0x95d5755d5d57555555
+      fwd0Bits  := 0x0
+      rem0Pairs := []
+      fwd1Bits  := 0x0
+      rem1Pairs := []
+    }
+  }
+
+def prog_i3c : CorpusEntry :=
+  {
+    name        := "i3c"
+    relPath     := "compiler/proto-asm/examples/i3c.hex"
+    sha256      := "8bd16664809b2b83949f4ef395051d00cb2f91f9fc681aa80e8d84e944ae55d2"
+    budget      := 20
+    clockHz     := 50000000
+    tightWcet   := 2
+    usesTrapVec := false
+    words       := [
+    0x0000000003300000, 0x00C00000000000BF, 0x05C0000000000090, 0x00C00000000000B8,
+    0x01C00000000000B9, 0x00C00000000000BA, 0x01C00000000000BB, 0x01C00000000000B0,
+    0x01C00000000000B1, 0x05C00000000000B2, 0x01C00000000000B3, 0x00C00000000000B4,
+    0x03C00000000000B5, 0x00C00000000000B6, 0x04C00000000000B7, 0x0F80009800000000,
+    0x0000000000000000, 0x0000000002324000, 0x0000000000002000, 0x0000000000300000,
+    0x0000000000002000, 0x0000000001300000, 0x09C0000000000091, 0x03C00000000000B1,
+    0x04C00000000000B3, 0x0000400000025000, 0x1A8000B800000000, 0x0000000000000000,
+    0x04C00000000000B1, 0x0000400000025000, 0x1E8000B800000000, 0x0000000000000000,
+    0x0000000000300000, 0x01C00000000000B1, 0x01C00000000000B3, 0x0000000000002000,
+    0x0000000002300000, 0x0000000000002000, 0x0000000003300000, 0x10C000000000009F,
+    0x0000000000000100, 0x0F80008000000000, 0x0000000000000000
+  ]
+    witness     := {
+      reachBits := 0x255555d5d5555755555555
+      fwd0Bits  := 0x2551000001544000000000
+      rem0Pairs := [
+    (38, 2), (72, 2)
+  ]
+      fwd1Bits  := 0x0
+      rem1Pairs := []
+    }
+  }
+
+def prog_can_fd : CorpusEntry :=
+  {
+    name        := "can_fd"
+    relPath     := "compiler/proto-asm/examples/can_fd.hex"
+    sha256      := "785558fc9c7e23eca519c1cbdfff597c6eb139a4a905a9d296ffcb61f3b61a86"
+    budget      := 12
+    clockHz     := 50000000
+    tightWcet   := 0
+    usesTrapVec := false
+    words       := [
+    0x15C0000000000099, 0x50C00000000000A0, 0x5BC00000000000A1, 0x68C00000000000A2,
+    0x01C00000000000A3, 0x00C00000000000A5, 0x00C00000000000A6, 0x00C00000000000A7,
+    0x00C00000000000B8, 0x02C00000000000B0, 0x03C00000000000B1, 0x0B80009800000000,
+    0x0000000000000000, 0x32C0000000000088, 0x00C0000000000089, 0x65C0000000000090,
+    0x11C0000000000091, 0x0000540000025000, 0x128000B800000000, 0x0000000000000000,
+    0x0CC0000000000088, 0x15C0000000000091, 0x0000440000025000, 0x178000B800000000,
+    0x0000000000000000, 0x51C0000000000090, 0x11C0000000000091, 0x0000440000000000,
+    0x1C8000B800000000, 0x0000000000000000, 0x32C0000000000088, 0x05C0000000000090,
+    0x0BC0000000000091, 0x0000400000025000, 0x228000B800000000, 0x0000000000000000,
+    0x10C000000000009F, 0x0000000000000100, 0x0B80008000000000, 0x0000000000000000
+  ]
+    witness     := {
+      reachBits := 0x95d55d5755d557555555
+      fwd0Bits  := 0x0
+      rem0Pairs := []
+      fwd1Bits  := 0x0
+      rem1Pairs := []
+    }
+  }
+
 def allPrograms : List CorpusEntry := [
   prog_can_2_0b, prog_eth_10baset, prog_i2c_eeprom, prog_i2c_eeprom_looped,
   prog_jtag, prog_onewire_master, prog_ps2, prog_sent_frame,
@@ -1796,9 +1965,11 @@ def allPrograms : List CorpusEntry := [
   prog_hdmi_cec, prog_wiegand26, prog_apa102, prog_dht22,
   prog_spdif_bmc, prog_tdm_audio, prog_sda2506, prog_swim,
   prog_morse, prog_dsi, prog_qi_wpc, prog_sdcard_spi,
-  prog_microwire, prog_hft_tick_trigger, prog_usb_ls_host, prog_usb_fs_host
+  prog_microwire, prog_hft_tick_trigger, prog_usb_ls_host, prog_usb_fs_host,
+  prog_usb_pd, prog_dali, prog_lin, prog_sdcard_sd,
+  prog_i3c, prog_can_fd
 ]
 
-def programCount : Nat := 44
+def programCount : Nat := 50
 
 end ProtoSeq.HexCorpus

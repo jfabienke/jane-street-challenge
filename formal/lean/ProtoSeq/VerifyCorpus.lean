@@ -28,14 +28,14 @@ def entryCertified (e : CorpusEntry) : Bool :=
     e.witness.fwd0Bits e.witness.rem0Pairs
     e.witness.fwd1Bits e.witness.rem1Pairs
 
-theorem corpus_count_eq_44 : allPrograms.length = 44 := by decide
+theorem corpus_count_eq_50 : allPrograms.length = 50 := by decide
 
 theorem trap_vec_protocols_exact :
     (allPrograms.filter (·.usesTrapVec) |>.map (·.name)) =
       ["onewire_master", "smbus_pec"] := by decide
 
-theorem trap_free_count_eq_42 :
-    (allPrograms.filter (fun e => !e.usesTrapVec)).length = 42 := by decide
+theorem trap_free_count_eq_48 :
+    (allPrograms.filter (fun e => !e.usesTrapVec)).length = 48 := by decide
 
 -- Individual per-binary pure-kernel (`decide`) certificates so any failure pinpoints
 -- the exact protocol and proofs elaborate independently in parallel.
@@ -83,9 +83,15 @@ theorem cert_microwire         : entryCertified prog_microwire         = true :=
 theorem cert_hft_tick_trigger  : entryCertified prog_hft_tick_trigger  = true := by decide
 theorem cert_usb_ls_host       : entryCertified prog_usb_ls_host       = true := by decide
 theorem cert_usb_fs_host       : entryCertified prog_usb_fs_host       = true := by decide
+theorem cert_usb_pd            : entryCertified prog_usb_pd            = true := by decide
+theorem cert_dali              : entryCertified prog_dali              = true := by decide
+theorem cert_lin               : entryCertified prog_lin               = true := by decide
+theorem cert_sdcard_sd         : entryCertified prog_sdcard_sd         = true := by decide
+theorem cert_i3c               : entryCertified prog_i3c               = true := by decide
+theorem cert_can_fd            : entryCertified prog_can_fd            = true := by decide
 
-/-- Unified theorem: **all 44/44 committed `.hex` binaries** pass `entryCertified`. -/
-theorem all_44_entries_certified :
+/-- Unified theorem: **all 50/50 committed `.hex` binaries** pass `entryCertified`. -/
+theorem all_50_entries_certified :
     ∀ e ∈ allPrograms, entryCertified e = true := by
   intro e he
   simp only [allPrograms, List.mem_cons, List.not_mem_nil, or_false] at he
@@ -93,7 +99,8 @@ theorem all_44_entries_certified :
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl
   · exact cert_can_2_0b
   · exact cert_eth_10baset
   · exact cert_i2c_eeprom
@@ -138,15 +145,21 @@ theorem all_44_entries_certified :
   · exact cert_hft_tick_trigger
   · exact cert_usb_ls_host
   · exact cert_usb_fs_host
+  · exact cert_usb_pd
+  · exact cert_dali
+  · exact cert_lin
+  · exact cert_sdcard_sd
+  · exact cert_i3c
+  · exact cert_can_fd
 
-/-- **End-to-End Hardware Safety Theorem (`44/44` Committed `.hex` Binaries):**
+/-- **End-to-End Hardware Safety Theorem (`50/50` Committed `.hex` Binaries):**
     For every protocol in `HexCorpus.allPrograms`, every cycle count `k : ℕ`,
     and every external environment schedule `env : ℕ → StepEnv`:
     1. Every instruction word fits strictly in 64 bits (`< 2^64`).
     2. Program length fits strictly in the `256×64` IHP SRAM macro (`1 ≤ len ≤ 256`).
     3. `illegalInsnTrap = false` (no branch or `LOOP_DECR_BRANCH` ever executes in a delay slot).
     4. While not stopped on an explicit `NEXT_TRAP_VEC`, `execPc < e.words.length`. -/
-theorem all_44_programs_safe_forever
+theorem all_50_programs_safe_forever
     (e : CorpusEntry) (he : e ∈ allPrograms)
     (env : Nat → StepEnv) (k : Nat) :
     (∀ w ∈ e.words, w < 2 ^ 64) ∧
@@ -154,7 +167,7 @@ theorem all_44_programs_safe_forever
     (runSeq e.words env k).illegalInsnTrap = false ∧
     ((runSeq e.words env k).trapTriggered = false →
       (runSeq e.words env k).execPc < e.words.length) := by
-  have hc := all_44_entries_certified e he
+  have hc := all_50_entries_certified e he
   simp only [entryCertified, checkEntryCert, Bool.and_eq_true, decide_eq_true_eq] at hc
   rcases hc with ⟨⟨⟨⟨⟨hfit, _⟩, hsafe⟩, _⟩, _⟩, _⟩
   have hfit' : ∀ w ∈ e.words, w < 2 ^ 64 := by
@@ -168,32 +181,32 @@ theorem all_44_programs_safe_forever
   have hinv := verifySafety_sound hsafe env k
   exact ⟨hfit', hlen, hinv.1, fun hnt => (hinv.2 hnt).1⟩
 
-/-- **End-to-End Trap-Freedom Theorem (`42/44` Non-Trapping `.hex` Binaries):**
+/-- **End-to-End Trap-Freedom Theorem (`48/50` Non-Trapping `.hex` Binaries):**
     Every protocol except `onewire_master` and `smbus_pec` (which intentionally assert
     `NEXT_TRAP_VEC` on bus-error conditions) is unconditionally free of software traps
     for all `k : ℕ`. -/
-theorem all_42_programs_trap_free_forever
+theorem all_48_programs_trap_free_forever
     (e : CorpusEntry) (he : e ∈ allPrograms) (hnotrap : e.usesTrapVec = false)
     (env : Nat → StepEnv) (k : Nat) :
     (runSeq e.words env k).trapTriggered = false := by
-  have hc := all_44_entries_certified e he
+  have hc := all_50_entries_certified e he
   simp only [entryCertified, checkEntryCert, hnotrap, Bool.false_eq_true, ↓reduceIte,
              Bool.and_eq_true] at hc
   exact verifySafety_noTrap_sound hc.1.1.1.2 hc.1.1.2 env k
 
-/-- **End-to-End "No Late Paced Edge" Theorem (`44/44` Committed `.hex` Binaries):**
+/-- **End-to-End "No Late Paced Edge" Theorem (`50/50` Committed `.hex` Binaries):**
     For every protocol in `HexCorpus.allPrograms`, both hardware timers (`tSel ∈ {0, 1}`),
     every reachable `pace_wait(tSel)` state `s0 = runSeq e.words env t0`, and every
     barrier-free active execution segment `s0 → ... → sm` of length `m` ending at the
     next `pace_wait(tSel)`, we have **`m ≤ e.tightWcet ≤ e.budget`** (slack `≥ 0`). -/
-theorem all_44_programs_no_late_paced_edge
+theorem all_50_programs_no_late_paced_edge
     (e : CorpusEntry) (he : e ∈ allPrograms) (tSel : Bool)
     (env : Nat → StepEnv) (t0 m : Nat)
     (hnt : (runSeq e.words env t0).trapTriggered = false)
     (hpw : isPaceWaitOn e.words tSel (runSeq e.words env t0).execPc = true)
     (hseg : BarrierFreeTail e.words tSel (runSeq e.words env t0) m) :
     m ≤ e.tightWcet ∧ e.tightWcet ≤ e.budget := by
-  have hc := all_44_entries_certified e he
+  have hc := all_50_entries_certified e he
   simp only [entryCertified, checkEntryCert, Bool.and_eq_true, decide_eq_true_eq] at hc
   rcases hc with ⟨⟨⟨⟨⟨_, htb⟩, hsafe⟩, _⟩, hw0⟩, hw1⟩
   have hinv := verifySafety_sound hsafe env t0

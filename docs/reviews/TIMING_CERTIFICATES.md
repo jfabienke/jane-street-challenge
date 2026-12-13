@@ -2,7 +2,7 @@
 
 > **Tool:** `compiler/proto-dsl/lib/timing_cert.ml` (`proto-dsl --certify-all`)  
 > **Scope:** Binary-level static CFG verification directly on the 64-bit VLIW `.hex` images loaded into the `256x64` IHP SRAM macro.  
-> **Verdict:** **44 / 44 programs CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches)
+> **Verdict:** **50 / 50 programs CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches)
 
 ## Guarantee
 
@@ -54,4 +54,10 @@ Each non-stalling instruction takes one clock. The certifier checks the longest 
 | `hft_tick_trigger` | `35/256` | `16 clks` | `1` / `1` | `0` | HW-autonomous (`0` sw) | **`+16 clks`** | `6` | **CERTIFIED** |
 | `usb_ls_host` | `255/256` | `16 clks` | `27` / `4` | `22` | `PC 103 -> 126` (**6** clks) | **`+10 clks`** | `48` | **CERTIFIED** |
 | `usb_fs_host` | `222/256` | `4 clks` | `23` / `4` | `17` | `PC 37 -> 41` (**4** clks) | **`+0 clks`** | `41` | **CERTIFIED** |
+| `usb_pd` | `20/256` | `83 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+83 clks`** | `3` | **CERTIFIED** |
+| `dali` | `21/256` | `166 clks` | `0` / `1` | `0` | HW-autonomous (`0` sw) | **`+166 clks`** | `3` | **CERTIFIED** |
+| `lin` | `22/256` | `2604 clks` | `0` / `2` | `0` | HW-autonomous (`0` sw) | **`+2604 clks`** | `6` | **CERTIFIED** |
+| `sdcard_sd` | `36/256` | `20 clks` | `0` / `4` | `0` | HW-autonomous (`0` sw) | **`+20 clks`** | `6` | **CERTIFIED** |
+| `i3c` | `43/256` | `20 clks` | `4` / `2` | `2` | `PC 18 -> 20` (**2** clks) | **`+18 clks`** | `4` | **CERTIFIED** |
+| `can_fd` | `40/256` | `12 clks` | `0` / `4` | `0` | HW-autonomous (`0` sw) | **`+12 clks`** | `6` | **CERTIFIED** |
 

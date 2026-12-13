@@ -306,6 +306,54 @@ HELD_OUT_CASES = [
         "must_contain": ["Start bit", "SI bit: 1", "SO bit: 1"],
         "verify_fn": "microwire_bits",
     },
+    # Wave 4 Post-Freeze Protocols (RTL simulation -> sigrok-cli)
+    {
+        "id": "usb_pd",
+        "bench": "tb_usb_pd",
+        "step_ps": 100_000,
+        "out_rate_hz": 10_000_000,
+        "pad_samples": 12_000,
+        "pd": "usb_power_delivery:cc1=cc1",
+        "ann": "usb_power_delivery=type:sop:header:crc:eop",
+        "must_contain": ["SOP", "H:0041", "CRC:a8bb6cbb", "EOP"],
+    },
+    {
+        "id": "dali",
+        "bench": "tb_dali",
+        "step_ps": 40_000,
+        "out_rate_hz": 24_000,
+        "pd": "dali:dali=dali",
+        "ann": "dali=startbit:address:command",
+        "must_contain": ["Startbit: 1", "Short address: 1", "Command: 5 (Recall Maximum Level)"],
+    },
+    {
+        "id": "lin_hex",
+        "bench": "tb_lin_hex",
+        "step_ps": 40_000,
+        "out_rate_hz": 384_000,
+        "pad_samples": 1_500,
+        "pd": "uart:rx=lin:baudrate=19200,lin:version=2",
+        "ann": "lin",
+        "must_contain": ["Break condition", "Sync", "ID: 23 Parity: 2 (ok)", "Data: 0x11", "Data: 0x44", "Checksum: 0xB1"],
+    },
+    {
+        "id": "sdcard_sd",
+        "bench": "tb_sdcard_sd",
+        "step_ps": 20_000,
+        "out_rate_hz": 50_000_000,
+        "pd": "sdcard_sd:cmd=cmd:clk=sd_clk",
+        "ann": "sdcard_sd=cmd0:cmd8",
+        "must_contain": ["CMD0 (GO_IDLE_STATE)", "CMD8 (SEND_IF_COND)"],
+    },
+    {
+        "id": "i3c",
+        "bench": "tb_i3c",
+        "step_ps": 20_000,
+        "out_rate_hz": 50_000_000,
+        "pd": "i2c:scl=scl:sda=sda",
+        "ann": "i2c=start:address-write:ack:data-write:stop",
+        "must_contain": ["Start", "Address write: 7E", "ACK", "Data write: 06", "Stop"],
+    },
 ]
 
 # Track B: 16/16 Live 4x4 Post-P&R GL Oscilloscope Captures (docs/hardware/scope_captures/*.csv -> sigrok-cli)
@@ -552,7 +600,7 @@ def main() -> int:
         if not args.scope_only:
             ivl_flags = find_ivl_flags()
             rtl_srcs = core_rtl_sources()
-            print("\n=== Track A: Held-Out Sealed-Draw RTL Waveforms -> sigrok-cli (8/8) ===")
+            print(f"\n=== Track A: Held-Out & Wave 4 RTL Waveforms -> sigrok-cli ({len(HELD_OUT_CASES)}/{len(HELD_OUT_CASES)}) ===")
             for c in HELD_OUT_CASES:
                 vvp_path = tmp / f"{c['bench']}.vvp"
                 vcd_path = tmp / f"{c['id']}.vcd"
@@ -577,7 +625,7 @@ def main() -> int:
                     print(f"  [FAIL] {c['id']}: RTL sim failed")
                     failures += 1
                     continue
-                vcd_to_sr(vcd_path, sr_path, c["step_ps"], c["out_rate_hz"])
+                vcd_to_sr(vcd_path, sr_path, c["step_ps"], c["out_rate_hz"], pad_samples=c.get("pad_samples", 200))
                 anns = run_sigrok(sigrok_bin, sigrok_env, sr_path, c["pd"], c["ann"])
                 joined = "\n".join(anns)
                 missing = [m for m in c["must_contain"] if m not in joined]

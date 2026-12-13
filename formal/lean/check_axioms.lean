@@ -60,14 +60,14 @@ or any custom axiom is ever introduced.
 #print axioms ProtoSeq.Sbb03Cert.verifySafety_noTrap_sound
 #print axioms ProtoSeq.Sbb03Cert.verifyWcet_sound
 
--- 5. Pure-Kernel Certification of All 44/44 Committed .hex Binaries
-#print axioms ProtoSeq.VerifyCorpus.corpus_count_eq_44
+-- 5. Pure-Kernel Certification of All 50/50 Committed .hex Binaries
+#print axioms ProtoSeq.VerifyCorpus.corpus_count_eq_50
 #print axioms ProtoSeq.VerifyCorpus.trap_vec_protocols_exact
-#print axioms ProtoSeq.VerifyCorpus.trap_free_count_eq_42
-#print axioms ProtoSeq.VerifyCorpus.all_44_entries_certified
-#print axioms ProtoSeq.VerifyCorpus.all_44_programs_safe_forever
-#print axioms ProtoSeq.VerifyCorpus.all_42_programs_trap_free_forever
-#print axioms ProtoSeq.VerifyCorpus.all_44_programs_no_late_paced_edge
+#print axioms ProtoSeq.VerifyCorpus.trap_free_count_eq_48
+#print axioms ProtoSeq.VerifyCorpus.all_50_entries_certified
+#print axioms ProtoSeq.VerifyCorpus.all_50_programs_safe_forever
+#print axioms ProtoSeq.VerifyCorpus.all_48_programs_trap_free_forever
+#print axioms ProtoSeq.VerifyCorpus.all_50_programs_no_late_paced_edge
 #print axioms ProtoSeq.VerifyCorpus.reject_branch_in_delay_slot
 #print axioms ProtoSeq.VerifyCorpus.reject_oob_branch_target
 #print axioms ProtoSeq.VerifyCorpus.reject_branch_abs_wrong_imm_dest

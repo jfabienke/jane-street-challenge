@@ -176,6 +176,105 @@
         "microwire-1: SO bit: 0",
         "microwire-1: SI bit: 1"
       ]
+    },
+    {
+      "id": "usb_pd",
+      "decoder": "usb_power_delivery:cc1=cc1",
+      "passed": true,
+      "sample_rate_hz": 10000000,
+      "matched_assertions": [
+        "SOP",
+        "H:0041",
+        "CRC:a8bb6cbb",
+        "EOP"
+      ],
+      "annotations_count": 4,
+      "sample_annotations": [
+        "usb_power_delivery-1: SOP",
+        "usb_power_delivery-1: H:0041",
+        "usb_power_delivery-1: CRC:a8bb6cbb",
+        "usb_power_delivery-1: EOP"
+      ]
+    },
+    {
+      "id": "dali",
+      "decoder": "dali:dali=dali",
+      "passed": true,
+      "sample_rate_hz": 24000,
+      "matched_assertions": [
+        "Startbit: 1",
+        "Short address: 1",
+        "Command: 5 (Recall Maximum Level)"
+      ],
+      "annotations_count": 4,
+      "sample_annotations": [
+        "dali-1: Startbit: 1",
+        "dali-1: Command",
+        "dali-1: Short address: 1",
+        "dali-1: Command: 5 (Recall Maximum Level)"
+      ]
+    },
+    {
+      "id": "lin_hex",
+      "decoder": "uart:rx=lin:baudrate=19200,lin:version=2",
+      "passed": true,
+      "sample_rate_hz": 384000,
+      "matched_assertions": [
+        "Break condition",
+        "Sync",
+        "ID: 23 Parity: 2 (ok)",
+        "Data: 0x11",
+        "Data: 0x44",
+        "Checksum: 0xB1"
+      ],
+      "annotations_count": 8,
+      "sample_annotations": [
+        "lin-1: Break condition",
+        "lin-1: Sync",
+        "lin-1: ID: 23 Parity: 2 (ok)",
+        "lin-1: Data: 0x11",
+        "lin-1: Data: 0x22",
+        "lin-1: Data: 0x33",
+        "lin-1: Data: 0x44",
+        "lin-1: Checksum: 0xB1"
+      ]
+    },
+    {
+      "id": "sdcard_sd",
+      "decoder": "sdcard_sd:cmd=cmd:clk=sd_clk",
+      "passed": true,
+      "sample_rate_hz": 50000000,
+      "matched_assertions": [
+        "CMD0 (GO_IDLE_STATE)",
+        "CMD8 (SEND_IF_COND)"
+      ],
+      "annotations_count": 2,
+      "sample_annotations": [
+        "sdcard_sd-1: CMD0 (GO_IDLE_STATE): Reset all SD cards",
+        "sdcard_sd-1: CMD8 (SEND_IF_COND): Send interface condition to card"
+      ]
+    },
+    {
+      "id": "i3c",
+      "decoder": "i2c:scl=scl:sda=sda",
+      "passed": true,
+      "sample_rate_hz": 50000000,
+      "matched_assertions": [
+        "Start",
+        "Address write: 7E",
+        "ACK",
+        "Data write: 06",
+        "Stop"
+      ],
+      "annotations_count": 6,
+      "sample_annotations": [
+        "i2c-1: Start",
+        "i2c-1: Write",
+        "i2c-1: Address write: 7E",
+        "i2c-1: ACK",
+        "i2c-1: Data write: 06",
+        "i2c-1: Stop"
+      ]
     }
   ],
   "live_4x4_gl_scope": [
@@ -463,9 +562,9 @@
     }
   ],
   "summary": {
-    "total": 29,
-    "passed": 29,
-    "held_out_rtl_passed": 8,
+    "total": 34,
+    "passed": 34,
+    "held_out_rtl_passed": 13,
     "live_4x4_gl_scope_passed": 21,
     "verdict": "PASS"
   }
