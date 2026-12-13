@@ -130,12 +130,14 @@ echo "========================================================================"
 run_stage "rtl_sync" make -C tinytapeout check-sync
 run_stage "submission_artifacts" check_submission_artifacts
 run_stage "evidence_manifest" python3 scripts/gen_evidence_manifest.py --check
+run_stage "profile_depth" python3 scripts/protocol_depth.py --check
 run_stage "viewer_data" python3 scripts/build_viewer_data.py --check
 run_stage "usb_driver" python3 scripts/demo_usb_host_rpi.py --self-test
 run_stage "isa_bindings" python3 scripts/gen_isa_csr.py --check
 if [ "$MODE" = "full" ]; then
   run_stage "signed_draw" uv run --with py-ecc==8.0.0 scripts/held_out_draw.py --verify
   run_stage "decoder_checks" python3 scripts/verify_sigrok.py
+  run_stage "protocol_sessions" bash sim/sessions/run.sh
   run_stage "usb_clock_sweep" python3 scripts/check_usb_clocks.py
   run_stage "lean_corpus" ./formal/lean/run_formal.sh
   run_stage "enginelet_contracts" ./formal/enginelets/run_formal.sh
@@ -160,7 +162,7 @@ else
   skip_stage "ocaml_proto_dsl" "dune not found"
 fi
 
-# 4. Full 67-bench SystemVerilog RTL regression
+# 4. Full SystemVerilog RTL regression
 if [ "$MODE" = "fast" ]; then
   skip_stage "rtl_regress" "--fast mode"
 else

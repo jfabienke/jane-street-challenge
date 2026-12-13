@@ -14,10 +14,10 @@ with `make export DEST=<checkout>` and push; the template's GitHub Actions
 | `src/*.sv`, `src/proto_defs.svh` | Copies of `../rtl` made by `make sync`; do not edit here |
 | `src/config.json` | LibreLane config: macro placement, halo, PDN, signoff switches |
 | `src/pdn_cfg.tcl` | LibreLane 3.1.0.dev3 PDN script minus the per-macro grid |
-| `src/base.sdc` | 50 MHz constraints with the TT-mux IO model |
+| `src/base.sdc` | Clock-scaled constraints (16.66 ns for the 60 MHz run) with the TT-mux IO model |
 | `librelane_plugin_proto_emu.py` | Project steps: SRAM power stripes, SRAM pin diodes, netgen JSON fix |
 | `odb_stripes.py`, `odb_sram_diodes.py` | OpenDB scripts for those steps (vendored, see Credits) |
-| `test/` | 32 black-box cocotb tests (12 baseline + 20 post-freeze census protocols), RTL and gate level; PDK SRAM model vendored in `test/ihp_sram/` |
+| `test/` | [61 black-box cocotb tests](test/test.py) run against both RTL and the routed `4x4` netlist. The PDK SRAM model lives in `test/ihp_sram/`. |
 | `tt_submission/` | Tracked Tiny Tapeout submission outputs (`tt_um_jfabienke_proto_emu.{gds,oas,lef,v}`, `commit_id.json`, `pdk.json`, `resolved.json`, `stats/`) |
 | `signoff/` | Tracked Tiny Tapeout 9/9 precheck report (`precheck_results.{md,xml}`), LibreLane `metrics.json`, and KLayout die renders (`tt_um_jfabienke_proto_emu_4x4.png`, `tt_um_jfabienke_proto_emu_4x4_annotated.png`; historical `8x4` render retained) |
 | `docs/info.md` | Datasheet text |

@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   rtl-sync-and-regress:
-    name: RTL Sync & 67 SV Regressions
+    name: RTL Sync & SystemVerilog Regressions
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -33,6 +33,7 @@ jobs:
         run: |
           make -C tinytapeout check-sync
           python3 scripts/gen_evidence_manifest.py --check
+          python3 scripts/protocol_depth.py --check
           node sim/scope/render-switch.mjs
           git diff --exit-code -- sim/scope/protocol-switch.json docs/architecture/protocol-switch.svg
           python3 scripts/build_viewer_data.py --check
@@ -42,14 +43,19 @@ jobs:
           python3 scripts/demo_usb_host_rpi.py --self-test
           python3 scripts/check_usb_clocks.py
 
-      - name: Run 67-bench RTL & protocol regression suite
+      - name: Run full RTL & protocol regression suite
         run: ./sim/run_regress.sh
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Run Verilated protocol sessions and local HTTPS
+        run: bash sim/sessions/run.sh
 
       - name: Assemble and test the Wing board profiles
         run: ./hardware/tt-proto-wing/test-profiles.sh
 
   sigrok-and-held-out:
-    name: Independent sigrok-cli (29 Proofs) & Sealed Held-Out Draw
+    name: Independent sigrok-cli Decodes & Sealed Held-Out Draw
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -68,7 +74,7 @@ jobs:
           "$RUNNER_TEMP/draw/bin/pip" install py-ecc==8.0.0
           "$RUNNER_TEMP/draw/bin/python" scripts/held_out_draw.py --verify
 
-      - name: Run 29/29 independent sigrok-cli proofs (8 held-out RTL + 21 live 4x4 GL scope)
+      - name: Decode RTL waveforms and measured FPGA traces with sigrok-cli
         run: python3 scripts/verify_sigrok.py
 
   rust-toolchain:
@@ -95,7 +101,7 @@ jobs:
         run: cargo check --manifest-path firmware/host-bus/Cargo.toml --no-default-features --target thumbv6m-none-eabi
 
   ocaml-proto-dsl:
-    name: OCaml proto-dsl, Hardcaml & Timing Certifier (408 checks)
+    name: OCaml proto-dsl, Hardcaml & Timing Certifier
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -113,19 +119,19 @@ jobs:
       - name: Install dune
         run: opam install -y dune
 
-      - name: Run 408 C1-C6 + 47-protocol + Timing_cert checks
+      - name: Run compiler, protocol and Timing_cert checks
         run: |
           cd compiler/proto-dsl
           opam exec -- dune test
 
-      - name: Verify whole-program timing certificates (44/44 .hex)
+      - name: Verify whole-program timing certificates for all .hex images
         run: |
           cd compiler/proto-dsl
           opam exec -- dune exec proto-dsl -- --certify-all --repo-root ../.. --out-cert-md "$RUNNER_TEMP/cert.md"
           diff -u ../../docs/reviews/TIMING_CERTIFICATES.md "$RUNNER_TEMP/cert.md"
 
   cocotb-rtl:
-    name: Tiny Tapeout Black-Box Cocotb (43 RTL)
+    name: Tiny Tapeout Black-Box Cocotb RTL
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -138,7 +144,7 @@ jobs:
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Run 43/43 black-box RTL cocotb tests
+      - name: Run black-box RTL cocotb tests
         run: uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test NO_WAVES=1
 
   cocotb-gl:
@@ -203,7 +209,7 @@ jobs:
           fi
 
   lean4-certifier:
-    name: Lean 4 Pure-Kernel Proofs & 44/44 .hex Certifier
+    name: Lean 4 Pure-Kernel Proofs & .hex Certifier
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -222,5 +228,5 @@ jobs:
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      - name: Verify ISA bijection, SBB-02/05 universal theorems, 44/44 .hex binaries & axioms
+      - name: Verify ISA bijection, SBB-02/05 universal theorems, all .hex images & axioms
         run: ./formal/lean/run_formal.sh

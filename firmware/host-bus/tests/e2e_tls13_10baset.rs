@@ -10,6 +10,10 @@
 //!    (verified against Mozilla `webpki_roots::TLS_SERVER_ROOTS`). Run explicitly via:
 //!    `cargo test --manifest-path firmware/host-bus/Cargo.toml --test e2e_tls13_10baset -- --ignored --nocapture`
 //!
+//! Set `PROTOSEQ_ETH_RTL=1` after `bash sim/sessions/build.sh` to exchange
+//! Ethernet frames through a persistent Verilated core. The collision
+//! injection and virtual gateway remain in Rust.
+//!
 //! Architecture exercised end-to-end on every packet:
 //!   [Layer 7: HTTPS GET /protocol-emulator-asic-competition/]
 //!        ↕
@@ -246,7 +250,63 @@ fn decode_10baset_manchester_wire(half_bits: &[u8]) -> Result<Vec<u8>, &'static 
 // 2. Full-MTU Streaming HostBus Backing `Layer1Driver` & `GeneratedHostEndpoint`
 // ============================================================================
 
+/// Optional persistent Verilator peer. Fail closed if requested but unavailable.
+struct RtlPeer(std::process::Child);
+
+impl RtlPeer {
+    fn from_env() -> Option<Self> {
+        use std::process::{Command, Stdio};
+        match std::env::var("PROTOSEQ_ETH_RTL").as_deref() {
+            Err(std::env::VarError::NotPresent) | Ok("0") => return None,
+            Ok("1") => {}
+            _ => panic!("PROTOSEQ_ETH_RTL must be 0 or 1"),
+        }
+        let script = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../sim/sessions/ethernet.py"
+        );
+        let child = Command::new("python3")
+            .args([script, "--pipe"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("start the Verilated proto_core peer");
+        eprintln!("10BASE-T backend = Verilated proto_core");
+        Some(Self(child))
+    }
+
+    fn exchange(&mut self, op: u8, input: &[u8], expected: usize) -> Vec<u8> {
+        let writer = self.0.stdin.as_mut().unwrap();
+        writer.write_all(&[op]).unwrap();
+        writer
+            .write_all(&(input.len() as u32).to_le_bytes())
+            .unwrap();
+        writer.write_all(input).unwrap();
+        writer.flush().unwrap();
+        let reader = self.0.stdout.as_mut().unwrap();
+        let mut length = [0; 4];
+        reader
+            .read_exact(&mut length)
+            .expect("RTL peer exited before reply");
+        assert_eq!(u32::from_le_bytes(length) as usize, expected);
+        let mut reply = vec![0; expected];
+        reader.read_exact(&mut reply).unwrap();
+        reply
+    }
+}
+
+impl Drop for RtlPeer {
+    fn drop(&mut self) {
+        self.0.stdin.take();
+        let status = self.0.wait();
+        if !std::thread::panicking() {
+            assert!(status.expect("wait for the RTL peer").success());
+        }
+    }
+}
+
 struct TenBaseTLinkBus {
+    rtl: Option<RtlPeer>,
     csrs: [u8; 128],
     status: HostStatus,
     irq_since_read: u8,
@@ -261,6 +321,7 @@ impl TenBaseTLinkBus {
         csrs[csr::CSR_CHIP_ID_REV as usize] = 0x53;
         Self {
             csrs,
+            rtl: RtlPeer::from_env(),
             status: HostStatus::default(),
             irq_since_read: 0,
             tx_words: Vec::new(),
@@ -273,6 +334,27 @@ impl TenBaseTLinkBus {
     /// the SBB-02/SBB-01 PHY model, and push the resulting 32-bit words + 33rd-bit `RxStatus`
     /// word into the ASIC RX FIFO queue.
     fn inject_inbound_ethernet_frame_via_10baset_phy(&mut self, eth_frame: &[u8]) {
+        if let Some(rtl) = &mut self.rtl {
+            // The partner pads before computing FCS. The RTL returns the
+            // received words (including FCS) followed by the actual status.
+            let mut padded = eth_frame.to_vec();
+            padded.resize(eth_frame.len().max(60).next_multiple_of(4), 0);
+            let wire = encode_remote_frame_to_10baset_manchester(&padded);
+            let raw = rtl.exchange(b'R', &wire, padded.len() + 8);
+            let (body, trailer) = raw.split_at(padded.len());
+            assert_eq!(body, padded);
+            assert_eq!(trailer[..4], ieee8023_crc32(body).to_le_bytes());
+            for chunk in body.chunks_exact(4) {
+                self.rx_queue.push_back(TaggedWord::data(u32::from_le_bytes(
+                    chunk.try_into().unwrap(),
+                )));
+            }
+            self.rx_queue
+                .push_back(TaggedWord::status(u32::from_le_bytes(
+                    trailer[4..].try_into().unwrap(),
+                )));
+            return;
+        }
         let manchester = encode_remote_frame_to_10baset_manchester(eth_frame);
         let verified_payload =
             decode_10baset_manchester_wire(&manchester).expect("Inbound 10BASE-T Manchester/CRC32 OK");
@@ -455,8 +537,16 @@ impl TenBaseTAsicDevice {
         );
 
         // Encode ALL `tx_words` (zero length hint, zero truncation) into Manchester wire & verify FCS
-        let tx_words = &self.ep.driver.bus().tx_words[aborted_words..];
-        let manchester = encode_tx_words_to_10baset_manchester(tx_words);
+        let bus = self.ep.driver.bus_mut();
+        let tx_words = &bus.tx_words[aborted_words..];
+        let manchester = if let Some(rtl) = &mut bus.rtl {
+            let frame: Vec<u8> = tx_words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            let measured = rtl.exchange(b'T', &frame, frame.len() * 16 + 6);
+            assert_eq!(measured, encode_tx_words_to_10baset_manchester(tx_words));
+            measured
+        } else {
+            encode_tx_words_to_10baset_manchester(tx_words)
+        };
         self.total_manchester_half_bits += manchester.len();
         let wire_decoded = decode_10baset_manchester_wire(&manchester)
             .expect("10BASE-T Manchester + CRC-32 decode at gateway");
@@ -641,7 +731,16 @@ impl TenBaseTAsicDevice {
         let (n_words, status) = block_on(self.ep.receive_frame(&mut rx_words))
             .expect("GeneratedHostEndpoint::receive_frame verified CRC-32 & MAC filter");
         assert!(status.crc_valid, "Hardware SBB-01 CRC-32 must be valid");
-        assert!(status.rx_frame_done, "Layer-1 rx_frame_done must be set");
+        if self.ep.driver.bus().rtl.is_some() {
+            // Auto-push clears the per-word done bit. The explicit frame-end
+            // snapshot follows the last FIFO word and the FCS on this path.
+            assert_eq!(status.ucode_flags, 0xa5);
+            assert!(status.is_ok());
+            assert_eq!(status.last_word_bits, 32);
+            assert_eq!(n_words, actual_len.div_ceil(4));
+        } else {
+            assert!(status.rx_frame_done, "Layer-1 rx_frame_done must be set");
+        }
 
         let mut bytes = Vec::with_capacity(n_words * 4);
         for &w in &rx_words[..n_words] {

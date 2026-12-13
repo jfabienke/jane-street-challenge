@@ -150,22 +150,24 @@ def collect_ocaml_specs() -> list[dict]:
         ("wave5", REPO_ROOT / "compiler/proto-dsl/lib/specs_wave5.ml"),
         ("blind_trial", REPO_ROOT / "compiler/proto-dsl/lib/specs_blind_trial.ml"),
     ]
-    pat = re.compile(r'let\s+([a-z0-9_]+_spec)\s*:\s*protocol_spec\s*=[\s\S]*?\bname\s*=\s*"([^"]+)"')
+    declaration = re.compile(r"^let\s+([a-z0-9_]+_spec)\s*:\s*protocol_spec\s*=", re.M)
+    # A local pin record may precede the protocol record and also have a name.
+    # Inherited specs can override wire without repeating core_clock.
+    protocol_name = re.compile(r'\bname\s*=\s*"([^"]+)"\s*;\s*(?:core_clock|wire)\s*=')
     for group, path in spec_files:
-        text = path.read_text()
-        # Split on top-level `let *_spec` declarations so the regex matches each spec's own `name`
-        chunks = re.split(r"(?m)^(?=let\s+[a-z0-9_]+_spec\s*:\s*protocol_spec\s*=)", text)
-        for chunk in chunks:
-            m = pat.match(chunk)
-            if m:
-                specs.append(
-                    {
-                        "name": m.group(2),
-                        "symbol": m.group(1),
-                        "group": group,
-                        "source": rel(path),
-                    }
-                )
+        parts = declaration.split(path.read_text())
+        for symbol, body in zip(parts[1::2], parts[2::2]):
+            match = protocol_name.search(body)
+            if not match:
+                raise ValueError(f"Missing protocol name for {symbol} in {rel(path)}")
+            specs.append(
+                {
+                    "name": match.group(1),
+                    "symbol": symbol,
+                    "group": group,
+                    "source": rel(path),
+                }
+            )
     return specs
 
 
@@ -236,6 +238,16 @@ def collect_simulation_and_cocotb() -> dict:
             "hardcaml_equiv_bench": "sim/regress/tb_sbb03_hardcaml_equiv.sv",
             "rp2350_pio_can_bench": "sim/regress/tb_rp2350_pio_can.sv",
             "benches": benches,
+        },
+        "verilated_sessions": {
+            "runner": "bash sim/sessions/run.sh",
+            "scope": "sim/sessions/README.md",
+            "sources": {
+                rel(p): sha256_file(p)
+                for p in sorted((REPO_ROOT / "sim/sessions").iterdir())
+                if p.suffix in {".cpp", ".py", ".sh"}
+            },
+            "tls_client": "firmware/host-bus/tests/e2e_tls13_10baset.rs",
         },
         "tinytapeout_blackbox_cocotb": {
             "count": len(cocotb_tests),

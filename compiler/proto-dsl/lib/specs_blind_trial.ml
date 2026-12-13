@@ -439,6 +439,7 @@ let biss_c_spec : protocol_spec =
             Csr_init (Isa_csr.CSR_CRC_CONFIG, 0x05); (* 6-bit CRC *)
             Csr_init (Isa_csr.CSR_CRC_POLY_B0, 0x03); (* x^6 + x + 1 *)
             Csr_init (Isa_csr.CSR_CRC_SEED_B0, 0x00);
+            Csr_init (Isa_csr.CSR_CRC_EXPECT_B0, 0x02);
             Tx_shifter_ctrl 0x15; (* dummy CRC load_src for 24 MA clocks *)
             Tx_frame_len 24;
             Rx_shifter_ctrl 0x00;
@@ -461,7 +462,8 @@ let biss_c_spec : protocol_spec =
                   Csr_write_stmt (Isa_csr.CSR_CRC_POLY_B0, 0x03);
                   Csr_write_stmt (Isa_csr.CSR_CRC_POLY_B1, 0x00);
                   Csr_write_stmt (Isa_csr.CSR_CRC_SEED_B0, 0x00);
-                  Csr_write_stmt (Isa_csr.CSR_CRC_EXPECT_B0, 0x00);
+                  (* Complementing all six transmitted CRC bits leaves x^6 * 0x3f mod 0x43. *)
+                  Csr_write_stmt (Isa_csr.CSR_CRC_EXPECT_B0, 0x02);
                   Csr_write_stmt (Isa_csr.CSR_TX_FRAME_LEN, 24);
                   Csr_write_stmt (Isa_csr.CSR_RX_FRAME_LEN, 24);
                   Csr_write_stmt (Isa_csr.CSR_TX_SHIFTER_CTRL, 0x15);

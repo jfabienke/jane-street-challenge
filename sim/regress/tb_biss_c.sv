@@ -5,9 +5,9 @@
 //              - Behavioral BiSS-C rotary encoder model on MA (uio_out[0],
 //                CPOL=1 idle HIGH) and SLO (uio_in[1]): shifts out 18-bit
 //                position/status payload (0x2A55A) + valid 6-bit CRC-6
-//                (poly 0x03 = x^6+x+1, inverted=0 for direct zero-residue check).
+//                (poly 0x03 = x^6+x+1, inverted on wire).
 //              - Verifies 24-bit RX FIFO capture AND SBB-01 hardware CRC-6
-//                residue == 0!
+//                residue == 2, including detection of corrupted frames.
 // ============================================================================
 
 `timescale 1ns/1ps
@@ -34,16 +34,20 @@ module tb_biss_c;
       c = 6'd0;
       for (i = 17; i >= 0; i = i - 1)
         c = {c[4:0], 1'b0} ^ ((c[5] ^ d[i]) ? 6'h03 : 6'h00);
-      biss_crc6 = c;
+      biss_crc6 = ~c;
     end
   endfunction
 
-  localparam logic [17:0] SENSOR_DATA = 18'h2A55A;
+  // The encoder presents bit 23 on the first falling edge, before the
+  // controller samples it on the next rising edge.
   logic [23:0] enc_frame;
-  reg   [23:0] enc_sr;
-  wire slo = enc_sr[23];
+  int remaining;
+  logic slo;
   always @(negedge ma) begin
-    enc_sr <= {enc_sr[22:0], 1'b1};
+    if (remaining > 0) begin
+      remaining = remaining - 1;
+      slo <= enc_frame[remaining];
+    end
   end
 
   wire [7:0] uio_in = {6'd0, slo, ma};
@@ -124,21 +128,41 @@ module tb_biss_c;
     if (!cond) begin $display("[FAIL] %s", msg); errors = errors + 1; end
   endtask
 
-  initial begin
-    int i, cyc;
-    logic [5:0] c6;
-    logic [31:0] rx_data, rx_stat;
-    logic is_d, is_s;
+  task automatic exercise(input logic [17:0] payload, input logic [23:0] fault);
+    logic [31:0] data, status;
+    logic data_tag, status_tag;
+    int cyc;
+    logic [5:0] beat;
+    begin
+      enc_frame = {payload, biss_crc6(payload)} ^ fault;
+      // Read before W1C to acknowledge the previous RX edge (F1).
+      host_beat(1, 6'h20, beat);
+      host_beat(1, 6'h05, beat);
+      host_beat(1, 6'h10, beat);
+      host_beat(0, 0, beat);
+      host_beat(0, 6'h10, beat);
+      host_write_csr(7'h05, 8'h02);
+      remaining = 24;
+      host_push_tx(32'h1);
+      for (cyc = 0; !uo_out[7] && cyc < 2000; cyc++) @(posedge clk);
+      check(uo_out[7] === 1'b1 && !trapped, "completion IRQ without trap");
+      host_pop_rx_tagged(data, data_tag);
+      host_pop_rx_tagged(status, status_tag);
+      check(!data_tag && remaining == 0 && data[23:0] === enc_frame,
+            $sformatf("unaltered sensor frame expected=%06x got=%06x", enc_frame, data[23:0]));
+      check(status_tag && status[31:24] === 8'h10, "Layer-1 status");
+      check(status[14] === (fault == 0),
+            $sformatf("hardware CRC flag for fault=%06x status=%08x", fault, status));
+      check(ma === 1'b1, "MA returns to idle HIGH");
+    end
+  endtask
 
+  initial begin
+    int i;
+    remaining = 0;
+    slo = 1;
     for (i = 0; i < 256; i = i + 1) sram[i] = 64'd0;
     $readmemh("../compiler/proto-asm/examples/biss_c.hex", sram);
-
-    c6 = biss_crc6(SENSOR_DATA);
-    enc_frame = {SENSOR_DATA, c6};
-    // Pre-load enc_sr shifted right by 1? No: first negedge of MA shifts out MSB;
-    // load enc_sr = {1'b0, enc_frame[23:1]}? Wait: on first negedge MA, enc_sr shifts left,
-    // so loading {1'b1, enc_frame[23:1]}? Easier: put enc_frame directly and shift on posedge MA!
-    enc_sr = {1'b0, enc_frame[23:1]}; // Wait — we'll load enc_frame right before trigger!
 
     rst_n = 1'b0;
     repeat (10) @(posedge clk);
@@ -153,31 +177,12 @@ module tb_biss_c;
     repeat (80) @(posedge clk);
     check(ma === 1'b1, "BiSS-C MA clock idles HIGH (CPOL=1)");
 
-    // Pre-position encoder shift register: first MA falling edge shifts bit 23 into MSB!
-    // Since negedge ma shifts left by 1, put enc_frame[23] at bit 22 so first negedge presents bit 23!
-    // Better: override enc_sr right here cleanly:
-    enc_sr = enc_frame;
-    host_push_tx(32'h1); // Trigger 24-clock BiSS-C read
-
-    cyc = 0;
-    while (!uo_out[7] && cyc < 2000) begin @(posedge clk); cyc = cyc + 1; end
-    check(uo_out[7] === 1'b1, "IRQ asserted on BiSS-C read done");
-    check(!trapped, "no hardware trap during BiSS-C read");
-
-    host_pop_rx_tagged(rx_data, is_d);
-    host_pop_rx_tagged(rx_stat, is_s);
-    // Note: first negedge MA shifts enc_sr left by 1 before first posedge MA samples SLO
-    check(!is_d && rx_data[23:0] === {enc_frame[22:0], 1'b1},
-          $sformatf("BiSS-C 24-bit SLO captured (got 0x%06x)", rx_data[23:0]));
-    check(is_s && rx_stat[31:24] == 8'h10, "Layer-1 status 0x10 received");
-    check(ma === 1'b1, "BiSS-C MA returns to idle HIGH");
-
-    if (errors == 0)
-      $display("REGRESS PASS: tb_biss_c (24-bit BiSS-C SLO=0x%06x + HW CRC-6=0x%02x)", rx_data[23:0], c6);
-    else begin
-      $display("FAIL: tb_biss_c (%0d errors)", errors);
-      $finish(1);
-    end
+    exercise(18'h2a55a, 0);
+    for (i = 0; i < 24; i++) exercise(18'h15a35, 24'b1 << i);
+    exercise(18'h00000, 0);
+    exercise(18'h3ffff, 0);
+    if (errors) $fatal(1, "FAIL: tb_biss_c (%0d errors)", errors);
+    $display("REGRESS PASS: tb_biss_c");
     $finish;
   end
 endmodule

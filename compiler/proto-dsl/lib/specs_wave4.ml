@@ -23,6 +23,68 @@ let goto_tgt target = Goto_slot { target; slot = [] }
 
 let wait_c loc cond = Wait_while { cond = Cond_code cond; loc }
 
+(* Boot with HOST_FLAG0 for host-paced, bidirectional bursts. A FIFO
+   word clocks 1..32 bits (CSR lengths). Capture resolved data on SCL/CLK
+   rising edges, including externally driven slots. Hold clock low while
+   the host changes direction or drains the result. *)
+let select_exchange =
+  [ Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 11);
+    br "exchange:mode" Isa_csr.PinHigh "exchange";
+    Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0) ]
+
+let exchange_states =
+  let open Isa_csr in
+  let wr r n = Csr_write_stmt (r,n) in
+  [ { state_name = "exchange"; loc = "exchange:init";
+      stmts = [ wr CSR_IO_SPI_MODE 0; wr CSR_SHIFT_CLK_PIN 1;
+                wr CSR_TX_SHIFTER_CTRL 5;
+                wr CSR_IO_CROSSBAR_CH0 0; wr CSR_IO_CROSSBAR_CH1 1;
+                wr CSR_CH0_OUT_SRC 1; wr CSR_CH1_OUT_SRC 5 ] };
+    { state_name = "burst"; loc = "exchange:burst";
+      stmts = [ br "exchange:empty" TxFifoEmpty "burst";
+                br "exchange:full" RxFifoFull "burst";
+                wr CSR_RX_SHIFTER_CTRL 7;
+                Vliw [Op_shift_load; Op_tx_pop; Op_timer_start (Timer0, `Periodic)];
+                wait_c "exchange:busy" TxFrameBusy;
+                Vliw []; Vliw []; Vliw []; Vliw [];
+                wr CSR_RX_SHIFTER_CTRL 0;
+                Vliw [Op_rx_push]; goto_tgt "burst" ] } ]
+
+(* HOST_FLAG0 selects transparent framed traffic. Host codecs supply the
+   stuffed CAN FD bits (BRS=0) or PD BMC half-cells. HOST_FLAG1 selects
+   receive. Acquire the first active level, sample near mid-cell, then
+   stream words into the FIFO until the end of the word where the host clears HOST_FLAG1. *)
+let select_stream =
+  [ Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 11);
+    br "stream:mode" Isa_csr.PinHigh "stream";
+    Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0) ]
+
+let stream_states ~period ~frac ~start =
+  let open Isa_csr in
+  let wr r n = Csr_write_stmt (r,n) in
+  [ { state_name = "stream"; loc = "stream:init";
+      stmts = [ wr CSR_TIMER0_RELOAD_HI 0; wr CSR_TIMER0_FRAC frac;
+                wr CSR_IO_CROSSBAR_CH0 0; wr CSR_CH0_OUT_SRC 1;
+                wr CSR_CH0_OE_SRC 2; wr CSR_STUFFER_CONFIG 0;
+                wr CSR_TX_SHIFTER_CTRL 0xc5; wr CSR_TX_FRAME_LEN 0;
+                wr CSR_RX_FRAME_LEN 0; wr CSR_DESER_IN_PIN 0 ] };
+    { state_name = "select"; loc = "stream:select";
+      stmts = [ wr CSR_COND_PIN_SEL 12; br "stream:receive" PinHigh "listen";
+                br "stream:empty" TxFifoEmpty "select";
+                wr CSR_TIMER0_RELOAD_LO period;
+                Vliw [Op_shift_load; Op_tx_pop; Op_timer_start (Timer0, `Periodic)];
+                wait_c "stream:busy" TxFrameBusy;
+                Vliw [Op_timer_stop Timer0; Op_irq_assert]; goto_tgt "select" ] };
+    { state_name = "listen"; loc = "stream:listen";
+      stmts = [ wr CSR_TIMER0_RELOAD_LO (period / 2 - 4);
+                wr CSR_RX_SHIFTER_CTRL 0x15; wr CSR_COND_PIN_SEL 0;
+                Vliw [Op_wait_until start];
+                Vliw [Op_timer_start (Timer0, `Periodic)];
+                wr CSR_TIMER0_RELOAD_LO period; wr CSR_COND_PIN_SEL 12;
+                Vliw [Op_wait_until PinLow]; Vliw [Op_wait_until RxFrameDone];
+                Vliw [Op_timer_stop Timer0; Op_csr (CSR_RX_SHIFTER_CTRL,0)];
+                goto_tgt "select" ] } ]
+
 (* ============================================================================ *)
 (* 1. USB Power Delivery 2.0/3.0 (usb_pd.pasm)                                  *)
 (*    300 kbps Bi-Phase Mark Code (600 kHz half-bit UI cell rate @ 50 MHz:      *)
@@ -62,7 +124,7 @@ let usb_pd_spec : protocol_spec =
             {
               state_name = "init";
               loc = "usb_pd:init";
-              stmts =
+              stmts = select_stream @
                 [
                   Vliw [ Op_pin_oe 0x2 ];
                   Csr_write_stmt (Isa_csr.CSR_TX_SHIFTER_CTRL, 0xC5);
@@ -95,7 +157,7 @@ let usb_pd_spec : protocol_spec =
                   goto_tgt "poll_pd";
                 ];
             };
-          ];
+          ] @ stream_states ~period:reload_n ~frac:frac_f ~start:Isa_csr.PinHigh;
         transactions = [];
       };
     transport =
@@ -385,7 +447,7 @@ let sdcard_sd_spec : protocol_spec =
             {
               state_name = "init";
               loc = "sdcard_sd:init";
-              stmts =
+              stmts = select_exchange @
                 [
                   Csr_write_stmt (Isa_csr.CSR_IO_SPI_MODE, 0x00);
                   Csr_write_stmt (Isa_csr.CSR_CRC_CONFIG, 0x46);
@@ -436,7 +498,7 @@ let sdcard_sd_spec : protocol_spec =
                   goto_tgt "poll_cmd";
                 ];
             };
-          ];
+          ] @ exchange_states;
         transactions = [];
       };
     transport =
@@ -508,7 +570,7 @@ let i3c_spec : protocol_spec =
             {
               state_name = "init";
               loc = "i3c:init";
-              stmts =
+              stmts = select_exchange @
                 [
                   (* Idle: SDA released HIGH (CH2 open-drain), SCL driven HIGH (CH3) *)
                   Vliw [ Op_pin_oe 0xC; Op_pin_out 0xC ];
@@ -544,6 +606,7 @@ let i3c_spec : protocol_spec =
                   Vliw [ Op_pace_wait Timer0 ];
                   Vliw [ Op_pin_oe 0xC; Op_pin_out 0x0 ];
                   Vliw [ Op_pace_wait Timer0 ];
+                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 1);
                   (* Phase 1: Open-Drain 0x7E/W + ACK slot (9 bits, OE_SRC = 3).
                      Release CH2 (pin_out bit 2 = 1) so CH2 open-drain does not hold SDA low! *)
                   Vliw [ Op_pin_oe 0xC; Op_pin_out 0x4 ];
@@ -556,6 +619,14 @@ let i3c_spec : protocol_spec =
                       Op_tx_pop;
                       Op_timer_start (Timer0, `Periodic);
                     ];
+                  (* Count the eight address bits. Wait for the synchronized
+                     ninth SCL rising edge, then sample SDA while SCL is high.
+                     Do not leave a completed, unread word in the RX shifter. *)
+                ] @ List.init 8 (fun _ -> Vliw [Op_pace_wait Timer0]) @ [
+                  Vliw [Op_wait_until Isa_csr.PinLow];
+                  Vliw [Op_wait_until Isa_csr.PinHigh];
+                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 0);
+                  br "i3c:nack" Isa_csr.PinHigh "nack";
                   wait_c "i3c:wait_od" Isa_csr.TxFrameBusy;
                   (* Phase 2: Mid-frame switch to Push-Pull (OE_SRC = 4) for CCC + T-bit! *)
                   Csr_write_stmt (Isa_csr.CSR_CH0_OE_SRC, 0x04);
@@ -579,7 +650,22 @@ let i3c_spec : protocol_spec =
                   goto_tgt "poll_i3c";
                 ];
             };
-          ];
+            { state_name = "nack"; loc = "i3c:nack";
+              stmts = [
+                (* STOP without PP drive, then discard the matching CCC word. *)
+                wait_c "i3c:wait_nack" Isa_csr.TxFrameBusy;
+                Vliw [ Op_pin_oe 0xC; Op_pin_out 0x0 ];
+                Csr_write_stmt (Isa_csr.CSR_CH0_OE_SRC, 1);
+                Csr_write_stmt (Isa_csr.CSR_CH1_OE_SRC, 1);
+                Vliw [ Op_pace_wait Timer0 ];
+                Vliw [ Op_pin_oe 0xC; Op_pin_out 0x8 ];
+                Vliw [ Op_pace_wait Timer0 ];
+                Vliw [ Op_pin_oe 0xC; Op_pin_out 0xC ];
+                wait_c "i3c:discard" Isa_csr.TxFifoEmpty;
+                Vliw [Op_tx_pop];
+                Csr_write_stmt (Isa_csr.CSR_PUSH_RX_STATUS, 0x11);
+                Vliw [ Op_irq_assert ]; goto_tgt "poll_i3c" ] };
+          ] @ exchange_states;
         transactions = [];
       };
     transport =
@@ -652,7 +738,7 @@ let can_fd_spec : protocol_spec =
             {
               state_name = "init";
               loc = "can_fd:init";
-              stmts =
+              stmts = select_stream @
                 [
                   Csr_write_stmt (Isa_csr.CSR_STUFFER_CONFIG, 0x15);
                   Csr_write_stmt (Isa_csr.CSR_CRC_CONFIG, 0x50);
@@ -719,7 +805,7 @@ let can_fd_spec : protocol_spec =
                   goto_tgt "poll_fd";
                 ];
             };
-          ];
+          ] @ stream_states ~period:50 ~frac:0 ~start:Isa_csr.PinLow;
         transactions = [];
       };
     transport =

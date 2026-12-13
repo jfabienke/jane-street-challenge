@@ -33,7 +33,7 @@ let speclist =
     ("--emit-sbb03-verilog", Arg.Set_string out_sbb03_v, "Emit Hardcaml SBB-03 Verilog module (Milestone P4)");
     ("--print-sbb03-waves", Arg.Set print_sbb03_waves, "Print Hardcaml Waveterm ASCII waveform of SBB-03 sequencer");
     ("--optimize", Arg.Set optimize, "Run SBB-09 §3.3/§3.4 DFA VLIW bundler and delay-slot scheduler");
-    ("--asic-vs-pio", Arg.Set print_asic_vs_pio, "Print ASIC-vs-PIO comparison table across all 12 protocols");
+    ("--asic-vs-pio", Arg.Set print_asic_vs_pio, "Print ASIC-vs-PIO comparison table for all built-in specifications");
     ("--print-golden", Arg.Set print_golden, "Print golden wire expect trace");
     ("--check-only", Arg.Set check_only, "Run compile-time safety checks only");
     ("--certify-all", Arg.Set certify_all, "Run static whole-program timing & delay-slot certifier across all committed .hex programs");

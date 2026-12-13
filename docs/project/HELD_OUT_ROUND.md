@@ -66,15 +66,15 @@ The verifier pins the [drand mainnet key](https://api.drand.sh/info), authentica
 | 7 | `sdcard_spi` | SD Card SPI Mode (+ HW CRC-7) | `55/256` | **CERTIFIED** (`+13 clks`) | `tb_sdcard_spi` **PASS** | `test_sdcard_spi_gl` **PASS** | `spi,sdcard_spi`: `CMD0 (GO_IDLE_STATE)` + `R1: 0x01`, `CMD16 (512B)` + `R1: 0x00` (live SBB-01 HW CRC-7) |
 | 8 | `microwire` | National Microwire (93C46) | `40/256` | **CERTIFIED** (`+16 clks`) | `tb_microwire` **PASS** | `test_microwire_gl` **PASS** | `microwire`: `Start bit`, `SI cmd9=0b110000101`, `SO16=0xBEEF` |
 
-## 4. Independent Third-Party `sigrok-cli` Cross-Check Suite (29 / 29 PASS) & Live `4x4` GL Scope Captures (8 / 8 PASS)
+## 4. Independent decoder checks and FPGA captures
 
-To eliminate self-authored-decoder circularity across both the held-out round and live hardware captures, [`scripts/verify_sigrok.py`](../../scripts/verify_sigrok.py) runs **29 independent official `libsigrokdecode` (`sigrok-cli`) proofs** in CI (`.github/workflows/test.yaml`, job `sigrok-and-held-out`):
+The original round recorded **29/29** decoder checks across eight RTL waveforms and 21 measured traces. The [current CI suite](../../scripts/verify_sigrok.py) adds ten RTL waveforms from later profiles, bringing the total to **39/39**. The sealed draw still covers the same eight profiles.
 
-- **Track A (8/8 Held-Out Sealed-Draw RTL Waveforms):** Compiles and simulates all 8 drawn benches on frozen Gate `G1` RTL (`18493a2`) and asserts bit-exact `sigrok-cli` decodes across all 8 protocols above.
-- **Track B (21/21 Live `4x4` Post-P&R GL Rigol MHO954 Scope Captures):** Thresholds real analog oscilloscope `.csv` captures in `docs/hardware/scope_captures/` at `1.65 V` and verifies exact `sigrok-cli` decodes for `uart`, `spi_mode0`, `i2c_400khz`, `smbus`, `dmx512`, `lin`, `onewire`, `ps2`, `can`, `mdio`, `ws2812b`, `iso7816`, `modbus_rtu`, `midi`, `wiegand26`, `apa102`, plus **5/8 held-out protocols directly off real oscilloscope hardware captures (`swim`, `morse`, `dsi`, `qi_wpc`, `sdcard_spi`)**.
+- **Track A (18 RTL waveforms, including all eight drawn profiles):** Compiles and simulates all 8 drawn benches on frozen Gate `G1` RTL (`18493a2`) and asserts bit-exact `sigrok-cli` decodes across all 8 protocols above.
+- **Track B (21/21 Tang Nano 20K FPGA scope captures):** Thresholds real analog oscilloscope `.csv` captures in `docs/hardware/scope_captures/` at `1.65 V` and verifies exact `sigrok-cli` decodes for `uart`, `spi_mode0`, `i2c_400khz`, `smbus`, `dmx512`, `lin`, `onewire`, `ps2`, `can`, `mdio`, `ws2812b`, `iso7816`, `modbus_rtu`, `midi`, `wiegand26`, `apa102`, plus **5/8 held-out protocols directly off real oscilloscope hardware captures (`swim`, `morse`, `dsi`, `qi_wpc`, `sdcard_spi`)**.
 - **Live `4x4` Post-P&R GL Hardware Captures (8/8 PASS):** All 8 drawn protocols (`tdm_audio`, `sda2506`, `swim`, `morse`, `dsi`, `qi_wpc`, `sdcard_spi`, `microwire`) were captured live on the Tang Nano 20K running `fpga/build/proto_emu_tangnano20k_gl.fs` (`4x4` post-P&R ASIC netlist) + Rigol MHO954 (see [`SCOPE-VERIFICATION.md` §8](../hardware/SCOPE-VERIFICATION.md#8-sealed-draw-held-out-round-drand-round-6692565-live-4x4-gl-hardware-verification-2026-12-02-append-only), expanding the live corpus to `43/43` PASS).
 - **Machine-readable report:** [`docs/project/SIGROK_VERIFICATION.json`](SIGROK_VERIFICATION.json)
-- **Interactive zero-install viewer (43/43 live scope traces):** [`docs/viewer/index.html`](../viewer/index.html)
+- The [interactive viewer](../viewer/index.html) includes the eight drawn profiles among 44 FPGA captures.
 
 ## 5. Why This Round Matters: Methodological & Architectural Significance
 
@@ -86,7 +86,7 @@ Any self-selected protocol list risks implicit cherry-picking toward what the si
 
 ### 5.2 Eliminating Decoder Circularity
 
-In protocol emulator evaluations, testing your own transmitter exclusively against your own testbench decoder leaves room for shared assumptions or symmetric off-by-one bugs. Because every protocol in `HELD_OUT_POOL.json` maps to an unmodified upstream `libsigrokdecode` (`sigrok-cli`) protocol decoder, all **8/8** held-out RTL simulations — plus **5/8** held-out live `4x4` GL Rigol MHO954 analog `.csv` voltage captures (`swim`, `morse`, `dsi`, `qi_wpc`, `sdcard_spi`) alongside **16** baseline/census hardware captures (**29/29 PASS** in CI) — are validated by independent third-party decoders with zero custom decoder code.
+In protocol emulator evaluations, testing your own transmitter exclusively against your own testbench decoder leaves room for shared assumptions or symmetric off-by-one bugs. Because every protocol in `HELD_OUT_POOL.json` maps to an unmodified upstream `libsigrokdecode` (`sigrok-cli`) protocol decoder, all **8/8** held-out RTL simulations — plus **5/8** held-out live `4x4` GL Rigol MHO954 analog `.csv` voltage captures (`swim`, `morse`, `dsi`, `qi_wpc`, `sdcard_spi`) alongside **16** baseline/census hardware captures (**29/29 PASS** in the original run) — are validated by independent third-party decoders with zero custom decoder code.
 
 ### 5.3 Architectural Coverage Across All Engine-Lets & Domains
 

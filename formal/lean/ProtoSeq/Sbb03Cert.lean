@@ -20,7 +20,7 @@ via two **result-checking** verifiers with machine-checked soundness theorems:
    - No reserved `next_addr_sel` (`6`/`7`) executes
    - Every `NEXT_BRANCH_ABS` has `imm_dest == IMM_DEST_BRANCH_ABS (2)` (`sbb03_seq.sv:209`)
    - No `pace_wait` executes inside a delay slot
-   - Plus `verifySafety_noTrap_sound`: for trap-free binaries (`42/44`), `trapTriggered = false` forever.
+   - Plus `verifySafety_noTrap_sound`: for binaries certified trap-free in `VerifyCorpus.lean`, `trapTriggered = false` forever.
 2. **`verifyWcet_sound` ("No Late Paced Edge")**: checks untrusted `(fwdBits, remPairs)` backward
    inductive potential certificates in `O(n)` and proves that **every** barrier-free active
    execution segment `s_0 → ... → s_m` (`m ≥ 1`) of `stepSeq` between consecutive `pace_wait(t)`

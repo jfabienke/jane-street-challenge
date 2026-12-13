@@ -410,7 +410,7 @@ def _fmt_nat_list(vals: list[int], indent: str = "    ") -> str:
     return "[\n" + ",\n".join(chunks) + "\n  ]"
 
 
-def build_hex_corpus() -> str:
+def build_hex_corpus() -> tuple[str, int]:
     tc_text = TIMING_CERT_PATH.read_text()
     entries = re.findall(
         r'entry_name\s*=\s*"([^"]+)";\s*rel_hex\s*=\s*"([^"]+)";\s*entry_budget\s*=\s*([0-9_]+);\s*entry_clock_hz\s*=\s*([0-9_]+);',
@@ -518,7 +518,7 @@ def build_hex_corpus() -> str:
     lines.append("")
     lines.append("end ProtoSeq.HexCorpus")
     lines.append("")
-    return "\n".join(lines)
+    return "\n".join(lines), len(entries)
 
 
 def main() -> int:
@@ -528,7 +528,7 @@ def main() -> int:
 
     spec = tomllib.loads(SPEC_PATH.read_text())
     isa_src = build_isa_spec(spec)
-    corpus_src = build_hex_corpus()
+    corpus_src, program_count = build_hex_corpus()
 
     targets = [(OUT_ISA, isa_src), (OUT_CORPUS, corpus_src)]
     if args.check:
@@ -540,7 +540,7 @@ def main() -> int:
             print(f"ERROR: Stale generated Lean artifacts: {', '.join(stale)}", file=sys.stderr)
             print("Run: python3 scripts/gen_lean_artifacts.py", file=sys.stderr)
             return 1
-        print("OK: Lean 4 generated artifacts (IsaSpec.lean, HexCorpus.lean) match spec/isa_csr.toml and all 44 .hex binaries.")
+        print(f"OK: Lean 4 generated artifacts (IsaSpec.lean, HexCorpus.lean) match spec/isa_csr.toml and all {program_count} .hex binaries.")
         return 0
 
     for path, content in targets:

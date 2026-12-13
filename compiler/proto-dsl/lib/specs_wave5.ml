@@ -34,6 +34,76 @@ let wait_c loc cond = Wait_while { cond = Cond_code cond; loc }
 (*      pushes decoded host token to RX FIFO, then drives a USB LS DATA1        *)
 (*      response (SYNC 0x80 + PID 0x4B + payload + SBB-01 HW CRC-16 + SE0 EOP)! *)
 (* ============================================================================ *)
+(* Alternate device path selected by HOST_FLAG0 at boot. The host pre-arms
+   an endpoint with the expected token (low 16 bits and CRC over 24 bits)
+   and the response FIFO. Hardware owns synchronization, turnaround, NRZI,
+   stuffing and EOP. No host-bus write is needed during turnaround. *)
+let device_session =
+  let open Isa_csr in
+  let wr r n = Csr_write_stmt (r,n) in
+  let test c name = br ("device:" ^ name) c name in
+  let wait c = Vliw [Op_wait_until c] in
+  let stop_rx = Vliw [Op_timer_stop Timer1; Op_csr (CSR_RX_SHIFTER_CTRL,0)] in
+  let send = Vliw [Op_shift_load; Op_tx_pop; Op_timer_start (Timer0,`Periodic);
+                   Op_line_mod_en; Op_stuff_en] in
+  [ Label "device";
+    wr CSR_LINE_MOD_CONFIG 1; wr CSR_STUFFER_CONFIG 0xb6;
+    wr CSR_SYNC_PAT_LO 1; wr CSR_TIMER_RESYNC 0x15;
+    wr CSR_CRC_CONFIG 0x0f; wr CSR_CRC_POLY_B0 5; wr CSR_CRC_POLY_B1 0x80;
+    wr CSR_CRC_SEED_B0 255; wr CSR_CRC_SEED_B1 255;
+    wr CSR_IO_CROSSBAR_CH0 0; wr CSR_IO_CROSSBAR_CH1 0;
+    wr CSR_IO_CROSSBAR_CH2 1; wr CSR_IO_CROSSBAR_CH3 7;
+    wr CSR_CH0_OUT_SRC 2; wr CSR_CH0_OE_SRC 2;
+    wr CSR_CH1_OE_SRC 0; wr CSR_CH2_OE_SRC 0; wr CSR_CH3_OE_SRC 2;
+    Vliw [Op_pin_out 6];
+    Label "armed";
+    test TxFifoEmpty "armed";
+    wr CSR_EVENT_LATCH_CTRL 0x80;
+    Vliw [Op_crc_reset; Op_stuff_err_clr; Op_timer_stop Timer1];
+    wr CSR_RX_FRAME_LEN 24; wr CSR_SYNC_CTRL 0x2f; wr CSR_RX_SHIFTER_CTRL 0x42;
+    wait RxFrameDone; stop_rx; wr CSR_SYNC_CTRL 0;
+    wr CSR_EVENT_LATCH_CTRL 0xf0; wr CSR_COND_PIN_SEL 10;
+    test StuffErr "unmatched"; test PinLow "unmatched";
+    test CrcValid "matched";
+    (* Consume the decoded token to clear RxFrameDone. Keep the staged
+       reply for the expected address. Firmware drains the rejected token. *)
+    Label "unmatched"; Vliw [Op_rx_push]; goto_tgt "armed";
+    Label "matched"; Vliw [Op_rx_push];
+    wr CSR_COND_PIN_SEL 11; test PinHigh "flag0";
+    wr CSR_COND_PIN_SEL 12; test PinLow "respond";
+    (* OUT status DATA1 ZLP. Residue includes the PID. *)
+    wr CSR_CRC_EXPECT_B0 0x6b; wr CSR_CRC_EXPECT_B1 0x80;
+    goto_tgt "receive";
+    Label "flag0"; wr CSR_COND_PIN_SEL 12; test PinHigh "respond";
+    (* SETUP DATA0. PID + eight bytes + CRC split 24/32/32 to fit
+       together with the token in exactly four RX entries. *)
+    wr CSR_CRC_EXPECT_B0 0x28; wr CSR_CRC_EXPECT_B1 0x21;
+    Label "receive";
+    Vliw [Op_crc_reset; Op_stuff_err_clr; Op_timer_stop Timer1];
+    wr CSR_SYNC_CTRL 0x2f; wr CSR_RX_SHIFTER_CTRL 0x42;
+    wait RxFrameDone; Vliw [Op_rx_push; Op_csr (CSR_RX_FRAME_LEN,0)];
+    test PinHigh "check_data"; wait RxFrameDone; Vliw [Op_rx_push];
+    wait RxFrameDone; Vliw [Op_rx_push];
+    Label "check_data"; stop_rx; wr CSR_SYNC_CTRL 0;
+    test StuffErr "discard"; test CrcValid "respond";
+    Label "discard"; Vliw [Op_tx_pop]; goto_tgt "armed";
+    Label "respond";
+    (* Finish the host EOP, then two bit times of J. *)
+    wr CSR_COND_PIN_SEL 0; wait PinLow; wait PinHigh;
+    Vliw [Op_timer_start (Timer0,`Periodic)];
+    Vliw [Op_pace_wait Timer0]; Vliw [Op_pace_wait Timer0];
+    send; Vliw [Op_pin_oe 6];
+    wr CSR_COND_PIN_SEL 11; test PinLow "tx_busy";
+    wr CSR_COND_PIN_SEL 12; test PinLow "tx_busy";
+    (* 48-bit short packet, sent as a 32-bit prefix and 16-bit tail. *)
+    wr CSR_TX_FRAME_LEN 16;
+    Vliw [Op_shift_load; Op_tx_pop; Op_line_mod_en; Op_stuff_en];
+    Label "tx_busy"; wait_c "device:tx" TxFrameBusy;
+    Vliw [Op_pace_wait Timer0];
+    Vliw [Op_pace_wait Timer0; Op_pin_oe 6; Op_pin_out 2];
+    Vliw [Op_pace_wait Timer0; Op_pin_out 6; Op_stuff_err_clr];
+    Vliw [Op_irq_assert]; goto_tgt "armed" ]
+
 let usb_ls_device_spec : protocol_spec =
   {
     name = "usb_ls_device";
@@ -67,6 +137,8 @@ let usb_ls_device_spec : protocol_spec =
               loc = "usb_ls_device:init";
               stmts =
                 [
+                  Csr_write_stmt (Isa_csr.CSR_COND_PIN_SEL, 11);
+                  br "usb_ls_device:boot" Isa_csr.PinHigh "device";
                   (* Park D- (uio[0]) HIGH = USB LS J idle *)
                   Vliw [ Op_pin_oe 0x2; Op_pin_out 0x2 ];
                   Csr_write_stmt (Isa_csr.CSR_LINE_MOD_CONFIG, 0x01);
@@ -123,7 +195,7 @@ let usb_ls_device_spec : protocol_spec =
                   Csr_write_stmt (Isa_csr.CSR_PUSH_RX_STATUS, 0x10);
                   Vliw [ Op_irq_assert ];
                   goto_tgt "poll_reply";
-                ];
+                ] @ device_session;
             };
           ];
         transactions = [];

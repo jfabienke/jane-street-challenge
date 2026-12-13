@@ -7,6 +7,9 @@
 .org 0
 
 state_init:
+    csr_write 0x07, 0x0B
+    branch_abs lbl_device if pin_high
+    nop
     pin_oe 0x2, pin_out 0x2
     csr_write 0x18, 0x01
     csr_write 0x19, 0x36
@@ -52,5 +55,116 @@ wait_while_3:
     csr_write 0x1F, 0x10
     irq_assert
     branch_abs state_poll_reply always
+    nop
+lbl_device:
+    csr_write 0x18, 0x01
+    csr_write 0x19, 0xB6
+    csr_write 0x16, 0x01
+    csr_write 0x47, 0x15
+    csr_write 0x20, 0x0F
+    csr_write 0x21, 0x05
+    csr_write 0x22, 0x80
+    csr_write 0x25, 0xFF
+    csr_write 0x26, 0xFF
+    csr_write 0x38, 0x00
+    csr_write 0x39, 0x00
+    csr_write 0x3A, 0x01
+    csr_write 0x3B, 0x07
+    csr_write 0x30, 0x02
+    csr_write 0x31, 0x02
+    csr_write 0x33, 0x00
+    csr_write 0x35, 0x00
+    csr_write 0x37, 0x02
+    pin_out 0x6
+lbl_armed:
+    branch_abs lbl_armed if tx_fifo_empty
+    nop
+    csr_write 0x4B, 0x80
+    crc_reset, stuff_err_clr, timer1 stop
+    csr_write 0x13, 0x18
+    csr_write 0x1E, 0x2F
+    csr_write 0x12, 0x42
+    wait_until rx_frame_done
+    timer1 stop, csr_write 0x12, 0x00
+    csr_write 0x1E, 0x00
+    csr_write 0x4B, 0xF0
+    csr_write 0x07, 0x0A
+    branch_abs lbl_unmatched if stuff_err
+    nop
+    branch_abs lbl_unmatched if pin_low
+    nop
+    branch_abs lbl_matched if crc_valid
+    nop
+lbl_unmatched:
+    rx_push
+    branch_abs lbl_armed always
+    nop
+lbl_matched:
+    rx_push
+    csr_write 0x07, 0x0B
+    branch_abs lbl_flag0 if pin_high
+    nop
+    csr_write 0x07, 0x0C
+    branch_abs lbl_respond if pin_low
+    nop
+    csr_write 0x29, 0x6B
+    csr_write 0x2A, 0x80
+    branch_abs lbl_receive always
+    nop
+lbl_flag0:
+    csr_write 0x07, 0x0C
+    branch_abs lbl_respond if pin_high
+    nop
+    csr_write 0x29, 0x28
+    csr_write 0x2A, 0x21
+lbl_receive:
+    crc_reset, stuff_err_clr, timer1 stop
+    csr_write 0x1E, 0x2F
+    csr_write 0x12, 0x42
+    wait_until rx_frame_done
+    rx_push, csr_write 0x13, 0x00
+    branch_abs lbl_check_data if pin_high
+    nop
+    wait_until rx_frame_done
+    rx_push
+    wait_until rx_frame_done
+    rx_push
+lbl_check_data:
+    timer1 stop, csr_write 0x12, 0x00
+    csr_write 0x1E, 0x00
+    branch_abs lbl_discard if stuff_err
+    nop
+    branch_abs lbl_respond if crc_valid
+    nop
+lbl_discard:
+    tx_pop
+    branch_abs lbl_armed always
+    nop
+lbl_respond:
+    csr_write 0x07, 0x00
+    wait_until pin_low
+    wait_until pin_high
+    timer0 start periodic
+    pace_wait timer0
+    pace_wait timer0
+    shift_load, tx_pop, timer0 start periodic, line_mod_en, stuff_en
+    pin_oe 0x6
+    csr_write 0x07, 0x0B
+    branch_abs lbl_tx_busy if pin_low
+    nop
+    csr_write 0x07, 0x0C
+    branch_abs lbl_tx_busy if pin_low
+    nop
+    csr_write 0x11, 0x10
+    shift_load, tx_pop, line_mod_en, stuff_en
+lbl_tx_busy:
+wait_while_4:
+    branch_abs wait_while_4 if tx_frame_busy
+    nop
+    pace_wait timer0
+    pace_wait timer0, pin_oe 0x6, pin_out 0x2
+    pace_wait timer0, pin_out 0x6, stuff_err_clr
+    irq_assert
+    branch_abs lbl_armed always
     nop
 

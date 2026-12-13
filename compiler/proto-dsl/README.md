@@ -9,14 +9,14 @@ Three-layer typed OCaml EDSL that compiles one declarative protocol specificatio
 
 | File | Purpose |
 |---|---|
-| [`specs.ml`](lib/specs.ml), [`specs_wave1.ml`](lib/specs_wave1.ml), [`specs_wave2.ml`](lib/specs_wave2.ml), [`specs_wave3.ml`](lib/specs_wave3.ml), [`specs_held_out.ml`](lib/specs_held_out.ml), [`specs_usb_host.ml`](lib/specs_usb_host.ml) | **47 specifications** (16 baseline + 20 census + 8 drawn profiles + symbol trigger + two USB hosts), reproducing all **44/44 committed `.hex` binaries bit-for-bit** |
+| [`specs.ml`](lib/specs.ml), [`specs_wave1.ml`](lib/specs_wave1.ml), [`specs_wave2.ml`](lib/specs_wave2.ml), [`specs_wave3.ml`](lib/specs_wave3.ml), [`specs_held_out.ml`](lib/specs_held_out.ml), [`specs_usb_host.ml`](lib/specs_usb_host.ml), [`specs_wave4.ml`](lib/specs_wave4.ml), [`specs_wave5.ml`](lib/specs_wave5.ml), [`specs_blind_trial.ml`](lib/specs_blind_trial.ml) | **65 specifications** covering [62 profiles](../../README.md#2-verified-protocols-and-line-coding-modes), a symbol trigger and two USB hosts. The compiler reproduces all **62 committed `.hex` images** byte for byte. |
 | [`ast.ml`](lib/ast.ml), [`units.ml`](lib/units.ml), [`lower.ml`](lib/lower.ml) | Phantom-typed physical units, delay-slot-safe VLIW/control-flow IR, horizontal VLIW bundler (`--optimize`), and multi-target emitters |
 | [`check.ml`](lib/check.ml) | 12 compile-time wire, tier-legality, TLA+ F1/F2/F3 host-contract, and timing-deadline checks |
-| [`timing_cert.ml`](lib/timing_cert.ml) | Whole-program binary-level static CFG WCET & delay-slot certifier (**44/44 committed `.hex` binaries CERTIFIED**: `0` late paced edges, `0` illegal delay slots, `0` OOB branches — report in [`docs/reviews/TIMING_CERTIFICATES.md`](../../docs/reviews/TIMING_CERTIFICATES.md)) |
+| [`timing_cert.ml`](lib/timing_cert.ml) | Whole-program binary-level static CFG WCET & delay-slot certifier (**62/62 committed `.hex` binaries CERTIFIED**: `0` late paced edges, `0` illegal delay slots, `0` OOB branches — report in [`docs/reviews/TIMING_CERTIFICATES.md`](../../docs/reviews/TIMING_CERTIFICATES.md)) |
 | [`sbb03_hardcaml.ml`](lib/sbb03_hardcaml.ml) | Self-contained typed OCaml `Signal`/`Reg`/`Cyclesim`/`Waveterm` model of `SBB-03` (zero external Hardcaml OPAM deps), driving both OCaml `Cyclesim` (`250/250` cycles vs. `rtl/sbb03_seq/sbb03_seq.sv`) and emitted Verilog [`sim/regress/sbb03_seq_hardcaml.v`](../../sim/regress/sbb03_seq_hardcaml.v) (`1,657/1,657` cycles in `tb_sbb03_hardcaml_equiv.sv`) |
 | [`golden.ml`](lib/golden.ml), [`isa_csr.ml`](lib/isa_csr.ml) | Spec-level golden model / mutation checker and generated ISA/CSR bindings from [`spec/isa_csr.toml`](../../spec/isa_csr.toml) |
 
-## Run Tests (`408/408` Checks)
+## Run Tests (`534/534` Checks)
 
 ```sh
 (cd compiler/proto-dsl && dune test)

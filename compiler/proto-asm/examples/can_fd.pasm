@@ -7,6 +7,10 @@
 .org 0
 
 state_init:
+    csr_write 0x07, 0x0B
+    branch_abs state_stream if pin_high
+    nop
+    csr_write 0x07, 0x00
     csr_write 0x19, 0x15
     csr_write 0x20, 0x50
     csr_write 0x21, 0x5B
@@ -52,5 +56,46 @@ wait_while_4:
     csr_write 0x1F, 0x10
     irq_assert
     branch_abs state_poll_fd always
+    nop
+
+state_stream:
+    csr_write 0x09, 0x00
+    csr_write 0x0A, 0x00
+    csr_write 0x38, 0x00
+    csr_write 0x30, 0x01
+    csr_write 0x31, 0x02
+    csr_write 0x19, 0x00
+    csr_write 0x10, 0xC5
+    csr_write 0x11, 0x00
+    csr_write 0x13, 0x00
+    csr_write 0x15, 0x00
+
+state_select:
+    csr_write 0x07, 0x0C
+    branch_abs state_listen if pin_high
+    nop
+    branch_abs state_select if tx_fifo_empty
+    nop
+    csr_write 0x08, 0x32
+    shift_load, tx_pop, timer0 start periodic
+wait_while_5:
+    branch_abs wait_while_5 if tx_frame_busy
+    nop
+    timer0 stop, irq_assert
+    branch_abs state_select always
+    nop
+
+state_listen:
+    csr_write 0x08, 0x15
+    csr_write 0x12, 0x15
+    csr_write 0x07, 0x00
+    wait_until pin_low
+    timer0 start periodic
+    csr_write 0x08, 0x32
+    csr_write 0x07, 0x0C
+    wait_until pin_low
+    wait_until rx_frame_done
+    timer0 stop, csr_write 0x12, 0x00
+    branch_abs state_select always
     nop
 

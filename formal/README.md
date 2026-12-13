@@ -13,8 +13,8 @@ Layered formal methods covering asynchronous host-bus protocols, datapath bit-st
 | **RTL and 4×4 gate-level equivalence** | [`check_equiv.sh`](equiv/check_equiv.sh) | Yosys + ABC `dprove` | Unbounded sequential equivalence between the frozen core and the submitted LibreLane post-route netlist under the [miter](equiv/equiv_miter.sv) assumptions. |
 | **Mutation Equivalence Proof (`A114`)** | [`formal/equiv/prove_a114_equiv.sh`](equiv/prove_a114_equiv.sh) | Yosys + ABC `dprove` | **PROVED (unbounded, `0.04 s`)** — proves sole surviving RTL mutant `A114` (`sbb02_rx_decode.sv:287`) is sequentially equivalent, bringing full non-equivalent mutation kill rate to **`162/162` (`100.0%`)** |
 | **Rust Codec & Typestate CBMC Proofs** | [`firmware/host-bus/src/generated_host.rs`](../firmware/host-bus/src/generated_host.rs) | Kani `0.68.0` / CBMC | **5/5 harnesses (`307/307` CBMC checks)** including `K5` arbitrary 32-bit `RxStatus` round-trip proof |
-| **Whole-Program Static CFG Timing Certifier** | [`compiler/proto-dsl/lib/timing_cert.ml`](../compiler/proto-dsl/lib/timing_cert.ml) | OCaml `Timing_cert` | **`44/44` committed `.hex` images CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches — [`TIMING_CERTIFICATES.md`](../docs/reviews/TIMING_CERTIFICATES.md)) |
-| **Lean 4 Kernel-Checked Binary Certifier & Universal Proofs** | [`formal/lean/`](lean/README.md) | Lean `4.36.0` (zero Mathlib, pure `decide`) | **`53` top-level theorems (`0` `sorry`, `0` `ofReduceBool`, `0` custom axioms):** 64-bit VLIW ISA bijection (`spec/isa_csr.toml`), universal `SBB-05` fractional-N zero-drift bound (`∀ N F k`), arbitrary-length `SBB-02` NRZI/Manchester/USB/HDLC/CAN codec proofs, `SBB-03` Shannon expansion & loop count, and **`44/44` committed `.hex` binaries** certified directly in Lean's kernel (`42/44` trap-free forever; `4/4` negative non-vacuity checks) |
+| **Whole-Program Static CFG Timing Certifier** | [`compiler/proto-dsl/lib/timing_cert.ml`](../compiler/proto-dsl/lib/timing_cert.ml) | OCaml `Timing_cert` | **`62/62` committed `.hex` images CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches — [`TIMING_CERTIFICATES.md`](../docs/reviews/TIMING_CERTIFICATES.md)) |
+| **Lean 4 Kernel-Checked Binary Certifier & Universal Proofs** | [`formal/lean/`](lean/README.md) | Lean `4.36.0` (zero Mathlib, pure `decide`) | **`53` top-level theorems (`0` `sorry`, `0` `ofReduceBool`, `0` custom axioms):** 64-bit VLIW ISA bijection (`spec/isa_csr.toml`), universal `SBB-05` fractional-N zero-drift bound (`∀ N F k`), arbitrary-length `SBB-02` NRZI/Manchester/USB/HDLC/CAN codec proofs, `SBB-03` Shannon expansion & loop count, and **`62/62` committed `.hex` binaries** certified directly in Lean's kernel (`60/62` trap-free forever; `4/4` negative non-vacuity checks) |
 
 ## Reproduce Commands
 
@@ -33,7 +33,7 @@ Layered formal methods covering asynchronous host-bus protocols, datapath bit-st
 ./formal/sbb04/run_formal.sh 24
 ./formal/sbb06/run_formal.sh
 
-# Lean 4 pure-kernel proofs (ISA bijection, SBB-02/05 universal bounds, 44/44 .hex binaries, axiom audit)
+# Lean 4 pure-kernel proofs (ISA bijection, SBB-02/05 universal bounds, 62/62 .hex binaries, axiom audit)
 ./formal/lean/run_formal.sh
 ```
 

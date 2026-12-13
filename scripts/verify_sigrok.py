@@ -1,23 +1,14 @@
 #!/usr/bin/env python3
 """Independent third-party sigrok-cli (libsigrokdecode) verification suite.
 
-Runs two complementary verification tracks with ZERO self-authored decoders:
-  Track A (8/8 Held-Out Sealed-Draw RTL Simulations, drand round 6692565):
-    Compiles & simulates all 8 held-out SV benches on frozen Gate G1 RTL
-    (18493a2), exports wire-only VCD/SR captures, and asserts bit-exact
-    decodes from official libsigrokdecode decoders:
-      tdm_audio, sda2506, swim, morse, dsi, qi, spi+sdcard_spi, microwire.
-  Track B (16/16 Live 4x4 Post-P&R GL Hardware Oscilloscope Captures):
-    Thresholds real analog Rigol MHO954 voltage CSVs in
-    docs/hardware/scope_captures/ (captured from the hardened 4x4 @ 60 MHz
-    post-P&R ASIC gate-level netlist on the Tang Nano 20K FPGA) at 1.65 V
-    and asserts exact semantic decodes from official libsigrokdecode decoders:
-      uart, spi, i2c (400 kHz + SMBus PEC), dmx512, lin, onewire_link, ps2,
-      can, mdio, rgb_led_ws281x, iso7816 (uart even parity), modbus_rtu,
-      midi, wiegand, apa102.
+Both tracks use the upstream libsigrokdecode decoders.
+  Track A simulates the sealed draw and additional protocol benches on frozen
+  Gate G1 RTL (18493a2) and decodes the wire-only waveforms.
+  Track B thresholds Rigol MHO954 voltage samples from the Tang Nano 20K FPGA
+  in docs/hardware/scope_captures/ and checks the decoded fields.
 
 Usage:
-  python3 scripts/verify_sigrok.py                  # run all 24 proofs
+  python3 scripts/verify_sigrok.py                  # run all checks
   python3 scripts/verify_sigrok.py --write-report   # also write docs/project/SIGROK_VERIFICATION.json
 """
 from __future__ import annotations
@@ -226,7 +217,7 @@ def run_sigrok(sigrok_bin: str, env: dict[str, str], sr_path: Path, pd: str, ann
     return [ln.strip() for ln in r.stdout.splitlines() if ln.strip()]
 
 
-# Track A: 8/8 Held-Out Sealed-Draw Protocols (RTL simulation -> sigrok-cli)
+# Track A: Protocol waveforms (RTL simulation -> sigrok-cli)
 HELD_OUT_CASES = [
     {
         "id": "tdm_audio",
@@ -405,7 +396,7 @@ HELD_OUT_CASES = [
     },
 ]
 
-# Track B: 16/16 Live 4x4 Post-P&R GL Oscilloscope Captures (docs/hardware/scope_captures/*.csv -> sigrok-cli)
+# Track B: Tang Nano 20K FPGA Oscilloscope Captures (docs/hardware/scope_captures/*.csv -> sigrok-cli)
 LIVE_SCOPE_CASES = [
     {
         "id": "uart",
@@ -551,7 +542,7 @@ LIVE_SCOPE_CASES = [
         "pad_val": 0,
         "must_contain": ["spi-1: FF", "spi-1: 3C", "spi-1: 5A", "spi-1: A5", "spi-1: EF", "spi-1: 11", "spi-1: 22", "spi-1: 33"],
     },
-    # Held-Out Sealed-Draw Live 4x4 Post-P&R GL Rigol MHO954 Scope Captures (drand 6692565)
+    # Held-Out Sealed-Draw FPGA Rigol MHO954 Scope Captures (drand 6692565)
     {
         "id": "swim",
         "csv": "swim.csv",
@@ -645,11 +636,11 @@ def main() -> int:
     with tempfile.TemporaryDirectory(prefix="protoseq_sigrok_") as td:
         tmp = Path(td)
 
-        # Track A: 8/8 Held-Out Sealed-Draw RTL Simulations
+        # Track A: RTL simulations
         if not args.scope_only:
             ivl_flags = find_ivl_flags()
             rtl_srcs = core_rtl_sources()
-            print(f"\n=== Track A: Held-Out & Wave 4 RTL Waveforms -> sigrok-cli ({len(HELD_OUT_CASES)}/{len(HELD_OUT_CASES)}) ===")
+            print(f"\n=== Track A: RTL Waveforms -> sigrok-cli ({len(HELD_OUT_CASES)}/{len(HELD_OUT_CASES)}) ===")
             for c in HELD_OUT_CASES:
                 vvp_path = tmp / f"{c['bench']}.vvp"
                 vcd_path = tmp / f"{c['id']}.vcd"
@@ -699,8 +690,8 @@ def main() -> int:
                     "sample_annotations": anns[:12],
                 })
 
-        # Track B: 21/21 Live 4x4 Post-P&R GL Hardware Oscilloscope Captures
-        print(f"\n=== Track B: Live 4x4 Post-P&R GL Rigol MHO954 Scope CSVs -> sigrok-cli ({len(LIVE_SCOPE_CASES)}/{len(LIVE_SCOPE_CASES)}) ===")
+        # Track B: FPGA Oscilloscope Captures
+        print(f"\n=== Track B: Tang Nano 20K FPGA Rigol MHO954 Scope CSVs -> sigrok-cli ({len(LIVE_SCOPE_CASES)}/{len(LIVE_SCOPE_CASES)}) ===")
         for c in LIVE_SCOPE_CASES:
             csv_path = SCOPE_DIR / c["csv"]
             sr_path = tmp / f"scope_{c['id']}.sr"

@@ -4416,36 +4416,46 @@ async def test_i3c_gl(dut):
     await csr_write(dut, 0x08, 16)
     await csr_write(dut, 0x09, 0)
     await csr_write(dut, 0x0E, 8)
-    await tx_push(dut, 0b1_1111_1001 << 23)  # 0x7E/W + ACK release
-    await tx_push(dut, 0b0_0000_1101 << 23)  # CCC 0x06 + T-bit=1
     await csr_write(dut, 0x00, 0x01)
-
-    od_oes, pp_oes, pp_bits = 0, 0, 0
-    idx = 0
-    prev_scl = 1
-    for _ in range(2500):
-        await ClockCycles(dut.clk, 1)
-        u_out = dut.uio_out.value.to_unsigned()
-        u_oe = dut.uio_oe.value.to_unsigned()
-        scl = (u_out >> 1) & 1 if ((u_oe >> 1) & 1) else 1
-        sda = (u_out & 1) if (u_oe & 1) else 1
-        if scl == 1 and prev_scl == 0:
-            if idx < 9:
-                od_oes = (od_oes << 1) | (u_oe & 1)
-            elif idx < 18:
-                pp_oes = (pp_oes << 1) | (u_oe & 1)
-                pp_bits = (pp_bits << 1) | sda
-            idx += 1
-        prev_scl = scl
-        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
-            break
-
-    assert od_oes == 0b0_0000_0110, f"I3C Phase 1 OD oe={od_oes:09b}"
-    assert pp_oes == 0b1_1111_1111, f"I3C Phase 2 PP oe={pp_oes:09b}"
-    assert pp_bits == 0b0_0000_1101, f"I3C Phase 2 CCC={pp_bits:09b}"
-    st = await rx_pop_status(dut)
-    assert st is not None and ((st >> 24) & 0xFF) == 0x10
-    dut._log.info("I3C GL OK: 0x7E/W OD -> CCC 0x06 PP mid-frame switch verified")
+    await ClockCycles(dut.clk, 60)
+    for ack in (True, False, True):
+        await csr_read(dut, 0x05)
+        await csr_write(dut, 0x05, 0x1f)
+        await tx_push(dut, 0x1f9 << 23)
+        command = cocotb.start_soon(tx_push(dut, 0x00d << 23))
+        idx, prev_scl = 0, 1
+        od_oes = pp_oes = pp_bits = 0
+        for _ in range(2500):
+            await ClockCycles(dut.clk, 1)
+            out = dut.uio_out.value.to_unsigned()
+            oe = dut.uio_oe.value.to_unsigned()
+            scl = (out >> 1) & 1 if oe & 2 else 1
+            sda = out & 1 if oe & 1 else 1
+            if idx == 8 and ack:
+                sda = 0
+            if scl and not prev_scl:
+                if idx < 9:
+                    od_oes = (od_oes << 1) | (oe & 1)
+                elif idx < 18:
+                    pp_oes = (pp_oes << 1) | (oe & 1)
+                    pp_bits = (pp_bits << 1) | sda
+                idx += 1
+            # Hold ACK through SCL high, release at the falling edge.
+            if ack and idx == 9 and scl:
+                sda = 0
+            dut.uio_in.value = (scl << 1) | sda
+            prev_scl = scl
+            if dut.uo_out.value.to_unsigned() & 128:
+                break
+        await command
+        assert od_oes == 0b000000110
+        assert idx == (19 if ack else 10) and (scl, sda) == (1, 1)
+        if ack:
+            assert pp_oes == 0x1ff and pp_bits == 0x00d
+        st = await rx_pop_status(dut)
+        assert st is not None and st >> 24 == (0x10 if ack else 0x11)
+        assert st & 0x3a00 == 0, f"unexpected I3C hardware error flags {st:#x}"
+        assert await csr_read(dut, 0x03) == 0, "I3C FIFO or DMA error"
 
 
 @cocotb.test()
@@ -4816,34 +4826,32 @@ async def test_biss_c_gl(dut):
     await csr_write(dut, 0x08, 16)
     await csr_write(dut, 0x09, 0)
     await csr_write(dut, 0x0E, 8)
-    stop_bfm = [False]
-
-    async def enc_bfm():
-        sr = 0xA956A0
-        prev_ma = 0
-        while not stop_bfm[0]:
-            await ClockCycles(dut.clk, 1)
-            ma = dut.uio_out.value.to_unsigned() & 1
-            if ma == 0 and prev_ma == 1:
-                sr = ((sr << 1) | 1) & 0xFFFFFF
-            dut.uio_in.value = (((sr >> 23) & 1) << 1) | ma
-            prev_ma = ma
-
-    bfm_task = cocotb.start_soon(enc_bfm())
     await csr_write(dut, 0x00, 0x01)
     await ClockCycles(dut.clk, 60)
-    await tx_push(dut, 0x1)
-    for _ in range(2000):
-        await ClockCycles(dut.clk, 1)
-        if (dut.uo_out.value.to_unsigned() >> 7) & 1:
-            break
-    stop_bfm[0] = True
-    await bfm_task
-    rx_d = await rx_pop(dut)
-    st = await rx_pop_status(dut)
-    assert (rx_d & 0xFFFFFF) == 0x52AD41, f"BiSS-C got 0x{rx_d & 0xFFFFFF:06X}"
-    assert st is not None and ((st >> 24) & 0xFF) == 0x10
-    dut._log.info(f"BiSS-C GL OK: captured 24b SLO=0x{rx_d & 0xFFFFFF:06X}")
+    # Captured as transmitted, including the complemented CRC-6.
+    for damage in (0, 1, 1 << 23, 0):
+        await csr_read(dut, 5)
+        await csr_write(dut, 5, 0x1f)
+        frame = 0xa9569f ^ damage
+        dut.uio_in.value = 3
+        await tx_push(dut, 1)
+        previous, remaining, slo = 1, 24, 1
+        for _ in range(2000):
+            await ClockCycles(dut.clk, 1)
+            ma = dut.uio_out.value.to_unsigned() & 1
+            if previous and not ma:
+                remaining -= 1
+                slo = (frame >> remaining) & 1
+            dut.uio_in.value = (slo << 1) | ma
+            previous = ma
+            if dut.uo_out.value.to_unsigned() & 128:
+                break
+        assert remaining == 0 and ma == 1
+        rx_d = await rx_pop(dut)
+        st = await rx_pop_status(dut)
+        assert rx_d == frame, (rx_d, frame)
+        assert st is not None and st >> 24 == 0x10
+        assert bool(st & (1 << 14)) == (damage == 0), hex(st)
 
 
 @cocotb.test()

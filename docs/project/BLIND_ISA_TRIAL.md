@@ -79,3 +79,9 @@ All six blind-trial protocols are compiled from OCaml `proto-dsl`, certified by 
 | `nes_snes` | `34/256` | CERTIFIED (`+600` clks) | `cert_nes_snes` | [`tb_nes_snes.sv`](../../sim/regress/tb_nes_snes.sv) (PASS) | `test_nes_snes_gl` (PASS) | `spi,nes_gamepad` (PASS: buttons `0x5A`) |
 | `biss_c` | `32/256` | CERTIFIED (`+50` clks) | `cert_biss_c` | [`tb_biss_c.sv`](../../sim/regress/tb_biss_c.sv) (PASS) | `test_biss_c_gl` (PASS) | — (24-bit SLO + HW CRC-6 `0x20` verified in SV + GL) |
 | `spacewire` | `26/256` | CERTIFIED (`+24` clks) | `cert_spacewire` | [`tb_spacewire.sv`](../../sim/regress/tb_spacewire.sv) (PASS) | `test_spacewire_gl` (PASS) | — (0 dual-toggles, DS 10b `0xA5` verified in SV + GL) |
+
+## Follow-up verification of the BiSS-C sample boundary
+
+The original model advanced SLO one edge early. Its expected word incorporated that shift. The [revised sensor model](../../sim/regress/tb_biss_c.sv) drives the first bit on falling MA, checks the complete 24-bit receive word, and checks bit 14 of the tagged status. For payload `0x2A55A` the wire word is `0xA9569F`. The six transmitted check bits are inverted, giving residue `0x02` for the configured shifter. See [BiSS application note 3](https://biss-interface.com/wp-content/uploads/2025/07/BiSS_AN3_appnote_E3en.pdf).
+
+The RTL bench rejects a flip at each of the 24 positions. The [pin-level cocotb test](../../tinytapeout/test/test.py) checks valid, bad last bit, bad first bit and valid again in RTL and on the routed netlist. This supersedes the earlier capture and CRC interpretation above. The test covers the sensor data word, with no encoder startup or control channel.

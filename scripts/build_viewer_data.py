@@ -96,9 +96,10 @@ def main() -> None:
             "id": pid,
             "title": item["name"],
             "category": "held_out",
-            "category_label": f"Held-Out #{item['rank']} (drand 6692565) · Live 4x4 GL Scope",
+            "category_label": f"Held-Out #{item['rank']} (drand 6692565) · FPGA scope",
             "wires": pinfo.get("wires", ""),
-            "source": "Rigol MHO954 on Tang Nano 20K · sigrok decode uses a separate RTL trace",
+            "source": "Rigol MHO954 on Tang Nano 20K" + (
+                "" if pid in sr_scope else " · sigrok decode uses a separate RTL trace"),
             "verdict": cmp_data["verdict"],
             "hex_words": himg.get("words"),
             "timing_cert": himg.get("timing_cert"),
@@ -127,8 +128,8 @@ def main() -> None:
             "id": stem,
             "title": stem.upper().replace("_", " "),
             "category": "live_scope",
-            "category_label": "Live 4x4 GL MHO954 Scope",
-            "wires": cmp_data.get("mode", "4x4 post-P&R GL hardware capture"),
+            "category_label": "FPGA scope",
+            "wires": cmp_data.get("mode", "Tang Nano 20K FPGA capture"),
             "source": "Rigol MHO954 on Tang Nano 20K" + (
                 " · capture predates the continuous-frame TX fix" if hstem == "eth_10baset" else ""),
             "verdict": cmp_data["verdict"],

@@ -7,6 +7,10 @@
 .org 0
 
 state_init:
+    csr_write 0x07, 0x0B
+    branch_abs state_exchange if pin_high
+    nop
+    csr_write 0x07, 0x00
     pin_oe 0xC, pin_out 0xC
     csr_write 0x3F, 0x00
     csr_write 0x10, 0x05
@@ -30,11 +34,25 @@ state_poll_i3c:
     pace_wait timer0
     pin_oe 0xC, pin_out 0x0
     pace_wait timer0
+    csr_write 0x07, 0x01
     pin_oe 0xC, pin_out 0x4
     csr_write 0x11, 0x09
     csr_write 0x31, 0x03
     csr_write 0x33, 0x04
     shift_load, tx_pop, timer0 start periodic
+    pace_wait timer0
+    pace_wait timer0
+    pace_wait timer0
+    pace_wait timer0
+    pace_wait timer0
+    pace_wait timer0
+    pace_wait timer0
+    pace_wait timer0
+    wait_until pin_low
+    wait_until pin_high
+    csr_write 0x07, 0x00
+    branch_abs state_nack if pin_high
+    nop
 wait_while_1:
     branch_abs wait_while_1 if tx_frame_busy
     nop
@@ -53,5 +71,53 @@ wait_while_2:
     csr_write 0x1F, 0x10
     irq_assert
     branch_abs state_poll_i3c always
+    nop
+
+state_nack:
+wait_while_3:
+    branch_abs wait_while_3 if tx_frame_busy
+    nop
+    pin_oe 0xC, pin_out 0x0
+    csr_write 0x31, 0x01
+    csr_write 0x33, 0x01
+    pace_wait timer0
+    pin_oe 0xC, pin_out 0x8
+    pace_wait timer0
+    pin_oe 0xC, pin_out 0xC
+wait_while_4:
+    branch_abs wait_while_4 if tx_fifo_empty
+    nop
+    tx_pop
+    csr_write 0x1F, 0x11
+    irq_assert
+    branch_abs state_poll_i3c always
+    nop
+
+state_exchange:
+    csr_write 0x3F, 0x00
+    csr_write 0x14, 0x01
+    csr_write 0x10, 0x05
+    csr_write 0x38, 0x00
+    csr_write 0x39, 0x01
+    csr_write 0x30, 0x01
+    csr_write 0x32, 0x05
+
+state_burst:
+    branch_abs state_burst if tx_fifo_empty
+    nop
+    branch_abs state_burst if rx_fifo_full
+    nop
+    csr_write 0x12, 0x07
+    shift_load, tx_pop, timer0 start periodic
+wait_while_5:
+    branch_abs wait_while_5 if tx_frame_busy
+    nop
+    nop
+    nop
+    nop
+    nop
+    csr_write 0x12, 0x00
+    rx_push
+    branch_abs state_burst always
     nop
 

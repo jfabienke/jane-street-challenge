@@ -352,7 +352,7 @@
     <pre class="cmd">curl -sS https://api.drand.sh/public/6692565   # confirm BLS-signed public randomness
 uv run --with py-ecc==8.0.0 scripts/held_out_draw.py --verify    # verify signature and selection
 git diff 18493a2 HEAD -- rtl/                  # confirm 0 lines changed in rtl/
-python3 scripts/verify_sigrok.py               # run all 29 independent sigrok-cli proofs</pre>
+python3 scripts/verify_sigrok.py               # run all independent sigrok-cli checks</pre>
   </div>
 </section>
 
@@ -388,7 +388,7 @@ python3 scripts/verify_sigrok.py               # run all 29 independent sigrok-c
   // 1. Hero Metrics
   const s = D.summary, mutations = D.mutations;
   document.getElementById("traceSummary").textContent =
-    `${D.traces.length} Rigol MHO954 captures from the routed design on the Tang Nano 20K · ${s.sigrok_independent_proofs_passed} independent decoder checks across RTL and FPGA traces.`;
+    `${D.traces.length} Rigol MHO954 captures on the Tang Nano 20K FPGA · Independent decoders checked ${D.sigrok_summary.live_4x4_gl_scope_passed} measured traces and ${D.sigrok_summary.held_out_rtl_passed} RTL waveforms.`;
   document.querySelectorAll("[data-filter]").forEach(el => {
     const key = el.dataset.filter;
     const count = D.traces.filter(t => key === "all" || t.category === key || (key === "sigrok" && t.sigrok)).length;
@@ -398,9 +398,9 @@ python3 scripts/verify_sigrok.py               # run all 29 independent sigrok-c
     { k: "Frozen Gate G1 RTL", v: s.rtl_frozen_at_18493a2 ? "0 lines diff" : "MODIFIED", s: `anchor ${D.rtl_freeze.freeze_commit}` },
     { k: "Hardened ASIC", v: `${s.asic_tiles} @ 60 MHz`, s: `+${s.asic_slow_setup_slack_ns} ns (${s.asic_slow_fmax_mhz} MHz)` },
     { k: "OCaml Specs / Cert", v: `${s.ocaml_protocol_specs} specs`, s: `${s.timing_cert_certified_hex}/${s.committed_hex_images} Timing_cert` },
-    { k: "Live 4×4 GL Scope", v: `${s.live_scope_captures_passed}/${s.live_scope_captures_total} PASS`, s: "Rigol MHO954 + Nano 20K" },
+    { k: "FPGA scope captures", v: `${s.live_scope_captures_passed}/${s.live_scope_captures_total} PASS`, s: "Rigol MHO954 + Nano 20K" },
     { k: "Sealed Held-Out", v: `${s.held_out_protocols_drawn}/8 FIT`, s: `drand #${s.held_out_drand_round}` },
-    { k: "sigrok-cli Proofs", v: `${s.sigrok_independent_proofs_passed}/${s.sigrok_independent_proofs_total} PASS`, s: D.sigrok_tool },
+    { k: "sigrok-cli checks", v: `${s.sigrok_independent_proofs_passed}/${s.sigrok_independent_proofs_total} PASS`, s: D.sigrok_tool },
     { k: "Black-Box GL cocotb", v: `${s.blackbox_cocotb_tests_rtl_and_gl}/${s.blackbox_cocotb_tests_rtl_and_gl} PASS`, s: `${s.sv_regression_benches} SV benches` },
     { k: "Mutations detected", v: `${mutations.full_rtl_killed + mutations.full_fw_killed}/${mutations.full_rtl_mutants + mutations.full_fw_mutants}`, s: "A114 proved equivalent" },
   ];
@@ -473,8 +473,8 @@ python3 scripts/verify_sigrok.py               # run all 29 independent sigrok-c
       const sel = curTrace && curTrace.id === t.id ? "selected" : "";
       const catBadge = t.category === "held_out"
         ? `<span class="badge b-held">Held-Out</span>`
-        : `<span class="badge b-gold">4×4 Scope</span>`;
-      const srBadge = t.sigrok ? `<span class="badge b-sr">sigrok</span>` : "";
+        : `<span class="badge b-gold">FPGA scope</span>`;
+      const srBadge = t.sigrok ? `<span class="badge b-sr">sigrok · ${t.sigrok.csv ? "FPGA" : "RTL"}</span>` : "";
       return `<div class="trace-item ${sel}" data-id="${t.id}">
         <div class="t-head"><span class="t-name">${t.id}</span><span>${catBadge} ${srBadge}</span></div>
         <div class="t-sub">${t.title}</div>
@@ -512,7 +512,7 @@ python3 scripts/verify_sigrok.py               # run all 29 independent sigrok-c
     badges.push(`<span class="badge b-pass">${curTrace.verdict}</span>`);
     if (curTrace.category === "held_out") badges.push(`<span class="badge b-held">${curTrace.category_label}</span>`);
     if (curTrace.timing_cert) badges.push(`<span class="badge b-pass">Timing_cert ${curTrace.timing_cert.status} (${curTrace.timing_cert.min_slack})</span>`);
-    if (curTrace.sigrok) badges.push(`<span class="badge b-sr">sigrok-cli PASS</span>`);
+    if (curTrace.sigrok) badges.push(`<span class="badge b-sr">sigrok-cli ${curTrace.sigrok.csv ? "FPGA" : "RTL"} PASS</span>`);
     document.getElementById("traceBadges").innerHTML = badges.join(" ");
 
     renderTraceList();
@@ -544,7 +544,7 @@ python3 scripts/verify_sigrok.py               # run all 29 independent sigrok-c
       const sr = t.sigrok;
       const anns = sr.sample_annotations || sr.matched_assertions || [];
       cards.push(`<div class="card">
-        <h3>Independent sigrok-cli Proof <span class="badge b-sr">PASS</span></h3>
+        <h3>sigrok-cli · ${sr.csv ? "FPGA capture" : "RTL waveform"} <span class="badge b-sr">PASS</span></h3>
         <div class="kv-list" style="margin-bottom:8px;">
           <div class="k">Decoder</div><div class="v">${sr.decoder}</div>
           <div class="k">Annotations</div><div class="v">${sr.annotations_count} decoded</div>

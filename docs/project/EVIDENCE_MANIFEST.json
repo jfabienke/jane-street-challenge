@@ -209,7 +209,7 @@
         "source": "compiler/proto-dsl/lib/specs.ml"
       },
       {
-        "name": "rd",
+        "name": "eth_10baset",
         "symbol": "eth_10baset_spec",
         "group": "baseline",
         "source": "compiler/proto-dsl/lib/specs.ml"
@@ -281,7 +281,7 @@
         "source": "compiler/proto-dsl/lib/specs.ml"
       },
       {
-        "name": "dp",
+        "name": "usb_fs",
         "symbol": "usb_fs_spec",
         "group": "wave1",
         "source": "compiler/proto-dsl/lib/specs_wave1.ml"
@@ -293,7 +293,7 @@
         "source": "compiler/proto-dsl/lib/specs_wave1.ml"
       },
       {
-        "name": "sync_locked",
+        "name": "hdlc",
         "symbol": "hdlc_spec",
         "group": "wave1",
         "source": "compiler/proto-dsl/lib/specs_wave1.ml"
@@ -614,7 +614,7 @@
         {
           "name": "biss_c",
           "hex": "compiler/proto-asm/examples/biss_c.hex",
-          "hex_sha256": "33c4b905b277dc2f433be0e5fcd013b25c90ca0d5357f05acd7a5e3b9b7c0c92",
+          "hex_sha256": "b1b24e7280c2252a8a763adcfd0643f359da57384648b76c211169d229ac744f",
           "pasm": "compiler/proto-asm/examples/biss_c.pasm",
           "words": 32,
           "timing_cert": {
@@ -656,14 +656,14 @@
         {
           "name": "can_fd",
           "hex": "compiler/proto-asm/examples/can_fd.hex",
-          "hex_sha256": "785558fc9c7e23eca519c1cbdfff597c6eb139a4a905a9d296ffcb61f3b61a86",
+          "hex_sha256": "713383954a16947e728441d473056b61c76f0f736a286bf3352abdc495bc009e",
           "pasm": "compiler/proto-asm/examples/can_fd.pasm",
-          "words": 40,
+          "words": 78,
           "timing_cert": {
-            "words": 40,
+            "words": 78,
             "bit_budget": "12 clks",
             "min_slack": "+12 clks",
-            "delay_slots_ok": 6,
+            "delay_slots_ok": 12,
             "status": "CERTIFIED"
           }
         },
@@ -866,14 +866,14 @@
         {
           "name": "i3c",
           "hex": "compiler/proto-asm/examples/i3c.hex",
-          "hex_sha256": "8bd16664809b2b83949f4ef395051d00cb2f91f9fc681aa80e8d84e944ae55d2",
+          "hex_sha256": "743cc94993b8563522b7085fbf1c25d3776d419d96e9c0d238666b95dc4d940b",
           "pasm": "compiler/proto-asm/examples/i3c.pasm",
-          "words": 43,
+          "words": 100,
           "timing_cert": {
-            "words": 43,
+            "words": 100,
             "bit_budget": "20 clks",
             "min_slack": "+18 clks",
-            "delay_slots_ok": 4,
+            "delay_slots_ok": 13,
             "status": "CERTIFIED"
           }
         },
@@ -1174,14 +1174,14 @@
         {
           "name": "sdcard_sd",
           "hex": "compiler/proto-asm/examples/sdcard_sd.hex",
-          "hex_sha256": "65b6e7d4898788b84e5a284da777589a248eb6be17b1c3a7bda4359273f9782a",
+          "hex_sha256": "918eb1b9975a657a449370d35fc71aae4ea2f41047cdb34344b55ec5677ba7b9",
           "pasm": "compiler/proto-asm/examples/sdcard_sd.pasm",
-          "words": 36,
+          "words": 63,
           "timing_cert": {
-            "words": 36,
+            "words": 63,
             "bit_budget": "20 clks",
             "min_slack": "+20 clks",
-            "delay_slots_ok": 6,
+            "delay_slots_ok": 11,
             "status": "CERTIFIED"
           }
         },
@@ -1384,14 +1384,14 @@
         {
           "name": "usb_ls_device",
           "hex": "compiler/proto-asm/examples/usb_ls_device.hex",
-          "hex_sha256": "fb0a136de14c01809f5fd7b86e542cdc801ec4bb6f6a9ce14c2655ccda6cb112",
+          "hex_sha256": "509f1ae2c2e24448de9ae725f1428d0bdf90c4754b6d5c96e0f14a4f902687d4",
           "pasm": "compiler/proto-asm/examples/usb_ls_device.pasm",
-          "words": 41,
+          "words": 144,
           "timing_cert": {
-            "words": 41,
+            "words": 144,
             "bit_budget": "16 clks",
             "min_slack": "+15 clks",
-            "delay_slots_ok": 5,
+            "delay_slots_ok": 23,
             "status": "CERTIFIED"
           }
         },
@@ -1412,14 +1412,14 @@
         {
           "name": "usb_pd",
           "hex": "compiler/proto-asm/examples/usb_pd.hex",
-          "hex_sha256": "e9071b6d8d2b423fec38456b33d8d6760ffea64e26c671858b7d96bb1f5fe7a0",
+          "hex_sha256": "d0dc8689d1d6ce46b9350deb22f602ad886adc136edc3e191d77c173b9273231",
           "pasm": "compiler/proto-asm/examples/usb_pd.pasm",
-          "words": 20,
+          "words": 58,
           "timing_cert": {
-            "words": 20,
+            "words": 58,
             "bit_budget": "83 clks",
             "min_slack": "+83 clks",
-            "delay_slots_ok": 3,
+            "delay_slots_ok": 9,
             "status": "CERTIFIED"
           }
         },
@@ -1572,6 +1572,23 @@
         "sim/regress/tb_wiegand26.sv",
         "sim/regress/tb_ws2812b.sv"
       ]
+    },
+    "verilated_sessions": {
+      "runner": "bash sim/sessions/run.sh",
+      "scope": "sim/sessions/README.md",
+      "sources": {
+        "sim/sessions/build.sh": "6265ab68c005de46f5185f1d2296885bceb72906c42a9bd08f94fefb0a759189",
+        "sim/sessions/can_fd.py": "bc49fa40a53b537556a24fbb936d5e91e2bcae9289c2e59a7abc518aa9102935",
+        "sim/sessions/core.cpp": "23bc0989617599edc53e247fd6c86e75b5da6f2e8cfa48b6e1b3d52c6148a868",
+        "sim/sessions/core.py": "f764667a54502f7fcf9a648dfe2acde6129325983c769304303605690a337c6e",
+        "sim/sessions/ethernet.py": "9230071323610bf8225b0e0f42aeaa072a6456878ccc26da32a66df1de899bcd",
+        "sim/sessions/run.sh": "82590a6ad604ea53b3f1db1fbf6b1cfd66ba32dc355a07f77a4bdf591c0f296a",
+        "sim/sessions/storage.py": "89bf4d95acd64582c6622192a032c9417614aae331144f267c0faa3361681eb0",
+        "sim/sessions/stream.py": "d65703a985130985ce1f9e2d6f6d2520130c1e2e1dfa836b03defb0dd2aae9ed",
+        "sim/sessions/usb.py": "dff930aedf750ed6a9558621ec14ad2f26fa497c1ba26d3d35019612ccb4f2a0",
+        "sim/sessions/usb_pd.py": "d7f89d2c791d206ae854c386600b49f2b467708993e0e2fd89270e2441a8930c"
+      },
+      "tls_client": "firmware/host-bus/tests/e2e_tls13_10baset.rs"
     },
     "tinytapeout_blackbox_cocotb": {
       "count": 61,

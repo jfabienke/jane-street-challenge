@@ -19,11 +19,11 @@ ProtoSeq is a microcoded serial protocol emulator implemented in `4x4` tiles (85
 - **`SBB-06` (Split Staging FIFOs):** Depth-4 32-bit TX FIFO and depth-4 33-bit RX FIFO (32-bit payload + 33rd-bit Layer-1 status tag demarcating frame boundaries, CRC validity, bit counts, and microcode flags).
 - **`SBB-07` (Asynchronous Host Bridge & 128-Byte CSR Bank):** 8-bit strobed host bus on `ui_in[7:0]` / `uo_out[7:0]` with `HOST_DREQ` (`uo_out[6]`) hardware flow control and `IRQ_LINE` (`uo_out[7]`) interrupt signaling.
 
-### 44 protocol profiles on frozen Gate `G1` RTL
+### 62 protocol profiles on frozen Gate `G1` RTL
 
-The core is frozen at Gate `G1` (`git diff 18493a2 HEAD -- rtl/` empty) and hardened with LibreLane on `4x4` IHP SG13CMOS5L (`17,984` stdcells, `1,580` flops, `56.44%` util / `48.38%` stdcell, `+0.268 ns` slow-corner setup slack @ `60 MHz` / `61.01 MHz` Fmax, `0` DRC / `0` LVS / `0` antenna, `9/9` Tiny Tapeout prechecks). A 3-layer **OCaml EDSL compiler (`compiler/proto-dsl`)** compiles protocol specs into (1) 64-bit `SBB-03` VLIW microcode (`.pasm` / `.hex`) + CSR tables, (2) RP2040/RP2350 PIO host-bus transport (`ParallelHostBus`), and (3) `#![no_std]` Rust **Zero-Sized Typestate Session Machines** + **Zero-Copy `u32` Frame Codecs** (`firmware/host-bus`), paired with a binary-level static CFG timing & delay-slot certifier (**`44/44` `.hex` images CERTIFIED**).
+The core is frozen at Gate `G1` (`git diff 18493a2 HEAD -- rtl/` empty) and hardened with LibreLane on `4x4` IHP SG13CMOS5L (`17,984` stdcells, `1,580` flops, `56.44%` util / `48.38%` stdcell, `+0.268 ns` slow-corner setup slack @ `60 MHz` / `61.01 MHz` Fmax, `0` DRC / `0` LVS / `0` antenna, `9/9` Tiny Tapeout prechecks). A 3-layer **OCaml EDSL compiler (`compiler/proto-dsl`)** compiles protocol specs into (1) 64-bit `SBB-03` VLIW microcode (`.pasm` / `.hex`) + CSR tables, (2) RP2040/RP2350 PIO host-bus transport (`ParallelHostBus`), and (3) `#![no_std]` Rust **Zero-Sized Typestate Session Machines** + **Zero-Copy `u32` Frame Codecs** (`firmware/host-bus`), paired with a binary-level static CFG timing & delay-slot certifier (**`62/62` `.hex` images CERTIFIED**).
 
-Verification spans TLA+ (`SBB07Irq`, `SBB07TxStream`, `SBB07RxStream`, `68/68` RTL trace replay), Hardcaml-style `Cyclesim` co-simulation (`250/250` + `1,657/1,657` cycles), Kani `0.68.0` bounded model checking (`5/5` harnesses, `307/307` CBMC checks), unbounded Yosys + ABC `dprove` RTL ↔ post-P&R gate-level sequential equivalence (`3,166` latches proved), constrained-random verification (`tb_proto_core_crv.sv`, `36/36` coverage bins), `67/67` SystemVerilog regression benches, `43/43` black-box RTL & `GATES=yes` post-P&R cocotb tests, isolated RTL + firmware mutation testing (`53/53 = 100.0%` preflight kill rate), live RP2350 Arm SWD bring-up (`8.36 MHz`), and **`44/44` live Tang Nano 20K + Rigol MHO954 oscilloscope captures**:
+Verification spans TLA+ (`SBB07Irq`, `SBB07TxStream`, `SBB07RxStream`, `68/68` RTL trace replay), Hardcaml-style `Cyclesim` co-simulation (`250/250` + `1,657/1,657` cycles), Kani `0.68.0` bounded model checking (`5/5` harnesses, `307/307` CBMC checks), unbounded Yosys + ABC `dprove` RTL ↔ post-P&R gate-level sequential equivalence (`3,166` latches proved), constrained-random verification (`tb_proto_core_crv.sv`, `36/36` coverage bins), `85/85` SystemVerilog regression benches, `61/61` black-box RTL & `GATES=yes` post-P&R cocotb tests, isolated RTL + firmware mutation testing (`53/53 = 100.0%` preflight kill rate), live RP2350 Arm SWD bring-up (`8.36 MHz`), and **`44/44` live Tang Nano 20K + Rigol MHO954 oscilloscope captures**.
 
 #### Baseline & Early Post-Freeze Protocols (16 Protocols across 15 Rows)
 
@@ -53,11 +53,17 @@ Verification spans TLA+ (`SBB07Irq`, `SBB07TxStream`, `SBB07RxStream`, `68/68` R
 
 #### Eight profiles drawn from the registered pool
 
-TDM audio, SDA2506, STM8 SWIM, Morse, DSI lighting, Qi wireless power, SD Card SPI and Microwire round out the matrix. The 47 OCaml specs also include a symbol trigger and two USB host profiles. The mouse and hub exchanges use simulated devices. The Ethernet RTL test uses a simulated ARP peer. FPGA measurements are recorded separately.
+The eight drawn profiles cover TDM audio, SDA2506, STM8 SWIM, Morse, DSI lighting, Qi wireless power, SD Card SPI and Microwire.
+
+#### Waves 4 and 5 and the blind ISA trial
+
+The next 12 profiles cover USB PD, DALI, LIN master, native SD, I3C, CAN FD rate switching, USB low-speed DATA1 transmission, FlexRay CRC switching, standalone IrDA SIR, a bus timing probe, IO-Link and M-Bus. The six blind ISA profiles add RC-6, EM4100, AVR PDI, NES, BiSS-C and SpaceWire.
+
+The 65 OCaml specifications also include a symbol trigger and two USB hosts. The mouse, hub and Ethernet ARP exchanges use simulated peers. FPGA measurements are recorded separately.
 
 ## How to test
 
-Hold `rst_n` low for at least 2 clocks with a 50 MHz clock running. Over the 8-bit strobed host bus (`ui_in[7]` = `HOST_STROBE`, `ui_in[6]` = `HOST_CMD_DATA_N`, `ui_in[5:0]` = tagged nibble), read `CSR_CHIP_ID_REV` (`0x7F`); it returns `0x53` (`'S'`). Load any `.hex` microcode image with the `CMD_SRAM` command (header, PC low/high nibbles, 16 data nibbles per 64-bit word), apply the protocol's initialization table via `CMD_CSR`, and write `CSR_CORE_CTRL` (`0x00`) = `0x01` to start execution. Stream outbound frames via `CMD_TX_FIFO` paced by `HOST_DREQ` (`uo_out[6]`), and read received frames and 33rd-bit-tagged `RxStatus` words via `CMD_RX_FIFO`. `test/test.py` (`43/43` RTL and `GATES=yes` tests), `sim/run_regress.sh` (`67/67` SV benches), and `./scripts/preflight.sh --full` exercise the full verification suite.
+Hold `rst_n` low for at least 2 clocks with a 50 MHz clock running. Over the 8-bit strobed host bus (`ui_in[7]` = `HOST_STROBE`, `ui_in[6]` = `HOST_CMD_DATA_N`, `ui_in[5:0]` = tagged nibble), read `CSR_CHIP_ID_REV` (`0x7F`); it returns `0x53` (`'S'`). Load any `.hex` microcode image with the `CMD_SRAM` command (header, PC low/high nibbles, 16 data nibbles per 64-bit word), apply the protocol's initialization table via `CMD_CSR`, and write `CSR_CORE_CTRL` (`0x00`) = `0x01` to start execution. Stream outbound frames via `CMD_TX_FIFO` paced by `HOST_DREQ` (`uo_out[6]`), and read received frames and 33rd-bit-tagged `RxStatus` words via `CMD_RX_FIFO`. `test/test.py` (`61/61` RTL and `GATES=yes` tests), `sim/run_regress.sh` (`85/85` SV benches), and `./scripts/preflight.sh --full` exercise the full verification suite.
 
 ## External hardware
 

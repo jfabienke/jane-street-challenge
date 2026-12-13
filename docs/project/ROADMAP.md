@@ -1,5 +1,9 @@
 # Engineering Roadmap: Phase 1 Completion & Submission Signoff
 
+**Submission update, 2026-12-13.** The current [4×4 submission](../../tinytapeout/README.md) closes at 60 MHz in LibreLane post-route timing on IHP SG13CMOS5L. The [matrix](../../README.md#2-verified-protocols-and-line-coding-modes) covers 62 profiles. The [evidence manifest](EVIDENCE_MANIFEST.json) tracks 65 OCaml specifications, 62 certified images, 85 SV benches, 61 black-box tests and 44 FPGA captures.
+
+### Historical planning snapshot, 2026-11-22
+
 > **Target Submission Date:** January 18, 2027 (updated Nov 22, 2026)  
 > **Target Process:** IHP 130nm SG13CMOS5L via Tiny Tapeout (**`8x4` competition tile allocation**, `1724.16 × 710.64 µm`, with `256×64` SRAM macro; upgraded from `6x4` in the Twelfth Harden)  
 > **Hardware Status:** **Frozen Gate `G1` RTL (`18493a2`, empty `git diff`) hardened at Twelfth Harden (`8x4` Signoff)** (**`+3.613 ns` slow / `61.02 MHz`**, `+5.19 ns` typ, `+5.70 ns` fast @ 50 MHz; `18,045` stdcells, `1,580` flops, `27.94%` utilization, `0` DRC/LVS/Antenna, `9/9` prechecks, **unbounded Yosys+ABC `dprove` RTL↔GL equivalence**, **`32/32` black-box GL cocotb PASS**); Tang Nano 20K FPGA at **50.143 MHz `rPLL`** (3-seed $F_{\max} = 93.96\text{–}114.44\text{ MHz}$, avg $103.90\text{ MHz}$; **`35/35` live Rigol MHO954 scope captures PASS** + live Metro RP2350 Arm SWD up to `8.357 MHz`).  

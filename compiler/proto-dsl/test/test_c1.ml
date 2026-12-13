@@ -473,7 +473,7 @@ let find_repo_file (rel : string) : string option =
       if Sys.file_exists path then Some path else None)
     prefixes
 
-(* 4. Positive lowering & assembly via compiler/proto-asm across all 11 protocols *)
+(* 4. Positive lowering & assembly via compiler/proto-asm across all built-in specifications *)
 let test_positive_lowering_and_assembly () =
   let asm_cmd = find_proto_asm_cmd () in
   let ref_hex_map =
@@ -781,7 +781,7 @@ let test_c4_golden_and_mutations () =
     pio_rejected_asic_only;
 
   let cmp_table = Lower.format_asic_vs_pio_table Specs.all_specs in
-  check "Target 4 (PIO): format_asic_vs_pio_table covers all 15 protocols"
+  check "Target 4 (PIO): format_asic_vs_pio_table includes UART, USB LS, CAN, SWD, JTAG and PS/2"
     (Golden.contains_sub cmp_table "`uart_tx`"
     && Golden.contains_sub cmp_table "`usb_ls`"
     && Golden.contains_sub cmp_table "`can_2_0b`"

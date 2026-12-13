@@ -7,6 +7,10 @@
 .org 0
 
 state_init:
+    csr_write 0x07, 0x0B
+    branch_abs state_exchange if pin_high
+    nop
+    csr_write 0x07, 0x00
     csr_write 0x3F, 0x00
     csr_write 0x20, 0x46
     csr_write 0x21, 0x09
@@ -48,5 +52,33 @@ wait_while_4:
     csr_write 0x1F, 0x10
     irq_assert
     branch_abs state_poll_cmd always
+    nop
+
+state_exchange:
+    csr_write 0x3F, 0x00
+    csr_write 0x14, 0x01
+    csr_write 0x10, 0x05
+    csr_write 0x38, 0x00
+    csr_write 0x39, 0x01
+    csr_write 0x30, 0x01
+    csr_write 0x32, 0x05
+
+state_burst:
+    branch_abs state_burst if tx_fifo_empty
+    nop
+    branch_abs state_burst if rx_fifo_full
+    nop
+    csr_write 0x12, 0x07
+    shift_load, tx_pop, timer0 start periodic
+wait_while_5:
+    branch_abs wait_while_5 if tx_frame_busy
+    nop
+    nop
+    nop
+    nop
+    nop
+    csr_write 0x12, 0x00
+    rx_push
+    branch_abs state_burst always
     nop
 
