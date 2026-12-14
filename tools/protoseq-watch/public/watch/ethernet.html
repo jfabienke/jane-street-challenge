@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HTTPS over 10BASE-T · ProtoSeq</title>
+  <meta name="description" content="Follow an HTTPS request from Rust through simulated Pico PIO and into the ProtoSeq ASIC in 59 seconds.">
+  <link rel="canonical" href="https://protoseq.arqitekta.com/watch/ethernet">
+  <meta property="og:url" content="https://protoseq.arqitekta.com/watch/ethernet">
+  <meta property="og:type" content="video.other">
+  <meta property="og:title" content="ProtoSeq · HTTPS over 10BASE-T">
+  <meta property="og:description" content="Follow an HTTPS request from Rust through simulated Pico PIO and into the ProtoSeq ASIC in 59 seconds.">
+  <meta property="og:image" content="https://protoseq.arqitekta.com/ethernet.jpg">
+  <meta property="og:image:width" content="1920">
+  <meta property="og:image:height" content="1080">
+  <meta property="og:image:alt" content="A Pico wired to the ProtoSeq chip with its die exposed.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="/mark.svg">
+  <link rel="stylesheet" href="/watch.css">
+  <script src="/watch.js" defer></script>
+</head>
+<body>
+  <header>
+    <strong><img src="/mark.svg" width="27" height="26" alt="">ProtoSeq</strong>
+    <button id="copy" hidden>
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+        <path d="M10 14 14 10M13 17 10 20A4.3 4.3 0 0 1 4 14L7 11M11 7 14 4A4.3 4.3 0 0 1 20 10L17 13"/>
+      </svg>
+      <span aria-live="polite">Copy link</span>
+    </button>
+  </header>
+  <main>
+    <div class="title">
+      <h1>HTTPS over 10BASE-T</h1>
+      <span>00:59 &nbsp; / &nbsp; 1080p</span>
+    </div>
+    <div class="screen">
+      <video controls playsinline preload="metadata" width="1920" height="1080"
+             poster="/ethernet.jpg" src="/ethernet.mp4" aria-label="HTTPS over 10BASE-T" aria-describedby="description">
+        <a href="/ethernet.mp4">Watch the MP4</a>
+      </video>
+      <button id="play" aria-label="Play video" hidden>
+        <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M8 3 30 16 8 29Z"/></svg>
+      </button>
+    </div>
+    <nav aria-label="Jump to a chapter" hidden>
+      <button data-time="4"><time>00:04</time>Rust client</button>
+      <button data-time="10"><time>00:10</time>Pico PIO</button>
+      <button data-time="19"><time>00:19</time>VLIW sequencer</button>
+      <button data-time="26"><time>00:26</time>Manchester</button>
+      <button data-time="42"><time>00:42</time>Receive path</button>
+      <button data-time="47.5"><time>00:47</time>TLS 1.3</button>
+    </nav>
+    <p id="description">After a simulated Ethernet collision, a Rust client retries its TCP connection. Follow the packet through a simulated Pico and into ProtoSeq, where one 64-bit instruction activates three engine-lets. Watch the signal cross the die and see the client decrypt the local server’s reply.</p>
+    <footer>
+      <span>Offline co-simulation</span>
+      <a href="/ethernet.mp4" download="protoseq-ethernet.mp4">Download MP4 <span>· 58 MB ↓</span></a>
+    </footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,80 @@
+:root {
+  color-scheme: dark;
+  font: 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  background: #0a1018;
+  color: #f0f5fb;
+  --muted: #9eafc3;
+  --rule: #293443;
+}
+body { max-width: 1000px; width: 92%; margin: auto; }
+header, footer, .title, strong, #copy:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+header { height: 72px; border-bottom: 1px solid var(--rule); }
+strong { font-size: 23px; letter-spacing: -.8px; }
+.title { margin: 28px 0 20px; align-items: baseline; }
+h1 { margin: 0; font-size: clamp(26px, 4.3vw, 46px); letter-spacing: -.025em; }
+.title span, time, footer > span {
+  font: 13px ui-monospace, Menlo, monospace;
+  color: var(--muted);
+}
+button, a {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  background: transparent;
+  border: none;
+  padding: 0;
+  text-decoration: none;
+}
+:focus-visible { outline: 2px solid #79edc0; outline-offset: 3px; }
+#copy { border: 1px solid #3d4d60; border-radius: 7px; padding: 8px 13px; font-size: 14px; }
+#copy:hover, a:hover { color: #79edc0; }
+.screen { position: relative; }
+video { display: block; width: 100%; height: auto; border-radius: 12px; background: #060a11; }
+#play {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: clamp(56px, 8vw, 80px);
+  height: clamp(56px, 8vw, 80px);
+  border: 1px solid #ffffff85;
+  border-radius: 50%;
+  background: #0a1221bb;
+  backdrop-filter: blur(7px);
+}
+#play svg { display: block; margin: auto; width: 42%; height: auto; }
+#play:hover { color: #091a20; background: #79edc0; }
+nav:not([hidden]) { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; margin: 24px 0; }
+nav button {
+  text-align: left;
+  border-top: 2px solid var(--rule);
+  font-size: 15px;
+  font-weight: 500;
+  padding: 12px 0 6px;
+}
+nav button:nth-child(1) { --accent: #ffa174; }
+nav button:nth-child(2) { --accent: #81caff; }
+nav button:nth-child(3) { --accent: #c2b4ff; }
+nav button:nth-child(4) { --accent: #ffc46b; }
+nav button:nth-child(5) { --accent: #81caff; }
+nav button:nth-child(6) { --accent: #79edc0; }
+nav button:is(:hover, [aria-current]) { border-color: var(--accent); color: var(--accent); }
+time { display: block; color: var(--accent); margin-bottom: 6px; }
+p { max-width: 82ch; color: #bfccdb; line-height: 1.6; margin: 24px 0; }
+footer { border-top: 1px solid var(--rule); padding: 20px 0 40px; font-size: 14px; }
+footer span { color: var(--muted); }
+@media (max-width: 800px) {
+  nav:not([hidden]) { grid-template-columns: repeat(3, 1fr); }
+}
+@media (max-width: 540px) {
+  header { height: 62px; }
+  .title { margin: 18px 0; flex-wrap: wrap; }
+  .title span, time, footer > span { font-size: 11px; }
+  nav button, footer { font-size: 13px; }
+  nav:not([hidden]) { margin: 18px 0; gap: 10px; }
+  p { font-size: 15px; }
+}

@@ -2,6 +2,9 @@
 .DS_Store
 Thumbs.db
 
+# Local Cloudflare account and development cache
+.wrangler/
+
 # Python & Test Artifacts
 __pycache__/
 *.py[cod]
