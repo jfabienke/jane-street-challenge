@@ -1,5 +1,7 @@
 # ProtoSeq documentation
 
+[SPI flythrough (28 s)](architecture/protoseq-silicon.mp4) · [USB flythrough with VLIW overlay (35 s)](architecture/protoseq-usb.mp4) · [Rust, Pico PIO and 10BASE-T (59 s)](architecture/protoseq-ethernet.mp4) · [Reproduce the simulations and renders](../sim/flythrough/README.md)
+
 | Folder | Contents |
 |---|---|
 | [project/](project/) | The challenge brief ([JANE_STREET_CHALLENGE.md](project/JANE_STREET_CHALLENGE.md)), machine-readable evidence index ([EVIDENCE_MANIFEST.json](project/EVIDENCE_MANIFEST.json)), pre-registered 20/20 post-freeze census ([POST_FREEZE_CENSUS.md](project/POST_FREEZE_CENSUS.md)), [sealed draw](project/HELD_OUT_ROUND.md), [blind ISA trial](project/BLIND_ISA_TRIAL.md), [ROADMAP.md](project/ROADMAP.md), [STRETCH_GOALS.md](project/STRETCH_GOALS.md), and the session log [TIMELOG.md](project/TIMELOG.md) |

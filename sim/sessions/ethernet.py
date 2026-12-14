@@ -7,8 +7,8 @@ from core import Core
 
 
 class Ethernet:
-    def __init__(self):
-        c = self.core = Core("eth_10baset")
+    def __init__(self, core_type=Core):
+        c = self.core = core_type("eth_10baset")
         # CH1 on pin 1 exposes TX enable via the standard output-enable mux.
         c.config((0x31, 4), (0x38, 0), (0x39, 1), (0x33, 2), (7, 2),
                  (0x18, 2), (8, 4), (14, 1), (11, 4), (0x10, 0x41),
@@ -28,19 +28,22 @@ class Ethernet:
         return self.rd
 
     def tx(self, packet):
+        return self.transmit([word for word, in struct.iter_unpack("<I", packet)])
+
+    def transmit(self, words):
         c = self.core
         self.rd = 0
         c.config((0x12, 0), (0x1e, 0), (2, 1))
         c.write(5, c.read(5))
         self.wave.clear()
-        for word, in struct.iter_unpack("<I", packet):
+        for word in words:
             c.wait(64)
             c.push(word)
         c.wait(128, 100000)
         assert c.read(3) == 0
         # Sample TD+ at a fixed 50 ns cadence, never resynchronizing on words.
         wave, self.wave = self.wave, []
-        n = len(packet)*16
+        n = len(words)*64
         halves = bytes(wave[1::2])
         assert len(halves) > n+6 and halves[n:n+6] == bytes([1])*6, halves[n:n+15]
         end = halves.index(0, n)

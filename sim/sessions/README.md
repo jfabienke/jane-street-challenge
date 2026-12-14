@@ -10,6 +10,7 @@ For an individual case, build once with `bash sim/sessions/build.sh`, then run a
 | `python3 sim/sessions/usb.py` | Two low-speed USB cores and a HID mouse |
 | `python3 sim/sessions/ethernet.py` | 10BASE-T UDP echo and FCS errors |
 | `PROTOSEQ_ETH_RTL=1 cargo test --manifest-path firmware/host-bus/Cargo.toml --test e2e_tls13_10baset -- --nocapture` | Local TLS 1.3 exchange through the Ethernet core, plus the existing software padding test |
+| `PROTOSEQ_ETH_RTL=pio cargo test --manifest-path firmware/host-bus/Cargo.toml --test e2e_tls13_10baset local_loopback -- --nocapture` | Same offline HTTPS test with the Pico TX and RX programs driving FIFO transfers |
 | `python3 sim/sessions/can_fd.py` | Fixed-rate CAN FD, 16 DLCs and ACK retries |
 | `python3 sim/sessions/usb_pd.py` | Fixed-supply USB Power Delivery negotiation |
 
@@ -33,6 +34,14 @@ Each enumeration returns device, configuration and HID report descriptors, then 
 [ethernet.py](ethernet.py) keeps one 40 MHz core alive across frames. The UDP test checks payloads of 1, 18, 19, 127, 512 and 1,470 bytes. Each damaged FCS must clear the hardware CRC-valid flag before a valid retry. A host model validates IP and UDP checksums and forms the echo.
 
 With `PROTOSEQ_ETH_RTL=1`, the [Rust client](../../firmware/host-bus/tests/e2e_tls13_10baset.rs) sends complete FIFO words after its modeled collision and backoff. The peer samples TD+ on a fixed half-bit clock, checks the idle tail and returns the waveform for comparison against the Rust encoder. Gateway replies enter RD as Manchester samples. Rust checks the received bytes, FCS and tagged hardware status before passing the frame to `smoltcp`. The host supplies the frame length, requests the end status and switches direction. Carrier detection, physical link establishment and the collision remain modeled.
+
+### Pico PIO transport
+
+[Watch the exchange](../../docs/architecture/protoseq-ethernet.mp4) · [Reproduce the trace](../flythrough/README.md#ethernet)
+
+With `PROTOSEQ_ETH_RTL=pio`, the Rust test passes the [firmware’s compiled PIO instructions](../../firmware/host-bus/src/parallel.rs) to the [PIO subset interpreter](pico.py). Rust packs each TX word into two DMA words with `encode_tx_word_dma`. The interpreter runs the shift, side-set, loop and delay operations against the same Verilated core. RX checks the alternating phase tags and branches on GPIO 15 to flag the status word. The existing Manchester, CRC, TLS and HTTP assertions still run.
+
+The model uses one 25 ns PIO tick per core cycle. DMA is always ready and the model samples GPIO directly. The host adapter issues the FIFO headers, configures CSRs and waits for readiness before starting a transfer. This test excludes Cortex-M instruction timing, asynchronous GPIO synchronization, DMA contention, the physical Pico and the Ethernet analog front end. The padding case remains a separate Rust check.
 
 ## CAN FD and USB Power Delivery
 

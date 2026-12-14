@@ -12,7 +12,8 @@
 //!
 //! Set `PROTOSEQ_ETH_RTL=1` after `bash sim/sessions/build.sh` to exchange
 //! Ethernet frames through a persistent Verilated core. The collision
-//! injection and virtual gateway remain in Rust.
+//! injection and virtual gateway remain in Rust. Use `PROTOSEQ_ETH_RTL=pio`
+//! to execute the Pico TX/RX programs in the pin adapter with ideal DMA.
 //!
 //! Architecture exercised end-to-end on every packet:
 //!   [Layer 7: HTTPS GET /protocol-emulator-asic-competition/]
@@ -251,39 +252,68 @@ fn decode_10baset_manchester_wire(half_bits: &[u8]) -> Result<Vec<u8>, &'static 
 // ============================================================================
 
 /// Optional persistent Verilator peer. Fail closed if requested but unavailable.
-struct RtlPeer(std::process::Child);
+struct RtlPeer {
+    child: std::process::Child,
+    pico: bool,
+}
 
 impl RtlPeer {
     fn from_env() -> Option<Self> {
         use std::process::{Command, Stdio};
-        match std::env::var("PROTOSEQ_ETH_RTL").as_deref() {
+        let pico = match std::env::var("PROTOSEQ_ETH_RTL").as_deref() {
             Err(std::env::VarError::NotPresent) | Ok("0") => return None,
-            Ok("1") => {}
-            _ => panic!("PROTOSEQ_ETH_RTL must be 0 or 1"),
-        }
-        let script = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../sim/sessions/ethernet.py"
-        );
-        let child = Command::new("python3")
-            .args([script, "--pipe"])
+            Ok("1") => false,
+            Ok("pio") => true,
+            _ => panic!("PROTOSEQ_ETH_RTL must be 0, 1 or pio"),
+        };
+        let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../sim/sessions")
+            .join(if pico { "pico.py" } else { "ethernet.py" });
+        let mut child = Command::new("python3")
+            .arg(script)
+            .arg("--pipe")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
             .expect("start the Verilated proto_core peer");
+        if pico {
+            use host_bus::parallel::{PARALLEL_RX_PROG_DEFAULT, PARALLEL_TX_PROG_DEFAULT};
+            let writer = child.stdin.as_mut().unwrap();
+            for op in PARALLEL_TX_PROG_DEFAULT
+                .into_iter()
+                .chain(PARALLEL_RX_PROG_DEFAULT)
+            {
+                writer.write_all(&op.to_le_bytes()).unwrap();
+            }
+            eprintln!("Pico transport = simulated parallel_tx / parallel_rx");
+        }
         eprintln!("10BASE-T backend = Verilated proto_core");
-        Some(Self(child))
+        Some(Self { child, pico })
+    }
+
+    fn transmit(&mut self, words: &[u32]) -> Vec<u8> {
+        use host_bus::parallel::encode_tx_word_dma;
+        let frame: Vec<u8> = if self.pico {
+            words
+                .iter()
+                .flat_map(|&w| encode_tx_word_dma(w))
+                .flat_map(u32::to_le_bytes)
+                .collect()
+        } else {
+            words.iter().flat_map(|w| w.to_le_bytes()).collect()
+        };
+        self.exchange(b'T', &frame, words.len() * 64 + 6)
     }
 
     fn exchange(&mut self, op: u8, input: &[u8], expected: usize) -> Vec<u8> {
-        let writer = self.0.stdin.as_mut().unwrap();
+        let writer = self.child.stdin.as_mut().unwrap();
         writer.write_all(&[op]).unwrap();
         writer
             .write_all(&(input.len() as u32).to_le_bytes())
             .unwrap();
         writer.write_all(input).unwrap();
         writer.flush().unwrap();
-        let reader = self.0.stdout.as_mut().unwrap();
+        let reader = self.child.stdout.as_mut().unwrap();
         let mut length = [0; 4];
         reader
             .read_exact(&mut length)
@@ -297,8 +327,8 @@ impl RtlPeer {
 
 impl Drop for RtlPeer {
     fn drop(&mut self) {
-        self.0.stdin.take();
-        let status = self.0.wait();
+        self.child.stdin.take();
+        let status = self.child.wait();
         if !std::thread::panicking() {
             assert!(status.expect("wait for the RTL peer").success());
         }
@@ -540,8 +570,7 @@ impl TenBaseTAsicDevice {
         let bus = self.ep.driver.bus_mut();
         let tx_words = &bus.tx_words[aborted_words..];
         let manchester = if let Some(rtl) = &mut bus.rtl {
-            let frame: Vec<u8> = tx_words.iter().flat_map(|w| w.to_le_bytes()).collect();
-            let measured = rtl.exchange(b'T', &frame, frame.len() * 16 + 6);
+            let measured = rtl.transmit(tx_words);
             assert_eq!(measured, encode_tx_words_to_10baset_manchester(tx_words));
             measured
         } else {
