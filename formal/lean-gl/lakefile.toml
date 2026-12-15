@@ -1,0 +1,6 @@
+name = "ProtoSeqGL"
+version = "0.1.0"
+defaultTargets = ["ProtoSeqGL"]
+
+[[lean_lib]]
+name = "ProtoSeqGL"
