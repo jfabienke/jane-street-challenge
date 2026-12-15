@@ -11,8 +11,13 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 export PATH="/opt/zb/bin:$HOME/.elan/bin:$PATH"
 
-echo "[1/3] Checking generated Lean 4 artifacts against spec/isa_csr.toml & 62 .hex files..."
+echo "[1/3] Checking generated Lean 4 artifacts against spec/isa_csr.toml, 62 .hex files & Yosys(rtl/)..."
 python3 "$REPO_ROOT/scripts/gen_lean_artifacts.py" --check
+if command -v yosys >/dev/null 2>&1; then
+  python3 "$REPO_ROOT/scripts/yosys_to_lean.py" --check
+else
+  echo "NOTE: yosys not on PATH; skipping live RtlNetlist.lean regeneration check."
+fi
 
 echo "[2/3] Scanning non-comment Lean 4 code for forbidden escape hatches..."
 python3 - "$SCRIPT_DIR" <<'PY'

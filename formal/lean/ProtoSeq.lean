@@ -5,3 +5,7 @@ import ProtoSeq.Sbb02Codecs
 import ProtoSeq.Sbb03Cert
 import ProtoSeq.HexCorpus
 import ProtoSeq.VerifyCorpus
+import ProtoSeq.YosysCell
+import ProtoSeq.RtlNetlist
+import ProtoSeq.RtlRefinement
+import ProtoSeq.CdcSync

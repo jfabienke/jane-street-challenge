@@ -72,3 +72,17 @@ or any custom axiom is ever introduced.
 #print axioms ProtoSeq.VerifyCorpus.reject_oob_branch_target
 #print axioms ProtoSeq.VerifyCorpus.reject_branch_abs_wrong_imm_dest
 #print axioms ProtoSeq.VerifyCorpus.reject_late_paced_edge
+
+-- 6. Axilicon-Style Yosys RTL -> Lean 4 Refinement Proofs (Frozen Gate G1 Verilog)
+#print axioms ProtoSeq.RtlRefinement.yosys_sext6_to_8_exact
+#print axioms ProtoSeq.RtlRefinement.sbb05_frac_baud_rtl_refines_spec
+#print axioms ProtoSeq.RtlRefinement.sbb05_frac_baud_rtl_zero_drift
+#print axioms ProtoSeq.RtlRefinement.sbb03_loop_engine_rtl_refines_spec
+#print axioms ProtoSeq.RtlRefinement.sbb03_pc_gen_rtl_reset_exact
+#print axioms ProtoSeq.RtlRefinement.sbb03_pc_gen_rtl_refines_spec
+#print axioms ProtoSeq.RtlRefinement.all_62_programs_yosys_rtl_refined
+
+-- 7. Axilicon-Style Non-Deterministic CDC / Metastability Synchronizer Proofs
+#print axioms ProtoSeq.CdcSync.sync2_quiescent_exact
+#print axioms ProtoSeq.CdcSync.sync2_step_bounded_settling
+#print axioms ProtoSeq.CdcSync.sync2_drain_margin_4_sufficient
