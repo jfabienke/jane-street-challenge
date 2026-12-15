@@ -1,11 +1,15 @@
 // Pin adapter. One rising edge per call, with synchronous 256 x 64 SRAM.
 #include "Vproto_core.h"
-#include <cstdint>
+#include "verilated.h"
 #include <array>
+#include <cstdint>
+#include <memory>
 
 struct Core {
+    std::unique_ptr<VerilatedContext> ctx;
     Vproto_core dut;
     std::array<uint64_t, 256> ram{};
+    Core() : ctx(std::make_unique<VerilatedContext>()), dut(ctx.get()) {}
 };
 
 extern "C" Core *create_core() { return new Core; }
