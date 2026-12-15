@@ -15,19 +15,16 @@ Every theorem is checked strictly inside Lean 4's kernel (no `sorryAx`, no `Lean
 | [`ProtoSeq/Sbb03Cert.lean`](ProtoSeq/Sbb03Cert.lean) | `rtl/sbb03_seq/sbb03_{seq,pc_gen,loop_engine}.sv` | Bit-exact **`pcGen_shannon_equiv`**; **`loop_engine_exact_iterations`** (`N + 1` body execs); `decodeCtrl_matches_isa`; exact 2-register SRAM pipeline `stepSeq`; `O(n)` proof-carrying **`verifySafety_sound`**, **`verifySafety_noTrap_sound`**, and backward-potential **`verifyWcet_sound`** ("No Late Paced Edge") |
 | [`ProtoSeq/HexCorpus.lean`](ProtoSeq/HexCorpus.lean) | **Auto-generated** from all 62 `compiler/proto-asm/examples/*.hex` + `timing_cert.ml` | Raw 64-bit ROM images, SHA-256 digests, clock/budget specs, and **untrusted** `(reachBits, fwd, rem)` witnesses |
 | [`ProtoSeq/VerifyCorpus.lean`](ProtoSeq/VerifyCorpus.lean) | All `62/62` committed `.hex` binaries | Pure-kernel `decide` certification of **`62/62` binaries**: `all_62_programs_safe_forever` (`0` illegal delay-slot traps, `execPc < len ≤ 256`, `imm_dest == 2` gating on `BRANCH_ABS`, `0` reserved opcodes), `all_60_programs_trap_free_forever` (exact 2 intentional `NEXT_TRAP_VEC` binaries: `onewire_master`, `smbus_pec`), `all_62_programs_no_late_paced_edge` (`m ≤ tightWcet ≤ budget` on Timer 0 & Timer 1), plus 4 negative non-vacuity theorems (incl. universal rejection `∀ fwd rem` of a 3-cycle segment at `budget = 2`) |
+| [RtlRefinement.lean](ProtoSeq/RtlRefinement.lean) | Yosys translation of the SBB-03 PC generator and loop engine and the SBB-05 fractional accumulator | Seven audited results cover sign extension, accumulator behavior and drift, loop updates, PC reset and active-cycle next-PC selection, and their connection to corpus safety. |
+| [CdcSync.lean](ProtoSeq/CdcSync.lean) | Digital two-stage synchronizer | Three audited results cover quiescence, settling by edge three for a held input step and the four-cycle drain margin. |
 
-## Translation Validation & Honest Trust Boundary
+## Assumptions and proof scope
 
-This follows the **translation-validation** pattern:
-- **OCaml (`compiler/proto-dsl/`)** remains the production 3-layer protocol EDSL, compiler, and Hardcaml-style `Cyclesim` model.
-- **Python (`scripts/gen_lean_artifacts.py`)** generates untrusted static reachability & backward-potential witnesses alongside exact copies of `spec/isa_csr.toml` and all `62` `.hex` files (`--check` enforces byte-exact synchronization).
-- **Lean 4's kernel** checks those witnesses directly and composes them with the soundness theorems, removing the OCaml `Timing_cert` binary analyzer from the Trusted Computing Base (TCB).
+[The generator](../../scripts/gen_lean_artifacts.py) copies the ISA, raw words and budgets and supplies reachability and timing witnesses. Lean checks the witnesses independently of OCaml. The [audit](check_axioms.lean) requests 63 named theorems and permits only `propext`, `Quot.sound` and `Classical.choice`. The [routed project](../lean-gl/README.md) has a separate policy for native certificate checking.
 
-**What remains in the TCB / trust boundary:**
-1. Lean 4.36.0's kernel and standard axioms (`propext`, `Quot.sound`, `Classical.choice`).
-2. Faithfulness of the small-step `stepSeq` / `SBB-02` / `SBB-05` Lean definitions to the frozen Gate `G1` SystemVerilog in `rtl/` — bridged experimentally and formally by the `85/85` SV regression benches, the 534 OCaml checks including `SBB-03` `Cyclesim` co-simulation, Yosys `sat` proofs (`formal/sbb02/`, `sbb04/`, `sbb06/`), and unbounded Yosys+ABC `dprove` equivalence against the `4x4` post-P&R netlist (`formal/equiv/check_equiv.sh`).
-3. WCET pacing barriers (`isPacingBarrier` in `Sbb03Cert.lean`) exclude asynchronous hardware-event poll backedges, `tx_fifo_empty` FIFO-drain loops (`eth_10baset`, `can_2_0b`), `NEXT_WAIT_COND`, `timer_start`, cross-timer `pace_wait`, `halt`, and explicit `NEXT_TRAP_VEC` — matching `timing_cert.ml` transparently in the theorem statement. `verifySafety_sound` itself requires **zero** barriers or approximations.
-4. Asynchronous external hardware `stuff_err` traps are outside `stepSeq` (verified by `sbb03_pc_gen.sv` hardware benches and TLA+ host-bus models).
+- **Timing.** The WCET bound applies to segments between the barriers defined by `isPacingBarrier` in [Sbb03Cert.lean](ProtoSeq/Sbb03Cert.lean). Waiting on external events or FIFO drain can take arbitrarily long. Safety checks still apply across those barriers. The sequencer model excludes asynchronous external `stuff_err` traps.
+- **RTL.** [Yosys translation](../../scripts/yosys_to_lean.py) is mandatory. The proof depends on faithful extraction and the stated specifications. The active PC theorem assumes reset released, the core already running, no trap bubble and no external trap request. The corpus theorem combines safety with this conditional PC result. Whole-chip lockstep is checked separately against the post-route netlist.
+- **Clock crossings.** On an input step the first stage can sample either value. Stable samples resolve normally. From a settled start, the second stage updates on edge two or three for a held step. This model does not predict analog metastability or failure rates.
 
 ## Subtle Hardware Observations Captured During Formalization
 
@@ -37,10 +34,12 @@ This follows the **translation-validation** pattern:
 
 ## Reproduce
 
-```sh
-# Regenerate IsaSpec.lean and HexCorpus.lean if spec/isa_csr.toml or *.hex changes
-python3 scripts/gen_lean_artifacts.py
+Install Python 3, Yosys and [elan](https://github.com/leanprover/elan) with the pinned [Lean toolchain](lean-toolchain). Run from the repository root.
 
-# Check sync + scan for forbidden tokens + pure-kernel lake build + strict #print axioms audit
+```sh
 ./formal/lean/run_formal.sh
 ```
+
+The runner checks both translations against the tracked Lean files before building and auditing the project. Missing Yosys, stale inputs, incomplete reports and unexpected axioms fail the run. [Main CI](../../.github/workflows/test.yaml) and the [formal workflow](../../.github/workflows/formal.yaml) use the same command.
+
+After an intentional change to the ISA or binaries, regenerate with `python3 scripts/gen_lean_artifacts.py`. For an intentional RTL translation update use `python3 scripts/yosys_to_lean.py`. Review the generated diff and rerun the checks.

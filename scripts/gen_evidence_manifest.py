@@ -273,10 +273,23 @@ def collect_simulation_and_cocotb() -> dict:
 def collect_formal_verification() -> dict:
     tla_models = sorted(rel(p) for p in (REPO_ROOT / "formal/tla").glob("*.tla"))
 
+    def lean_project(directory: str, runner: str, audit: str, translator: str) -> dict:
+        root = REPO_ROOT / "formal" / directory
+        queries = (root / audit).read_text()
+        return {
+            "runner": rel(root / runner),
+            "toolchain": (root / "lean-toolchain").read_text().strip(),
+            "translator": f"scripts/{translator}",
+            "axiom_audit": rel(root / audit),
+            "audit_targets": len(set(re.findall(r"^#print axioms (\S+)$", queries, re.MULTILINE))),
+        }
+
     gen_host = (REPO_ROOT / "firmware/host-bus/src/generated_host.rs").read_text()
     kani_harnesses = re.findall(r"#\[kani::proof\]\s*(?:///[^\n]*\n\s*)*fn\s+([a-zA-Z0-9_]+)\s*\(", gen_host)
 
     return {
+        "lean_kernel": lean_project("lean", "run_formal.sh", "check_axioms.lean", "yosys_to_lean.py"),
+        "lean_routed": lean_project("lean-gl", "run_formal_gl.sh", "check_axioms_gl.lean", "gl_to_lean.py"),
         "tla_plus": {
             "models": tla_models,
             "readme": "formal/tla/README.md",

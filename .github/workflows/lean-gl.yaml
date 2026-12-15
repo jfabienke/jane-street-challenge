@@ -1,0 +1,58 @@
+name: Lean routed equivalence
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/actions/setup-lean/**'
+      - '.github/workflows/lean-gl.yaml'
+      - 'formal/lean-gl/**'
+      - 'formal/lean/lean-toolchain'
+      - 'scripts/gl_to_lean.py'
+      - 'scripts/check_lean_axioms.py'
+      - 'rtl/**'
+      - 'tinytapeout/src/**'
+      - 'tinytapeout/tt_submission/*.v'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/actions/setup-lean/**'
+      - '.github/workflows/lean-gl.yaml'
+      - 'formal/lean-gl/**'
+      - 'formal/lean/lean-toolchain'
+      - 'scripts/gl_to_lean.py'
+      - 'scripts/check_lean_axioms.py'
+      - 'rtl/**'
+      - 'tinytapeout/src/**'
+      - 'tinytapeout/tt_submission/*.v'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lean-gl-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  routed:
+    name: Generate and prove the routed 4x4 model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-lean
+      - name: Fetch pinned IHP SG13CMOS5L Liberty
+        run: |
+          rev=2bbec755dc67ca3db0261c3d6163e15735d66710
+          lib=ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/lib/sg13cmos5l_stdcell_typ_1p20V_25C.lib
+          dest="$HOME/.pdk/$lib"
+          mkdir -p "$(dirname "$dest")"
+          curl -fsSL --retry 3 "https://raw.githubusercontent.com/IHP-GmbH/IHP-Open-PDK/$rev/$lib" -o "$dest"
+          echo "34163f3e7de9f854afac57332ba06f1739b78e7ac35660a8a5ddd39c570124ad  $dest" | sha256sum --check
+      - name: Check state mapping and proof audit failures
+        run: python3 formal/lean-gl/test_proof_flow.py
+      - name: Build all shards and audit the inductive proof
+        env:
+          LEAN_NUM_THREADS: '3'
+        run: ./formal/lean-gl/run_formal_gl.sh

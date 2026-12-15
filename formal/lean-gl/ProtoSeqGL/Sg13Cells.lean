@@ -13,7 +13,7 @@ frozen Gate `G1` RTL reference model.
 Follows Axilicon's strict translation discipline (arXiv:2612.18767):
 - Exactly one canonical definition per standard cell.
 - Any unrecognized cell type is rejected by `scripts/gl_to_lean.py`.
-- Any undefined (`x`/`z`) net becomes an explicit unconstrained free input.
+- Generation rejects undefined (`x`/`z`) values in a proof cone.
 -/
 
 namespace ProtoSeqGL.Sg13Cells

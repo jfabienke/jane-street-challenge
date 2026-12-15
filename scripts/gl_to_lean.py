@@ -4,8 +4,8 @@
 Translates BOTH:
   1. Frozen Gate G1 RTL (`tt_um_jfabienke_proto_emu`, with `u_sram` everted at boundary), AND
   2. Committed 4x4 post-P&R routed IHP SG13CMOS5L netlist
-     (`tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v`, all 17,678 functional cells
-     across all 35 `sg13cmos5l_*` types — zero ABC/techmap rewriting on the routed netlist!)
+     (`tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v`, with physical-only
+     cells removed and no ABC/techmap rewriting on the routed side)
 
 into sharded Lean 4 modules under `formal/lean-gl/ProtoSeqGL/` and discharges
 cone-by-cone equivalence for ALL 1,580 routed `sg13cmos5l_dfrbpq_1` flip-flops and
@@ -203,6 +203,35 @@ class Circuit:
                 oname = f"{p}[{idx}]" if len(bits) > 1 else p
                 self.out_bits.append((oname, b))
 
+    def register_bits(self, net: str, width: int) -> list[int]:
+        """Resolve an RTL vector in Yosys bit order, independent of cell numbering."""
+        info = self.mod["netnames"].get(net)
+        if not info or len(info["bits"]) != width or info.get("offset") or info.get("upto"):
+            raise ValueError(f"Expected {net}[{width-1}:0] in the synthesized RTL")
+        try:
+            indices = [self.bit_to_dff[bit] for bit in info["bits"]]
+        except KeyError as e:
+            raise ValueError(f"{net} contains a bit not driven by a flip-flop") from e
+        if len(set(indices)) != width:
+            raise ValueError(f"{net} has aliased flip-flops")
+        return indices
+
+    def check_clocks(self) -> None:
+        # The Lean transition advances all flops on the same rising edge.
+        # Reject gated/inverted clocks instead of silently modeling them as clk.
+        clk, = self.mod["ports"]["clk"]["bits"]
+        for name, kind, pins in self.dffs:
+            if not self.is_gate and kind not in {"$_DFF_P_", "$_DFF_PN0_", "$_DFF_PN1_"}:
+                raise ValueError(f"Unsupported flip-flop {kind} at {name}")
+            bit, = pins["CLK" if self.is_gate else "C"]
+            while bit in self.bit_to_comb:
+                ct, conns, _, _ = self.comb[self.bit_to_comb[bit]]
+                if ct not in {"sg13cmos5l_buf_1", "sg13cmos5l_buf_8"}:
+                    raise ValueError(f"Unexpected {ct} in clock path of {name}")
+                bit, = conns["A"]
+            if bit != clk:
+                raise ValueError(f"{name} is not clocked by clk")
+
     def step_sim(self, state: list[bool], inp_bits: list[bool]) -> tuple[list[bool], list[bool]]:
         val: dict[int | str, bool] = {"0": False, "1": True, "x": False, "z": False}
         for b, in_idx in self.bit_to_in.items():
@@ -379,7 +408,6 @@ def find_flop_mapping(gold: Circuit, gate: Circuit) -> list[tuple[int, bool]]:
     # (no other unmatched gate flops), test every unmatched `(gi, inv)` with `t_st[ti]` set to `gi^inv`!
     rng = random.Random(20261215)
     n_in = len(gold.in_bit_names)
-    assert gold.in_bit_names == gate.in_bit_names
     rst_idx = gold.in_bit_names.index("rst_n")
     ena_idx = gold.in_bit_names.index("ena")
     clk_idx = gold.in_bit_names.index("clk")
@@ -609,6 +637,11 @@ def emit_binary_proof(var: str, tactics: list[str], lo: int, hi: int, indent: st
     )
 
 
+def one_hot_hypothesis(a: str, b: str, c: str) -> str:
+    return (f"(h_oh : (({a} && !{b} && !{c}) || (!{a} && {b} && !{c}) || "
+            f"(!{a} && !{b} && {c})) = true) ")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--pdk-root", default=os.environ.get("PDK_ROOT", str(pathlib.Path.home() / ".pdk")))
@@ -620,10 +653,28 @@ def main() -> int:
     gate = Circuit(t_mod, is_gate=True)
     print(f"      GOLD: {len(gold.dffs)} DFFs, {len(gold.comb)} comb | GATE: {len(gate.dffs)} sg13cmos5l_dfrbpq_1, {len(gate.comb)} sg13cmos5l comb", flush=True)
 
+    if gold.in_bit_names != gate.in_bit_names or [p for p, _ in gold.out_bits] != [p for p, _ in gate.out_bits]:
+        raise ValueError("RTL and routed chip/SRAM port names or widths differ")
+    if (len(gold.dffs), len(gate.dffs), len(gold.in_bit_names), len(gold.out_bits)) != (1580, 1580, 83, 306):
+        raise ValueError("Unexpected state or boundary width for the frozen 4x4 design")
+    gold.check_clocks()
+    gate.check_clocks()
+
     print("[2/3] Computing 1,580-FF refinement map...", flush=True)
     mapping = find_flop_mapping(gold, gate)
+    if sorted(gi for gi, _ in mapping) != list(range(len(gold.dffs))):
+        raise ValueError("Routed-to-RTL flip-flop map is not bijective")
+    gate_index = {gi: ti for ti, (gi, _) in enumerate(mapping)}
     n_inv = sum(1 for _, inv in mapping if inv)
     print(f"      Matched all {len(mapping)}/{len(gate.dffs)} routed flops (positive={len(mapping)-n_inv}, inverted={n_inv})", flush=True)
+
+    # Only the low five counter bits need the one-hot hypothesis. Prove
+    # bit 5 unconditionally, just like every other next-state cone.
+    rx = "u_core.u_sbb01.u_rx_deserializer"
+    rx_oh_gold = gold.register_bits(f"{rx}.state", 3)
+    rx_oh_gate = [gate_index[gi] for gi in rx_oh_gold]
+    counter = gold.register_bits(f"{rx}.rx_bit_cnt", 6)
+    rx_bit_cnt_gate = {gate_index[gi] for gi in counter[:5]}
 
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -666,37 +717,6 @@ def refineState (rs : RtlState) : GateState := fun i =>
 end ProtoSeqGL.ChipTypes
 """
     (OUT_DIR / "ChipTypes.lean").write_text(chip_types, encoding="utf-8")
-
-    # Remove any stale shard files from earlier shard counts
-    for old_f in OUT_DIR.glob("Shard*.lean"):
-        old_f.unlink()
-
-    # Identify the 3-bit one-hot sbb01_rx_deserializer.state FSM flops and the
-    # 5 rx_bit_cnt[4:0] flops whose combinational cones depend on that invariant.
-    rx_oh_gold: list[int] = []
-    for gi, (cname, _, conns) in enumerate(gold.dffs):
-        qbit = conns["Q"][0]
-        qname = gold.bit_names.get(qbit, "")
-        if "u_sbb01.u_rx_deserializer.state" in qname or "u_rx_deserializer.state" in qname:
-            rx_oh_gold.append(gi)
-    rx_oh_gold = sorted(rx_oh_gold)
-    if len(rx_oh_gold) != 3:
-        rx_oh_gold = [1, 2, 3]
-
-    rx_oh_gate: list[int] = []
-    gold_to_rep_gate: dict[int, tuple[int, bool]] = {}
-    for ti, (gi, inv) in enumerate(mapping):
-        if gi not in gold_to_rep_gate:
-            gold_to_rep_gate[gi] = (ti, inv)
-    rx_oh_gate = [gold_to_rep_gate[gi][0] for gi in rx_oh_gold]
-
-    rx_bit_cnt_gate: set[int] = set()
-    for ti, (gi, _) in enumerate(mapping):
-        qname = gold.bit_names.get(gold.dffs[gi][2]["Q"][0], "")
-        if "rx_bit_cnt" in qname:
-            rx_bit_cnt_gate.add(ti)
-    if not rx_bit_cnt_gate:
-        rx_bit_cnt_gate = {207, 208, 209, 210, 211}
 
     rx_oh_rtl_supports: dict[int, tuple[list[int], list[int]]] = {}
 
@@ -811,15 +831,8 @@ end ProtoSeqGL.ChipTypes
 
             call_args = [f"(rs ⟨{ri}, by omega⟩)" for ri in shared_rtl_st] + [f"(inp ⟨{ii}, by omega⟩)" for ii in shared_in]
             if needs_oh:
-                a, b, c = rx_oh_gold
-                oh_hyp = (
-                    f"(h_oh : ((s{a} && !s{b} && !s{c}) || (!s{a} && s{b} && !s{c}) || (!s{a} && !s{b} && s{c})) = true) "
-                )
-                oh_prop = (
-                    f"(h_oh : ((rs ⟨{a}, by omega⟩ && !rs ⟨{b}, by omega⟩ && !rs ⟨{c}, by omega⟩) || "
-                    f"(!rs ⟨{a}, by omega⟩ && rs ⟨{b}, by omega⟩ && !rs ⟨{c}, by omega⟩) || "
-                    f"(!rs ⟨{a}, by omega⟩ && !rs ⟨{b}, by omega⟩ && rs ⟨{c}, by omega⟩)) = true) "
-                )
+                oh_hyp = one_hot_hypothesis(*(f"s{i}" for i in rx_oh_gold))
+                oh_prop = one_hot_hypothesis(*(f"(rs ⟨{i}, by omega⟩)" for i in rx_oh_gold))
                 lines.append(f"private theorem flop_{ti}_cone {param_sig}{oh_hyp}: {lhs_sym} = {rhs_sym} := by bv_decide")
                 lines.append(f"theorem flop_{ti}_refines (rs : RtlState) (inp : ChipInput) {oh_prop}: gateFlop_{ti} (refineState rs) inp = {rhs_top} :=")
                 lines.append(f"  flop_{ti}_cone " + " ".join(call_args + ["h_oh"]))
@@ -950,7 +963,7 @@ end ProtoSeqGL.RxInvariant
 
     gate_step_items = [f"gateFlop_{ti} gs inp" for ti in range(n_gate)]
     rtl_step_items = [
-        (f"rtlFlop_{gold_to_rep_gate[gi][0]} rs inp" if gi in gold_to_rep_gate else "false")
+        f"rtlFlop_{gate_index[gi]} rs inp"
         for gi in range(n_gold)
     ]
     gate_out_items = [f"gateOut_{oi} gs inp" for oi in range(n_out)]
@@ -1080,7 +1093,8 @@ end ProtoSeqGL.FullChipRefinement
 import ProtoSeqGL.ChipTypes
 import ProtoSeqGL.FullChipRefinement
 """
-    (REPO_ROOT / "formal/lean-gl/ProtoSeqGL.lean").write_text(root_lean, encoding="utf-8")
+    if (REPO_ROOT / "formal/lean-gl/ProtoSeqGL.lean").read_text(encoding="utf-8") != root_lean:
+        raise ValueError("ProtoSeqGL.lean must import the full-chip proof")
     print(f"Done! Generated {NUM_SHARDS} shards + FullChipRefinement.lean in {OUT_DIR.relative_to(REPO_ROOT)}", flush=True)
     return 0
 

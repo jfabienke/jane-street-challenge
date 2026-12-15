@@ -140,6 +140,8 @@ if [ "$MODE" = "full" ]; then
   run_stage "protocol_sessions" bash sim/sessions/run.sh
   run_stage "usb_clock_sweep" python3 scripts/check_usb_clocks.py
   run_stage "lean_corpus" ./formal/lean/run_formal.sh
+  run_stage "lean_gl_checks" python3 formal/lean-gl/test_proof_flow.py
+  run_stage "lean_gl" env "PDK_ROOT=$PDK_ROOT" ./formal/lean-gl/run_formal_gl.sh
   run_stage "enginelet_contracts" ./formal/enginelets/run_formal.sh
   run_stage "line_coder" ./formal/sbb02/run_formal.sh
   run_stage "fifo_contracts" ./formal/sbb06/run_formal.sh

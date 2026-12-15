@@ -1585,7 +1585,7 @@
       "sources": {
         "sim/sessions/build.sh": "6265ab68c005de46f5185f1d2296885bceb72906c42a9bd08f94fefb0a759189",
         "sim/sessions/can_fd.py": "bc49fa40a53b537556a24fbb936d5e91e2bcae9289c2e59a7abc518aa9102935",
-        "sim/sessions/core.cpp": "23bc0989617599edc53e247fd6c86e75b5da6f2e8cfa48b6e1b3d52c6148a868",
+        "sim/sessions/core.cpp": "d1e197d76b0cc733fa506bfe5886f6740fc406fae5384c4df80fab5ed982dbb7",
         "sim/sessions/core.py": "f764667a54502f7fcf9a648dfe2acde6129325983c769304303605690a337c6e",
         "sim/sessions/ethernet.py": "6e66e84d472f8251744fde48204c93d875557ac68f51885728c7540a0daa131c",
         "sim/sessions/pico.py": "556a34a9fdaf5877d41f00d08c94e0ae93c8c439ab0b14c6a4d8acc52f82dc02",
@@ -1677,6 +1677,20 @@
     }
   },
   "formal_verification": {
+    "lean_kernel": {
+      "runner": "formal/lean/run_formal.sh",
+      "toolchain": "leanprover/lean4:v4.36.0",
+      "translator": "scripts/yosys_to_lean.py",
+      "axiom_audit": "formal/lean/check_axioms.lean",
+      "audit_targets": 63
+    },
+    "lean_routed": {
+      "runner": "formal/lean-gl/run_formal_gl.sh",
+      "toolchain": "leanprover/lean4:v4.36.0",
+      "translator": "scripts/gl_to_lean.py",
+      "axiom_audit": "formal/lean-gl/check_axioms_gl.lean",
+      "audit_targets": 4
+    },
     "tla_plus": {
       "models": [
         "formal/tla/SBB07Irq.tla",

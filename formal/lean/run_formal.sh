@@ -13,11 +13,7 @@ export PATH="/opt/zb/bin:$HOME/.elan/bin:$PATH"
 
 echo "[1/3] Checking generated Lean 4 artifacts against spec/isa_csr.toml, 62 .hex files & Yosys(rtl/)..."
 python3 "$REPO_ROOT/scripts/gen_lean_artifacts.py" --check
-if command -v yosys >/dev/null 2>&1; then
-  python3 "$REPO_ROOT/scripts/yosys_to_lean.py" --check
-else
-  echo "NOTE: yosys not on PATH; skipping live RtlNetlist.lean regeneration check."
-fi
+python3 "$REPO_ROOT/scripts/yosys_to_lean.py" --check
 
 echo "[2/3] Scanning non-comment Lean 4 code for forbidden escape hatches..."
 python3 - "$SCRIPT_DIR" <<'PY'
@@ -75,30 +71,5 @@ PY
 echo "[3/3] Running pure-kernel lake build & strict axiom audit..."
 cd "$SCRIPT_DIR"
 lake build
-AXIOM_LOG="$(lake env lean check_axioms.lean 2>&1)"
-echo "$AXIOM_LOG"
-
-python3 - "$AXIOM_LOG" <<'PY'
-import re, sys
-log = sys.argv[1]
-allowed = {"propext", "Quot.sound", "Classical.choice"}
-checked = 0
-for line in log.splitlines():
-    m = re.match(r"^'([^']+)' does not depend on any axioms$", line.strip())
-    if m:
-        checked += 1
-        continue
-    m = re.match(r"^'([^']+)' depends on axioms: \[([^\]]+)\]$", line.strip())
-    if m:
-        thm = m.group(1)
-        axs = {a.strip() for a in m.group(2).split(",") if a.strip()}
-        bad = axs - allowed
-        if bad:
-            print(f"ERROR: Theorem {thm} uses disallowed axioms: {sorted(bad)}", file=sys.stderr)
-            sys.exit(1)
-        checked += 1
-if checked < 50:
-    print(f"ERROR: Expected >= 50 audited theorems, saw {checked}", file=sys.stderr)
-    sys.exit(1)
-print(f"\nLEAN FORMAL PASS: {checked} top-level theorems verified (0 sorry, 0 ofReduceBool, 0 custom axioms; 62/62 .hex certified).")
-PY
+# The checker matches each report to its named query, in order.
+lake env lean check_axioms.lean | python3 "$REPO_ROOT/scripts/check_lean_axioms.py" kernel

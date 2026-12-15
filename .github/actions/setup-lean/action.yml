@@ -1,0 +1,29 @@
+name: Set up Lean and Yosys
+description: Install the pinned Lean toolchain and OSS CAD Suite for RTL translation
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: ~/.elan
+        key: elan-${{ runner.os }}-${{ hashFiles('formal/lean/lean-toolchain') }}
+
+    - name: Install elan and the pinned Lean toolchain
+      shell: bash
+      run: |
+        cmp formal/lean/lean-toolchain formal/lean-gl/lean-toolchain
+        if [ ! -x "$HOME/.elan/bin/lake" ]; then
+          curl -fsSL --retry 3 https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+            | sh -s -- -y --default-toolchain "$(cat formal/lean/lean-toolchain)"
+        fi
+        echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+    - name: Install Yosys and ABC
+      shell: bash
+      run: |
+        tag=2026-12-01
+        curl -fsSL --retry 3 "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$tag/oss-cad-suite-linux-x64-${tag//-/}.tgz" \
+          | tar -xz -C "$RUNNER_TEMP"
+        # Keep the system Python ahead of the suite's bundled interpreter.
+        echo "PATH=$PATH:$RUNNER_TEMP/oss-cad-suite/bin" >> "$GITHUB_ENV"
+        "$RUNNER_TEMP/oss-cad-suite/bin/yosys" -V
