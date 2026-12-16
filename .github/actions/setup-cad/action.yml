@@ -1,0 +1,29 @@
+name: Install OSS CAD Suite
+description: Verify the pinned Linux x64 archive before extracting any tools
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: ~/.cache/protoseq/oss-cad-suite.tgz
+        key: oss-cad-suite-linux-x64-${{ hashFiles('.github/actions/setup-cad/action.yml') }}
+
+    - name: Verify and extract OSS CAD Suite
+      shell: bash
+      run: |
+        tag=2026-12-01
+        digest=0c8a46ef2026f4672916534f2c417c55eb378988ad5961bb01b9c09ff7c1bb93
+        archive="$HOME/.cache/protoseq/oss-cad-suite.tgz"
+        url="https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$tag/oss-cad-suite-linux-x64-${tag//-/}.tgz"
+        verify() { echo "$digest  $archive" | sha256sum -c -; }
+        if [[ ! -f "$archive" ]] || ! verify; then
+          # With a regular output file curl can discard a partial transfer on retry.
+          mkdir -p "$(dirname "$archive")"
+          curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 240 \
+            --output "$archive" "$url"
+          verify
+        fi
+        tar -xzf "$archive" -C "$RUNNER_TEMP"
+        # Lean's generated inputs require the runner's Python.
+        echo "PATH=$PATH:$RUNNER_TEMP/oss-cad-suite/bin" >> "$GITHUB_ENV"
+        "$RUNNER_TEMP/oss-cad-suite/bin/yosys" -V

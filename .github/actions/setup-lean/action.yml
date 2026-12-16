@@ -18,12 +18,4 @@ runs:
         fi
         echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-    - name: Install Yosys and ABC
-      shell: bash
-      run: |
-        tag=2026-12-01
-        curl -fsSL --retry 3 "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$tag/oss-cad-suite-linux-x64-${tag//-/}.tgz" \
-          | tar -xz -C "$RUNNER_TEMP"
-        # Keep the system Python ahead of the suite's bundled interpreter.
-        echo "PATH=$PATH:$RUNNER_TEMP/oss-cad-suite/bin" >> "$GITHUB_ENV"
-        "$RUNNER_TEMP/oss-cad-suite/bin/yosys" -V
+    - uses: ./.github/actions/setup-cad
