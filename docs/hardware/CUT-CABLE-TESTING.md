@@ -265,3 +265,16 @@ Expected host PC diagnostics:
   * `libusb` / `pyusb` (`Bus 008`): complete 18 B Device Descriptor, 34 B Configuration Descriptor (`CONFIGURATION 1: 100 mA`), HID Boot Mouse Interface (`0x03/0x01/0x02`), and `ENDPOINT 0x81 Interrupt IN (4 B, bInterval = 0x0A)`.
 
 ![Monochrome console capture of live macOS USB 1.1 Full-Speed (12.000 Mbit/s) enumeration](usb-fs-macos-enumeration-console.svg)
+
+### 6.4 Live Hands-Free macOS USB 1.1 Full-Speed CDC-ACM (`/dev/cu.usbmodem8301`) & Bulk IN Stream — 2026-12-16
+
+* **Why CDC-ACM / Bulk Matters:** USB 1.1/2.0 forbids `Bulk` endpoints at Low-Speed (`1.5 Mbit/s`). Enumerating a native macOS `/dev/cu.usbmodem*` serial device with `Bulk OUT (0x01)` and `Bulk IN (0x81)` endpoints and streaming live `Bulk IN` packets is an unmistakable Full-Speed (`12.000 Mbit/s`) capability proof.
+* **Microcode & Runner:** `fpga/demos/usb_fs_cdc_enum.pasm` / `.hex` (`203 / 256` words, `60.000 MHz`, `T = 5`, `0.000 ppm`, zero `rtl/` edits; adds `(host_flag1=1, host_flag0=0)` `3B` tail + pre-staged `SET_CONFIGURATION(1)` ZLP path) + `scripts/demo_usb_fs_cdc_hardware.py` (`18 B` CDC Device Descriptor `0x1209:0x5301` + `67 B` CDC-ACM Configuration Descriptor).
+* **Observed Live macOS CDC-ACM Enumeration & `Bulk IN` Stream (`exit 0`):**
+  * `HW SET_ADDRESS(50) + 8B Device Desc fragment COMPLETE (12.000 Mbit/s)`.
+  * `+13.6 ms → +462.1 ms`: **18 B CDC Device Descriptor** (`bDeviceClass = 0x02`, `0x1209:0x5301`) `[3/3 OK]`.
+  * `+462.1 ms → +739.6 ms`: **9 B Config Descriptor** (`wTotalLength = 0x0043 = 67 B`, `bNumInterfaces = 2`) `[2/2 OK]`.
+  * `+739.7 ms → +6935.8 ms`: **67 B CDC-ACM Config Descriptor** (Config + IF0 CDC Control + Header/CallMgmt/ACM/Union + `EP 0x82 Interrupt IN` + IF1 CDC Data + `EP 0x01 Bulk OUT` + `EP 0x81 Bulk IN`) + pre-staged **`SET_CONFIGURATION(1)` ZLP** `[9/9 OK]`.
+  * **Native macOS Serial Device Created:** `crw-rw-rw- 1 root wheel /dev/cu.usbmodem8301` (`IOUSBHostDevice@08300000`, `registered, matched, active`, `UsbLinkSpeed = 12000000`, `USB Product Name = "Generic CDC"`).
+  * **Live Full-Speed `Bulk IN` (`EP 0x81` @ `12.000 Mbit/s`):** `8/8` `8`-byte `Bulk IN` packets (`64 / 64` bytes) delivered cleanly: `b"Hello from ProtoSeq 12.000 Mbit/s USB Full-Speed Bulk IN!\r\n     "`.
+  * **`libusb` / `pyusb` Verification (`Bus 008 Address 050`):** Complete 18 B Device Descriptor (`0x1209:0x5301`, `bDeviceClass = 0x2`) and complete 67 B Configuration Descriptor (`INTERFACE 0: CDC Communication`, `EP 0x82 Interrupt IN`, `INTERFACE 1: CDC Data`, `EP 0x01 Bulk OUT`, `EP 0x81 Bulk IN`).
