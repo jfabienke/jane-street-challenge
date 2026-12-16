@@ -6,7 +6,7 @@ This document specifies the low-cost breadboard physical-layer bring-up procedur
 > ### Scope of Cut-Off Cable Bench Tests vs. Full Round-Trip Interop
 > * **Planned cable tests with the BL616 USB-SPI bridge**
 >   1. **10BASE-T physical link-up (`10Mb/s Half Duplex, Link detected: yes`)** via autonomous `16 ms` Normal Link Pulses (`sbb05_glitch_gen`), plus `4`-word (`128`-bit) Manchester TX bursts on an oscilloscope.
->   2. **USB 1.1 Device-side attach + NRZI / 6-ones bit-stuffed `DATA0` + `SE0` EOP packets** at exact `0.000 ppm` bit rates using the Tang Nano 20K `24 MHz` (`CLK_PROFILE=24mhz`) or `48 MHz` (`CLK_PROFILE=48mhz`) `rPLL` bitstreams.
+>   2. **USB 1.1 Device-side attach + `12.000 Mbit/s` FS TX & live hub RX (VERIFIED 2026-12-16, see §6):** NRZI / 6-ones bit-stuffed `DATA0` + `SE0` EOP TX and live `12.000 Mbit/s` (`0.000 ppm`) RX sync-lock (`PID_SOF 0xA5`, `PID_DATA1 0x4B`, `PID_NAK 0x5A`, `72` RX words) against a physical macOS Anker USB 2.0 hub on the `48 MHz` (`CLK_PROFILE=48mhz`) `rPLL` bitstream.
 >   3. **USB host enumeration and polling** are physical test targets. Current LS mouse and FS hub evidence comes from digital peripheral models.
 > * **What requires the parallel RP2040/RP2350 `PICO_HOST_BUS` + [ProtoSeq Wing Rev B](../../hardware/tt-proto-wing/README.md):**
 >   1. **Full `≥ 64`-byte Wireshark-accepted 10BASE-T frames & bidirectional ARP/UDP round-trip:** `SBB-06`'s TX FIFO holds `4` words (`16` bytes = `12.8 µs` at `10 Mbit/s`), whereas the BL616 USB-SPI bridge takes `~150 µs/word` (causing mid-frame underrun beyond 16 bytes), and a bare AC-coupled `RD+` cap cannot cross `3.3 V` LVCMOS `V_IH` into Pin 26's onboard `5.1 kΩ` pull-down `R46`. Full ARP/UDP round-trips stream through the parallel RP2350 host bus (`~300 ns/word`, [`firmware/host-bus/`](../../firmware/host-bus/README.md)) and `ProtoSeq Wing` Rev B's `HR911105A` MagJack + `U5` RX comparator (`~150 mV` squelch threshold).
@@ -202,3 +202,20 @@ Expected host PC diagnostics:
 | :--- | :--- | :--- | :--- |
 | [`scripts/demo_usb_hardware.py`](../../scripts/demo_usb_hardware.py) | USB 1.1 LS (`usb_ls.hex`) / FS (`usb_fs.hex`) | `24mhz` (LS `0 ppm`) / `48mhz` (FS `0 ppm`) | Pin 26 (`D+`), Pin 25 (`D-`) |
 | [`scripts/demo_eth_hardware.py`](../../scripts/demo_eth_hardware.py) | 10BASE-T (`eth_10baset.hex`) | `50mhz` (default; `40 MHz` ext clk for `0 ppm`) | Pin 25 (`TD+`), GND (`TD-`), Pin 27 (`RD → GND`) |
+
+---
+
+## 6. Live Bench Verification Log
+
+### 6.1 USB 1.1 Full-Speed (`12.000 Mbit/s`, `0.000 ppm`) Cut-Cable TX & Live macOS Hub RX — 2026-12-16
+
+* **Hardware:** Sipeed Tang Nano 20K (`Gowin GW2AR-LV18QN88C8/I7`) running `proto_emu_tangnano20k_48mhz.fs` (`48.000 MHz` `rPLL`, frozen Gate `G1` RTL, `git diff 18493a2 HEAD -- rtl/` empty, `CSR_CHIP_ID_REV = 0x53`).
+* **Wiring:** §3.2 passive cut-cable schematic — `Pin 26` (`ext_uio[1]`) → `27 Ω` → Green (`D+`) with `1.5 kΩ` pull-up to `3.3 V`; `Pin 25` (`ext_uio[0]`) → `27 Ω` → White (`D-`); Black → `GND`; Red (`+5 V`) disconnected. USB-A plug connected to a physical Anker USB 2.0 hub (`USB2.0 Hub@05100000`) attached to macOS.
+* **Microcode:** `compiler/proto-asm/examples/usb_fs.hex` (`52` words, `Timer0 = Timer1 = 4`, `sample_pt = 2` → `12.0000 Mbit/s`, `+0.000%` error).
+* **TX Verification (`scripts/demo_usb_hardware.py --mode fs --sys-clk-mhz 48.0 --repeat 5 --listen 2.0`):**
+  * `5/5` gapless 3-word `DATA0 + 2T SE0 + 1T J EOP` packets transmitted (`Final State: Core Status = 0x00, IRQ Status = 0x05`).
+* **Live Hub RX Verification (`scripts/demo_usb_hardware.py --mode fs --sys-clk-mhz 48.0 --repeat 0 --listen 15.0`, live USB-A hub replug):**
+  * Captured **`72` RX FIFO words** straight off the physical USB 2.0 hub at `12.000 Mbit/s` (`Final State: Core Status = 0x00, IRQ Status = 0x1F`).
+  * First decoded packet: `[RX #1] 0x000000A5` (**`PID_SOF = 0xA5`**, valid complementary-nibble USB Full-Speed Start-of-Frame PID) followed immediately by `[RX #2] 0x10004008` (Layer-1 RX status tag: `sync_locked = 1`, `stuff_err = 0`, `len = 8 bits`).
+  * Additional valid complementary-nibble PIDs decoded during hub attach/retry traffic: `0x4B` (`PID_DATA1`) and `0x5A` (`PID_NAK`).
+* **Scope Boundary:** `usb_fs.hex` is a raw packet transceiver (8-bit PID RX / 3-word `DATA0` TX) without differential TX drive or a USB descriptor responder, so this run proves live `12.000 Mbit/s` physical-layer FS attach, CDR edge-resynchronization, NRZI + 6-ones bit-destuffing, and `SYNC` pattern lock against a real USB 2.0 hub — not yet full host-side device enumeration.

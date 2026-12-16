@@ -42,7 +42,7 @@ if TANG_NANO_SCRIPTS.exists():
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "scripts"))
 
-from demo_uart_hardware import EmulatorDriver, bring_spi_up  # noqa: E402
+from demo_uart_hardware import EmulatorDriver, bring_spi_up, poke, PRD0, PRD1  # noqa: E402
 from host_control import HostControl  # noqa: E402
 from mux_program import Mux  # noqa: E402
 
@@ -123,10 +123,15 @@ def main():
     mux = Mux()
     hc = HostControl(mux)
     bring_spi_up(hc)
+    # Slow BL616 SPI clock to 2.0 MHz for reliable sampling at 24/48/50 MHz FPGA sys_clk
+    poke(hc, PRD0, (0x27 << 24) | (0x27 << 16) | 0x0303)
+    poke(hc, PRD1, 0x27)
     drv = EmulatorDriver(hc)
 
     chip_id = drv.read_csr(CSR_CHIP_ID_REV)
     print(f"DUT Silicon Signature: 0x{chip_id:02X} ('{chr(chip_id) if 32 <= chip_id < 127 else '?'}')")
+    if chip_id != 0x53:
+        raise RuntimeError(f"Expected CSR_CHIP_ID_REV=0x53 ('S'), got 0x{chip_id:02X}")
 
     drv.reset_to_known_state()
 
