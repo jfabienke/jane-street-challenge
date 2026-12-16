@@ -187,6 +187,19 @@ module fpga_top (
         assign ext_uio[gi]     = core_uio_oe[gi] ? core_uio_out[gi] : 1'bz;
         assign core_uio_in[gi] = ext_uio[gi];
       end
+`elsif USB_DEV_DIFF_PHY
+      // Carrier-board stand-in for differential USB LS device TX on uio[0]/uio[1]
+      // (Pin 25 D- = J-leg, Pin 26 D+ = K-leg): while uio[7] OE (= TX_FRAME_BUSY
+      // in usb_ls_device.pasm, CSR_CH3_OE_SRC=2) is high, drive uio[1] = ~uio[0].
+      if (gi == 1) begin : gen_dev_k_leg
+        wire diff_en = core_uio_oe[7];
+        assign ext_uio[1]     = diff_en ? ~core_uio_out[0]
+                                        : (core_uio_oe[1] ? core_uio_out[1] : 1'bz);
+        assign core_uio_in[1] = ext_uio[1];
+      end else begin : gen_plain
+        assign ext_uio[gi]     = core_uio_oe[gi] ? core_uio_out[gi] : 1'bz;
+        assign core_uio_in[gi] = ext_uio[gi];
+      end
 `else
       assign ext_uio[gi]     = core_uio_oe[gi] ? core_uio_out[gi] : 1'bz;
       assign core_uio_in[gi] = ext_uio[gi];

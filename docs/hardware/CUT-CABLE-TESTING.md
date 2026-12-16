@@ -6,7 +6,9 @@ This document specifies the low-cost breadboard physical-layer bring-up procedur
 > ### Scope of Cut-Off Cable Bench Tests vs. Full Round-Trip Interop
 > * **Planned cable tests with the BL616 USB-SPI bridge**
 >   1. **10BASE-T physical link-up (`10Mb/s Half Duplex, Link detected: yes`)** via autonomous `16 ms` Normal Link Pulses (`sbb05_glitch_gen`), plus `4`-word (`128`-bit) Manchester TX bursts on an oscilloscope.
->   2. **USB 1.1 Device-side attach + `12.000 Mbit/s` FS TX & live hub RX (VERIFIED 2026-12-16, see §6):** NRZI / 6-ones bit-stuffed `DATA0` + `SE0` EOP TX and live `12.000 Mbit/s` (`0.000 ppm`) RX sync-lock (`PID_SOF 0xA5`, `PID_DATA1 0x4B`, `PID_NAK 0x5A`, `72` RX words) against a physical macOS Anker USB 2.0 hub on the `48 MHz` (`CLK_PROFILE=48mhz`) `rPLL` bitstream.
+>   2. **USB 1.1 Device-side attach, `12 Mbit/s` FS TX/RX & live macOS `1.5 Mbit/s` LS enumeration (VERIFIED 2026-12-16, see §6):**
+>      - **Full-Speed (`12.000 Mbit/s`, `0.000 ppm`, `48 MHz` bitstream):** NRZI / 6-ones bit-stuffed `DATA0` + `SE0` EOP TX and live hub RX sync-lock (`PID_SOF 0xA5`, `PID_DATA1 0x4B`, `PID_NAK 0x5A`, `72` RX words) against a physical macOS Anker USB 2.0 hub.
+>      - **Low-Speed (`1.500 Mbit/s`, `0.000 ppm`, `24 MHz` + `USB_DEV_DIFF_PHY=1`):** Hands-free macOS USB 1.1 enumeration (`SET_ADDRESS(6)`, full 18-byte Device Descriptor + full 34-byte Configuration/HID/EP `0x81` Descriptor), independently verified in `ioreg -p IOUSB` (`IOUSBHostDevice@05110000`, `registered, matched, active`, `AppleUSBHostCompositeDevice`) and `libusb`/`pyusb` (`093A:2510` on Bus 005 Address 006).
 >   3. **USB host enumeration and polling** are physical test targets. Current LS mouse and FS hub evidence comes from digital peripheral models.
 > * **What requires the parallel RP2040/RP2350 `PICO_HOST_BUS` + [ProtoSeq Wing Rev B](../../hardware/tt-proto-wing/README.md):**
 >   1. **Full `≥ 64`-byte Wireshark-accepted 10BASE-T frames & bidirectional ARP/UDP round-trip:** `SBB-06`'s TX FIFO holds `4` words (`16` bytes = `12.8 µs` at `10 Mbit/s`), whereas the BL616 USB-SPI bridge takes `~150 µs/word` (causing mid-frame underrun beyond 16 bytes), and a bare AC-coupled `RD+` cap cannot cross `3.3 V` LVCMOS `V_IH` into Pin 26's onboard `5.1 kΩ` pull-down `R46`. Full ARP/UDP round-trips stream through the parallel RP2350 host bus (`~300 ns/word`, [`firmware/host-bus/`](../../firmware/host-bus/README.md)) and `ProtoSeq Wing` Rev B's `HR911105A` MagJack + `U5` RX comparator (`~150 mV` squelch threshold).
@@ -219,3 +221,20 @@ Expected host PC diagnostics:
   * First decoded packet: `[RX #1] 0x000000A5` (**`PID_SOF = 0xA5`**, valid complementary-nibble USB Full-Speed Start-of-Frame PID) followed immediately by `[RX #2] 0x10004008` (Layer-1 RX status tag: `sync_locked = 1`, `stuff_err = 0`, `len = 8 bits`).
   * Additional valid complementary-nibble PIDs decoded during hub attach/retry traffic: `0x4B` (`PID_DATA1`) and `0x5A` (`PID_NAK`).
 * **Scope Boundary:** `usb_fs.hex` is a raw packet transceiver (8-bit PID RX / 3-word `DATA0` TX) without differential TX drive or a USB descriptor responder, so this run proves live `12.000 Mbit/s` physical-layer FS attach, CDR edge-resynchronization, NRZI + 6-ones bit-destuffing, and `SYNC` pattern lock against a real USB 2.0 hub — not yet full host-side device enumeration.
+
+### 6.2 Live Hands-Free macOS USB 1.1 Low-Speed (`1.5000 Mbit/s`, `0.000 ppm`) Enumeration — 2026-12-16
+
+* **Hardware:** Sipeed Tang Nano 20K (`Gowin GW2AR-LV18QN88C8/I7`) running `proto_emu_tangnano20k_24mhz_devdphy.fs` (`24.000 MHz` `rPLL`, `87.87 MHz` nextpnr Fmax, `USB_DEV_DIFF_PHY=1` carrier pad wrapper in `fpga/rtl/fpga_top.sv`, frozen Gate `G1` RTL with `git diff 18493a2 HEAD -- rtl/` empty, `CSR_CHIP_ID_REV = 0x53`).
+* **Wiring:** Same §3.2 passive cut-cable schematic with the `1.5 kΩ` pull-up moved to White (`D-`, `Pin 25 / ext_uio[0]`); Green (`D+`, `Pin 26 / ext_uio[1]`) via `27 Ω`; Black → `GND`; Red (`+5 V`) disconnected; plugged into the macOS Anker USB 2.0 hub (`USB2.0 Hub@05100000`).
+* **Microcode & Runner:** [`fpga/demos/usb_ls_enum.pasm`](../../fpga/demos/usb_ls_enum.pasm) / `.hex` (`199 / 256` words, `T = 16` → `1.5000 Mbit/s`, `+0.000%` error) driven by [`scripts/demo_usb_ls_device_hardware.py`](../../scripts/demo_usb_ls_device_hardware.py). Uses a hardware-timed `495 ms` `SE0` soft-disconnect on boot plus FIFO-free bit-banged differential `ACK` (`80 D2`) and `NAK` (`80 5A`) for spec-compliant hardware `NAK` pacing while the BL616 USB-SPI bridge stages descriptor chunks.
+* **Observed Live macOS Enumeration Trace (hands-free):**
+  * `+0.0 ms`: `SETUP(addr=0, ep=0)` + `DATA0(00 05 06 00 00 00 00 00)` (`SET_ADDRESS(6)`) hardware-ACKed; `DATA1(ZLP)` delivered (`+38.5 ms`); hardware switched to `addr = 6` in `42 ns`.
+  * `+83.9 ms → +630.9 ms`: Full **18-byte USB Device Descriptor** (`8 + 8 + 2`: `12 01 00 02 00 00 00 08 | 3a 09 10 25 00 01 00 00 | 00 01`) delivered with valid CRC-16.
+  * `+675.5 ms → +1051.4 ms`: Full **9-byte Configuration Descriptor** (`8 + 1`: `09 02 22 00 01 01 00 80 | 32`) delivered.
+  * `+1094.5 ms → +5863.2 ms`: Full **34-byte Configuration + HID + Endpoint `0x81` Descriptor** (`8 + 8 + 8 + 8 + 2`) delivered.
+* **Independent macOS Host Verification:**
+  * `ioreg -p IOUSB -l`: `IOUSBHostDevice@05110000` (`registered, matched, active`, `UsbLinkSpeed = 1500000`, `idVendor = 2362 (0x093A)`, `idProduct = 9488 (0x2510)`, `bMaxPacketSize0 = 8`, `bNumConfigurations = 1`, `USB Address = 6`, `UsbDeviceSignature = <3a091025000000030102>`, matched `com.apple.driver.usb.AppleUSBHostCompositeDevice`).
+  * `libusb` / `pyusb` (`usb.core.find(idVendor=0x093A, idProduct=0x2510)`): enumerated `DEVICE ID 093a:2510 on Bus 005 Address 006` with all fields intact (`CONFIGURATION 1: 100 mA`, `wTotalLength = 34`, `INTERFACE 0: Human Interface Device (0x03/0x01/0x02 Boot Mouse)`, `ENDPOINT 0x81: Interrupt IN, wMaxPacketSize = 4, bInterval = 10 ms`).
+
+![Monochrome console capture of live macOS USB 1.1 Low-Speed enumeration](usb-ls-macos-enumeration-console.svg)
+* **Scope Boundary:** `SET_CONFIGURATION(1)` / HID Report Descriptor (`52 B`) / `EP1 IN` live cursor motion is the next step after `AppleUSBHostCompositeDevice` completes configuration activation.

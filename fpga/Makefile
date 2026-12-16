@@ -62,6 +62,11 @@ ifeq ($(USB_HOST_DIFF_PHY),1)
   OUT_NAME    := $(OUT_NAME)_dphy
 endif
 
+ifeq ($(USB_DEV_DIFF_PHY),1)
+  SYNTH_DEFS  += -DUSB_DEV_DIFF_PHY
+  OUT_NAME    := $(OUT_NAME)_devdphy
+endif
+
 ifeq ($(GL_NETLIST),1)
   SYNTH_DEFS  += -DUSE_GL_NETLIST
   OUT_NAME    := $(OUT_NAME)_gl
