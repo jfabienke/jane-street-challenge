@@ -11,48 +11,57 @@ permissions:
   contents: read
 
 jobs:
-  rtl-sync-and-regress:
-    name: RTL Sync & SystemVerilog Regressions
+  evidence:
+    name: Submission and generated evidence
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-
-      - name: Install OSS CAD Suite (Icarus Verilog 13 + modern Verilator)
-        run: |
-          TAG="2026-12-01"
-          STAMP="${TAG//-/}"
-          curl -fsSL --retry 3 "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${TAG}/oss-cad-suite-linux-x64-${STAMP}.tgz" \
-            | tar -xz -C "$HOME"
-          echo "$HOME/oss-cad-suite/bin" >> "$GITHUB_PATH"
-          "$HOME/oss-cad-suite/bin/iverilog" -V | head -n 1
-          "$HOME/oss-cad-suite/bin/verilator" --version
-
-      - name: Check Tiny Tapeout RTL sync & evidence manifest
-        run: |
-          make -C tinytapeout check-sync
-          python3 scripts/gen_evidence_manifest.py --check
-          python3 scripts/protocol_depth.py --check
-          node sim/scope/render-switch.mjs
-          git diff --exit-code -- sim/scope/protocol-switch.json docs/architecture/protocol-switch.svg
-          python3 scripts/build_viewer_data.py --check
-
-      - name: Verify the two USB host models and independent device clocks
-        run: |
-          python3 scripts/demo_usb_host_rpi.py --self-test
-          python3 scripts/check_usb_clocks.py
-
-      - name: Run full RTL & protocol regression suite
-        run: ./sim/run_regress.sh
-
+      - run: make -C tinytapeout check-sync
+      - run: python3 scripts/test_release.py
+      - run: make check-generated
+      - uses: ./.github/actions/setup-sim
       - uses: dtolnay/rust-toolchain@stable
+      - name: Replay the pin handoff and reproduce all generated evidence
+        run: |
+          make regenerate
+          git diff --exit-code
 
-      - name: Run Verilated protocol sessions and local HTTPS
-        run: bash sim/sessions/run.sh
+  usb-clocks:
+    name: USB host models and clock sweep
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-sim
+      - run: python3 scripts/demo_usb_host_rpi.py --self-test
+      - run: python3 scripts/check_usb_clocks.py
 
-      - name: Assemble and test the Wing board profiles
-        run: ./hardware/tt-proto-wing/test-profiles.sh
+  rtl-regress:
+    name: SystemVerilog regressions
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-sim
+      - run: ./sim/run_regress.sh
+
+  sessions:
+    name: Verilated protocol sessions and local HTTPS
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-sim
+      - uses: dtolnay/rust-toolchain@stable
+      - run: bash sim/sessions/run.sh
+
+  wing:
+    name: Wing board profiles
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-sim
+      - uses: dtolnay/rust-toolchain@stable
+      - run: ./hardware/tt-proto-wing/test-profiles.sh
 
   sigrok-and-held-out:
     name: Independent sigrok-cli Decodes & Sealed Held-Out Draw
@@ -158,22 +167,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install OSS CAD Suite (Icarus Verilog 13 for SG13CMOS5L stdcells) & uv
+      - uses: ./.github/actions/setup-sim
+      - name: Install uv
         run: |
-          TAG="2026-12-01"
-          STAMP="${TAG//-/}"
-          curl -fsSL --retry 3 "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/${TAG}/oss-cad-suite-linux-x64-${STAMP}.tgz" \
-            | tar -xz -C "$HOME"
-          # Prevent oss-cad-suite's vvp wrapper & bundled tabbypy3 from overriding uv's cocotb Python
-          sed -i '/export PYTHON/d' "$HOME/oss-cad-suite/bin/vvp"
-          rm -f "$HOME/oss-cad-suite/bin/python" "$HOME/oss-cad-suite/bin/python3" "$HOME/oss-cad-suite/bin/tabbypy3"
-          echo "$HOME/oss-cad-suite/bin" >> "$GITHUB_PATH"
-          "$HOME/oss-cad-suite/bin/iverilog" -V | head -n 1
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Check out pinned IHP SG13CMOS5L stdcell & IO Verilog (2bbec75)
-        if: hashFiles('tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v') != ''
         run: |
           git clone -q --filter=blob:none --no-checkout https://github.com/IHP-GmbH/IHP-Open-PDK "$HOME/.pdk"
           cd "$HOME/.pdk"
@@ -183,7 +183,6 @@ jobs:
           git checkout -q 2bbec755dc67ca3db0261c3d6163e15735d66710
 
       - name: Run black-box Post-P&R Gate-Level cocotb shard (GATES=yes, NO_WAVES=1)
-        if: hashFiles('tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v') != ''
         run: |
           TESTS=$(python3 -c '
           import pathlib, re, sys
@@ -194,7 +193,6 @@ jobs:
           print(f"Shard {shard}/{total}: {len(picked)}/{len(names)} tests: {picked}", file=sys.stderr)
           print(",".join(picked))
           ' "${{ matrix.shard }}" 4)
-          cp tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v tinytapeout/test/gate_level_netlist.v
           uv run --with-requirements tinytapeout/test/requirements.txt \
             make -C tinytapeout/test GATES=yes NO_WAVES=1 PDK_ROOT="$HOME/.pdk" TESTCASE="$TESTS"
 

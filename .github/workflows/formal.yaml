@@ -42,18 +42,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check netlist availability
-        id: check
-        run: |
-          if [ -s tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v ]; then
-            echo "has_netlist=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "has_netlist=false" >> "$GITHUB_OUTPUT"
-            echo "Notice: tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v not committed yet; skipping."
-          fi
+      - name: Require the submitted netlist
+        run: test -s tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.v
 
       - name: Install OSS CAD Suite (Yosys + yosys-abc)
-        if: steps.check.outputs.has_netlist == 'true'
         run: |
           TAG="2026-12-01"
           STAMP="${TAG//-/}"
@@ -62,7 +54,6 @@ jobs:
           echo "$HOME/oss-cad-suite/bin" >> "$GITHUB_PATH"
 
       - name: Check out pinned IHP SG13CMOS5L liberty (2bbec75)
-        if: steps.check.outputs.has_netlist == 'true'
         run: |
           git clone -q --filter=blob:none --no-checkout https://github.com/IHP-GmbH/IHP-Open-PDK "$HOME/.pdk"
           cd "$HOME/.pdk"
@@ -70,7 +61,6 @@ jobs:
           git checkout -q 2bbec755dc67ca3db0261c3d6163e15735d66710
 
       - name: Prove unbounded sequential equivalence (RTL <-> Post-P&R netlist)
-        if: steps.check.outputs.has_netlist == 'true'
         run: PDK_ROOT="$HOME/.pdk" ./formal/equiv/check_equiv.sh
 
   tla-host-bus:

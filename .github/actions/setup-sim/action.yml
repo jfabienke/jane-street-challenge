@@ -1,0 +1,18 @@
+name: Install simulators
+description: Use the same Icarus and Verilator release in independent jobs
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        tag=2026-12-01
+        curl -fsSL --retry 3 "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/$tag/oss-cad-suite-linux-x64-${tag//-/}.tgz" \
+          | tar -xz -C "$RUNNER_TEMP"
+        # Keep the runner's Python and cocotb environment ahead of bundled Python.
+        bin="$RUNNER_TEMP/oss-cad-suite/bin"
+        sed -i '/export PYTHON/d' "$bin/vvp"
+        rm -f "$bin/python" "$bin/python3" "$bin/tabbypy3"
+        echo "$bin" >> "$GITHUB_PATH"
+        "$bin/iverilog" -V > "$RUNNER_TEMP/ivl-version.txt"
+        head -n 1 "$RUNNER_TEMP/ivl-version.txt"
+        "$bin/verilator" --version

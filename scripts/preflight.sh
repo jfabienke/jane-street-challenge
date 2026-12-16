@@ -14,7 +14,7 @@
 set -uo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-cd "$REPO_ROOT"
+cd "$REPO_ROOT" || exit 1
 
 MODE="standard"
 for arg in "$@"; do
@@ -78,30 +78,7 @@ skip_stage() {
   printf "    [SKIP] %-24s (%s)\n" "$name" "$reason"
 }
 
-check_submission_artifacts() {
-  local sub="tinytapeout/tt_submission"
-  local required=(
-    "$sub/tt_um_jfabienke_proto_emu.gds"
-    "$sub/tt_um_jfabienke_proto_emu.lef"
-    "$sub/tt_um_jfabienke_proto_emu.oas"
-    "$sub/tt_um_jfabienke_proto_emu.v"
-    "$sub/tt_um_jfabienke_proto_emu.nom.spef"
-    "tinytapeout/info.yaml"
-    "tinytapeout/test/gate_level_netlist.v"
-  )
-  for f in "${required[@]}"; do
-    if [ ! -s "$f" ]; then
-      echo "Missing or empty submission artifact: $f"
-      return 1
-    fi
-  done
-  if ! cmp -s "tinytapeout/test/gate_level_netlist.v" "$sub/tt_um_jfabienke_proto_emu.v"; then
-    echo "DRIFT: tinytapeout/test/gate_level_netlist.v differs from $sub/tt_um_jfabienke_proto_emu.v"
-    return 1
-  fi
-  echo "All submission artifacts present and gate_level_netlist.v matches tt_submission byte-for-byte."
-}
-
+# shellcheck disable=SC2329  # Called indirectly via run_stage.
 run_ocaml_tests() {
   local extra_path="$PATH"
   if [ "$(uname -s)" = "Darwin" ] && [ -x /usr/bin/ar ]; then
@@ -113,7 +90,7 @@ run_ocaml_tests() {
     ocamllib_val="/opt/zb/lib/ocaml"
   fi
   (
-    cd "$REPO_ROOT/compiler/proto-dsl"
+    cd "$REPO_ROOT/compiler/proto-dsl" || exit 1
     if [ -n "$ocamllib_val" ]; then
       PATH="$extra_path" OCAMLLIB="$ocamllib_val" dune test
     else
@@ -128,7 +105,9 @@ echo "========================================================================"
 
 # 1. RTL sync, Tiny Tapeout submission artifact freshness & machine-readable evidence manifest
 run_stage "rtl_sync" make -C tinytapeout check-sync
-run_stage "submission_artifacts" check_submission_artifacts
+run_stage "submission_artifacts" python3 scripts/check_submission.py
+run_stage "release_checks" python3 scripts/test_release.py
+run_stage "lean_artifacts" python3 scripts/gen_lean_artifacts.py --check
 run_stage "evidence_manifest" python3 scripts/gen_evidence_manifest.py --check
 run_stage "profile_depth" python3 scripts/protocol_depth.py --check
 run_stage "viewer_data" python3 scripts/build_viewer_data.py --check

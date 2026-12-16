@@ -6,9 +6,9 @@ set -euo pipefail
 PDK_ROOT="${PDK_ROOT:-$HOME/.pdk}"
 
 exec docker run --rm \
-  -v "$HOME:$HOME" \
+  -v "${GITHUB_WORKSPACE:-$HOME}:${GITHUB_WORKSPACE:-$HOME}" \
   -v "$PDK_ROOT:$PDK_ROOT" \
   -e PDK_ROOT="$PDK_ROOT" \
   -w "$PWD" \
-  ghcr.io/librelane/librelane:3.1.0.dev3 \
+  "ghcr.io/librelane/librelane:${LIBRELANE_VERSION:-3.1.0.dev3}" \
   klayout "$@"

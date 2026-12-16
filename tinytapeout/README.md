@@ -107,13 +107,23 @@ anyway.
 ```
 make sync            # after any change in ../rtl
 make lint test       # Verilator lint as LibreLane runs it; cocotb RTL smoke test
-make tools pdk       # once: tt-support-tools (ihp-sg13cmos5l) into ./tt, PDK at the CI revision
+make tools pdk       # fetch pinned tools into ./tt and print the required PDK revision
 make harden          # needs Docker; about 55 min on 2 cores, detailed routing dominates
 ```
 
-`make harden` runs exactly what the GDS action runs (`tt_tool.py
---create-user-config --ihp`, then `--harden --ihp` with LibreLane
-3.1.0.dev3 in Docker). Results land in `runs/wokwi/`.
+The [GDS workflow](../.github/workflows/gds.yaml) reads LibreLane `3.1.0.dev3`
+and IHP Open PDK `2bbec75` from [the submitted recipe](tt_submission/pdk.json).
+It uses Tiny Tapeout tools `d66cf179`, runs `--create-user-config --ihp`
+and `--harden --ihp`, and checks the rebuilt metadata, raw SPEF and all nine
+prechecks. Raw SPEF stays local to the build. Clean checkouts use the committed
+slow-corner SDF for timing simulation. Matching the recipe does not guarantee
+byte-identical placement and routing.
+
+For local hardening, install the pinned PDK under `$PDK_ROOT` (defaults to
+`$HOME/.pdk`) and install `tt/requirements.txt` and `librelane==3.1.0.dev3`
+in `.venv`. On a fresh install, `make tools` enables GitPython parent-directory
+lookup so the nested project records the top-level commit. CI stages the same
+sources at the Git root. Local results land in `runs/wokwi/`.
 
 ### Submission, precheck, and gate-level test (macOS)
 
@@ -133,17 +143,16 @@ make harden          # needs Docker; about 55 min on 2 cores, detailed routing d
 3. **Run the Tiny Tapeout precheck:**
    `precheck.py` looks for `info.yaml` by traversing up the parent directories of `--gds` (requiring an **absolute path**), and resolves its PDK template DEF relative to its working directory. Execute it from `tt/precheck`:
    ```bash
-   (cd tt/precheck && python3 precheck.py --gds "$PWD/../../tt_submission/tt_um_jfabienke_proto_emu.gds")
+   make precheck PDK_ROOT="$HOME/.pdk"
    ```
    All 9 prechecks (including the KLayout SG13CMOS5L full DRC deck) run cleanly and generate reports in `tt/precheck/reports/`.
 
 4. **Gate-level simulation on the submission netlist:**
-   Copy the submission netlist to `test/gate_level_netlist.v` and run cocotb:
+   The test Makefile reads `tt_submission/tt_um_jfabienke_proto_emu.v` directly.
    ```bash
-   cp tt_submission/tt_um_jfabienke_proto_emu.v test/gate_level_netlist.v
    uv run --with-requirements test/requirements.txt make -C test GATES=yes PDK_ROOT="$HOME/.pdk"
    ```
-   All 6 cocotb tests (host bus & SRAM, microcode fetch, I/O crossbar, line coding/stuffing, IrDA SIR, and CAN frame engine with autonomous CRC append) pass against the hardened netlist.
+   The same 61 black-box cocotb tests exercise the RTL and the hardened netlist through the Tiny Tapeout pins.
 
 ## First harden (2026-09-26)
 

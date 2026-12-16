@@ -25,12 +25,17 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq iverilog
 
-      - name: Run parallel RTL + Firmware mutation campaign
+      - name: Run release mutation campaign
+        if: inputs.auto_rtl == '120'
+        run: python3 scripts/run_mutations.py --release
+
+      - name: Run custom mutation campaign
+        if: inputs.auto_rtl != '120'
+        env:
+          AUTO_N: ${{ inputs.auto_rtl }}
         run: |
-          AUTO_N="${{ github.event.inputs.auto_rtl || '0' }}"
-          if [ "$AUTO_N" = 120 ]; then
-            python3 scripts/run_mutations.py --release
-          elif [ "$AUTO_N" -gt 0 ] 2>/dev/null; then
+          [[ "$AUTO_N" =~ ^[0-9]+$ ]] || exit 2
+          if [ "$AUTO_N" -gt 0 ]; then
             python3 scripts/run_mutations.py --auto-rtl "$AUTO_N" --fw-mutants --timeout 60 --min-kill-pct 95.0
           else
             python3 scripts/run_mutations.py --fw-mutants --timeout 60 --min-kill-pct 100.0

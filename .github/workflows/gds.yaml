@@ -8,29 +8,109 @@ permissions:
 
 jobs:
   gds-and-precheck:
-    name: Tiny Tapeout IHP SG13CMOS5L 4x4 @ 60 MHz GDS & Precheck
+    name: Tiny Tapeout IHP SG13CMOS5L 4x4 @ 60 MHz GDS and precheck
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
-
-      - name: Verify RTL freshness before hardening
-        run: make -C tinytapeout check-sync
-
-      - name: Stage Tiny Tapeout submission layout at workspace root
+      - name: Read the submitted hardening recipe
+        id: recipe
         run: |
-          cp tinytapeout/info.yaml ./info.yaml
-          cp tinytapeout/docs/info.md ./docs/info.md
-          cp tinytapeout/librelane_plugin_proto_emu.py ./librelane_plugin_proto_emu.py
-          cp tinytapeout/odb_stripes.py ./odb_stripes.py
-          cp tinytapeout/odb_sram_diodes.py ./odb_sram_diodes.py
-          rm -rf ./src ./test ./docs_tt
-          cp -r tinytapeout/src ./src
-          cp -r tinytapeout/test ./test
+          make -C tinytapeout check-sync
+          python3 scripts/check_submission.py
+          jq -er '"flow=\(.FLOW_VERSION)\nrevision=\(.PDK_VERSION)\npdk=\(.PDK)"' \
+            tinytapeout/tt_submission/pdk.json >> "$GITHUB_OUTPUT"
+          echo "PDK_ROOT=$HOME/.pdk" >> "$GITHUB_ENV"
 
-      - name: Build GDS (TinyTapeout/tt-gds-action, IHP SG13CMOS5L)
-        uses: TinyTapeout/tt-gds-action@df73a1e7b52e940423ff55f9354b2b8140d38cb7
+      # This revision uses --ihp and --manual-pdk, matching the submitted build.
+      # The newer GDS action selects a different IHP release via Ciel.
+      - name: Fetch the submitted Tiny Tapeout frontend
+        run: make -f tinytapeout/Makefile tools
+
+      - uses: actions/setup-python@v6
         with:
-          pdk: ihp-sg13cmos5l
-          tools-ref: 01145c35bd99e27b4b7499883aca2d238b9b8077
-          librelane-version: 3.1.0.dev4
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: tt/requirements.txt
+
+      - name: Install pinned LibreLane and IHP Open PDK
+        env:
+          REVISION: ${{ steps.recipe.outputs.revision }}
+          FLOW: ${{ steps.recipe.outputs.flow }}
+          PDK: ${{ steps.recipe.outputs.pdk }}
+        run: |
+          pip install -r tt/requirements.txt
+          pip install "librelane==$FLOW"
+          # The SRAM library is a symlink into the sibling PDK tree.
+          git clone --filter=blob:none --no-checkout https://github.com/IHP-GmbH/IHP-Open-PDK "$PDK_ROOT"
+          git -C "$PDK_ROOT" checkout --detach "$REVISION"
+          actual=$(git -C "$PDK_ROOT" rev-parse HEAD)
+          test "$actual" = "$REVISION"
+          printf 'IHP-Open-PDK %s\n' "$actual" > "$PDK_ROOT/$PDK/SOURCES"
+          echo "LIBRELANE_VERSION=$FLOW" >> "$GITHUB_ENV"
+          echo "PDK=$PDK" >> "$GITHUB_ENV"
+
+      - name: Stage and harden at the repository root
+        run: |
+          cp tinytapeout/info.yaml .
+          cp tinytapeout/docs/info.md docs/info.md
+          cp tinytapeout/{librelane_plugin_proto_emu,odb_stripes,odb_sram_diodes}.py .
+          cp -R tinytapeout/src src
+          cp -R tinytapeout/test test
+          python tt/tt_tool.py --create-user-config --ihp
+          python tt/tt_tool.py --harden --ihp
+          python tt/tt_tool.py --create-tt-submission --ihp
+          python3 scripts/check_submission.py --rebuilt tt_submission
+          test "$(jq -r .commit tt_submission/commit_id.json)" = "$GITHUB_SHA"
+
+      - name: Run Tiny Tapeout prechecks on the rebuilt GDS
+        run: |
+          ln -s "$GITHUB_WORKSPACE/tinytapeout/scripts/klayout_docker.sh" "$RUNNER_TEMP/klayout"
+          export PATH="$RUNNER_TEMP:$PATH"
+          cd tt/precheck
+          python precheck.py --tech "$PDK" --gds "$GITHUB_WORKSPACE/tt_submission/tt_um_jfabienke_proto_emu.gds"
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          def cases(path):
+              return sorted(t.attrib['name'] for t in ET.parse(path).iter('testcase'))
+          assert cases('reports/results.xml') == cases('../../tinytapeout/signoff/precheck_results.xml')
+          PY
+          cat reports/results.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Archive the rebuilt submission
+        uses: actions/upload-artifact@v7
+        with:
+          name: tt_submission
+          if-no-files-found: error
+          path: |
+            tt_submission/
+            src/
+            info.yaml
+            docs/info.md
+            LICENSE
+
+      - name: Archive hardening and precheck diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: GDS_logs
+          path: |
+            runs/wokwi/**/*.log
+            runs/wokwi/resolved.json
+            runs/wokwi/final/metrics.csv
+            tt/precheck/reports/
+
+      - name: Summarize routing and cell usage
+        run: |
+          python tt/tt_tool.py --print-warnings --print-stats --print-cell-category --ihp >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Render optional layout preview
+        continue-on-error: true
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq librsvg2-bin pngquant
+          python tt/tt_tool.py --create-png --ihp
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gds_render
+          path: gds_render.png

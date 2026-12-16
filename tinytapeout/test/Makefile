@@ -57,7 +57,13 @@ VERILOG_SOURCES += $(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilo
 VERILOG_SOURCES += $(PDK_ROOT)/ihp-sg13cmos5l/libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_stdcell.v
 VERILOG_SOURCES += $(PWD)/ihp_sram/RM_IHPSG13_1P_core_behavioral_bm_bist.v
 VERILOG_SOURCES += $(PWD)/ihp_sram/RM_IHPSG13_1P_256x64_c2_bm_bist.v
-VERILOG_SOURCES += $(PWD)/gate_level_netlist.v
+# The repository has a canonical routed netlist. A standalone TT checkout
+# instead stages the netlist in test/ before invoking this Makefile.
+ifneq ($(wildcard $(CURDIR)/../tt_submission),)
+VERILOG_SOURCES += $(CURDIR)/../tt_submission/tt_um_jfabienke_proto_emu.v
+else
+VERILOG_SOURCES += $(CURDIR)/gate_level_netlist.v
+endif
 
 endif
 

@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Check the actual branch tips, even if the caller has uncommitted changes.
+set -euo pipefail
+repo=$(git rev-parse --show-toplevel)
+scratch=
+trap 'if [[ -n "$scratch" ]]; then rm -rf -- "$scratch"; fi' EXIT
+while read -r local_ref oid remote_ref _; do
+    [[ "$remote_ref" == refs/heads/* && "$local_ref" != "(delete)" ]] || continue
+    if [[ -z "$scratch" ]]; then
+        scratch=$(mktemp -d "${TMPDIR:-/tmp}/protoseq-push.XXXXXXXX")
+        # A local clone borrows objects and leaves the working tree and index alone.
+        while IFS= read -r name; do unset "$name"; done < <(git rev-parse --local-env-vars)
+        git clone --quiet --shared --no-checkout "$repo" "$scratch" </dev/null
+    fi
+    git -C "$scratch" checkout --quiet --detach "$oid" </dev/null
+    if ! make -C "$scratch" check-generated </dev/null; then
+        echo "Generated checks failed for $remote_ref ($oid). Run make regenerate and review the diff before committing." >&2
+        exit 1
+    fi
+done

@@ -426,6 +426,17 @@ python3 scripts/run_mutations.py --release
 ./scripts/preflight.sh --full
 ```
 
+### Keeping a release reproducible
+
+Run `make check-generated` from a full clone with Python 3.11 or newer. It checks the submitted chip files, ISA bindings, Lean inputs, evidence manifest, protocol table and viewer data offline. To check each outgoing branch tip automatically, run `make install-hooks` once per clone. Existing hooks are preserved.
+
+After changing a protocol, run `make regenerate` with Node.js, Cargo and Icarus installed. Review the diff before committing it. This also replays the pin handoff. Frozen RTL, scope measurements and physical signoff files stay untouched.
+
+For a release candidate, push the commit to `main` and use an authenticated GitHub CLI from the same checkout.
+
+1. Run `make start-release` to start missing or failed checks. It reuses active and successful runs.
+2. Run `make check-release` to inspect the run links. It writes `build/release-<commit>.json` only when tests, formal proofs, the full mutation campaign, the GDS rebuild with prechecks and the routed Lean proof all pass on that commit. The commands leave tags and deployments unchanged.
+
 ---
 
 ## 7. Judge's 5-Minute Code Reading Tour

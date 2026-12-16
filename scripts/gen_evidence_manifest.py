@@ -58,6 +58,7 @@ def collect_rtl_freeze() -> dict:
 
 
 def collect_asic_signoff() -> dict:
+    pdk = json.loads((REPO_ROOT / "tinytapeout/tt_submission/pdk.json").read_text())
     info_yaml = (REPO_ROOT / "tinytapeout/info.yaml").read_text()
     top_module = re.search(r'^\s*top_module:\s*"([^"]+)"', info_yaml, re.M)
     tiles = re.search(r'^\s*tiles:\s*"([^"]+)"', info_yaml, re.M)
@@ -97,7 +98,8 @@ def collect_asic_signoff() -> dict:
     slow_fmax_mhz = round(1000.0 / (clock_period_ns - float(metrics["timing__setup__ws__corner:nom_slow_1p08V_125C"])), 2)
 
     return {
-        "flow": "LibreLane 3.1.0.dev3 on IHP 130nm SG13CMOS5L (PDK 2bbec75)",
+        "flow": (f"{pdk['FLOW_NAME']} {pdk['FLOW_VERSION']} on IHP 130nm SG13CMOS5L "
+                 f"(PDK {pdk['PDK_VERSION'][:7]})"),
         "top_module": top_module.group(1) if top_module else "unknown",
         "tiles": tiles.group(1) if tiles else "unknown",
         "clock_hz": int(clock_hz.group(1)) if clock_hz else 0,

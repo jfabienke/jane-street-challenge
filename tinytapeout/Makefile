@@ -7,7 +7,8 @@ RTL_DIR ?= ../rtl
 SRC_DIR ?= src
 TEST_DIR ?= test
 DEST ?=
-PDK_ROOT ?=
+PDK_ROOT ?= $(HOME)/.pdk
+TT_TOOLS_REV := d66cf179e7bc4d296362ab7e2e3b344dc3c4f665
 
 .PHONY: all sync check-sync lint test tools pdk harden export clean
 
@@ -71,13 +72,20 @@ COCOTB_RUN ?= $(shell which cocotb-config >/dev/null 2>&1 || echo "uv run --with
 test:
 	$(COCOTB_RUN) $(MAKE) -C $(TEST_DIR) PDK_ROOT="$(PDK_ROOT)"
 
-# Fetch tt-support-tools (ihp-sg13cmos5l branch)
+# Pin the TT frontend used to prepare the submitted 4x4 build. In the nested
+# local layout, GitPython needs to search one directory up for the parent repo.
 tools:
-	@if [ ! -d "tt" ]; then \
-		echo "Cloning tt-support-tools (ihp-sg13cmos5l)..."; \
-		git clone --depth 1 -b ihp-sg13cmos5l https://github.com/TinyTapeout/tt-support-tools.git tt; \
-	else \
-		echo "tt directory already exists."; \
+	@set -e; if [ ! -e tt ]; then \
+		git init -q tt; \
+		git -C tt remote add origin https://github.com/TinyTapeout/tt-support-tools.git; \
+		git -C tt fetch --depth 1 origin $(TT_TOOLS_REV); \
+		git -C tt checkout -q --detach FETCH_HEAD; \
+		if [ ! -e .git ]; then \
+			python3 -c 'from pathlib import Path; p = Path("tt/project.py"); p.write_text(p.read_text().replace("Repo(self.local_dir)", "Repo(self.local_dir, search_parent_directories=True)"))'; \
+		fi; \
+	fi; \
+	if [ "$$(git -C tt rev-parse HEAD)" != "$(TT_TOOLS_REV)" ]; then \
+		echo "Expected tt-support-tools $(TT_TOOLS_REV). Existing tt/ left untouched." >&2; exit 1; \
 	fi
 
 # Fetch IHP PDK at pinned CI revision (2bbec75)
