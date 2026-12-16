@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 710" width="920" height="710" role="img" aria-label="Monochrome console capture of live macOS USB 1.1 Full-Speed (12.000 Mbit/s) enumeration on frozen Gate G1 ProtoSeq RTL">
+  <defs>
+    <style>
+      .bg      { fill: #0d0d0d; }
+      .chrome  { fill: #161616; }
+      .border  { fill: none; stroke: #333333; stroke-width: 1.25; }
+      .rule    { stroke: #2a2a2a; stroke-width: 1; }
+      .dot     { fill: #444444; }
+      .title   { font: 600 12px "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace; fill: #a8a8a8; letter-spacing: 0.4px; }
+      .prompt  { font: 600 12px "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace; fill: #ffffff; }
+      .hi      { font: 600 12px "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace; fill: #f2f2f2; }
+      .txt     { font: 400 12px "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace; fill: #c8c8c8; }
+      .dim     { font: 400 12px "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace; fill: #808080; }
+      .badge   { fill: #1f1f1f; stroke: #4a4a4a; stroke-width: 1; }
+      .btxt    { font: 600 11px "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace; fill: #e6e6e6; }
+    </style>
+  </defs>
+
+  <!-- Terminal Window -->
+  <rect x="8" y="8" width="904" height="694" rx="10" class="bg"/>
+  <path d="M18,8 H902 A10,10 0 0 1 912,18 V42 H8 V18 A10,10 0 0 1 18,8 Z" class="chrome"/>
+  <rect x="8" y="8" width="904" height="694" rx="10" class="border"/>
+  <line x1="8" y1="42" x2="912" y2="42" class="rule"/>
+
+  <!-- Monochrome Window Controls & Title -->
+  <circle cx="28" cy="25" r="5" class="dot"/>
+  <circle cx="46" cy="25" r="5" class="dot"/>
+  <circle cx="64" cy="25" r="5" class="dot"/>
+  <text x="460" y="29" text-anchor="middle" class="title">ProtoSeq — Live USB 1.1 Full-Speed (12.000 Mbit/s) Enumeration (Tang Nano 20K @ 60.000 MHz, Frozen Gate G1 RTL)</text>
+
+  <!-- Section 1: Live Enumeration Trace -->
+  <text x="24" y="68" class="prompt">$ python3 scripts/demo_usb_fs_device_hardware.py</text>
+  <text x="24" y="88" class="dim">=== Full Hands-Free macOS USB 1.1 FS (12.000 Mbit/s) Enumeration (188 words, CHIP_ID=0x53) ===</text>
+  <text x="24" y="106" class="dim">Pulsed 348 ms SE0 disconnect (SET_ADDRESS ZLP + 8B Device Desc pre-staged) -&gt; waiting for macOS FS bus...</text>
+  <text x="24" y="128" class="hi">[+    0.0ms] -&gt; HW SET_ADDRESS(39) + 8B Device Desc fragment COMPLETE (16.7 ns hw switch, 12.000 Mbit/s)</text>
+  <text x="24" y="150" class="txt">[+   11.2ms stage 1/5] Device Descriptor (18 B) @ 12.000 Mbit/s</text>
+  <text x="24" y="168" class="txt">  [+  140.8ms] @ 0 (8B): 12 01 10 01 00 00 00 08 [OK]   [+  267.2ms] @ 8 (8B): 3a 09 10 25 00 01 00 00 [OK]</text>
+  <text x="24" y="186" class="txt">  [+  361.1ms] @16 (2B): 00 01                   [OK]</text>
+  <text x="24" y="208" class="txt">[+  361.1ms stage 2/5] Configuration Descriptor (9 B) @ 12.000 Mbit/s</text>
+  <text x="24" y="226" class="txt">  [+  488.5ms] @ 0 (8B): 09 02 22 00 01 01 00 80 [OK]   [+  603.1ms] @ 8 (1B): 32                      [OK]</text>
+  <text x="24" y="248" class="txt">[+  603.1ms stage 3/5] Configuration + HID + EP0x81 (34 B) + pre-staged SET_CONFIGURATION(1) ZLP</text>
+  <text x="24" y="266" class="txt">  [+  738.4ms] @ 0 (8B): 09 02 22 00 01 01 00 80 [OK]   [+  870.5ms] @ 8 (8B): 32 09 04 00 00 01 03 01 [OK]</text>
+  <text x="24" y="284" class="txt">  [+ 1000.8ms] @16 (8B): 02 00 09 21 11 01 00 01 [OK]   [+ 1128.6ms] @24 (8B): 22 34 00 07 05 81 03 04 [OK]</text>
+  <text x="24" y="302" class="hi">  [+ 6249.6ms] @32 (2B): 00 0a + pre-staged SET_CONFIGURATION(1) ZLP [OK]</text>
+  <text x="24" y="324" class="txt">[+ 6249.7ms stage 4/5] HID SET_IDLE ZLP -&gt; [+ 6401.9ms] ZLP [OK]</text>
+  <text x="24" y="346" class="txt">[+ 6401.9ms stage 5/5] HID Boot Mouse Report Descriptor (52 B) @ 12.000 Mbit/s</text>
+  <text x="24" y="364" class="txt">  [+ 6540.6ms..7385.8ms] 7 chunks (8+8+8+8+8+8+4 B): 05 01 09 02 a1 01 ... 81 06 c0 c0 [7/7 OK]</text>
+  <text x="24" y="390" class="hi">=== DRIVING MACOS MOUSE CURSOR IN A FULL CIRCLE VIA FS EP1 IN (12.000 Mbit/s!) ===</text>
+  <text x="24" y="408" class="hi">*** FS CURSOR CIRCLE COMPLETE: 48/48 live 4-byte HID Mouse reports delivered at 12.000 Mbit/s! ***</text>
+
+  <line x1="24" y1="426" x2="896" y2="426" class="rule"/>
+
+  <!-- Section 2: Independent macOS Host Verification -->
+  <text x="24" y="450" class="prompt">$ ioreg -p IOUSB -l -w 0 | rg -A 14 "IOUSBHostDevice@08300000"</text>
+  <text x="24" y="470" class="hi">+-o IOUSBHostDevice@08300000 &lt;class IOUSBHostDevice, registered, matched, active&gt;</text>
+  <text x="24" y="488" class="txt">    "USBSpeed"           = 1                       "UsbLinkSpeed"       = 12000000  (12.000 Mbit/s FS)</text>
+  <text x="24" y="506" class="txt">    "idVendor"           = 2362 (0x093A)           "idProduct"          = 9488 (0x2510)</text>
+  <text x="24" y="524" class="txt">    "bMaxPacketSize0"    = 8                       "bNumConfigurations" = 1</text>
+  <text x="24" y="542" class="txt">    "UsbDeviceSignature" = &lt;3a091025000000030102&gt;  "USB Address"        = 39</text>
+  <text x="24" y="564" class="dim">kernel (IOUSBHostFamily): enumerated 0x093a/2510/0100 (IOUSBHostDevice) at 12 Mbps</text>
+  <text x="24" y="582" class="dim">pyusb (libusb) Bus 008: 18 B Device + 34 B Config + HID Boot Mouse (0x03/0x01/0x02) + EP 0x81 IN (4 B)</text>
+
+  <line x1="24" y1="600" x2="896" y2="600" class="rule"/>
+
+  <!-- Summary Badges -->
+  <rect x="24"  y="616" width="164" height="28" rx="4" class="badge"/>
+  <text x="106" y="634" text-anchor="middle" class="btxt">12.000 Mbit/s FS</text>
+
+  <rect x="200" y="616" width="164" height="28" rx="4" class="badge"/>
+  <text x="282" y="634" text-anchor="middle" class="btxt">60.000 MHz (T=5)</text>
+
+  <rect x="376" y="616" width="164" height="28" rx="4" class="badge"/>
+  <text x="458" y="634" text-anchor="middle" class="btxt">188 / 256 WORDS</text>
+
+  <rect x="552" y="616" width="164" height="28" rx="4" class="badge"/>
+  <text x="634" y="634" text-anchor="middle" class="btxt">48/48 HID REPORTS</text>
+
+  <rect x="728" y="616" width="168" height="28" rx="4" class="badge"/>
+  <text x="812" y="634" text-anchor="middle" class="btxt">0 RTL EDITS (G1)</text>
+
+  <text x="460" y="672" text-anchor="middle" class="dim">Direct Mac Studio ASMedia 3142 XHCI (08300000) • Cut-off USB-A cable (27 Ω + 1.5 kΩ D+ pull-up) • Exact Tiny Tapeout ASIC clock</text>
+</svg>

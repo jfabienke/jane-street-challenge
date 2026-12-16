@@ -47,7 +47,10 @@ else
   SYNTH_DEFS   = -DFPGA_SYNTH
 endif
 
-ifeq ($(CLK_PROFILE),48mhz)
+ifeq ($(CLK_PROFILE),60mhz)
+  SYNTH_DEFS  += -DCLK_PROFILE_60MHZ
+  OUT_NAME     = $(PROJECT)_60mhz
+else ifeq ($(CLK_PROFILE),48mhz)
   SYNTH_DEFS  += -DCLK_PROFILE_48MHZ
   OUT_NAME     = $(PROJECT)_48mhz
 else ifeq ($(CLK_PROFILE),24mhz)
@@ -65,6 +68,11 @@ endif
 ifeq ($(USB_DEV_DIFF_PHY),1)
   SYNTH_DEFS  += -DUSB_DEV_DIFF_PHY
   OUT_NAME    := $(OUT_NAME)_devdphy
+endif
+
+ifeq ($(USB_FS_DEV_DIFF_PHY),1)
+  SYNTH_DEFS  += -DUSB_FS_DEV_DIFF_PHY
+  OUT_NAME    := $(OUT_NAME)_fsdevdphy
 endif
 
 ifeq ($(GL_NETLIST),1)

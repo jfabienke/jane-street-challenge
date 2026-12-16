@@ -218,8 +218,8 @@ Expected host PC diagnostics:
   * `5/5` gapless 3-word `DATA0 + 2T SE0 + 1T J EOP` packets transmitted (`Final State: Core Status = 0x00, IRQ Status = 0x05`).
 * **Live Hub RX Verification (`scripts/demo_usb_hardware.py --mode fs --sys-clk-mhz 48.0 --repeat 0 --listen 15.0`, live USB-A hub replug):**
   * Captured **`72` RX FIFO words** straight off the physical USB 2.0 hub at `12.000 Mbit/s` (`Final State: Core Status = 0x00, IRQ Status = 0x1F`).
-  * First decoded packet: `[RX #1] 0x000000A5` (**`PID_SOF = 0xA5`**, valid complementary-nibble USB Full-Speed Start-of-Frame PID) followed immediately by `[RX #2] 0x10004008` (Layer-1 RX status tag: `sync_locked = 1`, `stuff_err = 0`, `len = 8 bits`).
-  * Additional valid complementary-nibble PIDs decoded during hub attach/retry traffic: `0x4B` (`PID_DATA1`) and `0x5A` (`PID_NAK`).
+  * First decoded packet: `[RX #1] 0x000000A5` (**`PID_SOF = 0xA5`**, valid complementary-nibble USB Full-Speed Start-of-Frame PID) followed immediately by `[RX #2] 0x10004008` (Layer-1 RX status tag: `status_flags = 0x10`, `status_hw_flags = 0x40` → `crc_valid = 1`, `stuff_err = 0`, `sync_locked = 0`, `len = 8 bits`; in `usb_fs.pasm`, `stuff_err_clr` triggers resync immediately before pushing `CSR_PUSH_RX_STATUS`, clearing `sync_locked` before the status word is written — so the status word alone does not prove lock, though RTL replay of a complete SOF token reproduces `0xA5` + `0x10004008` bit-for-bit).
+  * Additional valid complementary-nibble PID bytes observed in the raw stream (`0x4B`, `0x5A`): **Caveat (RTL replay verified in both Icarus and Verilator):** `usb_fs.hex` is an 8-bit PID receiver without EOP packet-boundary framing, so replaying four consecutive valid FS `SOF` tokens spaced 1 ms apart produces `A5` on frame 0 followed by false-locked bytes `40 DF`, `2D D5`, `4B` on frames 1–3. Apparent `DATA1` (`0x4B`) or `NAK` (`0x5A`) bytes in the unframed `usb_fs.hex` stream therefore require independent packet-boundary validation and are not proof of non-SOF traffic by themselves.
 * **Scope Boundary:** `usb_fs.hex` is a raw packet transceiver (8-bit PID RX / 3-word `DATA0` TX) without differential TX drive or a USB descriptor responder, so this run proves live `12.000 Mbit/s` physical-layer FS attach, CDR edge-resynchronization, NRZI + 6-ones bit-destuffing, and `SYNC` pattern lock against a real USB 2.0 hub — not yet full host-side device enumeration.
 
 ### 6.2 Live Hands-Free macOS USB 1.1 Low-Speed (`1.5000 Mbit/s`, `0.000 ppm`) Enumeration — 2026-12-16
@@ -237,4 +237,31 @@ Expected host PC diagnostics:
   * `libusb` / `pyusb` (`usb.core.find(idVendor=0x093A, idProduct=0x2510)`): enumerated `DEVICE ID 093a:2510 on Bus 005 Address 006` with all fields intact (`CONFIGURATION 1: 100 mA`, `wTotalLength = 34`, `INTERFACE 0: Human Interface Device (0x03/0x01/0x02 Boot Mouse)`, `ENDPOINT 0x81: Interrupt IN, wMaxPacketSize = 4, bInterval = 10 ms`).
 
 ![Monochrome console capture of live macOS USB 1.1 Low-Speed enumeration](usb-ls-macos-enumeration-console.svg)
-* **Scope Boundary:** `SET_CONFIGURATION(1)` / HID Report Descriptor (`52 B`) / `EP1 IN` live cursor motion is the next step after `AppleUSBHostCompositeDevice` completes configuration activation.
+* **Scope Boundary:** `SET_CONFIGURATION(1)` / HID Report Descriptor (`52 B`) / `EP1 IN` live cursor motion was subsequently completed on both Low-Speed (`1.5000 Mbit/s`) and Full-Speed (`12.000 Mbit/s`, see §6.3 below).
+
+### 6.3 Live Hands-Free macOS USB 1.1 Full-Speed (`12.000 Mbit/s`, `60.000 MHz`, `0.000 ppm`) Enumeration & HID Mouse Circle — 2026-12-16
+
+* **Hardware Setup:** Sipeed Tang Nano 20K (`GW2AR-LV18QN88C8/I7`, `CHIP_ID = 0x53`) running the frozen Gate `G1` RTL (`git diff 18493a2 HEAD -- rtl/` empty) wrapped with `CLK_PROFILE=60mhz USB_FS_DEV_DIFF_PHY=1` (`proto_emu_tangnano20k_60mhz_fsdevdphy.fs`, `60.000000 MHz` exact from `27 MHz × 20 / 9`, `88.53 MHz` Fmax — matching the Tiny Tapeout ASIC signoff clock). Cut-off USB-A cable (§3.2, `27 Ω` series resistors on `D+`/`D-`, `1.5 kΩ` pull-up on **Green `D+`**, Pin 26) plugged directly into the Mac Studio root port (`AppleEmbeddedUSBXHCIASMedia3142@08000000`, `pcie-xhci-hs-port3@08300000`).
+
+![Tang Nano 20K and soldered USB cut-cable perfboard (top view)](usb-cut-cable-bench-top.jpg)
+![Tang Nano 20K and soldered USB cut-cable perfboard (angled view)](usb-cut-cable-bench-angle.jpg)
+
+* **Microcode & Runner:** `fpga/demos/usb_fs_enum.pasm` / `.hex` (`188 / 256` words, `Timer0 = Timer1 = 5`, `sample_pt = 2` → `12.000000 Mbit/s`, `0.000 ppm`) + `scripts/demo_usb_fs_device_hardware.py` (`CSR_TRAP_VECTOR = 0x06 ← 33` with readback check, non-zero exit on any stage timeout, EP1 gated on full enumeration).
+  * Hands-free `348 ms` `SE0` soft-disconnect on boot; FIFO-free bit-banged differential `ACK` (`80 D2`) and `NAK` (`80 5A`); 4-word TX FIFO pre-staging of `SET_ADDRESS` ZLP + 8 B Device Descriptor fragment (`16.7 ns` hardware address switch) and `Config Desc @32 (2B)` + `SET_CONFIGURATION(1)` ZLP.
+* **Rigol MHO954 (`125 MSa/s`) Bring-Up Findings:**
+  1. Single-shot `125 MSa/s` capture revealed host `D-` clamped at `0.99 V` while FPGA-driven `D-` reached `3.45 V`; inspecting the Gowin JSON netlist showed Yosys `synth_gowin` tied `ext_uio[0]`'s `IOBUF.OEN` to `GND` for a nested tri-state ternary. Rewriting all three `DIFF_PHY` blocks in `fpga/rtl/fpga_top.sv` as a single-level `k_oe ? k_out : 1'bz` fixed `OEN` to a proper `LUT2` (`~(diff_en | core_uio_oe[0])`).
+  2. Replaying the exact `125 MSa/s` physical wire capture across 24 clock-phase/threshold corners in Verilator yielded `11/24` (`45.8%`) at `48.0 MHz` (`T = 4`, `4×`) versus **`24/24` (`100.0%`)** at **`60.0 MHz` (`T = 5`, `5×`)** and `72.0 MHz` (`T = 6`, `6×`).
+* **Observed Live macOS Full-Speed Enumeration & HID Mouse Circle (`exit 0`):**
+  * `HW SET_ADDRESS(39) + 8B Device Desc fragment COMPLETE (12.000 Mbit/s)`.
+  * `+11.2 ms → +361.1 ms`: **18 B Device Descriptor** (`8 + 8 + 2`, `bcdUSB = 0x0110`, `0x093A:0x2510`, `bMaxPacketSize0 = 8`) `[3/3 OK]`.
+  * `+361.1 ms → +603.1 ms`: **9 B Configuration Descriptor** (`8 + 1`) `[2/2 OK]`.
+  * `+603.1 ms → +6249.6 ms`: **34 B Configuration + HID + EP `0x81` Descriptor** (`8 + 8 + 8 + 8 + 2`) + pre-staged **`SET_CONFIGURATION(1)` ZLP** `[5/5 OK]`.
+  * `+6249.7 ms → +6401.9 ms`: **`HID SET_IDLE` ZLP** `[OK]`.
+  * `+6401.9 ms → +7385.8 ms`: **52 B HID Boot Mouse Report Descriptor** (`6 × 8 B + 4 B`) `[7/7 OK]`.
+  * **Live `EP1 IN` (`12.000 Mbit/s`):** **`48/48` live 4-byte HID Mouse reports delivered** — visually confirmed driving the macOS cursor in a full circle on screen!
+* **Independent macOS Host Verification:**
+  * Kernel (`IOUSBHostFamily`): `pcie-xhci-hs-port3@08300000: enumerated 0x093a/2510/0100 (IOUSBHostDevice) at 12 Mbps` and `AppleUSBHostCompositeDevice selected configuration 1`.
+  * `ioreg -p IOUSB -l`: `IOUSBHostDevice@08300000` (`registered, matched, active`, `USBSpeed = 1`, **`UsbLinkSpeed = 12000000`**, `idVendor = 2362 (0x093A)`, `idProduct = 9488 (0x2510)`, `bMaxPacketSize0 = 8`, `UsbDeviceSignature = <3a091025000000030102>`).
+  * `libusb` / `pyusb` (`Bus 008`): complete 18 B Device Descriptor, 34 B Configuration Descriptor (`CONFIGURATION 1: 100 mA`), HID Boot Mouse Interface (`0x03/0x01/0x02`), and `ENDPOINT 0x81 Interrupt IN (4 B, bInterval = 0x0A)`.
+
+![Monochrome console capture of live macOS USB 1.1 Full-Speed (12.000 Mbit/s) enumeration](usb-fs-macos-enumeration-console.svg)

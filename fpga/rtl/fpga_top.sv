@@ -53,7 +53,11 @@ module fpga_top (
   wire sys_clk;
   wire pll_lock;
 
-`ifdef CLK_PROFILE_48MHZ
+`ifdef CLK_PROFILE_60MHZ
+  localparam int PLL_IDIV_SEL  = 8;   // /9  -> PFD = 3.000 MHz
+  localparam int PLL_FBDIV_SEL = 19;  // *20 -> CLKOUT = 60.000 MHz (exact 0.000 ppm, ASIC clock!)
+  localparam int PLL_ODIV_SEL  = 16;  // *16 -> VCO = 960.00 MHz
+`elsif CLK_PROFILE_48MHZ
   localparam int PLL_IDIV_SEL  = 8;   // /9  -> PFD = 3.000 MHz
   localparam int PLL_FBDIV_SEL = 15;  // *16 -> CLKOUT = 48.000 MHz (exact)
   localparam int PLL_ODIV_SEL  = 16;  // *16 -> VCO = 768.00 MHz
@@ -180,8 +184,9 @@ module fpga_top (
       // is high, uio[5] (K-leg) is driven with ~uio[4] (J-leg). Core RTL untouched.
       if (gi == 5) begin : gen_k_leg
         wire diff_en = core_uio_oe[7] & core_uio_out[7];
-        assign ext_uio[5]     = diff_en ? ~core_uio_out[4]
-                                        : (core_uio_oe[5] ? core_uio_out[5] : 1'bz);
+        wire k_oe    = diff_en | core_uio_oe[5];
+        wire k_out   = diff_en ? ~core_uio_out[4] : core_uio_out[5];
+        assign ext_uio[5]     = k_oe ? k_out : 1'bz;
         assign core_uio_in[5] = ext_uio[5];
       end else begin : gen_plain
         assign ext_uio[gi]     = core_uio_oe[gi] ? core_uio_out[gi] : 1'bz;
@@ -191,11 +196,28 @@ module fpga_top (
       // Carrier-board stand-in for differential USB LS device TX on uio[0]/uio[1]
       // (Pin 25 D- = J-leg, Pin 26 D+ = K-leg): while uio[7] OE (= TX_FRAME_BUSY
       // in usb_ls_device.pasm, CSR_CH3_OE_SRC=2) is high, drive uio[1] = ~uio[0].
+      // Single-level ternary ensures Yosys synth_gowin maps IOBUF OEN = ~k_oe (not GND!).
       if (gi == 1) begin : gen_dev_k_leg
         wire diff_en = core_uio_oe[7];
-        assign ext_uio[1]     = diff_en ? ~core_uio_out[0]
-                                        : (core_uio_oe[1] ? core_uio_out[1] : 1'bz);
+        wire k_oe    = diff_en | core_uio_oe[1];
+        wire k_out   = diff_en ? ~core_uio_out[0] : core_uio_out[1];
+        assign ext_uio[1]     = k_oe ? k_out : 1'bz;
         assign core_uio_in[1] = ext_uio[1];
+      end else begin : gen_plain
+        assign ext_uio[gi]     = core_uio_oe[gi] ? core_uio_out[gi] : 1'bz;
+        assign core_uio_in[gi] = ext_uio[gi];
+      end
+`elsif USB_FS_DEV_DIFF_PHY
+      // Carrier-board stand-in for differential USB FS device TX on uio[1]/uio[0]
+      // (Pin 26 D+ = J-leg, Pin 25 D- = K-leg): while uio[7] OE (= TX_FRAME_BUSY,
+      // CSR_CH3_OE_SRC=2) is high, drive uio[0] = ~uio[1]. Core RTL untouched.
+      // Single-level ternary ensures Yosys synth_gowin maps IOBUF OEN = ~k_oe (not GND!).
+      if (gi == 0) begin : gen_fs_dev_k_leg
+        wire diff_en = core_uio_oe[7];
+        wire k_oe    = diff_en | core_uio_oe[0];
+        wire k_out   = diff_en ? ~core_uio_out[1] : core_uio_out[0];
+        assign ext_uio[0]     = k_oe ? k_out : 1'bz;
+        assign core_uio_in[0] = ext_uio[0];
       end else begin : gen_plain
         assign ext_uio[gi]     = core_uio_oe[gi] ? core_uio_out[gi] : 1'bz;
         assign core_uio_in[gi] = ext_uio[gi];
