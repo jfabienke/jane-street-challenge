@@ -38,12 +38,13 @@ This document specifies the low-cost breadboard physical-layer bring-up procedur
 | :--- | :--- | :---: | :--- |
 | `50mhz` *(default)* | `/7`, `×13`, `/16` (`VCO = 802.3 MHz`) | **`50.143 MHz`** | General + 10BASE-T (`T = 5` → `10.029 Mbit/s`, `+0.29%`) + USB LS (`T = 33` → `1.520 Mbit/s`, `+1.30%`, inside LS `±1.5%` spec) |
 | `24mhz` | `/9`, `×8`, `/32` (`VCO = 768.0 MHz`) | **`24.000 MHz`** | **USB Low-Speed (`usb_ls.hex`, `usb_ls_revb.hex`)**: `T = 16` → **`1.5000 Mbit/s` (`0.000 ppm`)**, native `2T` SE0 + `1T` J EOP |
-| `48mhz` | `/9`, `×16`, `/16` (`VCO = 768.0 MHz`) | **`48.000 MHz`** | **USB Full-Speed (`usb_fs.hex`)**: `T = 4` → **`12.0000 Mbit/s` (`0.000 ppm`)**, inside USB FS `±0.25%` spec |
+| `48mhz` | `/9`, `×16`, `/16` (`VCO = 768.0 MHz`) | **`48.000 MHz`** | **USB Full-Speed (4× oversampling):** `T = 4` → **`12.0000 Mbit/s` (`0.000 ppm`)** (superseded for live RX by `60mhz` 5× oversampling) |
+| `60mhz` | `/9`, `×20`, `/12` (`VCO = 720.0 MHz`) | **`60.000 MHz`** | **USB Full-Speed (5× oversampling, exact Tiny Tapeout ASIC clock):** `T = 5` → **`12.0000 Mbit/s` (`0.000 ppm`)**, `88.53 MHz` Fmax, `24/24` (`100%`) wire phase/threshold corners |
 
 Build & load an exact USB clock bitstream into Tang Nano 20K SRAM (non-destructive, zero flash wear):
 ```bash
-make -C fpga CLK_PROFILE=24mhz prog   # exact 24.000 MHz for USB Low-Speed
-make -C fpga CLK_PROFILE=48mhz prog   # exact 48.000 MHz for USB Full-Speed
+make -C fpga CLK_PROFILE=24mhz prog                            # exact 24.000 MHz for USB Low-Speed
+make -C fpga CLK_PROFILE=60mhz USB_FS_DEV_DIFF_PHY=1 prog      # exact 60.000 MHz for live 12 Mbit/s USB Full-Speed
 ```
 
 ---
@@ -322,3 +323,27 @@ Expected host PC diagnostics:
   * **End-to-end `macOS libusb dev.read(0x81, 8)` latency:** `min 102.70 ms`, `med 119.26 ms`, `p95 133.43 ms`, `max 143.56 ms` (`8.31 pkt/s`, **`66.4 B/s`** sustained over `7.705 s`).
   * **Latency attribution:** `101.74 ms` median (`85%`) is Tang Nano `BL616-Mux` USB-SPI staging (`8` SPI transactions) + `16.48 ms` (`14%`) is the single `read_csr` completion poll -> **`~99%` bridge-bound**, leaving `~1.37 ms` for macOS XHCI scheduling and **`~12.8 µs`** on the `12.000 Mbit/s` wire (**`~333 ns`** silicon `IN` -> `DATA` turnaround).
   * **Projected RP2040/RP2350 PIO host ceiling (Tiny Tapeout ASIC carrier, `~1.5 µs`/SPI txn):** `~25 µs`/packet -> **`~152 KB/s`** sustained (`19 × 8 B` Bulk IN txns per `1 ms` USB 1.1 FS frame) / `~623 KB/s` wire burst ceiling.
+
+#### Tang Nano `BL616-Mux` vs. Pico (RP2040/RP2350) PIO Host Bus
+
+| Metric (`8 B` Bulk IN @ `12.000 Mbit/s`) | Tang Nano `BL616-Mux` (Measured) | Pico RP2040/RP2350 PIO (Projected) | Improvement |
+| :--- | :---: | :---: | :---: |
+| **Single CSR/FIFO op** | `16.48 ms` | `~1.0–1.5 µs` | **~11,000× faster** |
+| **Stage 1 `8 B` packet (`8` ops)** | `101.74 ms` | `~10–12 µs` | **~9,000× faster** |
+| **USB wire (`IN`+`DATA`+`ACK`)** | `~12.8 µs` | `~12.8 µs` | Same frozen silicon (`~333 ns` turnaround) |
+| **Total per-packet latency** | `119.3 ms` | **`~25 µs`** | **~4,800× lower** |
+| **Sustained Bulk IN throughput** | `66.4 B/s` | **`~152 KB/s`** (`19` txns / `1 ms` FS frame) | **~2,300× higher** |
+| **RX FIFO drain vs. `1 ms` `SOF`** | `16.5 ms` *(overflows in `4 ms`)* | **`~1.5 µs`** *(`667×` faster than `SOF`)* | **Zero RX overflow** (unlocks full-duplex CDC + MSC FAT12) |
+
+### 6.9 Consolidated Live `12.000 Mbit/s` Full-Speed USB Suite (`60.000 MHz`, Frozen Gate `G1` RTL)
+
+All six live macOS runs below executed on the exact same `60.000 MHz` (`T = 5`, `0.000 ppm`) Tang Nano 20K bitstream with **`git diff 18493a2 HEAD -- rtl/` empty**:
+
+| # | USB Device Class | VID:PID | Class / Endpoints | macOS Kernel Driver / API | Live Data / Verification | Script |
+| :---: | :--- | :---: | :--- | :--- | :--- | :--- |
+| 1 | **HID Boot Mouse** | `1209:5301` | `0x03/0x01/0x02`, `EP 0x81` Int IN (`8 B`) | `IOUSBHostHIDDevice` | **`48/48`** cursor circle reports (visually confirmed) | `scripts/demo_usb_fs_device_hardware.py` |
+| 2 | **CDC-ACM Virtual Serial** | `1209:5301` | `0x02/0x02/0x01` + `0x0A/0x00/0x00`, `EP 0x82`, `0x01`, `0x81` | `/dev/cu.usbmodem8301` | **`64/64` B** (`8/8` `Bulk IN EP 0x81`) + `ioreg`/`pyusb` | `scripts/demo_usb_fs_cdc_hardware.py` |
+| 3 | **HID Boot Keyboard** | `1209:5302` | `0x03/0x01/0x01`, `EP 0x81` Int IN (`8 B`) | `IOUSBHostHIDDevice` | **`32/32`** key reports; typed `"ProtoSeq"` live | `scripts/demo_usb_fs_keyboard_hardware.py` |
+| 4 | **Mass Storage Class (MSC)** | `1209:5303` | `0x08/0x06/0x50` BOT, `EP 0x01` + `0x81` Bulk (`8 B`) | `IOUSBMassStorageDriver` | Full EP0 enum + `GET_MAX_LUN=0x00` + `ioreg`/`pyusb` *(Bulk SCSI needs Pico PIO)* | `scripts/demo_usb_fs_msc_hardware.py` |
+| 5 | **USB MIDI 1.0 Controller** | `1209:5304` | `0x01/0x01` AC + `0x01/0x03` MS, `EP 0x81` Bulk IN (`8 B`) | `CoreMIDI` (`'USB MIDI Device'`) | **`14/14`** 4-byte USB-MIDI notes (`C4–E4–G4–C5–G4–E4–C4`) | `scripts/demo_usb_fs_midi_hardware.py` |
+| 6 | **Vendor Bulk Benchmark** | `1209:5305` | `0xFF/0x00/0x00`, `EP 0x01` + `0x81` Bulk (`8 B`) | `libusb` / `pyusb` (IF 0 claimed) | **`64/64` pkts (`512/512` B)**, `0` errors, `119.3 ms` med / `66.4 B/s` (`99%` `BL616-Mux`) | `scripts/bench_usb_fs_hardware.py` |
