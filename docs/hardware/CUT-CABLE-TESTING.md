@@ -278,3 +278,25 @@ Expected host PC diagnostics:
   * **Native macOS Serial Device Created:** `crw-rw-rw- 1 root wheel /dev/cu.usbmodem8301` (`IOUSBHostDevice@08300000`, `registered, matched, active`, `UsbLinkSpeed = 12000000`, `USB Product Name = "Generic CDC"`).
   * **Live Full-Speed `Bulk IN` (`EP 0x81` @ `12.000 Mbit/s`):** `8/8` `8`-byte `Bulk IN` packets (`64 / 64` bytes) delivered cleanly: `b"Hello from ProtoSeq 12.000 Mbit/s USB Full-Speed Bulk IN!\r\n     "`.
   * **`libusb` / `pyusb` Verification (`Bus 008 Address 050`):** Complete 18 B Device Descriptor (`0x1209:0x5301`, `bDeviceClass = 0x2`) and complete 67 B Configuration Descriptor (`INTERFACE 0: CDC Communication`, `EP 0x82 Interrupt IN`, `INTERFACE 1: CDC Data`, `EP 0x01 Bulk OUT`, `EP 0x81 Bulk IN`).
+
+### 6.5 Live 12.000 Mbit/s USB 1.1 Full-Speed HID Boot Keyboard Enumeration & Live Keystrokes (2026-12-17)
+
+* **Bench Configuration:** Same `60.000 MHz` (`T = 5`, `0.000 ppm`, `88.53 MHz` Fmax) Tang Nano 20K bitstream (`fpga/build/proto_emu_tangnano20k_60mhz_fsdevdphy.fs`) and frozen Gate `G1` RTL (`git diff 18493a2 HEAD -- rtl/` empty) plugged directly into the Mac Studio's built-in USB-A port (`pcie-xhci-hs-port3@08300000`).
+* **Microcode & Host Runner:** Reused `fpga/demos/usb_fs_enum.hex` (`188` words) with dynamic in-RAM `SET_ADDRESS` patching in `scripts/demo_usb_fs_keyboard_hardware.py` (`VID = 0x1209`, `PID = 0x5302`, `34 B` Config with HID Boot Keyboard `0x03/0x01/0x01`, `48 B` USB HID 1.11 Boot Keyboard Report Descriptor, `EP 0x81 Interrupt IN 8 B`).
+* **Live macOS Verification (`addr = 51`):**
+  * `HW SET_ADDRESS(51) + 8B Device Desc fragment` `[OK]`
+  * `18 B` Device Desc `[3/3 OK]`, `9 B` Config Desc `[2/2 OK]`, `34 B` Config Desc + pre-staged `SET_CONFIGURATION(1)` ZLP `[5/5 OK]`, `HID SET_IDLE` ZLP `[OK]`, `48 B` Boot Keyboard Report Desc `[6/6 OK]`
+  * `IOUSBHostDevice@08300000` registered, matched, and active; macOS Keyboard Setup Assistant briefly appeared upon attachment.
+  * **`32/32` live 8-byte HID Boot Keyboard key reports delivered** (`"ProtoSeq 12Mbps!"`) at `12.000 Mbit/s` — visually confirmed as live `"ProtoSeq"` keystrokes typed directly into an active macOS window.
+
+### 6.6 Live 12.000 Mbit/s USB 1.1 Full-Speed Mass Storage Class (MSC — Bulk-Only Transport) Enumeration (2026-12-17)
+
+* **Microcode & Host Runner:** `fpga/demos/usb_fs_msc_enum.pasm` / `.hex` (`221` words, adding `lbl_send_8b_keep1` for manual 3-word `8 B` chain + pre-staged `SET_CONFIGURATION(1)` ZLP and `lbl_out_bulk` for `88`-bit `Bulk OUT` ACK) and `scripts/demo_usb_fs_msc_hardware.py` (`VID = 0x1209`, `PID = 0x5303`, `32 B` Config with `bInterfaceClass = 0x08` Mass Storage, `bInterfaceSubClass = 0x06` SCSI Transparent, `bInterfaceProtocol = 0x50` Bulk-Only Transport, `EP 0x01 Bulk OUT 8 B`, `EP 0x81 Bulk IN 8 B`).
+* **Live macOS Verification (`Bus 008 Addr 067`, `12.000 Mbit/s`):**
+  * `HW SET_ADDRESS(67) + 8B Device Desc fragment` `[OK]`
+  * `18 B` Device Desc `[3/3 OK]`, `9 B` Config Desc `[2/2 OK]`, `32 B` MSC Config Desc + pre-staged `SET_CONFIGURATION(1)` ZLP `[4/4 + ZLP OK]`
+  * `MSC GET_MAX_LUN` (`1 B = 0x00`, 1 LUN) `[OK]` (`152.9 ms` after `SET_CONFIGURATION(1)`)
+  * **`ioreg -p IOUSB -l`:** `IOUSBHostDevice@08300000` (`registered, matched, active`, `UsbLinkSpeed = 12000000`, `idVendor = 4617` (`0x1209`), `idProduct = 21251` (`0x5303`), `USB Address = 67`, `bcdUSB = 272` (`0x0110`)).
+  * **`libusb` / `pyusb` Verification (`Bus 008 Addr 067`):** `Config 1 wTotalLength=32`, `IF 0 class=0x08/0x06/0x50`, `EP 0x01 attr=0x02 maxPkt=8`, `EP 0x81 attr=0x02 maxPkt=8`.
+  * **macOS Kernel Driver Binding:** `com.apple.iokit.IOUSBMassStorageDriver` (`1209530308300000`) bound to the interface and initiated its first SCSI Bulk-Only command (`TEST UNIT READY`, `Tur:1301276010:00040000`).
+* **Honest Scope Boundary (Dynamic SCSI BOT / FAT12 Mount):** Because frozen Gate `G1` `rx_frame_done` clears on `rx_fifo_push`, the `1.000 ms` Full-Speed `SOF` stream fills the `4`-word `RX FIFO` in `4 ms`, which is faster than the Tang Nano 20K `BL616-Mux` USB-SPI bridge (`~14 ms`/transaction). Full dynamic SCSI `dCBWTag` and `READ (10)` LBA extraction from `31 B` `Bulk OUT` CBWs therefore requires the `< 2 µs` RP2040/RP2350 PIO host bus (as on the Tiny Tapeout ASIC carrier) rather than `BL616-Mux`.
