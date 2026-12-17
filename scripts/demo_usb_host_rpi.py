@@ -329,7 +329,11 @@ def run_self_test() -> None:
 def parse_args():
     p = argparse.ArgumentParser(description="Live USB 1.1 LS/FS Host Demo for Raspberry Pi Mouse & Keyboard Hub")
     p.add_argument("--device", choices=["mouse", "keyboard-hub"], default="mouse",
-                   help="Target peripheral: 'mouse' (LS 1.5M @ 24 MHz) or 'keyboard-hub' (FS 12M @ 48 MHz)")
+                   help="Target peripheral: 'mouse' (LS 1.5M @ 24 MHz) or 'keyboard-hub' (FS 12M @ 48/60 MHz)")
+    p.add_argument("--sys-clk-mhz", type=float, default=None,
+                   help="FPGA sys_clk in MHz (default: 24 for mouse, 48 for keyboard-hub; pass 60 for 60 MHz T=5 FS)")
+    p.add_argument("--pins", choices=["29-30", "25-26"], default="29-30",
+                   help="Tang Nano header pin pair: '29-30' (uio[4]/[5], default) or '25-26' (uio[1]=D+, uio[0]=D-)")
     p.add_argument("--attach-timeout", type=float, default=30.0,
                    help="Seconds to wait for physical USB plug-in (default: 30s)")
     p.add_argument("--poll-seconds", type=float, default=30.0,
@@ -365,13 +369,33 @@ def main():
     is_mouse = args.device == "mouse"
     speed = "ls" if is_mouse else "fs"
     hex_name = "usb_ls_host.hex" if is_mouse else "usb_fs_host.hex"
-    t_bit = 16 if is_mouse else 4
-    clk_mhz = 24.0 if is_mouse else 48.0
+    clk_mhz = args.sys_clk_mhz if args.sys_clk_mhz is not None else (24.0 if is_mouse else 48.0)
+    t_bit = int(round(clk_mhz / (1.5 if is_mouse else 12.0)))
     exp_attach_st = 0x20 if is_mouse else 0x21
 
     hex_path = REPO_ROOT / "compiler" / "proto-asm" / "examples" / hex_name
     words = [int(ln.strip(), 16) for ln in hex_path.read_text().splitlines()
              if ln.strip() and not ln.strip().startswith("//")]
+    if (not is_mouse) and t_bit != 4:
+        patched = 0
+        for pc, w in enumerate(words):
+            if (w & 0xFFFF) == 0x0088 and ((w >> 48) & 0xFF) == 0xC0 and ((w >> 56) & 0xFF) == 4:
+                words[pc] = (w & ~(0xFF << 56)) | ((t_bit & 0xFF) << 56)
+                patched += 1
+        assert patched == 2, f"Expected 2 csr_write 0x08, 4 instructions, patched {patched}"
+    if (not is_mouse) and args.pins == "25-26":
+        pin_csrs = {0x80 | 0x07, 0x80 | 0x15, 0x80 | 0x38, 0x80 | 0x39, 0x80 | 0x3A}
+        remapped = 0
+        for pc, w in enumerate(words):
+            if (w & 0xFFFF) in pin_csrs and ((w >> 48) & 0xFF) == 0xC0:
+                val = (w >> 56) & 0xFF
+                if val == 0x04:
+                    words[pc] = (w & ~(0xFF << 56)) | (0x01 << 56)  # uio[4] -> uio[1] (Pin 26 D+)
+                    remapped += 1
+                elif val == 0x05:
+                    words[pc] = (w & ~(0xFF << 56)) | (0x00 << 56)  # uio[5] -> uio[0] (Pin 25 D-)
+                    remapped += 1
+        assert remapped >= 10, f"Expected >=10 pin CSR remaps, got {remapped}"
 
     print(f"=== ProtoSeq Autonomous USB {'1.1 Low-Speed' if is_mouse else '1.1/2.0 Full-Speed'} Host ===")
     print(f"Target:   {'Official Raspberry Pi Mouse (1.500 Mbit/s @ 24 MHz)' if is_mouse else 'Official Raspberry Pi Keyboard Hub (12.000 Mbit/s @ 48 MHz)'}")

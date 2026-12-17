@@ -347,3 +347,21 @@ All six live macOS runs below executed on the exact same `60.000 MHz` (`T = 5`, 
 | 4 | **Mass Storage Class (MSC)** | `1209:5303` | `0x08/0x06/0x50` BOT, `EP 0x01` + `0x81` Bulk (`8 B`) | `IOUSBMassStorageDriver` | Full EP0 enum + `GET_MAX_LUN=0x00` + `ioreg`/`pyusb` *(Bulk SCSI needs Pico PIO)* | `scripts/demo_usb_fs_msc_hardware.py` |
 | 5 | **USB MIDI 1.0 Controller** | `1209:5304` | `0x01/0x01` AC + `0x01/0x03` MS, `EP 0x81` Bulk IN (`8 B`) | `CoreMIDI` (`'USB MIDI Device'`) | **`14/14`** 4-byte USB-MIDI notes (`C4–E4–G4–C5–G4–E4–C4`) | `scripts/demo_usb_fs_midi_hardware.py` |
 | 6 | **Vendor Bulk Benchmark** | `1209:5305` | `0xFF/0x00/0x00`, `EP 0x01` + `0x81` Bulk (`8 B`) | `libusb` / `pyusb` (IF 0 claimed) | **`64/64` pkts (`512/512` B)**, `0` errors, `119.3 ms` med / `66.4 B/s` (`99%` `BL616-Mux`) | `scripts/bench_usb_fs_hardware.py` |
+
+### 6.10 Live Zero-IC Full-Speed USB 2.0 Hub (`05E3:0610`) + `PID_PRE` Low-Speed Keyboard (`04D9:0006`) Host
+
+Using the **exact same `60.000 MHz` (`T = 5`, `0.000 ppm`) Zero-IC Tang Nano 20K bitstream** (`fpga/build/proto_emu_tangnano20k_60mhz_fsdevdphy.fs`, `USB_FS_DEV_DIFF_PHY=1`, frozen Gate `G1` RTL untouched) with two `27 Ω` series resistors and two `10 kΩ` pull-downs on **Pin 26 (`D+`) / Pin 25 (`D-`)** and a `5.0 V` bench PSU powering a cut-off Micro-USB cable into an **Official Raspberry Pi Keyboard & Hub** (with the Official Raspberry Pi Mouse plugged into Port 2):
+
+- **Runner:** `scripts/demo_usb_fs_hub_kbd_hardware.py`
+- **Stage 1 Microcode:** `fpga/demos/usb_fs_host_sof.pasm` / `.hex` (`253 / 256` words) — `100 ms` attach debounce, `51 ms` `SE0` Root Hub Reset, and exact **`1.000 ms` autonomous `SOF(0)`** (`80 A5 00 10`, `35` wire bits, `0.9998–1.0001 ms` Rigol-verified using SBB-05's sticky `timer0_zero` event latch `CSR 0x4B = 0xC8`).
+- **Stage 2 Microcode:** `fpga/demos/usb_fs_hub_ls_pre.pasm` / `.hex` (`252 / 256` words) — `20 ms` USB Resume `K`, `1.000 ms` `SOF(0)` keep-alive, hardware Full-Speed **`PID_PRE` (`0x3C`)** (`12.000 Mbit/s` via `CSR 0x25:0x26 = 0x80, 0x3C`, `6T(FS)` `J` hold, zero `SE0`) seamlessly switching to **`1.500 Mbit/s` Low-Speed (`T = 40 @ 60 MHz`, `0.000 ppm`)**, including 40-bit chained `DATA1` (`32b + 8b` via `CSR 0x10 = 0x41`) and hardware `PRE + Auto-ACK`.
+- **Live Silicon & Rigol MHO954 Verification (`72 mA` active hub + keyboard + mouse):**
+  1. **Hub Reset & High-Speed Chirp K:** During the `51 ms` `SE0` Reset, `CH2 (Pin 25 / D-)` captured `GL850G`'s textbook `+154.5 mV → +228.7 mV → +83.4 mV` High-Speed Chirp K pulse at `t = +1..+3 ms` before clean Full-Speed fallback.
+  2. **Full-Speed Hub Enumeration (`12.000 Mbit/s`):** `GET_DESCRIPTOR(12B)` returned `12 01 00 02 09 00 00 40 e3 05 10 06` (**`05E3:0610` Genesys Logic `GL850G` 4-Port USB 2.0 Hub**, `bDeviceClass = 0x09`, `bMaxPacketSize0 = 64`), `SET_ADDRESS(2)`, `SET_CONFIGURATION(1)`, and `GET_HUB_DESCRIPTOR` (`09 29 04 e0 00 32 64 00`, `bNbrPorts = 4`).
+  3. **Downstream Port Discovery & Reset:** After `SET_PORT_FEATURE(PORT_POWER)` on Ports 1–4:
+     - **Port 1:** `status = 0x0301` (`conn=True, LOW-SPEED` — internal Holtek Keyboard) → `PORT_RESET` → **`0x0303`** (`en=True`).
+     - **Port 2:** `status = 0x0301` (`conn=True, LOW-SPEED` — Official RPi Mouse `093A:2510`).
+     - **Ports 3–4:** `status = 0x0100` (powered, empty).
+  4. **Low-Speed Keyboard Enumeration Behind the Hub via `PID_PRE` (`0x3C`):** `GET_DESCRIPTOR(18B)` returned `12 01 00 02 00 00 00 08 d9 04 06 00 50 01 01 02 00 01` (**`04D9:0006` Holtek Raspberry Pi Keyboard**, `bMaxPacketSize0 = 8`), `SET_ADDRESS(3)`, `SET_CONFIGURATION(1)`.
+  5. **Live Physical LED Control & HID Report Polling:** `11/11` `HID SET_REPORT` (`0x21 0x09 0x0200 0x0000 1`) 40-bit `DATA1` commands ACKed live — **visually confirmed NumLock (`0x01`), CapsLock (`0x02`), and ScrollLock (`0x04`) LED chase on the physical Raspberry Pi Keyboard**, followed by live `EP 1 IN` boot-keyboard polling (`5` alternating `DATA0 0xC3` / `DATA1 0x4B` 8-byte reports + `8` clean `NAK`s, confirming hardware `PRE + Auto-ACK`).
+
