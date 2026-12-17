@@ -300,3 +300,14 @@ Expected host PC diagnostics:
   * **`libusb` / `pyusb` Verification (`Bus 008 Addr 067`):** `Config 1 wTotalLength=32`, `IF 0 class=0x08/0x06/0x50`, `EP 0x01 attr=0x02 maxPkt=8`, `EP 0x81 attr=0x02 maxPkt=8`.
   * **macOS Kernel Driver Binding:** `com.apple.iokit.IOUSBMassStorageDriver` (`1209530308300000`) bound to the interface and initiated its first SCSI Bulk-Only command (`TEST UNIT READY`, `Tur:1301276010:00040000`).
 * **Honest Scope Boundary (Dynamic SCSI BOT / FAT12 Mount):** Because frozen Gate `G1` `rx_frame_done` clears on `rx_fifo_push`, the `1.000 ms` Full-Speed `SOF` stream fills the `4`-word `RX FIFO` in `4 ms`, which is faster than the Tang Nano 20K `BL616-Mux` USB-SPI bridge (`~14 ms`/transaction). Full dynamic SCSI `dCBWTag` and `READ (10)` LBA extraction from `31 B` `Bulk OUT` CBWs therefore requires the `< 2 µs` RP2040/RP2350 PIO host bus (as on the Tiny Tapeout ASIC carrier) rather than `BL616-Mux`.
+
+### 6.7 Live 12.000 Mbit/s USB 1.1 Full-Speed MIDI 1.0 Controller / CoreMIDI Enumeration & Live Note Stream (2026-12-17)
+
+* **Microcode & Host Runner:** Reuses `fpga/demos/usb_fs_msc_enum.hex` (`221` words, zero new microcode) with `scripts/demo_usb_fs_midi_hardware.py` (`VID = 0x1209`, `PID = 0x5304`, `72 B` = `9 × 8 B` exact USB MIDI 1.0 Configuration Descriptor: `IF 0` Audio Control `0x01/0x01/0x00` + `IF 1` MIDI Streaming `0x01/0x03/0x00` + External MIDI IN Jack 1 + Embedded MIDI OUT Jack 2 + `EP 0x81 Bulk IN 8 B` + CS Bulk IN descriptor, with pre-staged `SET_CONFIGURATION(1)` ZLP behind `@64`).
+* **Live macOS Verification (`Bus 008 Addr 077`, `12.000 Mbit/s`):**
+  * `HW SET_ADDRESS(77) + 8B Device Desc fragment` `[OK]`
+  * `18 B` Device Desc `[3/3 OK]`, `9 B` Config Desc `[2/2 OK]`, `72 B` MIDI 1.0 Config Desc + pre-staged `SET_CONFIGURATION(1)` ZLP `[9/9 + ZLP OK]`
+  * **`ioreg -p IOUSB -l`:** `IOUSBHostDevice@08300000` (`registered, matched, active`, `busy 0 (12 ms)`, `UsbLinkSpeed = 12000000`, `idVendor = 4617` (`0x1209`), `idProduct = 21252` (`0x5304`), `USB Address = 77`, `bcdUSB = 272` (`0x0110`)).
+  * **`libusb` / `pyusb` Verification (`Bus 008 Addr 077`):** `Config 1 wTotalLength=72`, `IF 0 class=0x01/0x01/0x00`, `IF 1 class=0x01/0x03/0x00`, `EP 0x81 attr=0x02 maxPkt=8`.
+  * **macOS `CoreMIDI` Live Registration:** `MIDIGetNumberOfSources()` returned `1` live source: **`['USB MIDI Device']`**.
+  * **Live USB-MIDI Stream (`Bulk IN EP 0x81`):** **`14/14` live 4-byte USB-MIDI event packets (`56` bytes)** delivered at `12.000 Mbit/s` (`C4–E4–G4–C5–G4–E4–C4` Note On `09 90 <note> 64` + Note Off `08 80 <note> 00`, all `14/14 [OK]`).
