@@ -4,12 +4,15 @@ This document specifies the low-cost breadboard physical-layer bring-up procedur
 
 > [!IMPORTANT]
 > ### Scope of Cut-Off Cable Bench Tests vs. Full Round-Trip Interop
-> * **Planned cable tests with the BL616 USB-SPI bridge**
+> * **Completed live cut-off cable tests with the BL616 USB-SPI bridge (Final USB Milestone — VERIFIED 2026-12-17, see §6):**
 >   1. **10BASE-T physical link-up (`10Mb/s Half Duplex, Link detected: yes`)** via autonomous `16 ms` Normal Link Pulses (`sbb05_glitch_gen`), plus `4`-word (`128`-bit) Manchester TX bursts on an oscilloscope.
->   2. **USB 1.1 Device-side attach, `12 Mbit/s` FS TX/RX & live macOS `1.5 Mbit/s` LS enumeration (VERIFIED 2026-12-16, see §6):**
->      - **Full-Speed (`12.000 Mbit/s`, `0.000 ppm`, `48 MHz` bitstream):** NRZI / 6-ones bit-stuffed `DATA0` + `SE0` EOP TX and live hub RX sync-lock (`PID_SOF 0xA5`, `PID_DATA1 0x4B`, `PID_NAK 0x5A`, `72` RX words) against a physical macOS Anker USB 2.0 hub.
->      - **Low-Speed (`1.500 Mbit/s`, `0.000 ppm`, `24 MHz` + `USB_DEV_DIFF_PHY=1`):** Hands-free macOS USB 1.1 enumeration (`SET_ADDRESS(6)`, full 18-byte Device Descriptor + full 34-byte Configuration/HID/EP `0x81` Descriptor), independently verified in `ioreg -p IOUSB` (`IOUSBHostDevice@05110000`, `registered, matched, active`, `AppleUSBHostCompositeDevice`) and `libusb`/`pyusb` (`093A:2510` on Bus 005 Address 006).
->   3. **USB host enumeration and polling** are physical test targets. Current LS mouse and FS hub evidence comes from digital peripheral models.
+>   2. **USB 1.1/2.0 Device Mode (live against macOS, frozen Gate `G1` RTL):**
+>      - **Low-Speed (`1.500 Mbit/s`, `0.000 ppm`, `24 MHz` + `USB_DEV_DIFF_PHY=1`):** Hands-free macOS USB 1.1 enumeration (`SET_ADDRESS(6)`, 18-byte Device + 34-byte Config/HID/EP `0x81`, `093A:2510`, verified in `ioreg` & `pyusb`) + live cursor circle.
+>      - **Full-Speed (`12.000 Mbit/s`, `0.000 ppm`, `60 MHz` + `USB_FS_DEV_DIFF_PHY=1`):** Six live macOS USB classes on the same frozen bitstream — **HID Boot Mouse** (`48/48` cursor circle), **CDC-ACM Virtual Serial** (`/dev/cu.usbmodem8301`, `64/64` B), **HID Boot Keyboard** (typed `"ProtoSeq"` live), **Mass Storage Class** (`IOUSBMassStorageDriver` + `GET_MAX_LUN=0x00`), **USB MIDI 1.0** (`CoreMIDI`, `14/14` notes), and **Vendor Bulk Benchmark** (`64/64` pkts, `512/512` B, `0` errors).
+>   3. **USB 1.1/2.0 Host Mode — Final USB Milestone (Zero External ICs, `60 MHz` + `USB_FS_DEV_DIFF_PHY=1`, see §6.10):**
+>      - Live `12.000 Mbit/s` Full-Speed enumeration of a physical **Genesys Logic `GL850G` (`05E3:0610`) 4-Port USB 2.0 Hub** (`51 ms` `SE0` Reset + `+228.7 mV` HS Chirp K verified on Rigol, exact `1.000 ms` `SOF(0)`, `ADDR=2`, `CONFIG=1`, `bNbrPorts=4`).
+>      - Live downstream port power-on, discovery (**Port 1** Low-Speed Keyboard + **Port 2** Low-Speed RPi Mouse), and Port 1 `PORT_RESET` (`0x0303`).
+>      - Live hardware Full-Speed **`PID_PRE` (`0x3C`)** → `1.500 Mbit/s` Low-Speed (`T=40`) enumeration of the **Holtek `04D9:0006` Raspberry Pi Keyboard** behind the hub (`ADDR=3`, `CONFIG=1`, 18-byte descriptor), **`11/11` live `HID SET_REPORT` NumLock / CapsLock / ScrollLock LED blink chase (visually confirmed)**, and live `EP 1 IN` boot-keyboard report polling (`DATA0`/`DATA1` + hardware `PRE` Auto-`ACK`).
 > * **What requires the parallel RP2040/RP2350 `PICO_HOST_BUS` + [ProtoSeq Wing Rev B](../../hardware/tt-proto-wing/README.md):**
 >   1. **Full `≥ 64`-byte Wireshark-accepted 10BASE-T frames & bidirectional ARP/UDP round-trip:** `SBB-06`'s TX FIFO holds `4` words (`16` bytes = `12.8 µs` at `10 Mbit/s`), whereas the BL616 USB-SPI bridge takes `~150 µs/word` (causing mid-frame underrun beyond 16 bytes), and a bare AC-coupled `RD+` cap cannot cross `3.3 V` LVCMOS `V_IH` into Pin 26's onboard `5.1 kΩ` pull-down `R46`. Full ARP/UDP round-trips stream through the parallel RP2350 host bus (`~300 ns/word`, [`firmware/host-bus/`](../../firmware/host-bus/README.md)) and `ProtoSeq Wing` Rev B's `HR911105A` MagJack + `U5` RX comparator (`~150 mV` squelch threshold).
 
@@ -364,4 +367,12 @@ Using the **exact same `60.000 MHz` (`T = 5`, `0.000 ppm`) Zero-IC Tang Nano 20K
      - **Ports 3–4:** `status = 0x0100` (powered, empty).
   4. **Low-Speed Keyboard Enumeration Behind the Hub via `PID_PRE` (`0x3C`):** `GET_DESCRIPTOR(18B)` returned `12 01 00 02 00 00 00 08 d9 04 06 00 50 01 01 02 00 01` (**`04D9:0006` Holtek Raspberry Pi Keyboard**, `bMaxPacketSize0 = 8`), `SET_ADDRESS(3)`, `SET_CONFIGURATION(1)`.
   5. **Live Physical LED Control & HID Report Polling:** `11/11` `HID SET_REPORT` (`0x21 0x09 0x0200 0x0000 1`) 40-bit `DATA1` commands ACKed live — **visually confirmed NumLock (`0x01`), CapsLock (`0x02`), and ScrollLock (`0x04`) LED chase on the physical Raspberry Pi Keyboard**, followed by live `EP 1 IN` boot-keyboard polling (`5` alternating `DATA0 0xC3` / `DATA1 0x4B` 8-byte reports + `8` clean `NAK`s, confirming hardware `PRE + Auto-ACK`).
+
+> [!TIP]
+> ### Final USB Milestone Closed (2026-12-17, Frozen Gate `G1` RTL)
+> With **zero edits to `rtl/`** (`git diff 18493a2 HEAD -- rtl/` empty) and **zero external transceiver ICs**, ProtoSeq on the Tang Nano 20K (`60.000 MHz`) has now demonstrated live physical USB interoperability in **both roles**:
+> - **USB Device Mode (`1.5` & `12 Mbit/s`):** 7 live macOS enumerations (LS HID Mouse + FS HID Mouse, CDC-ACM Serial, HID Keyboard typing `"ProtoSeq"`, MSC, USB MIDI 1.0, and Vendor Bulk `512/512` B benchmark).
+> - **USB Host Mode (`12 Mbit/s` FS + `PID_PRE` `1.5 Mbit/s` LS):** Live multi-tier enumeration of a physical USB 2.0 4-port hub (`05E3:0610` `GL850G`), downstream port discovery/reset, `PID_PRE` enumeration of a Low-Speed keyboard behind the hub (`04D9:0006`), live physical NumLock/CapsLock/ScrollLock LED control, and live `EP 1 IN` HID report polling.
+>
+> This closes the physical USB bring-up milestone on Tang Nano 20K. Further USB throughput scaling (`~25 µs` / `~152 KB/s` Bulk + full-duplex MSC/CDC) awaits the parallel RP2040/RP2350 `PICO_HOST_BUS` carrier.
 

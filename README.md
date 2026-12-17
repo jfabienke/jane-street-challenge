@@ -108,7 +108,7 @@ Before the freeze, we removed the fixed-function CAN frame controller. Its repla
 
 The **62 numbered rows** count profiles, including different ways to use the same protocol. The [OCaml compiler](compiler/proto-dsl/) also defines the symbol trigger and two USB host profiles, for **65 specifications**. Three specs (`uart_tx`, `lin_2_2` and `dmx512`) have no committed `.hex` image. The build reproduces all **62 committed images** byte for byte and checks each one for [control-flow and timing errors](docs/reviews/TIMING_CERTIFICATES.md).
 
-The [44 FPGA scope captures](docs/hardware/SCOPE-VERIFICATION.md) include the symbol trigger. The [39 independent decoder checks](scripts/verify_sigrok.py) cover 21 measured traces and 18 simulated waveforms. The USB host and Ethernet integration tests use modeled peers. Physical interoperability on the [Wing](hardware/tt-proto-wing/README.md) remains open.
+The [44 FPGA scope captures](docs/hardware/SCOPE-VERIFICATION.md) include the symbol trigger. The [39 independent decoder checks](scripts/verify_sigrok.py) cover 21 measured traces and 18 simulated waveforms. Live physical USB 1.1/2.0 interoperability on the Tang Nano 20K (`60 MHz`, frozen `G1` RTL, zero external ICs) is recorded in [Cut-Off Cable Hardware Testing](docs/hardware/CUT-CABLE-TESTING.md) — covering 7 live macOS device enumerations (LS/FS HID Mouse, CDC-ACM, HID Keyboard, MSC, MIDI 1.0, Vendor Bulk) and live Zero-IC Host mode enumerating a real `05E3:0610` USB 2.0 Hub + `PID_PRE` `04D9:0006` Keyboard with live LED control and `EP 1 IN` polling. Physical Ethernet interoperability on the [Wing](hardware/tt-proto-wing/README.md) remains open.
 
 ### Baseline protocols (1–16)
 
@@ -270,7 +270,7 @@ The [simulated hub](sim/regress/tb_usb_fs_host.sv) sent a valid `DATA1` packet. 
 
 A [direct branch into receive mode](compiler/proto-asm/examples/usb_fs_host.pasm#L165-L171) removed a jump and its delay slot. The program shrank from **224 to 222 words** and armed the receiver **two clocks earlier** (41.7 ns). The frozen RTL and routed netlist stayed unchanged.
 
-**Validation in simulation.** The host withheld ACK on corrupt packets, accepted the valid retry, assigned an address, configured the hub and polled endpoint 1. The exchange passed at all eight tested launch offsets on the routed netlist. Physical USB enumeration remains untested.
+**Validation in simulation & live hardware.** In routed gate-level simulation, the host withheld ACK on corrupt packets, accepted the valid retry, assigned an address, configured the hub and polled endpoint 1 across all eight tested launch offsets. On the physical Tang Nano 20K (`60 MHz`, zero external ICs, frozen `G1` RTL), the [final USB milestone](docs/hardware/CUT-CABLE-TESTING.md#610-live-zero-ic-full-speed-usb-20-hub-05e30610--pid_pre-low-speed-keyboard-04d90006-host) subsequently enumerated a live `05E3:0610` Genesys Logic `GL850G` 4-port USB 2.0 hub, powered and reset downstream Port 1, enumerated the `04D9:0006` Low-Speed keyboard behind the hub via hardware `PID_PRE` (`0x3C`), blinked its NumLock/CapsLock/ScrollLock LEDs live, and polled `EP 1 IN` HID reports.
 
 Run the [before-and-after replay](docs/reviews/SDF_TIMING_FEASIBILITY.md#replay-the-failure-on-frozen-rtl) with Python, Cargo and Icarus Verilog. Only the original program with early capture should reject the valid reply.
 
