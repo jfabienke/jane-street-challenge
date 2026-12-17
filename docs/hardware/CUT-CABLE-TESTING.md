@@ -311,3 +311,14 @@ Expected host PC diagnostics:
   * **`libusb` / `pyusb` Verification (`Bus 008 Addr 077`):** `Config 1 wTotalLength=72`, `IF 0 class=0x01/0x01/0x00`, `IF 1 class=0x01/0x03/0x00`, `EP 0x81 attr=0x02 maxPkt=8`.
   * **macOS `CoreMIDI` Live Registration:** `MIDIGetNumberOfSources()` returned `1` live source: **`['USB MIDI Device']`**.
   * **Live USB-MIDI Stream (`Bulk IN EP 0x81`):** **`14/14` live 4-byte USB-MIDI event packets (`56` bytes)** delivered at `12.000 Mbit/s` (`C4–E4–G4–C5–G4–E4–C4` Note On `09 90 <note> 64` + Note Off `08 80 <note> 00`, all `14/14 [OK]`).
+
+### 6.8 Live 12.000 Mbit/s FS USB Latency & Throughput Benchmark (`1209:5305`, 2026-12-17)
+
+* **Benchmark Script:** `scripts/bench_usb_fs_hardware.py` (reuses `fpga/demos/usb_fs_msc_enum.hex`, enumerates a Vendor-Specific Bulk device `VID = 0x1209`, `PID = 0x5305`, `0xFF/0x00/0x00`, claims Interface 0 directly via macOS `pyusb`/`libusb`, and streams `64 × 8 B = 512 B` of sequenced payload over `Bulk IN EP 0x81` at `Bus 008 Addr 078`).
+* **Measured Results (`60.000 MHz`, `T = 5`, `0.000 ppm`):**
+  * **Bit-exact integrity:** `64/64` packets (`512/512` bytes), `0` mismatches, `0` CRC errors.
+  * **Full-Speed enumeration time (`SET_ADDRESS` -> `SET_CONFIGURATION(1)`):** `1,121.2 ms`.
+  * **`BL616-Mux` USB-SPI single `read_csr(0x03)` baseline (30 samples):** `min 15.61 ms`, `med 16.48 ms`, `p95 17.79 ms`.
+  * **End-to-end `macOS libusb dev.read(0x81, 8)` latency:** `min 102.70 ms`, `med 119.26 ms`, `p95 133.43 ms`, `max 143.56 ms` (`8.31 pkt/s`, **`66.4 B/s`** sustained over `7.705 s`).
+  * **Latency attribution:** `101.74 ms` median (`85%`) is Tang Nano `BL616-Mux` USB-SPI staging (`8` SPI transactions) + `16.48 ms` (`14%`) is the single `read_csr` completion poll -> **`~99%` bridge-bound**, leaving `~1.37 ms` for macOS XHCI scheduling and **`~12.8 µs`** on the `12.000 Mbit/s` wire (**`~333 ns`** silicon `IN` -> `DATA` turnaround).
+  * **Projected RP2040/RP2350 PIO host ceiling (Tiny Tapeout ASIC carrier, `~1.5 µs`/SPI txn):** `~25 µs`/packet -> **`~152 KB/s`** sustained (`19 × 8 B` Bulk IN txns per `1 ms` USB 1.1 FS frame) / `~623 KB/s` wire burst ceiling.
