@@ -7,6 +7,7 @@ edition = "2024"
 [features]
 board = []
 wing = ["board"]
+msc = ["board"]
 
 [[bin]]
 name = "pico-bridge"

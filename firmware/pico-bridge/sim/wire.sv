@@ -6,7 +6,10 @@ module wire_test;
   reg [7:0] ui_in=0;
   wire [7:0] uo_out, uio_oe, uio_out;
   reg rd=1;
-  wire [7:0] uio_in={5'b0,rd,1'b0,uio_oe[0] ? uio_out[0] : 1'b1};
+  reg host_dp=1, host_dm=0;
+  wire dp=uio_oe[1] ? uio_out[1] : host_dp;
+  wire dm=uio_oe[7] ? ~uio_out[1] : uio_oe[0] ? uio_out[0] : host_dm;
+  wire [7:0] uio_in=$test$plusargs("usb") ? {6'b0,dp,dm} : {5'b0,rd,1'b0,uio_oe[0] ? uio_out[0] : 1'b1};
   wire mem_en,mem_we;
   wire [7:0] mem_addr;
   wire [63:0] mem_wdata;
@@ -35,6 +38,7 @@ module wire_test;
       rc=$fscanf(32'h80000000,"%d",count);
       if (rc!=1) $finish;
       if (count==0) begin
+        if ($test$plusargs("usb") && !verified) $fatal(1,"USB exchange incomplete");
         if ($test$plusargs("arp") && !verified) $fatal(1,"no correct ARP reply");
         if ($test$plusargs("bad_fcs") && verified) $fatal(1,"replied to corrupt ARP");
         $display("PASS host descriptors on frozen RTL");
@@ -80,7 +84,8 @@ module wire_test;
 
   reg [575:0] req=0,reply=0;
   integer b;
-  initial if(!$test$plusargs("loop")) begin
+`include "sim/usb_host.svh"
+  initial if(!$test$plusargs("loop") && !$test$plusargs("usb")) begin
     wait(armed);
     req[0+:64]=64'hd555555555555555;
     req[64+:112]=112'h0608_010000000002_ffffffffffff;
@@ -90,7 +95,8 @@ module wire_test;
     req[544+:32]=$test$plusargs("bad_fcs") ? 32'h1c8da750 : 32'h1c8da751;
     // 8.333 ns half clocks make the core ~40 ppm fast relative to the peer.
     // Preserve the measured simulation boundary case as a rejection test.
-    if ($test$plusargs("phase_edge")) #1007;
+    @(posedge clk);
+    if ($test$plusargs("phase_edge")) #1015.455;
     else #1001;
     for(b=0;b<576;b=b+1) begin rd=~req[b]; #50; rd=req[b]; #50; end
     rd=1;
@@ -101,7 +107,7 @@ module wire_test;
     reply[320+:80]=80'h010200c0_010000000002;
     reply[544+:32]=32'h6ad935b8;
     wait(uio_oe[7] && uio_out[7]);
-    if ($test$plusargs("bad_fcs") || $test$plusargs("phase_edge")) $fatal(1,"TX on bad FCS");
+    if ($test$plusargs("bad_fcs") || $test$plusargs("phase_edge")) $fatal(1,"TX on rejected request");
     // TX_ACTIVE also covers link pulses, but the reply precedes the first NLP.
     #24;
     for(b=0;b<576;b=b+1) begin

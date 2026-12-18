@@ -81,7 +81,7 @@ pub async fn respond(bus: &mut Bus<impl Wire>) -> Result<(), Error> {
         return Err(Error::Integrity);
     }
     let mut frame = [0; 64];
-    for (bytes, word) in frame.chunks_exact_mut(4).zip(received) {
+    for (bytes, word) in frame.as_chunks_mut::<4>().0.iter_mut().zip(received) {
         if word.is_status {
             return Err(Error::Tag);
         }

@@ -6,6 +6,8 @@ use host_bus::{
 };
 
 pub mod ethernet;
+pub mod storage;
+pub mod usb;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -58,7 +60,7 @@ impl<W: Wire> Transport<W> {
         let mut send = [0; 1 + MAX_WORDS * 8];
         let mut samples = [0; 1 + MAX_WORDS * 8];
         send[0] = 2 | (2 << 2);
-        for (out, &word) in send[1..].chunks_exact_mut(8).zip(words) {
+        for (out, &word) in send[1..].as_chunks_mut::<8>().0.iter_mut().zip(words) {
             for (dst, b) in out.iter_mut().zip(
                 encode_tx_word_dma(word)
                     .into_iter()
@@ -84,7 +86,7 @@ impl<W: Wire> Transport<W> {
         }
         let n = 1 + out.len() * 8;
         self.0.exchange(&send[..n], &mut samples[..n]).await?;
-        for (word, s) in out.iter_mut().zip(samples[1..n].chunks_exact(8)) {
+        for (word, s) in out.iter_mut().zip(samples[1..n].as_chunks::<8>().0.iter()) {
             *word = unpack(s)?;
         }
         Ok(())

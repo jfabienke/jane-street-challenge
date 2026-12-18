@@ -1,0 +1,100 @@
+--- usb_fs_msc_enum.pasm
++++ msc.pasm
+@@ -122,0 +123,3 @@
++    // Arm before testing endpoint flags so a 2T token-to-data gap works.
++    csr_write 0x1E, 0x2F
++    csr_write 0x12, 0x42
+@@ -131,2 +134,2 @@
+-    csr_write 0x1E, 0x2F
+-    csr_write 0x12, 0x42
++    // An IN data transfer arms a four-packet CBW. The last packet
++    // has seven payload bytes, so it ends after 24 + 32 + 24 bits.
+@@ -135,2 +138,11 @@
+-    wait_until rx_frame_done
+-    rx_push
++    loop_decr lbl_out_full
++    nop
++    wait_until rx_frame_done
++    rx_push, csr_write 0x13, 0x18
++    loop_load 255 // subsequent protected WRITE data uses full packets
++    branch_abs lbl_out_last always
++    nop
++lbl_out_full:
++    wait_until rx_frame_done
++    rx_push
++lbl_out_last:
+@@ -140,0 +153,2 @@
++    branch_abs lbl_listen if stuff_err
++    nop
+@@ -145,2 +158,0 @@
+-    csr_write 0x1E, 0x2F
+-    csr_write 0x12, 0x42
+@@ -150,0 +163 @@
++    csr_write 0x40, 0x02 // status OUT received, glitch trigger disabled
+@@ -227 +240 @@
+-    //       3w -> 5B tail (32b + 32b + 8b = 72b, 13B CSW second chunk!)
++    // The 5B tail uses lbl_send_8b_keep1 with flags 10.
+@@ -245,22 +258,8 @@
+-    // Peek whether 1 word remains (2B tail) or 2 words remain (5B tail):
+-    // Pop word 1 as 32b if another word follows, else 16b!
+-    // Wait: pop word 1 first with 32b? No, check tx_fifo_empty AFTER pop!
+-    // Instead: for 5B tail, send word 1 (32b), then word 2 (8b)!
+-    // For MSC, we only need 1B (GET_MAX_LUN), 2B (Device Desc @16), and 5B (CSW @8)!
+-    // Let's keep 2B on tx_fifo_occ==2 and 5B on tx_fifo_occ==3 by testing tx_fifo_empty after word 1:
+-    // Wait: we must set CSR 0x11 BEFORE shift_load! So use 2B via 0x11=0x10?
+-    // Even simpler: Device Desc 18B @16 is 2B (host_flag1=1, 2w -> wait, can't distinguish 2w vs 3w before popping word 1!).
+-    // WAIT: We CAN! For 2B tail (2 words: w0, w1), w1 is 16b; for 5B tail (3 words: w0, w1, w2), w1 is 32b and w2 is 8b!
+-    // Wait: during EP0 we NEVER send 5B; during EP1 Bulk IN we NEVER send 2B (only 8B, 4B, 5B)!
+-    // So check if tx_fifo_occ == 2 vs 3 by popping w0 (now 1w vs 2w left)... still can't test occ==1 vs 2 directly!
+-    // Solution: 2B uses 2w + 1 dummy? No, 1B uses 4w (full), 2B uses 2w (not full), and 5B uses 3w (not full).
+-    // Wait: we have a clean way! For 5B tail (32b + 32b + 8b), send word 0 (32b), word 1 (32b), word 2 (8b) when CSR 0x10[7]=1? No, host_flag1 is 1 bit.
+-    // Wait: in lbl_send_1b (tx_fifo_full = 4w): we ALREADY have 1B (40b)!
+-    // And in MSC, Device Desc is 18B (8+8+2B), Config is 32B (8+8+8+8B), GET_MAX_LUN is 1B, CSW is 13B (8+5B)!
+-    // We ONLY need 5B AFTER EP0 is done, OR we can just send 5B as 4B + 1B? NO, USB Bulk IN 5B MUST be a single 5B short packet!
+-    // How to distinguish 2B vs 5B? Push 1B/2B/5B? Wait: 2B (48b = 6B) has word 1 = 16b!
+-    // Can we use CSR 0x11 directly from Python?! YES!!
+-    // Python writes CSR 0x11 = 0x10 for 2B tail, or 0x08 for 1B tail, BEFORE setting host_flag0=1!!
+-    // OH!! Wait: word 0 MUST be 32b (0x00), only the LAST word has CSR 0x11 = 0x10 or 0x08!
+-    // Let's keep lbl_send_2b (2w -> 32b + 16b) and lbl_send_1b (4w -> 32b + 8b) just like usb_fs_enum.pasm!
+-    csr_write 0x11, 0x10 // word 1 = 16 bits (2B tail)
++    csr_write 0x11, 0x10 // 2B response, or middle word of a 6B response
++    shift_load, tx_pop, line_mod_en, stuff_en
++    branch_abs lbl_wait_data_done if tx_fifo_empty
++    nop
++lbl_vpd_hold:
++    branch_abs lbl_vpd_hold if tx_frame_done
++    nop
++    csr_write 0x11, 0x00
+@@ -272,3 +271,19 @@
+-    // host_flag0=0, host_flag1=1:
+-    //   tx_fifo_full (4w) -> manual 3-word 8B chunk (leaves 4th word = SET_CONFIG ZLP!)
+-    //   !tx_fifo_full (1w) -> 1-word pre-staged SET_CONFIGURATION(1) ZLP!
++    // Four words carry an 8B descriptor and pre-staged ZLP.
++    // Three carry the 5B CSW tail. A single word is the remaining ZLP.
++    branch_abs lbl_keep_zlp if tx_fifo_full
++    nop
++    csr_write 0x10, 0x41
++    csr_write 0x11, 0x00
++    shift_load, tx_pop, timer0 start periodic, line_mod_en, stuff_en
++    pin_oe 0x6
++    branch_abs lbl_wait_data_done if tx_fifo_empty
++    nop
++    shift_load, tx_pop, line_mod_en, stuff_en
++lbl_csw_hold:
++    branch_abs lbl_csw_hold if tx_frame_done
++    nop
++    csr_write 0x11, 0x08
++    shift_load, tx_pop, line_mod_en, stuff_en
++    branch_abs lbl_wait_data_done always
++    nop
++lbl_keep_zlp:
+@@ -310 +325,2 @@
+-    branch_abs lbl_listen if tx_fifo_empty
++    loop_load 3
++    branch_abs lbl_data_done if tx_fifo_empty
+@@ -318,0 +335,5 @@
++
++lbl_data_done:
++    csr_write 0x40, 0x01 // TX finished, including the ACK skip window
++    branch_abs lbl_listen always
++    nop

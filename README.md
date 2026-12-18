@@ -16,6 +16,10 @@ ProtoSeq is our open-source entry in the [Jane Street Protocol Emulator ASIC Com
 - **Arm SWD.** ProtoSeq read a live RP2350 through its debug port, changed an SRAM word through the memory access port and restored the original value. [SWD bring-up](docs/hardware/SWD-RP2350-BRINGUP.md)
 - **Measured waveforms.** The [trace viewer](https://jfabienke.github.io/jane-street-challenge/) shows 58 Rigol captures from the FPGA. The [scope report](docs/hardware/SCOPE-VERIFICATION.md) separates 44 comparator passes, seven decoded vectors, five partial captures and two activity checks.
 
+### From the Pico driver to the simulated pins
+
+The [Pico 2 bridge](firmware/pico-bridge/) runs its Rust transactions against the frozen RTL with a model of the PIO bus. The tests loop back 256 UART bytes, check both halves of every Manchester bit in an ARP reply and read a sector of a write-protected USB disk. A second Ethernet launch phase still times out. Physical Pico transfers, a peer capture and mounting the disk over USB remain bench tests.
+
 ### Explore the design
 
 [Watch the switch](docs/architecture/protocol-switch.mp4) · [Follow HTTPS over 10BASE-T (59 s)](https://protoseq.arqitekta.com/watch/ethernet) · [Explore the traces](https://jfabienke.github.io/jane-street-challenge/) · [Open the viewer offline](docs/viewer/index.html) · [Reproduce the results](scripts/preflight.sh)
@@ -396,6 +400,9 @@ cargo test --manifest-path firmware/host-bus/Cargo.toml --test e2e_tls13_10baset
 
 # Stateful pin-level sessions including the RTL-backed localhost HTTPS test
 bash sim/sessions/run.sh
+
+# Pico 2 driver against RTL, including USB mass storage and Wing ARP
+bash firmware/pico-bridge/sim/check.sh
 
 # Run 534 OCaml checks covering 65 specs, SBB-03 co-simulation and 62 timing certificates
 (cd compiler/proto-dsl && dune test)

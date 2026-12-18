@@ -32,7 +32,7 @@ impl Wire for Sim {
 
 fn main() {
     let image = std::env::args().nth(1).unwrap();
-    for mode in ["loop", "arp", "bad_fcs", "phase_edge"] {
+    for mode in ["usb", "phase_edge", "arp", "bad_fcs", "loop"] {
         let mut child = Command::new("vvp")
             .args(["-N", &image, &format!("+{mode}")])
             .stdin(Stdio::piped())
@@ -47,6 +47,14 @@ fn main() {
         let result = embassy_futures::block_on(async {
             probe(&mut bus).await?;
             match mode {
+                "usb" => {
+                    let mut ep = pico_bridge::usb::Endpoint::enumerate(&mut bus, 6).await?;
+                    let mut disk = pico_bridge::storage::Disk::default();
+                    for _ in 0..9 {
+                        disk.command(&mut ep).await?;
+                    }
+                    Ok(())
+                }
                 "loop" => loopback(&mut bus, 64).await,
                 _ => ethernet::respond(&mut bus).await,
             }

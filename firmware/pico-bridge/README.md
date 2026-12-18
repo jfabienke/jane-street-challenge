@@ -9,7 +9,7 @@ with strobe low before each FIFO word. TX and RX share a direction selector.
 
 ## Reproduce without a board
 
-From this directory, with Rust, Icarus and `patch` available, run
+From this directory, with Rust, Python 3, Icarus and `patch` available, run
 
 ```sh
 cargo test --locked --lib
@@ -25,8 +25,9 @@ reply. A damaged FCS must fail. The PIO peripheral and DMA controller still
 need a hardware test.
 
 **Open timing boundary.** With 8.333 ns core half-periods and an independent
-50 ns Manchester half-bit, a request launched 1,001 ns after arming works.
-At 1,007 ns the receiver aborts after seven complete words. The regression
+50 ns Manchester half-bit, a request launched 1,001 ns after the first
+core rising edge following arming works.
+At 1,015.455 ns the receiver aborts after seven complete words. The regression
 retains that second stimulus and requires a timeout with no reply. This
 prevents an incomplete request from being reported as a successful exchange.
 
@@ -73,6 +74,43 @@ local completion only. Save a classic Ethernet PCAP on the peer and run
 `python3 verify_peer.py peer.pcap` to check the ordered exchange and
 record its digest. Most NICs strip the FCS. The tool checks it when present.
 No peer capture has been recorded yet.
+
+## Read-only USB mass storage
+
+The [SCSI target](src/storage.rs) generates a 1.44 MB FAT12 volume on demand.
+Create a new image from 180 sixteen-sector `READ(10)` commands and inspect it
+with mtools. The example refuses to overwrite an existing file.
+
+```sh
+image="$(mktemp -d)/protoseq.img"
+cargo run --locked --example disk -- "$image"
+mdir -i "$image" ::
+mtype -i "$image" ::README.TXT
+```
+
+Separately, `bash sim/check.sh` applies [msc.patch](msc.patch) to the
+[BL616 program](../../fpga/demos/usb_fs_msc_enum.pasm), reassembles the
+254-word image and compares it with [msc.hex](msc.hex). The Rust endpoint
+and an [independent USB host](sim/usb_peer.py) then communicate through
+the simulated core. The replay shortens the initial soft disconnect.
+It checks enumeration, `GET_MAX_LUN`, an idle NAK and nine SCSI commands,
+including a protected write and a 512-byte read of sector 33.
+
+For the full-speed device fixture, build the matching `_pico_fsdevdphy.fs`
+image and set the address to the value expected from the host (default 62).
+Convert the resulting ELF to a separate UF2 as above.
+
+```sh
+make -C ../../fpga HOST=pico CLK_PROFILE=60mhz FREQ=60 USB_FS_DEV_DIFF_PHY=1
+PROTOSEQ_USB_ADDRESS=6 cargo build --locked --release --target thumbv8m.main-none-eabihf --features msc
+```
+
+This experimental endpoint expects the recorded macOS control-transfer order
+and uses eight-byte bulk packets. It supports IN lengths of 0, 1, 2, 4, 5,
+6 and 8 bytes. The microcode acknowledges OUT before Rust checks the CRC.
+It skips a fixed window for the host ACK and cannot recover lost ACKs or
+handle Bulk-Only Reset. The Pico serves commands continuously and blinks on
+error. A live mount over this USB path remains unverified.
 
 ## Build record · December 18
 

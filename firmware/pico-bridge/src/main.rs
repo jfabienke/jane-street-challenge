@@ -1,6 +1,9 @@
 #![no_std]
 #![no_main]
 
+#[cfg(all(feature = "msc", feature = "wing"))]
+compile_error!("Select one physical interface per board image");
+
 use embassy_executor::Spawner;
 use embassy_futures::join::join;
 use embassy_rp::{
@@ -129,7 +132,15 @@ async fn main(_spawner: Spawner) {
     Timer::after_millis(500).await;
     let result: Result<(), Error> = async {
         pico_bridge::probe(&mut bus).await?;
-        #[cfg(not(feature = "wing"))]
+        #[cfg(feature = "msc")]
+        {
+            let addr = option_env!("PROTOSEQ_USB_ADDRESS")
+                .unwrap_or("62")
+                .parse()
+                .map_err(|_| Error::Protocol)?;
+            pico_bridge::usb::serve(&mut bus, addr).await?;
+        }
+        #[cfg(not(any(feature = "wing", feature = "msc")))]
         pico_bridge::loopback(&mut bus, 1024).await?;
         #[cfg(feature = "wing")]
         pico_bridge::ethernet::respond(&mut bus).await?;

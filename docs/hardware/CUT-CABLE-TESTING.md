@@ -398,3 +398,26 @@ python3 sim/scope/render_usb_host.py
 delivered bytes. It did not count link CRC errors or retries. The earlier
 152 KB/s projection used a transaction count for a different packet size.
 Treat the measured 66.4 B/s as a result for the BL616 setup only.
+
+### 6.12 Full-speed mass storage · December 18 · offline validation
+
+The earlier BL616 run established driver binding and `GET_MAX_LUN`. The
+[probe](../../scripts/demo_usb_fs_msc_hardware.py) now fails on a stage
+timeout and reports only the canned INQUIRY bytes drained from the FIFO.
+
+The [Pico 2 implementation](../../firmware/pico-bridge/#read-only-usb-mass-storage)
+adds a read-only SCSI target. Two separate tests establish the following.
+
+1. **USB pins in Icarus.** At five clocks per bit, the first bulk command
+   failed when DATA followed OUT by two bit periods. Arming RX before
+   testing the endpoint flags fixed that case in the 254-word profile.
+   The host model checks D+ and D− through enumeration and nine SCSI commands,
+   including the five-byte status tail. A 512-byte write to LBA 33 returns
+   DATA PROTECT (`07/27`). A subsequent read matches the original sector.
+2. **Filesystem on macOS.** The native Rust test reconstructed all 2,880
+   sectors through `READ(10)`. The image passed `fsck_msdos -n`, mounted
+   read-only as **PROTOSEQ** and exposed `README.TXT`.
+
+The mount used an image file. The next physical milestone is a mount through
+the Pico, parallel bus and FPGA, followed by a matching file read. Record the
+host address, USB transaction trace and filesystem result together.

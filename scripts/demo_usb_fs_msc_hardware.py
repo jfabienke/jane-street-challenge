@@ -254,6 +254,10 @@ def main() -> int:
         if not all_ok:
             break
 
+    if not all_ok:
+        drv.write_csr(0x00, 0x00)
+        return 1
+
     # Switch HFT to EP1 (0x01 Bulk OUT + 0x81 Bulk IN) and set host_flag0=0 so Bulk OUT CBWs are ACKed!
     drv.write_csr(0x07, 0x20)
     drv.write_csr(0x49, 0x80 | (address & 0x7F))
@@ -291,10 +295,6 @@ def main() -> int:
     except Exception as exc:
         print(f"  pyusb descriptor inspection note: {exc}", flush=True)
 
-    if not all_ok:
-        drv.write_csr(0x00, 0x00)
-        return 1
-
     # Serve 36B SCSI INQUIRY on Bulk IN EP 0x81 (DATA0/DATA1 toggling: 8+8+8+8+4 B)
     print("\n=== SERVING 36B SCSI INQUIRY ON BULK IN EP 0x81 (12.000 Mbit/s!) ===", flush=True)
     toggle = 0
@@ -310,11 +310,12 @@ def main() -> int:
             break
         sent_bytes += len(chunk)
 
-    print(f"*** FS MSC COMPLETE: {sent_bytes}/{len(SCSI_INQUIRY)} bytes SCSI INQUIRY delivered on Bulk IN EP 0x81 at 12.000 Mbit/s! ***", flush=True)
+    print(f"BL616 probe drained {sent_bytes}/{len(SCSI_INQUIRY)} canned INQUIRY bytes "
+          "from the TX FIFO. Host acceptance and disk mounting are unverified.", flush=True)
     if args.hold_s > 0:
         time.sleep(args.hold_s)
     drv.write_csr(0x00, 0x00)
-    return 0
+    return 0 if sent_bytes == len(SCSI_INQUIRY) else 1
 
 
 if __name__ == "__main__":
