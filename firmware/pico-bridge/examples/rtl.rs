@@ -32,9 +32,26 @@ impl Wire for Sim {
 
 fn main() {
     let image = std::env::args().nth(1).unwrap();
-    for mode in ["usb", "phase_edge", "arp", "bad_fcs", "loop"] {
+    // Keep the original failing stimulus, then exercise the production
+    // receiver at the same launch instant and across a whole clock period.
+    let edges = [49_995, 50_000, 50_005].into_iter().flat_map(|half_ps| {
+        (0..=16)
+            .map(|ns| ns * 1000)
+            .chain([15_455])
+            .map(move |phase_ps| ("arp", phase_ps, half_ps))
+    });
+    for (mode, phase_ps, half_ps) in [("phase_edge", 15_455, 50_000)]
+        .into_iter()
+        .chain(edges)
+        .chain([("bad_fcs", 1000, 50_000), ("loop", 0, 0), ("usb", 0, 0)])
+    {
+        println!("{mode}: launch offset {phase_ps} ps, half-bit {half_ps} ps");
         let mut child = Command::new("vvp")
             .args(["-N", &image, &format!("+{mode}")])
+            .args([
+                format!("+phase_ps={phase_ps}"),
+                format!("+half_ps={half_ps}"),
+            ])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -56,6 +73,7 @@ fn main() {
                     Ok(())
                 }
                 "loop" => loopback(&mut bus, 64).await,
+                "phase_edge" => ethernet::reproduce_boundary_loss(&mut bus).await,
                 _ => ethernet::respond(&mut bus).await,
             }
         });

@@ -3,7 +3,7 @@
 @@ -51,2 +51,6 @@
 -    csr_write 0x40, 0x04 // CSR_GLITCH_WIDTH = 4 clock cycles (100 ns)
 -    csr_write 0x41, 0x03 // CSR_GLITCH_TRIGGER = 3 (timer1_zero)
-+    // Timer 1 reload must stay at six clocks for the Manchester RX CDR.
++    // Leave Timer 1 dedicated to Manchester RX phase recovery.
 +    // Share Timer 0 between 16 ms idle pulses and 100 ns TX bits.
 +    csr_write 0x40, 0x06
 +    csr_write 0x41, 0x02

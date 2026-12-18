@@ -34,6 +34,20 @@ fn reply(frame: &[u8; 64]) -> Result<[u32; 18], Error> {
 }
 
 pub async fn respond(bus: &mut Bus<impl Wire>) -> Result<(), Error> {
+    // At 60 MHz two Manchester centres are six clocks apart. SBB-02
+    // rephases after every accepted centre. Reload 7 admits the next
+    // edge at +5..+8, excluding boundary edges at +2..+4. Timer 0
+    // independently drives TX at exactly six clocks per bit.
+    exchange(bus, 7).await
+}
+
+/// Desktop negative control for the original six-clock receive window.
+#[cfg(not(target_os = "none"))]
+pub async fn reproduce_boundary_loss(bus: &mut Bus<impl Wire>) -> Result<(), Error> {
+    exchange(bus, 6).await
+}
+
+async fn exchange(bus: &mut Bus<impl Wire>, rx_window: u8) -> Result<(), Error> {
     load(bus, include_str!("../wing60.hex")).await?;
     configure(
         bus,
@@ -46,7 +60,7 @@ pub async fn respond(bus: &mut Bus<impl Wire>) -> Result<(), Error> {
             (0x0e, 2),
             (0x10, 0x41),
             (0x11, 0),
-            (11, 6),
+            (11, rx_window),
             (12, 0),
             (0x15, 2),
             (0x13, 0),

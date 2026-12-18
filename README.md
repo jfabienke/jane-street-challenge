@@ -18,7 +18,7 @@ ProtoSeq is our open-source entry in the [Jane Street Protocol Emulator ASIC Com
 
 ### From the Pico driver to the simulated pins
 
-The [Pico 2 bridge](firmware/pico-bridge/) runs its Rust transactions against the frozen RTL with a model of the PIO bus. The tests loop back 256 UART bytes, check both halves of every Manchester bit in an ARP reply and read a sector of a write-protected USB disk. A second Ethernet launch phase still times out. Physical Pico transfers, a peer capture and mounting the disk over USB remain bench tests.
+The [Pico 2 bridge](firmware/pico-bridge/) runs its Rust transactions against the frozen RTL with a model of the PIO bus. The tests loop back 256 UART bytes and read a sector of a write-protected USB disk. An [Ethernet timing sweep](firmware/pico-bridge/#ethernet-receive-timing) checks every Manchester half-bit of the ARP reply across **54 combinations** of launch phase and peer clock. Physical Pico transfers, a peer capture and mounting the disk over USB remain bench tests.
 
 ### Explore the design
 

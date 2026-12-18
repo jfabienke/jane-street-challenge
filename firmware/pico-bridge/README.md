@@ -24,12 +24,25 @@ through the UART pad, a fixed-size ARP request and all 1,152 half-bits of the
 reply. A damaged FCS must fail. The PIO peripheral and DMA controller still
 need a hardware test.
 
-**Open timing boundary.** With 8.333 ns core half-periods and an independent
-50 ns Manchester half-bit, a request launched 1,001 ns after the first
-core rising edge following arming works.
-At 1,015.455 ns the receiver aborts after seven complete words. The regression
-retains that second stimulus and requires a timeout with no reply. This
-prevents an incomplete request from being reported as a successful exchange.
+### Ethernet receive timing
+
+The original Timer 1 reload of six worked with a request launched 1,001 ns
+after the first rising edge following arming. At 1,015.455 ns the receiver
+aborted after seven words. The regression keeps the original setting as a
+negative control and requires that specific timeout with no reply.
+
+The [Manchester decoder](../../rtl/sbb02_line/sbb02_rx_decode.sv) resets
+its phase after each accepted bit centre. With a reload of six it accepts
+another transition four to seven clocks later. A late boundary edge can
+arrive on clock four. Setting Timer 1 to seven moves the next window to
+clocks five through eight. The expected bit centre still arrives on clock six.
+Timer 0 independently paces TX at six clocks per bit.
+
+The [sweep](examples/rtl.rs) checks 18 launch offsets (0–16 ns in 1 ns
+steps plus 15.455 ns) after a 1 µs delay at each of three Manchester
+half-periods (49.995, 50 and 50.005 ns). The modeled core half-period is
+8.333 ns. Each run requires a valid receive CRC and a matching reply
+through the final FCS bit. These digital cases do not measure analog margin.
 
 ## Run on a bench
 
@@ -62,7 +75,7 @@ disables the state machine. Reset both boards before repeating.
 
 Use feature `wing` instead of `board` and the [V3 Ethernet profile](../../hardware/tt-proto-wing/).
 The patch shares Timer 0 between idle link pulses and TX so Timer 1 can
-stay at six clocks per Manchester bit for RX. It requires the V3 idle-high
+control the [RX window](#ethernet-receive-timing). It requires the V3 idle-high
 comparator and open-drain enable. Use the Wing's isolated Ethernet path
 and a dedicated 10BASE-T half-duplex lab peer.
 

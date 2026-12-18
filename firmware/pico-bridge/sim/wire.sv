@@ -59,6 +59,12 @@ module wire_test;
             if(waits>5000) begin
               if (!$test$plusargs("phase_edge") || count!=129 || i!=57)
                 $fatal(1,"DREQ timeout at beat %0d of %0d",i,count);
+              // The driver has already queued the rest of the DMA burst.
+              // Consume it so a zero data byte cannot end the run as a PASS.
+              for (i=i+1;i<count;i=i+1) begin
+                rc=$fscanf(32'h80000000,"%x",desc);
+                if(rc!=1) $fatal(1,"truncated burst after timeout");
+              end
               $display("TIMEOUT");
               $fflush();
               disable burst;
@@ -83,7 +89,7 @@ module wire_test;
   end
 
   reg [575:0] req=0,reply=0;
-  integer b;
+  integer b,phase_ps,half_ps;
 `include "sim/usb_host.svh"
   initial if(!$test$plusargs("loop") && !$test$plusargs("usb")) begin
     wait(armed);
@@ -93,12 +99,16 @@ module wire_test;
     req[240+:80]=80'h010200c0_010000000002;
     req[320+:80]=80'h020200c0_000000000000;
     req[544+:32]=$test$plusargs("bad_fcs") ? 32'h1c8da750 : 32'h1c8da751;
-    // 8.333 ns half clocks make the core ~40 ppm fast relative to the peer.
-    // Preserve the measured simulation boundary case as a rejection test.
+    // The core is 40 ppm fast. Vary peer half-period and launch phase
+    // independently, including the original six-clock CDR failure.
+    if (!$value$plusargs("phase_ps=%d",phase_ps) ||
+        !$value$plusargs("half_ps=%d",half_ps)) $fatal(1,"missing peer timing");
     @(posedge clk);
-    if ($test$plusargs("phase_edge")) #1015.455;
-    else #1001;
-    for(b=0;b<576;b=b+1) begin rd=~req[b]; #50; rd=req[b]; #50; end
+    #(1000.0 + phase_ps * 0.001);
+    for(b=0;b<576;b=b+1) begin
+      rd=~req[b]; #(half_ps * 0.001);
+      rd=req[b]; #(half_ps * 0.001);
+    end
     rd=1;
     reply[0+:64]=req[0+:64];
     reply[64+:112]=112'h0608_020000000002_010000000002;
