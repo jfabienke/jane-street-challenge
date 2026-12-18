@@ -2,6 +2,7 @@
 
 # No simulator, network or file updates are needed for the pre-push checks.
 check-generated:
+	python3 scripts/test_scope_vectors.py
 	python3 scripts/check_submission.py
 	python3 scripts/gen_isa_csr.py --check
 	python3 scripts/gen_lean_artifacts.py --check

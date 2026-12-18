@@ -27,6 +27,12 @@
     "asic_slow_fmax_mhz": 61.01,
     "live_scope_captures_passed": 44,
     "live_scope_captures_total": 44,
+    "viewer_scope_traces": 58,
+    "scope_vector_checks": {
+      "VECTOR": 7,
+      "PARTIAL": 5,
+      "ACTIVITY": 2
+    },
     "live_swd_ap_rw_verified": true,
     "held_out_drand_round": 6692565,
     "held_out_protocols_drawn": 8,
@@ -1797,6 +1803,148 @@
       "result": "PASS"
     },
     "compare_tool": "sim/scope/compare.py",
+    "bench_vectors": [
+      {
+        "name": "avr_pdi",
+        "verdict": "VECTOR",
+        "detail": "C2 07 DB with start, even parity and two stop bits.",
+        "samples": 1000,
+        "sample_ns": 50,
+        "csv": "docs/hardware/scope_captures/avr_pdi.csv",
+        "csv_sha256": "d76945c53bf2999aaa3ea71b8173c0126af07f13548f4c015a48b41927f2a2af",
+        "png_sha256": "905f5da9d81b5012ef5c522e40801b8ec78136fef439f8ecb0b5ce1fb4aa2254"
+      },
+      {
+        "name": "biss_c",
+        "verdict": "PARTIAL",
+        "detail": "24 clock pulses. No data channel sampled.",
+        "samples": 1000,
+        "sample_ns": 20,
+        "csv": "docs/hardware/scope_captures/biss_c.csv",
+        "csv_sha256": "03ca020ce1cd5cc033f7bf5952295e0b1d0056a53f4d22b857a75df7a07308bc",
+        "png_sha256": "24b1279ed1a9920f13d4d8ecca90494983d3eb791fae0867df92c9ac54e5b5be"
+      },
+      {
+        "name": "can_fd",
+        "verdict": "VECTOR",
+        "detail": "ID 123, switched bit period, DLC 2, A5 5A and CRC-17. Simplified frame.",
+        "samples": 1000,
+        "sample_ns": 50,
+        "csv": "docs/hardware/scope_captures/can_fd.csv",
+        "csv_sha256": "7c0d8f00d9ce1f2b7cd7ef7e64ba6aeb5566dc12c1c753353b3c8061e2733ebc",
+        "png_sha256": "f86f9a91f717319378c2d8ac29a9f98f7ef9015bc76fe397ec4e7cda7c2f3271"
+      },
+      {
+        "name": "dali",
+        "verdict": "VECTOR",
+        "detail": "Accelerated Manchester start, address byte 03 and command 05.",
+        "samples": 820,
+        "sample_ns": 50,
+        "csv": "docs/hardware/scope_captures/dali.csv",
+        "csv_sha256": "3d3b6cb7fe1ce042279fe5256a8f2cf0091b3833ea6f9c340393d8c2a7bb122f",
+        "png_sha256": "6620ff7bc5bacc2d582758eca56788489f0450081c6fcc3ceeef49ebc2928d7f"
+      },
+      {
+        "name": "em4100",
+        "verdict": "ACTIVITY",
+        "detail": "46 edges, 1\u20134 samples per run. Recapture a complete frame.",
+        "samples": 1000,
+        "sample_ns": 200,
+        "csv": "docs/hardware/scope_captures/em4100.csv",
+        "csv_sha256": "defac348c9d864c4a395f3c6afd046777d7f36448ca4fcfb5165f024284879f3",
+        "png_sha256": "f9bfb3012a4b453a613870b4f23fccc489822b31e6a3daa82f77955236c7b78e"
+      },
+      {
+        "name": "flexray",
+        "verdict": "VECTOR",
+        "detail": "Header CRC-11 and payload-only CRC-24 over CAFEBABE.",
+        "samples": 1000,
+        "sample_ns": 50,
+        "csv": "docs/hardware/scope_captures/flexray.csv",
+        "csv_sha256": "3c3ace894d56f90b8a86a242ba1d51c20270e72d7050986cbcb8f13d6ad710f9",
+        "png_sha256": "e011061991dbececa41b2e8239bd2fbbf46f66c1a89af7a0581ed1dca7360d0a"
+      },
+      {
+        "name": "i3c",
+        "verdict": "PARTIAL",
+        "detail": "20 rising edges, final field 06 + T. Narrow pulses limit address decoding.",
+        "samples": 1000,
+        "sample_ns": 20,
+        "csv": "docs/hardware/scope_captures/i3c.csv",
+        "csv_sha256": "5f26c5897a1abb9e9d8052a27c73500aeecc6e1dd178cba6a1b880d42418a22d",
+        "png_sha256": "837ef5d021595a7405b40808bf03eb376a7c285d5f85d5937ecea2b87e81f74a"
+      },
+      {
+        "name": "io_link",
+        "verdict": "PARTIAL",
+        "detail": "8E1 bytes 80 13 55 differ from the RTL stimulus A2 03 55.",
+        "samples": 1000,
+        "sample_ns": 50,
+        "csv": "docs/hardware/scope_captures/io_link.csv",
+        "csv_sha256": "a55a5973fdd31ddbdbc9c1a54dd389d0f20748ac52fd935e8a040a7fd9be1dd2",
+        "png_sha256": "c2e7ce443dca02b21f7a42f7b7a41fe535812a9f4579ab3af542bb6e2b041ac4"
+      },
+      {
+        "name": "mbus",
+        "verdict": "PARTIAL",
+        "detail": "8E1 bytes 10 40 01 41 include checksum. No 16 terminator captured.",
+        "samples": 1000,
+        "sample_ns": 50,
+        "csv": "docs/hardware/scope_captures/mbus.csv",
+        "csv_sha256": "e6386dc58405bb1b01b3d9295ec62cced5e0b9595df687b7ad4ee9fdf8970fe1",
+        "png_sha256": "14951c4d14bc7056acb6b39e2cf4162f6b0f07c901c1d4a9e1229d1a3f894274"
+      },
+      {
+        "name": "nes_snes",
+        "verdict": "PARTIAL",
+        "detail": "Latch precedes eight clocks. No controller response sampled.",
+        "samples": 1000,
+        "sample_ns": 20,
+        "csv": "docs/hardware/scope_captures/nes_snes.csv",
+        "csv_sha256": "d58d4a0c69de2c8987dfa96f09e70bb01c2705ea74f68571d64a88ea262b381d",
+        "png_sha256": "b02959ffff974f74ff4bf35f938a8ba7d68c6ddd157dddf8790997de9b9dd2e3"
+      },
+      {
+        "name": "rc6_ir",
+        "verdict": "VECTOR",
+        "detail": "Accelerated mode, double-width toggle and Manchester 04 0C. Leader excluded.",
+        "samples": 1000,
+        "sample_ns": 50,
+        "csv": "docs/hardware/scope_captures/rc6_ir.csv",
+        "csv_sha256": "b7706b59a86d7e352ff9d893fa9c9e180e90fe51df957532de44e7e2f4a5ef2d",
+        "png_sha256": "e5ce7e449cb715e8937083f180ebfedd0d737ce9e07f07428c65a05af8519e36"
+      },
+      {
+        "name": "sdcard_sd",
+        "verdict": "VECTOR",
+        "detail": "CMD8, argument 000001AA, CRC-7, stop and eight idle clocks.",
+        "samples": 1000,
+        "sample_ns": 50,
+        "csv": "docs/hardware/scope_captures/sdcard_sd.csv",
+        "csv_sha256": "4798d920fc581a9d7c1db944bd1a2c893126fb798e6c522dd0431faf1426056b",
+        "png_sha256": "17b953c1f75f6b24191079288b708410f036408b59251d2b52cc083987d5767e"
+      },
+      {
+        "name": "spacewire",
+        "verdict": "VECTOR",
+        "detail": "Recovered ten data/strobe symbols via XOR, control bits 00 and byte A5.",
+        "samples": 1000,
+        "sample_ns": 10,
+        "csv": "docs/hardware/scope_captures/spacewire.csv",
+        "csv_sha256": "b5dd19f532b92dc1edadcb820534a80d7f07174bbd3b3632bf1b62be9cb93fa9",
+        "png_sha256": "90df1bebe42dbe68d0fd2ca4d3693bc4e88dff10e0643c710a29440829ffd6f9"
+      },
+      {
+        "name": "usb_pd",
+        "verdict": "ACTIVITY",
+        "detail": "24 edges, 2\u20138 samples per run. Recapture a complete frame.",
+        "samples": 1000,
+        "sample_ns": 500,
+        "csv": "docs/hardware/scope_captures/usb_pd.csv",
+        "csv_sha256": "c04ff515a5c68566b4396965e00304fc9de867169c042c71a7abe4a3898c5d50",
+        "png_sha256": "598db79fac91f8f7228447708c36b7f057525822e8297a476d67917db907f2ed"
+      }
+    ],
     "passed": 44,
     "total": 44,
     "captures": [

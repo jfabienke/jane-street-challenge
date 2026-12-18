@@ -398,7 +398,7 @@ python3 scripts/verify_sigrok.py               # run all independent sigrok-cli 
     { k: "Frozen Gate G1 RTL", v: s.rtl_frozen_at_18493a2 ? "0 lines diff" : "MODIFIED", s: `anchor ${D.rtl_freeze.freeze_commit}` },
     { k: "Hardened ASIC", v: `${s.asic_tiles} @ 60 MHz`, s: `+${s.asic_slow_setup_slack_ns} ns (${s.asic_slow_fmax_mhz} MHz)` },
     { k: "OCaml Specs / Cert", v: `${s.ocaml_protocol_specs} specs`, s: `${s.timing_cert_certified_hex}/${s.committed_hex_images} Timing_cert` },
-    { k: "FPGA scope captures", v: `${s.live_scope_captures_passed}/${s.live_scope_captures_total} PASS`, s: "Rigol MHO954 + Nano 20K" },
+    { k: "FPGA scope captures", v: `${s.viewer_scope_traces} traces`, s: `${s.live_scope_captures_passed} PASS · ${s.scope_vector_checks.VECTOR} vectors · ${s.scope_vector_checks.PARTIAL} partial · ${s.scope_vector_checks.ACTIVITY} activity` },
     { k: "Sealed Held-Out", v: `${s.held_out_protocols_drawn}/8 FIT`, s: `drand #${s.held_out_drand_round}` },
     { k: "sigrok-cli checks", v: `${s.sigrok_independent_proofs_passed}/${s.sigrok_independent_proofs_total} PASS`, s: D.sigrok_tool },
     { k: "Black-Box GL cocotb", v: `${s.blackbox_cocotb_tests_rtl_and_gl}/${s.blackbox_cocotb_tests_rtl_and_gl} PASS`, s: `${s.sv_regression_benches} SV benches` },
@@ -473,7 +473,7 @@ python3 scripts/verify_sigrok.py               # run all independent sigrok-cli 
       const sel = curTrace && curTrace.id === t.id ? "selected" : "";
       const catBadge = t.category === "held_out"
         ? `<span class="badge b-held">Held-Out</span>`
-        : `<span class="badge b-gold">FPGA scope</span>`;
+        : `<span class="badge b-gold">${t.verdict === "PASS" ? "FPGA scope" : t.verdict}</span>`;
       const srBadge = t.sigrok ? `<span class="badge b-sr">sigrok · ${t.sigrok.csv ? "FPGA" : "RTL"}</span>` : "";
       return `<div class="trace-item ${sel}" data-id="${t.id}">
         <div class="t-head"><span class="t-name">${t.id}</span><span>${catBadge} ${srBadge}</span></div>
@@ -481,7 +481,7 @@ python3 scripts/verify_sigrok.py               # run all independent sigrok-cli 
       </div>`;
     }).join("");
     traceListEl.querySelectorAll(".trace-item").forEach(el => {
-      el.addEventListener("click", () => selectTrace(el.dataset.id));
+      el.addEventListener("click", () => { location.hash = el.dataset.id; selectTrace(el.dataset.id); });
     });
   }
 
@@ -509,7 +509,7 @@ python3 scripts/verify_sigrok.py               # run all independent sigrok-cli 
     document.getElementById("traceSub").textContent = `${curTrace.source} · ${curTrace.wires}`;
 
     const badges = [];
-    badges.push(`<span class="badge b-pass">${curTrace.verdict}</span>`);
+    badges.push(`<span class="badge ${curTrace.verdict === "PASS" ? "b-pass" : "b-gold"}">${curTrace.verdict}</span>`);
     if (curTrace.category === "held_out") badges.push(`<span class="badge b-held">${curTrace.category_label}</span>`);
     if (curTrace.timing_cert) badges.push(`<span class="badge b-pass">Timing_cert ${curTrace.timing_cert.status} (${curTrace.timing_cert.min_slack})</span>`);
     if (curTrace.sigrok) badges.push(`<span class="badge b-sr">sigrok-cli ${curTrace.sigrok.csv ? "FPGA" : "RTL"} PASS</span>`);
@@ -972,7 +972,12 @@ python3 scripts/verify_sigrok.py               # run all independent sigrok-cli 
 
   // Initialize!
   window.addEventListener("resize", () => { drawScope(); drawHandoff(); });
-  selectTrace(D.traces[0].id);
+  function openTrace() {
+    const target = location.hash.slice(1);
+    selectTrace(D.traces.some(t => t.id === target) ? target : D.traces[0].id);
+  }
+  window.addEventListener("hashchange", openTrace);
+  openTrace();
   hProgress = 100;
   document.getElementById("handoffSlider").value = 100;
 })();

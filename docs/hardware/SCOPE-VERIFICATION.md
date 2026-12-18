@@ -494,3 +494,24 @@ Running the unmodified **`4x4 @ 60 MHz` post-P&R ASIC gate-level bitstream** (`f
 ### 2026-12-12 interpretation of capture 44
 
 The two leading-edge offsets relative to the final bit differ by roughly 21 ps. The two measured widths differ by 88 ps. These are pairwise differences in a single capture. Two observations cannot establish a jitter distribution or picosecond timing accuracy. This clarification supersedes the jitter wording above.
+
+## December 18 addendum · 14 further FPGA measurements
+
+The [viewer](../viewer/index.html) now contains **58 traces**. The first 44
+retain their original comparator verdicts. The [vector checks](../../scripts/scope_vectors.py)
+sample the next 14 CSV files at 1.65 V, use their actual time steps and start
+from measured edges. The [manifest](../project/EVIDENCE_MANIFEST.json) records
+the sampling interval, CSV and PNG digests and the exact boundary of each
+check. Run `python3 scripts/scope_vectors.py` to print the results or
+`make check-generated` to verify the evidence and viewer together.
+
+| Evidence | Captures | Limit |
+| --- | --- | --- |
+| 7 vectors | AVR PDI, CAN FD, DALI, FlexRay, RC6 IR, SD native, SpaceWire | The checks recover the selected stimulus, including CRCs where applicable. Some vectors use accelerated timing or simplified framing. FlexRay CRC-24 covers the payload in this exercise. |
+| 5 partial | BiSS-C, I³C, IO-Link, M-Bus, NES/SNES | BiSS-C and NES show clock activity without a sampled reply. I³C has narrow pulses. IO-Link decodes to `80 13 55` versus `A2 03 55` in simulation. M-Bus ends at the checksum. |
+| 2 activity | EM4100, USB PD | The checks bound transition counts and pulse widths. Repeat with a longer, higher-resolution acquisition to decode complete frames. |
+
+The dedicated [SWD AP write experiment](SWD-RP2350-BRINGUP.md) has its own
+capture and verdict outside this viewer inventory. All of these measurements
+use FPGA hardware. Electrical compliance and peer interoperability require
+separate experiments.

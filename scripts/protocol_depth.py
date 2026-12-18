@@ -81,6 +81,7 @@ def render():
     simulated = {r["id"] for r in sig["held_out_rtl"] if r["passed"]}
     pins = (ROOT / "tinytapeout/test/test.py").read_text()
     captures = {c["name"] for c in evidence["live_hardware_verification"]["captures"]}
+    vectors = {c["name"]: c["verdict"].lower() for c in evidence["live_hardware_verification"]["bench_vectors"]}
     rows = re.findall(
         r"^\| (\d+) \| [^|\n]+\| [^|\n]+\| (\d+) \| .*?\(sim/regress/(tb_\w+)\.sv\)",
         (ROOT / "README.md").read_text(), re.M,
@@ -139,6 +140,8 @@ The [low-speed](../../sim/regress/tb_usb_ls_host.sv) and [full-speed](../../sim/
             cert = f"[hex](../../{path})"
         cap = aliases.get(name, name)
         scope = f"[trace](../hardware/scope_captures/{cap}.png)" if cap in captures else "—"
+        if cap in vectors:
+            scope = f"[{vectors[cap]}](../hardware/scope_captures/{cap}.png)"
         decode = " + ".join(x for x, ok in [("RTL", stem in simulated), ("FPGA", cap in measured)] if ok) or "—"
         if scope != "—" and not (ROOT / f"docs/hardware/scope_captures/{cap}.png").exists():
             raise ValueError(f"Missing scope image for {cap}")

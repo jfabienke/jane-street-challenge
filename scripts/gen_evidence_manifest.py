@@ -18,6 +18,11 @@ import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+if __package__:
+    from . import scope_vectors
+else:
+    import scope_vectors
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 MANIFEST_PATH = REPO_ROOT / "docs/project/EVIDENCE_MANIFEST.json"
 FREEZE_COMMIT = "18493a2"
@@ -410,6 +415,7 @@ def collect_scope_captures() -> dict:
         "swd_bringup_report": "docs/hardware/SWD-RP2350-BRINGUP.md",
         "swd_ap_rw_hardware": swd_ap_rw,
         "compare_tool": "sim/scope/compare.py",
+        "bench_vectors": scope_vectors.collect(REPO_ROOT),
         "passed": passed,
         "total": len(captures),
         "captures": captures,
@@ -521,6 +527,11 @@ def build_manifest() -> dict:
             "asic_slow_fmax_mhz": asic["timing_50mhz_ns"]["slow_corner_fmax_mhz"],
             "live_scope_captures_passed": scope["passed"],
             "live_scope_captures_total": scope["total"],
+            "viewer_scope_traces": scope["total"] + len(scope["bench_vectors"]),
+            "scope_vector_checks": {
+                label: sum(row["verdict"] == label for row in scope["bench_vectors"])
+                for label in ("VECTOR", "PARTIAL", "ACTIVITY")
+            },
             "live_swd_ap_rw_verified": bool(scope["swd_ap_rw_hardware"] and scope["swd_ap_rw_hardware"]["result"] == "PASS"),
             "held_out_drand_round": held_out["drand_round"] if held_out else None,
             "held_out_protocols_drawn": held_out["draw_count"] if held_out else 0,

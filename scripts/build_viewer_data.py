@@ -149,6 +149,22 @@ def main() -> None:
 
     if any(t["verdict"] != "PASS" or t["waveform"]["n"] < 2 for t in traces):
         raise ValueError("Missing samples or failing scope verdict")
+    for row in manifest["live_hardware_verification"]["bench_vectors"]:
+        name = row["name"]
+        wave = load_scope_csv_compact(REPO_ROOT / row["csv"])
+        if name in cap_map or wave["n"] != row["samples"]:
+            raise ValueError(f"Duplicate or incomplete trace {name}")
+        image = hex_map.get(name, {})
+        traces.append({
+            "id": name, "title": name.upper().replace("_", " "),
+            "category": "live_scope", "category_label": "Bench vector",
+            "source": "Rigol MHO954 on Tang Nano 20K", "wires": row["detail"],
+            "verdict": row["verdict"], "waveform": wave,
+            "hex_words": image.get("words"), "timing_cert": image.get("timing_cert"),
+            "png_rel": f"../hardware/scope_captures/{name}.png",
+        })
+    if len({t["id"] for t in traces}) != manifest["summary"]["viewer_scope_traces"]:
+        raise ValueError("Inconsistent trace inventory")
     bundle = {
         "mutations": manifest["mutation_testing"],
         "generated_from": "docs/project/EVIDENCE_MANIFEST.json",
