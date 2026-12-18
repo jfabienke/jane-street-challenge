@@ -2,13 +2,27 @@
 
 **A protocol emulator ASIC whose 64-bit VLIW sequencer coordinates seven engine-lets across eight programmable pins.**
 
-ProtoSeq is an open-source entry in the [Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/). To change what a pin speaks, the host loads a program into a 256-word SRAM. A single instruction can start a timer, load the shifter and pop a FIFO on the same clock edge. Those engine-lets handle individual bits while the host handles transactions.
+A Raspberry Pi keyboard has a four-port USB hub inside. On a Tang Nano 20K FPGA, **ProtoSeq enumerated that hub at 12 Mbit/s**, powered its ports and found the keyboard on port 1. The host then loaded a second program into the same 256-word SRAM. It sent a full-speed PRE packet, switched to **1.5 Mbit/s**, enumerated the keyboard, chased its three lock LEDs and read five eight-byte reports. The FPGA bitstream stayed the same.
+
+[![Illustrated replay of ProtoSeq driving a hub and keyboard. Play the 30-second video.](docs/architecture/usb-host.png)](docs/architecture/usb-host.mp4)
+
+[Watch the illustrated replay (30 s)](docs/architecture/usb-host.mp4) · [Read the bench record](docs/hardware/CUT-CABLE-TESTING.md#610-live-zero-ic-full-speed-usb-20-hub-05e30610--pid_pre-low-speed-keyboard-04d90006-host) · [Inspect the host runner](scripts/demo_usb_fs_hub_kbd_hardware.py)
+
+ProtoSeq is our open-source entry in the [Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/). A single instruction can start a timer, load the shifter and pop a FIFO on the same clock edge. Those engine-lets handle individual bits while the host handles transactions.
+
+### What ran on the bench
+
+- **USB device.** macOS enumerated seven configurations. A HID mouse drew a circle, a keyboard typed “ProtoSeq” and a libusb reader matched all 512 bytes in a vendor bulk transfer. [Device results and limits](docs/hardware/CUT-CABLE-TESTING.md)
+- **Arm SWD.** ProtoSeq read a live RP2350 through its debug port, changed an SRAM word through the memory access port and restored the original value. [SWD bring-up](docs/hardware/SWD-RP2350-BRINGUP.md)
+- **Measured waveforms.** The [trace viewer](https://jfabienke.github.io/jane-street-challenge/) shows 58 Rigol captures from the FPGA. The [scope report](docs/hardware/SCOPE-VERIFICATION.md) separates 44 comparator passes, seven decoded vectors, five partial captures and two activity checks.
+
+### Explore the design
 
 [Watch the switch](docs/architecture/protocol-switch.mp4) · [Follow HTTPS over 10BASE-T (59 s)](https://protoseq.arqitekta.com/watch/ethernet) · [Explore the traces](https://jfabienke.github.io/jane-street-challenge/) · [Open the viewer offline](docs/viewer/index.html) · [Reproduce the results](scripts/preflight.sh)
 
 In one continuous [RTL simulation](sim/regress/tb_spi_flash.sv), pad 0 sends the letter **A** over UART. The host pauses the sequencer, writes 13 SPI instructions and resumes without reset. The same pad now sends `0x9F` to a flash model. While the model replies `85 60 17`, a separate engine-let timestamps an unrelated edge on pad 7. The test checks the ID and the two-clock input synchronization delay.
 
-The [4×4 Tiny Tapeout design](tinytapeout/README.md) closes timing at **60 MHz** in LibreLane post-route analysis on IHP SG13CMOS5L, with **+0.268 ns** slow-corner setup slack at 16.66 ns. The viewer separates the simulated handoff from **44 Rigol captures** recorded on a Tang Nano 20K FPGA. [Evidence manifest](docs/project/EVIDENCE_MANIFEST.json)
+The [4×4 Tiny Tapeout design](tinytapeout/README.md) closes timing at **60 MHz** in LibreLane post-route analysis on IHP SG13CMOS5L, with **+0.268 ns** slow-corner setup slack at 16.66 ns. [Evidence manifest](docs/project/EVIDENCE_MANIFEST.json)
 
 ![Simulated pin traces for UART, SPI, I²C, low-speed USB, 10BASE-T and IrDA SIR. Both USB lines go low at packet end.](docs/architecture/oscilloscope-sweep.gif)
 
@@ -30,7 +44,7 @@ We froze the core at Gate `G1` (`18493a2`). The [62 protocol profiles](#2-verifi
 | **Independent `sigrok-cli` Cross-Check** | **39/39 PASS** with upstream `libsigrokdecode` on **18 RTL waveforms** and **21 FPGA scope traces** | [`SIGROK_VERIFICATION.json`](docs/project/SIGROK_VERIFICATION.json) · [`verify_sigrok.py`](scripts/verify_sigrok.py) | `python3 scripts/verify_sigrok.py` |
 | **Compiler, ISA & Static Certifier** | **534/534** OCaml checks across **65 specs**, `SBB-03` co-simulation and `Timing_cert`. **62/62** bit-exact `.hex` images and **19/19** Rust assembler tests | [`compiler/proto-dsl/`](compiler/proto-dsl/README.md) · [`TIMING_CERTIFICATES.md`](docs/reviews/TIMING_CERTIFICATES.md) · [`spec/isa_csr.toml`](spec/isa_csr.toml) | `(cd compiler/proto-dsl && dune test)` |
 | **Regression & Mutation Rigor** | **85/85** SV benches (`tb_proto_core_crv` `36/36` bins), **`172/172` (`100%`)** non-equiv mutants killed (`A114` proved equiv by `dprove`) | [`sim/`](sim/README.md) · [`MUTATION_REPORT.md`](docs/reviews/MUTATION_REPORT.md) · [`prove_a114_equiv.sh`](formal/equiv/prove_a114_equiv.sh) | `./scripts/preflight.sh --full` |
-| **Full-Stack, Live HW & Browser Viewer** | Offline/live **TLS 1.3 over 10BASE-T**, `pemctl` CLI/JSON/TUI (`12/12`), live RP2350 Arm SWD (`8.36 MHz` DP + ADIv6 MEM-AP R/W), **44/44** Tang Nano 20K MHO954 captures (incl. `20 ns` wire-to-wire HFT trigger), **static trace viewer** | [`docs/viewer/index.html`](docs/viewer/index.html) · [`SCOPE-VERIFICATION.md`](docs/hardware/SCOPE-VERIFICATION.md) · [`SWD-RP2350-BRINGUP.md`](docs/hardware/SWD-RP2350-BRINGUP.md) | `cargo test --manifest-path firmware/host-bus/Cargo.toml` |
+| **Full-Stack, Live HW & Browser Viewer** | Offline/live **TLS 1.3 over 10BASE-T**, `pemctl` CLI/JSON/TUI (`12/12`), live RP2350 Arm SWD (`8.36 MHz` DP + ADIv6 MEM-AP R/W), **58** Tang Nano 20K MHO954 traces with **44/44** comparator passes (incl. `20 ns` wire-to-wire HFT trigger), **static trace viewer** | [`docs/viewer/index.html`](docs/viewer/index.html) · [`SCOPE-VERIFICATION.md`](docs/hardware/SCOPE-VERIFICATION.md) · [`SWD-RP2350-BRINGUP.md`](docs/hardware/SWD-RP2350-BRINGUP.md) | `cargo test --manifest-path firmware/host-bus/Cargo.toml` |
 
 <table>
   <tr>
@@ -47,7 +61,7 @@ We froze the core at Gate `G1` (`18493a2`). The [62 protocol profiles](#2-verifi
         <li><strong>Run several operations in parallel.</strong> A 64-bit instruction can load the shifter, pop the transmit FIFO and start a timer in the same 20 ns clock cycle.</li>
         <li><strong>Stream frames to a microcontroller.</strong> The RP2040 or RP2350 uses PIO and DMA to move words across the host bus while Rust firmware handles retries and recovery.</li>
       </ul>
-      <p><a href="#4-verification-methodology--honest-audit">Verification results</a> include 85 SV benches, 61 black-box tests run on both RTL and gate-level models, 39 independent decoder checks, 62 timing certificates and 44 FPGA scope captures.</p>
+      <p><a href="#4-verification-methodology--honest-audit">Verification results</a> include 85 SV benches, 61 black-box tests run on both RTL and gate-level models, 39 independent decoder checks, 62 timing certificates and 58 FPGA scope traces.</p>
     </td>
   </tr>
 </table>
@@ -108,7 +122,7 @@ Before the freeze, we removed the fixed-function CAN frame controller. Its repla
 
 The **62 numbered rows** count profiles, including different ways to use the same protocol. The [OCaml compiler](compiler/proto-dsl/) also defines the symbol trigger and two USB host profiles, for **65 specifications**. Three specs (`uart_tx`, `lin_2_2` and `dmx512`) have no committed `.hex` image. The build reproduces all **62 committed images** byte for byte and checks each one for [control-flow and timing errors](docs/reviews/TIMING_CERTIFICATES.md).
 
-The [44 FPGA scope captures](docs/hardware/SCOPE-VERIFICATION.md) include the symbol trigger. The [39 independent decoder checks](scripts/verify_sigrok.py) cover 21 measured traces and 18 simulated waveforms. Live physical USB 1.1/2.0 interoperability on the Tang Nano 20K (`60 MHz`, frozen `G1` RTL, zero external ICs) is recorded in [Cut-Off Cable Hardware Testing](docs/hardware/CUT-CABLE-TESTING.md) — covering 7 live macOS device enumerations (LS/FS HID Mouse, CDC-ACM, HID Keyboard, MSC, MIDI 1.0, Vendor Bulk) and live Zero-IC Host mode enumerating a real `05E3:0610` USB 2.0 Hub + `PID_PRE` `04D9:0006` Keyboard with live LED control and `EP 1 IN` polling. Physical Ethernet interoperability on the [Wing](hardware/tt-proto-wing/README.md) remains open.
+The [58 FPGA scope traces](docs/hardware/SCOPE-VERIFICATION.md) include the symbol trigger. The [39 independent decoder checks](scripts/verify_sigrok.py) cover 21 measured traces and 18 simulated waveforms. Live physical USB 1.1/2.0 interoperability on the Tang Nano 20K (`60 MHz`, frozen `G1` RTL, zero external ICs) is recorded in [Cut-Off Cable Hardware Testing](docs/hardware/CUT-CABLE-TESTING.md) — covering 7 live macOS device enumerations (LS/FS HID Mouse, CDC-ACM, HID Keyboard, MSC, MIDI 1.0, Vendor Bulk) and live Zero-IC Host mode enumerating a real `05E3:0610` USB 2.0 Hub + `PID_PRE` `04D9:0006` Keyboard with live LED control and `EP 1 IN` polling. Physical Ethernet interoperability on the [Wing](hardware/tt-proto-wing/README.md) remains open.
 
 ### Baseline protocols (1–16)
 
@@ -218,7 +232,7 @@ The [low-speed mouse](sim/regress/tb_usb_ls_host.sv) and [full-speed hub](sim/re
 
 The [two-core low-speed test](sim/sessions/usb.py) runs the host and device images on the same simulated cable. The host reads device, configuration and HID report descriptors, assigns address 5 and polls a mouse. The device ignores a different address. Firmware stages each reply in advance. The test repeats enumeration after disconnect, reset and image reload.
 
-The [USB verification and validation case study](#full-speed-usb-verification-and-validation-case-study) shows how a valid descriptor exposed a receive timing bug. The models use specific packet sizes and a shortened reset. Continuous hub operation, electrical compliance and real-device enumeration remain unverified.
+The [USB verification and validation case study](#full-speed-usb-verification-and-validation-case-study) shows how a valid descriptor exposed a receive timing bug. The models use specific packet sizes and a shortened reset. The physical host demonstration uses a fixed SOF frame number. Continuous general-purpose hub operation and electrical compliance remain unverified.
 
 ### Triggering on a symbol
 [The trigger program](compiler/proto-asm/examples/hft_tick_trigger.pasm) arms a 16-bit comparator and a one-clock pulse generator. In a [2 GSa/s FPGA capture](docs/hardware/SCOPE-VERIFICATION.md), the sequence `1111 CAFE 2222 CAFE` produced two pulses, both on `CAFE`. They measured 19.908 ns and 19.820 ns. Their leading edges occurred about 21.3 ns before the last bit ended. Those two offsets differed by 21 ps, too few observations to estimate a jitter distribution.
@@ -461,7 +475,7 @@ For a release candidate, push the commit to `main` and use an authenticated GitH
 | [`tools/pemctl/`](tools/pemctl/README.md) | Rust CLI, `--agent-json`, and Ratatui TUI capture decoder & verifier for SPI flash telemetry (`12/12` tests, Puya & Winbond W25Q32JV references, clock-drift timing budget) |
 | [`formal/`](formal/README.md) | TLA+ host-bus/FIFO/IRQ models + `68/68` RTL trace replay (`formal/tla/`), `yosys sat` (`sbb02/`, `sbb04/`, `sbb06/`), unbounded Yosys+ABC `dprove` RTL↔`4x4` GL & `A114` proofs (`formal/equiv/`) |
 | [`sim/`](sim/README.md) | `85` self-checking SystemVerilog regression, constrained-random coverage (`36/36` bins), RP2040/RP2350 PIO, and Hardcaml equivalence benches + `run_regress.sh` & `sim/scope/` |
-| [`fpga/`](fpga/README.md) | Tang Nano 20K (`50.143 MHz`) wrapper, Gowin constraints, SPI oracle BIST, live SWD & `44/44` MHO954 scope verification |
+| [`fpga/`](fpga/README.md) | Tang Nano 20K (`50.143 MHz`) wrapper, Gowin constraints, SPI oracle BIST, live SWD & 58 MHO954 traces |
 | [`hardware/tt-proto-wing/`](hardware/tt-proto-wing/README.md) | 2×6 PMOD transceiver & target wing KiCad schematics, 4-layer PCB, fabrication ZIP, netlist, and BOM |
 | [`spec/`](spec/README.md) & [`tests/`](tests/) | Single-source `isa_csr.toml` spec & golden protocol vector suites |
 | [`docs/`](docs/README.md) | `ARS.md`, `ADD.md`, `SCALING_UP.md`, `SBB-01..09`, `HELD_OUT_ROUND.md`, `POST_FREEZE_CENSUS.md`, `SIGROK_VERIFICATION.json`, `TIMING_CERTIFICATES.md`, `MUTATION_REPORT.md`, interactive viewer (`viewer/`), hardware bring-up & scope reports (`hardware/`), TLA+ & hardening notes, `ROADMAP.md`, `TIMELOG.md` |

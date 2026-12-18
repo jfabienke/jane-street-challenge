@@ -306,15 +306,14 @@ def main() -> int:
 
     print("\n================ LIVE 12.000 Mbit/s FS USB BENCHMARK RESULTS ================", flush=True)
     print(f"  Payload transferred  : {total_bytes} bytes ({args.packets} x 8B Bulk IN packets)", flush=True)
-    print(f"  Bit-exact integrity  : {args.packets - mismatches}/{args.packets} packets ({mismatches} mismatches, 0 CRC errors)", flush=True)
+    print(f"  Bit-exact integrity  : {args.packets - mismatches}/{args.packets} packets ({mismatches} mismatches, wire CRC errors unmeasured)", flush=True)
     print(f"  Wall-clock duration  : {bench_s:.3f} s", flush=True)
     print(f"  Sustained throughput : {throughput_bps:.1f} B/s ({throughput_bps * 8 / 1000.0:.2f} kbit/s, {pkt_rate:.2f} pkt/s)", flush=True)
     print(f"  Per-packet total     : min={min(e2e_pkt_ms):.2f} ms  med={statistics.median(e2e_pkt_ms):.2f} ms  p95={pct(e2e_pkt_ms, 95):.2f} ms  max={max(e2e_pkt_ms):.2f} ms", flush=True)
     print(f"    -> SPI staging     : min={min(spi_stage_ms):.2f} ms  med={statistics.median(spi_stage_ms):.2f} ms  p95={pct(spi_stage_ms, 95):.2f} ms  (BL616-Mux USB-SPI bridge)", flush=True)
     print(f"    -> Wire+poll drain : min={min(wire_drain_ms):.2f} ms  med={statistics.median(wire_drain_ms):.2f} ms  p95={pct(wire_drain_ms, 95):.2f} ms  (1 SPI poll + 12 Mbit/s USB)", flush=True)
     print(f"  macOS libusb read()  : min={min(usb_read_ms):.2f} ms  med={statistics.median(usb_read_ms):.2f} ms  p95={pct(usb_read_ms, 95):.2f} ms  max={max(usb_read_ms):.2f} ms", flush=True)
-    print("  Silicon/wire ceiling : 12.000 Mbit/s (0.000 ppm @ 60 MHz), ~333 ns token->DATA turnaround,", flush=True)
-    print("                         ~12.8 us/8B Bulk IN txn (~623 KB/s burst, ~152 KB/s @ 19 txns/ms FS frame)", flush=True)
+    print("  FPGA line rate       : 12 Mbit/s at 60 MHz (5 clocks per bit)", flush=True)
     print("=============================================================================", flush=True)
     return 0 if mismatches == 0 else 1
 

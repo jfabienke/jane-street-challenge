@@ -376,3 +376,25 @@ Using the **exact same `60.000 MHz` (`T = 5`, `0.000 ppm`) Zero-IC Tang Nano 20K
 >
 > This closes the physical USB bring-up milestone on Tang Nano 20K. Further USB throughput scaling (`~25 µs` / `~152 KB/s` Bulk + full-duplex MSC/CDC) awaits the parallel RP2040/RP2350 `PICO_HOST_BUS` carrier.
 
+
+### 6.11 Replaying the host demonstration · December 18
+
+[Play the 30-second illustrated replay](../architecture/usb-host.mp4).
+The diagram shows transaction direction with compressed timing. The LED masks
+come from the nine entries in the checked-in runner. The lab notes above report
+11 ACKs without a per-command transcript. The replay uses the recorded totals
+for reports and NAKs and makes no assumptions about keystrokes or packet order.
+The demo repeats SOF(0). Continuous frame-number progression remains untested.
+
+With Pillow and FFmpeg (libx264) installed, run the following from the repository root.
+
+```sh
+python3 scripts/demo_usb_fs_hub_kbd_hardware.py --self-test
+python3 sim/scope/render_usb_host.py
+```
+
+**Corrections to the device summary.** The FS mouse runner uses
+`093A:2510` and a four-byte endpoint. The bulk benchmark compared the
+delivered bytes. It did not count link CRC errors or retries. The earlier
+152 KB/s projection used a transaction count for a different packet size.
+Treat the measured 66.4 B/s as a result for the BL616 setup only.
