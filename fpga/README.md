@@ -72,6 +72,11 @@ The FPGA implementation maintains a strict **zero-fork policy** with respect to 
 - **External Jumper / UART Adapter Option:** `scripts/demo_uart_rx_hardware.py` defaults to an external jumper from Pin 25 (`ext_uio[0]`) to Pin 26 (`ext_uio[1]`), or a USB-UART TX on Pin 26 via `--tx-port` (Pin 26 has `PULL_MODE=NONE`, so keep it driven). The external-jumper sequence also runs on `fpga_top` in simulation as [`sim/regress/tb_fpga_uart_loopback.sv`](../sim/regress/tb_fpga_uart_loopback.sv).
 
 ### 2.8 RP2040 / RP2350 Parallel Host-Bus Target (`PICO_HOST_BUS`)
+
+The [Pico 2 firmware and pin map](../firmware/pico-bridge/) use a separate
+`_pico` bitstream and a dual-clock RTL replay. The UART loopback and Wing V3
+ARP responder still require a physical parallel-bus test.
+
 - Defining `` `PICO_HOST_BUS `` bypasses the BL616 SPI shim and routes SBB-07's 16-wire parallel host bus (`pico_ui_in[7:0]`, `pico_uo_out[5:0]`, plus `HOST_DREQ`/`IRQ_LINE` on pins 19–20) directly to collision-free J3/J4 header pins via [`constraints/tangnano20k_pico.cst`](constraints/tangnano20k_pico.cst).
 - Dual-clock timing is verified both for RP2040 PIO (`125 MHz`) in [`sim/regress/tb_pico_host_bus_latency.sv`](../sim/regress/tb_pico_host_bus_latency.sv) (`1.276 µs/word`, `783.7 kwords/s`, `2.392 µs` IRQ-to-CAN sync) and for **Adafruit Metro RP2350 PIO (`150 MHz`, divider `766/256`)** in [`sim/regress/tb_rp2350_pio_can.sv`](../sim/regress/tb_rp2350_pio_can.sv), which streams the 5th CAN word (`tail_word`) in **`2.28 µs`** after `RUN` and verifies full-rate **`501.4 kbit/s` and `1.003 Mbit/s`** 5-word CAN 2.0B CRC-15 frames (`0x10004020`, `FRAME_OK`) alongside the shared known-state preamble.
 

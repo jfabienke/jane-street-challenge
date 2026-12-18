@@ -60,6 +60,11 @@ else
   OUT_NAME     = $(PROJECT)
 endif
 
+# Separate SPI and parallel builds even when their clocks and PHYs match.
+ifeq ($(HOST),pico)
+  OUT_NAME    := $(OUT_NAME)_pico
+endif
+
 ifeq ($(USB_HOST_DIFF_PHY),1)
   SYNTH_DEFS  += -DUSB_HOST_DIFF_PHY
   OUT_NAME    := $(OUT_NAME)_dphy

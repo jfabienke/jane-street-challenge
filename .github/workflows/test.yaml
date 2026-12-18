@@ -64,6 +64,24 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: ./hardware/tt-proto-wing/test-profiles.sh
 
+  pico-bridge:
+    name: Pico 2 board image and closed-loop RTL
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-sim
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv8m.main-none-eabihf
+      - working-directory: firmware/pico-bridge
+        run: |
+          cargo test --locked --lib
+          for feature in board wing; do
+            cargo build --locked --release --target thumbv8m.main-none-eabihf --features "$feature"
+          done
+          python3 verify_peer.py --self-test
+          bash sim/check.sh
+
   sigrok-and-held-out:
     name: Independent sigrok-cli Decodes & Sealed Held-Out Draw
     runs-on: ubuntu-24.04

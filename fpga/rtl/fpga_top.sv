@@ -336,8 +336,8 @@ module fpga_top (
   assign led[2] = show_bist_details ? ~pass_eth32   : ~uo_out[6];       // LED2: Eth ARP CRC-32 / HOST_DREQ
   assign led[3] = show_bist_details ? ~pass_uart    : ~uo_out[7];       // LED3: UART 1-bit Parity / IRQ_LINE
 `ifdef PICO_HOST_BUS
-  assign led[4] = uo_out[6];                                            // Pin 19: Direct active-high HOST_DREQ to Pico GP22
-  assign led[5] = uo_out[7];                                            // Pin 20: Direct active-high IRQ_LINE to Pico GP26
+  assign led[4] = uo_out[6];                                            // Pin 19: Direct active-high HOST_DREQ to Pico GP16
+  assign led[5] = uo_out[7];                                            // Pin 20: Direct active-high IRQ_LINE to Pico GP17
 `elsif SYNTHESIS
   assign led[4] = show_bist_details ? ~bist_running : ~hb_cnt[24];      // LED4: BIST Active / 1 Hz Heartbeat
   assign led[5] = ~bist_all_pass;                                       // LED5: Solid ON when All Oracles Pass

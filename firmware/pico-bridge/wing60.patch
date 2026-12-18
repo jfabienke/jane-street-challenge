@@ -1,0 +1,51 @@
+--- eth_10baset_v3.pasm
++++ wing60.pasm
+@@ -51,2 +51,6 @@
+-    csr_write 0x40, 0x04 // CSR_GLITCH_WIDTH = 4 clock cycles (100 ns)
+-    csr_write 0x41, 0x03 // CSR_GLITCH_TRIGGER = 3 (timer1_zero)
++    // Timer 1 reload must stay at six clocks for the Manchester RX CDR.
++    // Share Timer 0 between 16 ms idle pulses and 100 ns TX bits.
++    csr_write 0x40, 0x06
++    csr_write 0x41, 0x02
++    csr_write 0x08, 0x60
++    csr_write 0x09, 0xEA
+@@ -56 +60 @@
+-    csr_write 0x0F, 0x04 // CSR_PRESCALER_DIV = /16 while idle: Timer 1 reaches the ~16 ms link-pulse interval
++    csr_write 0x0F, 0x04
+@@ -63 +66,0 @@
+-    timer1 start periodic
+@@ -93,0 +97,3 @@
++    csr_write 0x41, 0x00
++    csr_write 0x08, 0x06
++    csr_write 0x09, 0x00
+@@ -160 +166,11 @@
+-    // 3. Emit TP_IDL (TD+ held high; bench measures 500 ns / 20 clocks in total)
++    // 3. Emit TP_IDL (TD+ held high; bench measures 500 ns / 30 clocks at 60 MHz)
++    nop
++    nop
++    nop
++    nop
++    nop
++    nop
++    nop
++    nop
++    nop
++    nop
+@@ -184 +200 @@
+-    // Restore CH0 to glitch generator for autonomous link pulses, /16 prescaler, restart Timer 1
++    // Restore CH0 to glitch generator for autonomous link pulses, /16 prescaler, restart Timer 0
+@@ -187 +203,4 @@
+-    timer1 start periodic
++    csr_write 0x08, 0x60
++    csr_write 0x09, 0xEA
++    timer0 start periodic
++    csr_write 0x41, 0x02
+@@ -236 +255 @@
+-    // 9. Restore CH0 to glitch generator for autonomous link pulses, /16 prescaler, restart Timer 1
++    // 9. Restore CH0 to glitch generator for autonomous link pulses, /16 prescaler, restart Timer 0
+@@ -239 +258,4 @@
+-    timer1 start periodic
++    csr_write 0x08, 0x60
++    csr_write 0x09, 0xEA
++    timer0 start periodic
++    csr_write 0x41, 0x02
