@@ -9,6 +9,7 @@
 #![cfg_attr(not(feature = "std"), no_std)]
 
 pub mod can;
+pub mod codecs;
 pub mod csr;
 pub mod generated_host;
 pub mod layer1;

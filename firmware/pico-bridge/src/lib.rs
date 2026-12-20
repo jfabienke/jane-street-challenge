@@ -5,9 +5,15 @@ use host_bus::{
     HostBus, HostStatus, ParallelHostBus, ParallelTransport, TaggedWord, encode_tx_word_dma,
 };
 
+#[rustfmt::skip]
+pub mod catalog;
+mod program;
+pub use program::{Binding, Prepared, Program, Running, Session};
 pub mod ethernet;
+pub mod fixtures;
 pub mod storage;
 pub mod usb;
+pub mod usb_host;
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -139,6 +145,16 @@ pub async fn configure(bus: &mut Bus<impl Wire>, pairs: &[(u8, u8)]) -> Result<(
 }
 
 pub async fn load(bus: &mut Bus<impl Wire>, image: &str) -> Result<(), Error> {
+    let n = image.split_whitespace().count();
+    if !(1..=256).contains(&n) {
+        return Err(Error::Length);
+    }
+    if image
+        .split_whitespace()
+        .any(|s| s.len() != 16 || !s.bytes().all(|c| c.is_ascii_hexdigit()))
+    {
+        return Err(Error::Protocol);
+    }
     for (i, line) in image.split_whitespace().enumerate() {
         let word = u64::from_str_radix(line, 16).map_err(|_| Error::Protocol)?;
         bus.write_microcode_word(i.try_into().map_err(|_| Error::Length)?, word)

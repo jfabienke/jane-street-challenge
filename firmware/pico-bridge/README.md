@@ -7,6 +7,19 @@ The paired DMA read returns the data nibble and both tag bits. The decoder
 checks the phase and status tag on **every** beat. The state machine waits
 with strobe low before each FIFO word. TX and RX share a direction selector.
 
+## Protocol catalog
+
+[All 65 profiles](PROTOCOLS.md) bind a program, clock, CSR table and Rust codec types to the same parallel transport. Use [`catalog`](src/catalog.rs) and [`Binding::prepare`](src/program.rs) with a freshly reset core. Pass the actual core clock in Hz. A mismatched clock fails before any bus access. The caller supplies packed FIFO words and checks protocol-specific response tags.
+
+```rust
+let ready = catalog::UART_TX.prepare(&mut bus, 50_000_000).await?;
+let mut running = ready.start(&[host_bus::codecs::uart8(b'A')]).await?;
+running.send(&[host_bus::codecs::uart8(b'B')]).await?;
+// Wait for transmission to finish before calling running.stop().await.
+```
+
+A session queues up to four words before RUN, then streams further words under DREQ. The loader test decodes every SRAM and CSR write for every entry. This covers the transfer format. Each board setup still needs a compatible pin map, transceiver, timing and peer. Use the fixtures below for the tested overrides.
+
 ## Reproduce without a board
 
 From this directory, with Rust, Python 3, Icarus and `patch` available, run
@@ -71,7 +84,31 @@ the FPGA's UIO0 pad read-back at 2 Mbaud. Leave that output unloaded.
 The Pico LED stays lit on completion and blinks on error. A DREQ timeout
 disables the state machine. Reset both boards before repeating.
 
-## One Wing V3 ARP exchange
+## Protocol fixtures
+
+Build a single fixture from this directory. The default `fixture` reads a JEDEC ID. The default `board` image remains UART loopback. A fixture name is selected at **build time**.
+
+```sh
+PROTOSEQ_FIXTURE=spi_flash cargo build --locked --release --target thumbv8m.main-none-eabihf --features fixture
+bash sim/check.sh spi_flash
+```
+
+Use a 60 MHz core unless the table specifies another clock. See the [Wing switch settings](../../hardware/tt-proto-wing/README.md) before connecting any board. The two full-speed USB examples use the Tang differential host wrapper with `USB_HOST_DIFF_PHY=1`, UIO4 as D+ and UIO5 as D−. The Wing USB port has the opposite low-speed mapping.
+
+| `PROTOSEQ_FIXTURE` | Operation and evidence |
+|---|---|
+| `spi_flash` | Mode 0 JEDEC read 0x9F on UIO0/4/5/6. Accepts 85 60 17 or EF 40 16. The RTL peer checks all 32 MOSI bits. |
+| `i2c_write_scratch` | **Overwrites EEPROM bytes 0x10–0x13 at address 0x50** with DE AD BE EF. Use a disposable scratch area. The peer checks START, seven bytes and STOP. Rust detects a NACK from the ninth clock. |
+| `onewire_master` | Single-drop READ ROM on UIO0 with a 500 µs reset and 70 µs slots. Checks the ROM CRC. |
+| `swd` | DP IDCODE read on UIO0 SWDIO and UIO1 SWCLK. Accepts 0x0BC12477 or 0x4C013477. The RTL suite also exercises parity failure, DP SELECT write, AP read and WAIT. AP reads return the posted value. |
+| `can_2_0b`, `can_extended` | One 1 Mbit/s data frame with ID 0x123 or 0x1234567. The peer checks stuffing, CRC-15 and EOF and drives the ACK on UIO5. The [Pico patch](can60.patch) enables RX auto-push during TX so the second monitor word cannot overrun the holding register. |
+| `fs_host` | **48 MHz**. Enumerates a modeled 0424:2514 hub, retries a corrupt descriptor and an endpoint NAK, then reads a port-change bitmap. The native run shortens reset. |
+| `keyboard` | Two 60 MHz images for GL850G hub setup and low-speed PRE transfers to a Holtek keyboard. The [FIFO replay](sim/keyboard.py) uses the [recorded descriptor bytes](../../docs/hardware/CUT-CABLE-TESTING.md) and Python LED pattern. It checks 69 transactions. The keyboard replay runs with the full suite, separately from pin simulation. |
+| `udp_echo` | One ARP handshake followed by eight paced UDP echoes with a dedicated Ethernet peer. |
+
+Run `bash sim/check.sh` without a filter for every peer and negative case. This also reassembles the board-specific CAN, 1-Wire, Ethernet and mass-storage programs and compares their checked-in images. The [Rust sessions](src/fixtures.rs) and [USB host](src/usb_host.rs) have been built for Pico 2. Live Pico validation is pending.
+
+## Wing V3 ARP and UDP exchanges
 
 Use feature `wing` instead of `board` and the [V3 Ethernet profile](../../hardware/tt-proto-wing/).
 The patch shares Timer 0 between idle link pulses and TX so Timer 1 can
@@ -87,6 +124,8 @@ local completion only. Save a classic Ethernet PCAP on the peer and run
 `python3 verify_peer.py peer.pcap` to check the ordered exchange and
 record its digest. Most NICs strip the FCS. The tool checks it when present.
 No peer capture has been recorded yet.
+
+Set `PROTOSEQ_ARP_REQUESTS=8` when building the `wing` image to repeat eight exchanges without reloading SRAM. For the `udp_echo` fixture, use the same MAC and IP addresses, then send eight 18-byte payloads from UDP port 49152 to 49153, waiting for each reply. Only minimum-sized, unfragmented IPv4 frames with a 20-byte IP header and a valid nonzero UDP checksum are accepted. The [independent peer](sim/udp_peer.py) builds expected bytes with Python, including an invalid UDP checksum inside a valid Ethernet FCS. This is a fixed bench exchange with one outstanding packet at a time.
 
 ## Read-only USB mass storage
 

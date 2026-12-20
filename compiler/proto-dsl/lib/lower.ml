@@ -1562,25 +1562,36 @@ let lower_to_rust_host (spec : protocol_spec) :
             | _ -> false)
           spec.host.handlers
       in
-      let session_pat_desc =
+      let session (profile : protocol_spec) =
         List.find_map
           (function
-            | Host_session { pattern; _ } -> (
-                match pattern with
+            | Host_session { pattern; _ } ->
+                Some (match pattern with
                 | Pat_control_handshake { token_codec; data_codec; _ } ->
-                    Some ("Pat_control_handshake:" ^ token_codec ^ "+" ^ data_codec)
+                    ("Pat_control_handshake", token_codec, Some data_codec)
                 | Pat_contention_backoff { frame_codec; _ } ->
-                    Some ("Pat_contention_backoff:" ^ frame_codec)
+                    ("Pat_contention_backoff", frame_codec, None)
                 | Pat_can_fault_confinement { frame_codec; _ } ->
-                    Some ("Pat_can_fault_confinement:" ^ frame_codec)
+                    ("Pat_can_fault_confinement", frame_codec, None)
                 | Pat_cmd_ack_crc { cmd_codec; _ } ->
-                    Some ("Pat_cmd_ack_crc:" ^ cmd_codec)
+                    ("Pat_cmd_ack_crc", cmd_codec, None)
                 | Pat_framed_stream { frame_codec; _ } ->
-                    Some ("Pat_framed_stream:" ^ frame_codec))
-            | _ -> None)
-          spec.host.handlers
-        |> Option.value ~default:"None"
+                    ("Pat_framed_stream", frame_codec, None))
+            | _ -> None) profile.host.handlers
+        |> Option.value ~default:("None", "", None)
       in
+      let pattern, codec, response = session spec in
+      let session_pat_desc = if pattern = "None" then pattern else
+        pattern ^ ":" ^ codec ^ (match response with None -> "" | Some d -> "+" ^ d) in
+      let valid_codec s =
+        String.length s > 0 && s.[0] >= 'A' && s.[0] <= 'Z' &&
+        String.for_all (function 'a'..'z' | 'A'..'Z' | '0'..'9' | '_' -> true | _ -> false) s
+      in
+      let registered = List.exists (fun profile ->
+        session profile = (pattern, codec, response)) Specs.all_specs in
+      if not (registered && valid_codec codec && Option.fold ~none:true ~some:valid_codec response)
+      then Error [Check.Tier_legality_error {loc = spec.name; tier = "rust"; msg = "Missing or invalid Rust codec"}]
+      else
       let buf = Buffer.create 16384 in
       let add line =
         Buffer.add_string buf line;
@@ -1611,6 +1622,16 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "        Self::Layer1(e)";
       add "    }";
       add "}";
+      add "";
+      (* Bind real no_std types. Compiling a missing codec is an error. *)
+      addf "pub type SelectedCodec = crate::codecs::%s;" codec;
+      Option.iter (addf "pub type SelectedData = crate::codecs::%s;") response;
+      addf "pub const PROFILE_NAME: &str = %S;" spec.name;
+      addf "pub const PROFILE_CLOCK_HZ: u32 = %d;" core_clock_hz;
+      add "pub const PROFILE_CSRS: &[(u8, u8)] = &[";
+      List.iter (fun c -> addf "    (0x%02x, 0x%02x)," (Isa_csr.csr_addr c.csr) c.value)
+        (derive_csr_table spec);
+      add "];";
       add "";
       add "/// Generated configuration constants from the OCaml protocol specification.";
       addf "pub const PAD_TO_BYTES: usize = %d;" pad_bytes;
@@ -1821,7 +1842,7 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "}";
       add "";
       add "// ============================================================================";
-      add "// Upper-Layer Zero-Copy Frame Codecs Across All 12 Existing Protocols";
+      add "// Shared frame codecs. Additional protocol-specific codecs live in crate::codecs.";
       add "// ============================================================================";
       add "";
       add "/// 1. USB 1.1 Low-Speed Token Packet Codec (`usb_ls`: 32-bit SYNC + PID + ADDR7 + ENDP4 + CRC5).";
@@ -1899,10 +1920,10 @@ let lower_to_rust_host (spec : protocol_spec) :
       add "    }";
       add "";
       add "    /// Compute USB 16-bit Data CRC-16 (G(x) = x^16 + x^15 + x^2 + 1 = 0x8005 reflected 0xA001).";
-      add "    pub const fn crc16(data: &[u8; 8]) -> u16 {";
+      add "    pub const fn crc16(data: &[u8]) -> u16 {";
       add "        let mut crc: u16 = 0xFFFF;";
       add "        let mut b = 0;";
-      add "        while b < 8 {";
+      add "        while b < data.len() {";
       add "            crc ^= data[b] as u16;";
       add "            let mut i = 0;";
       add "            while i < 8 {";
@@ -3500,122 +3521,24 @@ let lower_to_pio_lane (spec : protocol_spec) :
           | _ -> ())
         spec.wire.config;
 
+      let reject msg = add_pio_err msg; Error (List.rev !errs) in
+      let baud = List.find_map
+        (function Baud_rate b -> Some (raw_int b) | _ -> None) spec.timing in
       if !errs <> [] then Error (List.rev !errs)
-      else
-        let asic_pasm =
-          match lower_to_pasm spec with Ok s -> s | Error _ -> ""
+      else match Lanes.find spec, spec.host_mcu, baud with
+      | None, _, _ -> reject "No standalone PIO lane for this wire contract"
+      | _, Bl616_spi _, _ -> reject "A PIO state machine requires an RP host"
+      | _, _, None -> reject "No PIO bit rate"
+      | Some lane, (Rp2040 { sys_clock; _ } | Rp2350 { sys_clock; _ }), Some baud_hz ->
+        let sys_hz = raw_int sys_clock in
+        match solve_fractional_baud ~core_clock_hz:sys_hz
+                ~baud_rate:(baud_hz * lane.cycles) ~prescaler_div:1 with
+        | Error msg -> reject msg
+        | Ok (clkdiv_int, clkdiv_frac, clkdiv_ppm_error) ->
+        let asic_ucode_words =
+          match lower_to_pasm spec with Ok s -> count_pasm_instructions s | Error _ -> 0
         in
-        let asic_ucode_words = count_pasm_instructions asic_pasm in
-        let sys_hz =
-          match spec.host_mcu with
-          | Rp2040 { sys_clock; _ } | Rp2350 { sys_clock; _ } ->
-              raw_int sys_clock
-          | Bl616_spi _ -> 125_000_000
-        in
-        let baud_hz =
-          List.find_map
-            (function Baud_rate b -> Some (raw_int b) | _ -> None)
-            spec.timing
-          |> Option.value ~default:115_200
-        in
-        (* 8 PIO cycles per bit for UART/SPI/I2C/SENT lanes *)
-        let pio_target_hz = max 1 (baud_hz * 8) in
-        let clkdiv_int, clkdiv_frac, clkdiv_ppm_error =
-          match
-            solve_fractional_baud ~core_clock_hz:sys_hz
-              ~baud_rate:pio_target_hz ~prescaler_div:1
-          with
-          | Ok (n, f, ppm) -> (n, f, ppm)
-          | Error _ -> (1, 0, 0.0)
-        in
-
-        (* Emit PIO program according to protocol structure *)
-        let has_i2c_tx =
-          List.exists
-            (fun (tx : wire_transaction) ->
-              List.exists
-                (function Start_cond _ -> true | _ -> false)
-                tx.body)
-            spec.wire.transactions
-        in
-        let has_sent_tx =
-          List.exists
-            (fun (tx : wire_transaction) ->
-              List.exists
-                (function Sent_sync_pulse _ -> true | _ -> false)
-                tx.body)
-            spec.wire.transactions
-        in
-        let is_spi =
-          List.exists
-            (function
-              | Channel_map { out_src = 5; _ } -> true
-              | _ -> false)
-            spec.wire.config
-        in
-        let is_8n2 =
-          List.exists
-            (function Tx_frame_len 11 -> true | _ -> false)
-            spec.wire.config
-        in
-
-        let prog_lines =
-          if has_i2c_tx then
-            [
-              "    pull block                  ; Pull address/data byte word";
-              "    set pindirs, 1      side 0  ; START: drive SDA low while SCL high";
-              "    set x, 7            side 1  ; Pull SCL low, load 8-bit counter";
-              "bitloop:";
-              "    out pindirs, 1              ; Open-drain SDA (1=drive low, 0=release)";
-              "    nop                 side 0 [1] ; SCL high pulse";
-              "    jmp x-- bitloop     side 1 [1] ; SCL low";
-              "    set pindirs, 0              ; Release SDA for 9th-clock ACK";
-              "    in pins, 1          side 0 [1] ; Sample slave ACK on SCL high";
-              "    nop                 side 1  ; SCL low";
-              "    set pindirs, 1              ; Prepare STOP (SDA low)";
-              "    nop                 side 0  ; SCL rises high";
-              "    set pindirs, 0              ; SDA rises high (STOP)";
-            ]
-          else if has_sent_tx then
-            [
-              "    pull ifempty block  side 1     ; Pull packed nibble tick word";
-              "    set x, 4            side 0     ; 5-tick low calibration/nibble pulse";
-              "low_loop:";
-              "    jmp x-- low_loop    side 0 [3] ; 1 tick = 4 PIO cycles";
-              "    out y, 6            side 1     ; Shift high-period tick count into Y";
-              "high_loop:";
-              "    jmp y-- high_loop   side 1 [3] ; Hold high for Y+1 ticks";
-              "    nop                 side 1     ; Return to idle high";
-            ]
-          else if is_spi then
-            [
-              "    pull ifempty block  side 0     ; Pull TX byte from OSR";
-              "    set x, 7            side 0     ; 8 bits per byte";
-              "bitloop:";
-              "    out pins, 1         side 0 [1] ; Drive MOSI (CPOL=0, CPHA=0)";
-              "    in pins, 1          side 1 [1] ; Sample MISO on rising SCK";
-              "    jmp x-- bitloop     side 0     ; Next bit";
-              "    push iffull noblock side 0     ; Push RX byte to FIFO";
-            ]
-          else if is_8n2 then
-            [
-              "    pull block          side 1 [7] ; Stop bit 1 (high)";
-              "    nop                 side 1 [7] ; Stop bit 2 (8N2 framing)";
-              "    set x, 7            side 0 [7] ; Start bit (low), 8 data bits";
-              "bitloop:";
-              "    out pins, 1                [6] ; Shift data bit LSB-first";
-              "    jmp x-- bitloop                ; Loop 8 data bits";
-              "    nop                 side 1 [7] ; Inter-slot mark";
-            ]
-          else
-            [
-              "    pull block          side 1 [7] ; Stop/idle high, pull 32-bit word";
-              "    set x, 7            side 0 [7] ; Start bit low, load 8-bit counter";
-              "bitloop:";
-              "    out pins, 1                [6] ; Shift 1 data bit LSB-first";
-              "    jmp x-- bitloop                ; Loop 8 data bits";
-            ]
-        in
+        let prog_lines = String.split_on_char '\n' lane.body in
         let pio_instr_count =
           List.fold_left
             (fun acc l ->
@@ -3623,7 +3546,7 @@ let lower_to_pio_lane (spec : protocol_spec) :
               if s = "" || String.ends_with ~suffix:":" s then acc else acc + 1)
             0 prog_lines
         in
-        let transport_instr_count = 15 in
+        let transport_instr_count = 8 in (* Pico bridge combined TX/RX SM *)
         let total_block_instrs = pio_instr_count + transport_instr_count in
         if total_block_instrs > 32 then
           Error
@@ -3663,7 +3586,8 @@ let lower_to_pio_lane (spec : protocol_spec) :
                asic_ucode_words);
           add "; ============================================================================";
           add (Printf.sprintf ".program %s_lane" (sanitize_label spec.name));
-          add ".side_set 1 opt";
+          add ("; " ^ lane.io);
+          add (".side_set " ^ lane.pins);
           add ".wrap_target";
           List.iter add prog_lines;
           add ".wrap";
@@ -3699,7 +3623,7 @@ let format_asic_vs_pio_table (specs : protocol_spec list) : string =
       | Ok pio ->
           add
             (Printf.sprintf
-               "| `%s` | `%d` | `%d` | `%d / 32` | **Supported on PIO** (`clkdiv=%d+%d/256`) |"
+               "| `%s` | `%d` | `%d` | `%d / 32` | **Standalone lane** (`clkdiv=%d+%d/256`) |"
                spec.name asic_words pio.pio_instr_count pio.total_block_instrs
                pio.clkdiv_int pio.clkdiv_frac)
       | Error errs ->
@@ -3711,7 +3635,7 @@ let format_asic_vs_pio_table (specs : protocol_spec list) : string =
           in
           add
             (Printf.sprintf
-               "| `%s` | `%d` | — | — | **Requires ASIC**: %s |"
+               "| `%s` | `%d` | — | — | **Use ASIC + PIO transport** — %s |"
                spec.name asic_words reason))
     specs;
   Buffer.contents buf

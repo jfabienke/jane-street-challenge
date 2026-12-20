@@ -923,6 +923,7 @@ dependencies = [
  "host-bus",
  "panic-halt",
  "pio",
+ "pio-parser",
 ]
 
 [[package]]

@@ -2,8 +2,21 @@
 
 Three-layer typed OCaml EDSL that compiles one declarative protocol specification into:
 1. **ASIC microcode & CSR tables** (64-bit `SBB-03` VLIW `.pasm` / `.hex` + `.csr.json`),
-2. **RP2040/RP2350 PIO transport** (`--out-pio` / `--asic-vs-pio`), and
+2. **RP2040/RP2350 PIO host-bus configuration** (the `transport` field of `--out-csr`), and
 3. **`#![no_std]` Rust host firmware** (Zero-Sized Typestate session machines, zero-copy `u32` FIFO codecs, and Kani CBMC proof harnesses emitted to [`firmware/host-bus/src/generated_host.rs`](../../firmware/host-bus/src/generated_host.rs)).
+
+## Choosing a backend
+
+All 65 specifications use the [shared bus](../../firmware/pico-bridge/) to load the sequencer. The Rust output selects concrete codec types from [host-bus](../../firmware/host-bus/src/codecs/) and includes the profile clock and CSR writes. Only profiles with a dedicated [standalone program](lib/lanes.ml) can use `--out-pio`. The compiler rejects unknown lane contracts before touching the requested output files.
+
+From this directory, inspect the [matrix](../../firmware/pico-bridge/PROTOCOLS.md) or generate the SPI lane and the corresponding ASIC settings.
+
+```sh
+dune exec proto-dsl -- --asic-vs-pio
+dune exec proto-dsl -- --spec spi_flash --out-pio /tmp/spi.pio --out-csr /tmp/spi.json
+```
+
+From the repository root, install the `thumbv6m-none-eabi` Rust target and run `python3 scripts/check_protocol_backends.py`. Add `--write` after changing specifications to refresh the matrix, the Pico catalog and the generated host module. The check assembles every VLIW program, compares the 62 stored images, type-checks all 65 Rust modules, assembles and replays the 14 standalone lanes and checks the other 51 reject standalone emission.
 
 ## Key Modules (`lib/`)
 
@@ -16,7 +29,7 @@ Three-layer typed OCaml EDSL that compiles one declarative protocol specificatio
 | [`sbb03_hardcaml.ml`](lib/sbb03_hardcaml.ml) | Self-contained typed OCaml `Signal`/`Reg`/`Cyclesim`/`Waveterm` model of `SBB-03` (zero external Hardcaml OPAM deps), driving both OCaml `Cyclesim` (`250/250` cycles vs. `rtl/sbb03_seq/sbb03_seq.sv`) and emitted Verilog [`sim/regress/sbb03_seq_hardcaml.v`](../../sim/regress/sbb03_seq_hardcaml.v) (`1,657/1,657` cycles in `tb_sbb03_hardcaml_equiv.sv`) |
 | [`golden.ml`](lib/golden.ml), [`isa_csr.ml`](lib/isa_csr.ml) | Spec-level golden model / mutation checker and generated ISA/CSR bindings from [`spec/isa_csr.toml`](../../spec/isa_csr.toml) |
 
-## Run Tests (`534/534` Checks)
+## Run Tests (`537/537` Checks)
 
 ```sh
 (cd compiler/proto-dsl && dune test)

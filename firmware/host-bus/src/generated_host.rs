@@ -23,6 +23,27 @@ impl<E> From<Layer1Error<E>> for HostProtocolError<E> {
     }
 }
 
+pub type SelectedCodec = crate::codecs::EthernetArpFrame;
+pub const PROFILE_NAME: &str = "eth_10baset";
+pub const PROFILE_CLOCK_HZ: u32 = 40000000;
+pub const PROFILE_CSRS: &[(u8, u8)] = &[
+    (0x08, 0x04),
+    (0x09, 0x00),
+    (0x18, 0x02),
+    (0x0e, 0x01),
+    (0x10, 0x41),
+    (0x11, 0x20),
+    (0x30, 0x04),
+    (0x31, 0x00),
+    (0x38, 0x00),
+    (0x40, 0x04),
+    (0x41, 0x03),
+    (0x0b, 0x3f),
+    (0x0c, 0x9c),
+    (0x0f, 0x04),
+    (0x02, 0x01),
+];
+
 /// Generated configuration constants from the OCaml protocol specification.
 pub const PAD_TO_BYTES: usize = 60;
 pub const PREPEND_PREAMBLE_SFD: bool = true;
@@ -232,7 +253,7 @@ impl<B: HostBus> GeneratedHostEndpoint<B> {
 }
 
 // ============================================================================
-// Upper-Layer Zero-Copy Frame Codecs Across All 12 Existing Protocols
+// Shared frame codecs. Additional protocol-specific codecs live in crate::codecs.
 // ============================================================================
 
 /// 1. USB 1.1 Low-Speed Token Packet Codec (`usb_ls`: 32-bit SYNC + PID + ADDR7 + ENDP4 + CRC5).
@@ -310,10 +331,10 @@ impl UsbSetupPacket {
     }
 
     /// Compute USB 16-bit Data CRC-16 (G(x) = x^16 + x^15 + x^2 + 1 = 0x8005 reflected 0xA001).
-    pub const fn crc16(data: &[u8; 8]) -> u16 {
+    pub const fn crc16(data: &[u8]) -> u16 {
         let mut crc: u16 = 0xFFFF;
         let mut b = 0;
-        while b < 8 {
+        while b < data.len() {
             crc ^= data[b] as u16;
             let mut i = 0;
             while i < 8 {

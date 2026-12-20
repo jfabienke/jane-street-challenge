@@ -1,0 +1,10 @@
+--- can.pasm
++++ can60.pasm
+@@ -65,5 +65,5 @@
+     nop
+-    // Configure 32-bit TX words, RX CRC step without auto-push (0x42), and Mode 0 arbitration (0x01)
++    // Configure 32-bit TX words, stream monitored RX words to the Pico (0x52), and Mode 0 arbitration (0x01)
+     csr_write 0x11, 0x00
+-    csr_write 0x12, 0x42
++    csr_write 0x12, 0x52
+     csr_write 0x3E, 0x01

@@ -114,19 +114,23 @@ let () =
       let rust_host =
         match Lower.lower_to_rust_host spec with
         | Ok s -> s
-        | Error _ -> assert false
+        | Error errs ->
+            List.iter (fun e -> Printf.eprintf "RUST ERROR: %s\n" (Check.error_to_string e)) errs;
+            exit 1
+      in
+      (* Check all requested targets before replacing any outputs. *)
+      let lane =
+        if !out_pio = "" then None
+        else match Lower.lower_to_pio_lane spec with
+          | Ok pio -> Some pio.pio_source
+          | Error errs ->
+              List.iter (fun e -> Printf.eprintf "PIO ERROR: %s\n" (Check.error_to_string e)) errs;
+              exit 1
       in
       if !out_pasm <> "" then write_file !out_pasm pasm;
       if !out_csr <> "" then write_file !out_csr csr_json;
       if !out_rust <> "" then write_file !out_rust rust_host;
-      if !out_pio <> "" then (
-        match Lower.lower_to_pio_lane spec with
-        | Ok pio -> write_file !out_pio pio.pio_source
-        | Error errs ->
-            List.iter
-              (fun e -> Printf.eprintf "PIO ERROR: %s\n" (Check.error_to_string e))
-              errs;
-            exit 1);
+      Option.iter (write_file !out_pio) lane;
       if !print_golden then (
         let trace = Golden.extract_trace_from_pasm spec pasm in
         print_string (Golden.format_expect_trace spec trace));

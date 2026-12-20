@@ -780,6 +780,18 @@ let test_c4_golden_and_mutations () =
           check (spec.name ^ " should be rejected on PIO lane") false)
     pio_rejected_asic_only;
 
+  let uart = Specs.uart_tx_spec in
+  check "PIO rejects unregistered profiles even when the UART layout matches"
+    (Result.is_error (Lower.lower_to_pio_lane { uart with name = "unknown" }));
+  check "PIO rejects a changed wire contract under a registered name"
+    (Result.is_error (Lower.lower_to_pio_lane { uart with wire = Specs.spi_flash_spec.wire }));
+  let handlers = List.map (function
+    | Host_session ({pattern = Pat_framed_stream p; _} as session) ->
+        Host_session { session with pattern = Pat_framed_stream { p with frame_codec = "MissingCodec" } }
+    | handler -> handler) uart.host.handlers in
+  check "Rust rejects a missing codec before emitting an unresolved alias"
+    (Result.is_error (Lower.lower_to_rust_host { uart with host = { handlers } }));
+
   let cmp_table = Lower.format_asic_vs_pio_table Specs.all_specs in
   check "Target 4 (PIO): format_asic_vs_pio_table includes UART, USB LS, CAN, SWD, JTAG and PS/2"
     (Golden.contains_sub cmp_table "`uart_tx`"

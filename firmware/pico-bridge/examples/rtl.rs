@@ -21,7 +21,8 @@ impl Wire for Sim {
         let mut fields = line.split_whitespace();
         assert_eq!(fields.next(), Some("RX"), "{line}");
         for v in samples {
-            *v = u8::from_str_radix(fields.next().unwrap(), 16).unwrap();
+            *v = u8::from_str_radix(fields.next().unwrap(), 16)
+                .unwrap_or_else(|_| panic!("unknown samples {line} from {data:?}"));
         }
         Ok(())
     }
@@ -40,11 +41,40 @@ fn main() {
             .chain([15_455])
             .map(move |phase_ps| ("arp", phase_ps, half_ps))
     });
+    let fixtures = [
+        "dp_write",
+        "ap_read",
+        "ap_wait",
+        "swd_bad_parity",
+        "swd_rp2350",
+        "i2c_write_scratch_nack",
+        "can_extended",
+        "spi_flash",
+        "swd",
+        "fs_host",
+        "onewire_master",
+        "i2c_write_scratch",
+        "can_2_0b",
+    ];
+    let filter = std::env::args().nth(2);
+    let mut ran = false;
     for (mode, phase_ps, half_ps) in [("phase_edge", 15_455, 50_000)]
         .into_iter()
         .chain(edges)
-        .chain([("bad_fcs", 1000, 50_000), ("loop", 0, 0), ("usb", 0, 0)])
+        .chain([
+            ("bad_fcs", 1000, 50_000),
+            ("loop", 0, 0),
+            ("usb", 0, 0),
+            ("arp_repeat", 0, 50000),
+            ("udp_echo", 0, 50000),
+            ("bad_udp", 0, 50000),
+        ])
+        .chain(fixtures.map(|name| (name, 0, 0)))
     {
+        if filter.as_ref().is_some_and(|f| f != mode) {
+            continue;
+        }
+        ran = true;
         println!("{mode}: launch offset {phase_ps} ps, half-bit {half_ps} ps");
         let mut child = Command::new("vvp")
             .args(["-N", &image, &format!("+{mode}")])
@@ -52,6 +82,7 @@ fn main() {
                 format!("+phase_ps={phase_ps}"),
                 format!("+half_ps={half_ps}"),
             ])
+            .args(fixtures.contains(&mode).then_some("+fixture"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -72,6 +103,34 @@ fn main() {
                     }
                     Ok(())
                 }
+                "udp_echo" => pico_bridge::fixtures::run(&mut bus, mode).await,
+                "bad_udp" => ethernet::datagrams(&mut bus, 1).await,
+                "arp_repeat" => ethernet::serve(&mut bus, 8).await,
+                "dp_write" | "ap_read" | "ap_wait" => {
+                    let read = mode != "dp_write";
+                    let request = host_bus::codecs::SwdRwRequest {
+                        ap_ndp: read,
+                        rnw: read,
+                        addr2_3: if read { 3 } else { 2 },
+                    };
+                    let response = pico_bridge::fixtures::swd_rw(
+                        &mut bus,
+                        request,
+                        (!read).then_some(0x010000f0),
+                    )
+                    .await?;
+                    assert_eq!(response, read.then_some(0x11223344));
+                    Ok(())
+                }
+                "swd_bad_parity" | "swd_rp2350" => {
+                    pico_bridge::fixtures::run(&mut bus, "swd").await
+                }
+                "i2c_write_scratch_nack" => {
+                    pico_bridge::fixtures::run(&mut bus, "i2c_write_scratch").await
+                }
+                name if fixtures.contains(&name) => {
+                    pico_bridge::fixtures::run(&mut bus, name).await
+                }
                 "loop" => loopback(&mut bus, 64).await,
                 "phase_edge" => ethernet::reproduce_boundary_loss(&mut bus).await,
                 _ => ethernet::respond(&mut bus).await,
@@ -85,7 +144,8 @@ fn main() {
         assert_eq!(
             result,
             match mode {
-                "bad_fcs" => Err(Error::Integrity),
+                "ap_wait" | "i2c_write_scratch_nack" => Err(Error::Peer),
+                "swd_bad_parity" | "bad_fcs" | "bad_udp" => Err(Error::Integrity),
                 "phase_edge" => Err(Error::Timeout),
                 _ => Ok(()),
             },
@@ -97,4 +157,5 @@ fn main() {
         );
         println!("{mode}: {result:?}  {banner}");
     }
+    assert!(ran, "unknown test filter");
 }

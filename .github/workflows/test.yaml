@@ -76,8 +76,11 @@ jobs:
       - working-directory: firmware/pico-bridge
         run: |
           cargo test --locked --lib
-          for feature in board wing msc; do
+          for feature in board wing msc fixture; do
             cargo build --locked --release --target thumbv8m.main-none-eabihf --features "$feature"
+          done
+          for name in i2c_write_scratch swd onewire_master can_2_0b can_extended fs_host keyboard udp_echo; do
+            PROTOSEQ_FIXTURE="$name" cargo build --locked --release --target thumbv8m.main-none-eabihf --features fixture
           done
           python3 verify_peer.py --self-test
           bash sim/check.sh
@@ -146,6 +149,12 @@ jobs:
 
       - name: Install dune
         run: opam install -y dune
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv6m-none-eabi
+      - name: Check generated Pico catalog, Rust codecs and standalone PIO waveforms
+        run: opam exec -- python3 scripts/check_protocol_backends.py
 
       - name: Run compiler, protocol and Timing_cert checks
         run: |

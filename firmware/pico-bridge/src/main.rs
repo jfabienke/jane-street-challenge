@@ -1,7 +1,10 @@
 #![no_std]
 #![no_main]
 
-#[cfg(all(feature = "msc", feature = "wing"))]
+#[cfg(any(
+    all(feature = "msc", feature = "wing"),
+    all(feature = "fixture", any(feature = "msc", feature = "wing"))
+))]
 compile_error!("Select one physical interface per board image");
 
 use embassy_executor::Spawner;
@@ -140,10 +143,22 @@ async fn main(_spawner: Spawner) {
                 .map_err(|_| Error::Protocol)?;
             pico_bridge::usb::serve(&mut bus, addr).await?;
         }
-        #[cfg(not(any(feature = "wing", feature = "msc")))]
+        #[cfg(feature = "fixture")]
+        pico_bridge::fixtures::run(
+            &mut bus,
+            option_env!("PROTOSEQ_FIXTURE").unwrap_or("spi_flash"),
+        )
+        .await?;
+        #[cfg(not(any(feature = "wing", feature = "msc", feature = "fixture")))]
         pico_bridge::loopback(&mut bus, 1024).await?;
         #[cfg(feature = "wing")]
-        pico_bridge::ethernet::respond(&mut bus).await?;
+        {
+            let count = option_env!("PROTOSEQ_ARP_REQUESTS")
+                .unwrap_or("1")
+                .parse()
+                .map_err(|_| Error::Length)?;
+            pico_bridge::ethernet::serve(&mut bus, count).await?;
+        }
         Ok(())
     }
     .await;

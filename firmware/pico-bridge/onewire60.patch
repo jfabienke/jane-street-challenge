@@ -1,0 +1,70 @@
+--- onewire_master.pasm
++++ onewire60.pasm
+@@ -7,4 +7,4 @@
+
+-    // Reset Pulse: 24 ticks low
+-    loop_load 23
++    // Reset Pulse: 50 ticks low at 10 us per tick
++    loop_load 49
+ reset_loop:
+@@ -14,4 +14,4 @@
+
+-    // Presence wait: 15 ticks high
+-    loop_load 14
++    // Presence wait: 48 ticks high
++    loop_load 47
+ pres_loop:
+@@ -22,4 +22,4 @@
+     // Command 0x33 = 0011_0011b (LSB first: 1, 1, 0, 0, 1, 1, 0, 0)
+-    // Write 1: 1 tick low, 5 ticks high
+-    // Write 0: 4 ticks low, 2 ticks high
++    // Write 1: 1 tick low, 6 ticks high
++    // Write 0: 6 ticks low, 1 tick high
+
+@@ -27,2 +27,3 @@
+     pace_wait timer0, pin_oe 0x1
++    pace_wait timer0, pin_out 0x1
+     pace_wait timer0, pin_out 0x1
+@@ -40,2 +41,3 @@
+     pace_wait timer0, pin_out 0x1
++    pace_wait timer0, pin_out 0x1
+
+@@ -46,3 +48,4 @@
+     pace_wait timer0, pin_oe 0x1
+-    pace_wait timer0, pin_out 0x1
++    pace_wait timer0, pin_oe 0x1
++    pace_wait timer0, pin_oe 0x1
+     pace_wait timer0, pin_out 0x1
+@@ -54,3 +57,4 @@
+     pace_wait timer0, pin_oe 0x1
+-    pace_wait timer0, pin_out 0x1
++    pace_wait timer0, pin_oe 0x1
++    pace_wait timer0, pin_oe 0x1
+     pace_wait timer0, pin_out 0x1
+@@ -59,2 +63,3 @@
+     pace_wait timer0, pin_oe 0x1
++    pace_wait timer0, pin_out 0x1
+     pace_wait timer0, pin_out 0x1
+@@ -72,2 +77,3 @@
+     pace_wait timer0, pin_out 0x1
++    pace_wait timer0, pin_out 0x1
+
+@@ -78,3 +84,4 @@
+     pace_wait timer0, pin_oe 0x1
+-    pace_wait timer0, pin_out 0x1
++    pace_wait timer0, pin_oe 0x1
++    pace_wait timer0, pin_oe 0x1
+     pace_wait timer0, pin_out 0x1
+@@ -86,3 +93,4 @@
+     pace_wait timer0, pin_oe 0x1
+-    pace_wait timer0, pin_out 0x1
++    pace_wait timer0, pin_oe 0x1
++    pace_wait timer0, pin_oe 0x1
+     pace_wait timer0, pin_out 0x1
+@@ -93,3 +101,5 @@
+     pace_wait timer0, pin_oe 0x1
+-    pin_out 0x1, timer1 start oneshot
++    // Release at 10 us, sample after a further 4 us.
++    pace_wait timer0, pin_out 0x1
++    timer1 start oneshot
+     pace_wait timer0, pin_out 0x1
