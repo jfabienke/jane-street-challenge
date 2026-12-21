@@ -120,7 +120,15 @@ The [verification guide](docs/VERIFICATION.md) covers every layer and its limits
 
 [Submission files and signoff](tinytapeout/README.md) · [Floorplan and layout details](docs/IMPLEMENTATION.md)
 
-We also designed the [ProtoSeq Wing](hardware/tt-proto-wing/README.md), an open-source board that connects the chip's eight pins to Ethernet, USB, CAN and other interfaces.
+## The Wing board
+
+[![3D render of the ProtoSeq Wing, showing its Ethernet jack, USB port, CAN and DMX screw terminal, and mode switches.](hardware/tt-proto-wing/TT-Proto-Wing.png)](hardware/tt-proto-wing/README.md)
+
+The ProtoSeq Wing gives the chip's eight pins real connectors. It plugs into the Tiny Tapeout demo board and adds Ethernet, USB, CAN and DMX. It also carries an SPI flash, an EEPROM, a temperature sensor and a 1-Wire ID chip, so you can try several protocols with nothing else attached. Load a program, then set the switches to match.
+
+*This is a render of the V3 design. The board has not been tested on the bench yet.*
+
+[Board guide](hardware/tt-proto-wing/README.md) · [Schematic](hardware/tt-proto-wing/TT-Proto-Wing.pdf) · [Fabrication files](hardware/tt-proto-wing/TT-Proto-Wing-V3.zip)
 
 ## What is still open
 

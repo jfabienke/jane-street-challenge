@@ -34,7 +34,7 @@
   <text class="body" x="672" y="42">Data or instruction word</text>
   <path class="control" d="M607 64h48"/>
   <text class="body" x="672" y="69">Control or timing</text>
-  <text class="id" x="955" y="178" text-anchor="end">tt_um_jfabienke_proto_emu · IHP 130 nm · 6 × 4 tiles · 50 MHz</text>
+  <text class="id" x="955" y="178" text-anchor="end">tt_um_jfabienke_proto_emu · IHP 130 nm · 4 × 4 tiles · 60 MHz</text>
 
   <!-- The host writes microcode; the sequencer reads the instruction word. -->
   <rect class="block" x="42" y="200" width="244" height="92" rx="8"/>
