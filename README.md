@@ -6,6 +6,8 @@ ProtoSeq is our open-source entry in the [Jane Street Protocol Emulator ASIC Com
 
 We froze the hardware on October 25, 2026. Of the **62 protocol profiles** it now runs, **51 were written after that date**, as microcode alone.
 
+Running on an FPGA, it has worked with a Mac, a USB hub and keyboard, and a live microcontroller. The routed netlist we are submitting for fabrication has also passed all 44 of its oscilloscope checks on that FPGA.
+
 [![Illustrated replay of ProtoSeq driving a USB hub and keyboard. Play the 30-second video.](docs/architecture/usb-host.png)](docs/architecture/usb-host.mp4)
 
 *On an FPGA, ProtoSeq enumerated a real USB hub at 12 Mbit/s. The host then loaded a second program, which switched to 1.5 Mbit/s, found the keyboard behind the hub and chased its lock LEDs. The FPGA bitstream never changed. [Watch the replay (30 s)](docs/architecture/usb-host.mp4) · [Bench record](docs/hardware/CUT-CABLE-TESTING.md#610-live-zero-ic-full-speed-usb-20-hub-05e30610--pid_pre-low-speed-keyboard-04d90006-host)*
@@ -30,6 +32,33 @@ Check the freeze yourself. This prints nothing:
 git diff 18493a2 -- rtl/
 ```
 
+## Validation: does it work with real devices?
+
+Simulation can only test a design against our own understanding of a protocol. So we connected the frozen design, running on a Tang Nano 20K FPGA, to equipment we didn't build.
+
+| Connected to | What happened |
+|---|---|
+| **A Mac**, over USB | macOS recognized ProtoSeq in seven device configurations. As a mouse it drew a circle, as a keyboard it typed "ProtoSeq", and a 512-byte bulk transfer arrived intact. [Record](docs/hardware/CUT-CABLE-TESTING.md) |
+| **A USB hub and keyboard** | ProtoSeq acted as the host. It enumerated both, lit the lock LEDs and read key reports, with no external USB chip. [Record](docs/hardware/CUT-CABLE-TESTING.md#610-live-zero-ic-full-speed-usb-20-hub-05e30610--pid_pre-low-speed-keyboard-04d90006-host) |
+| **An RP2350 microcontroller**, over Arm SWD | It read the debug port's ID correctly 1,000 times out of 1,000 at 8.36 MHz. In a separate test at 1 MHz it changed a word in memory, and firmware running on the RP2350 confirmed the new value. [Record](docs/hardware/SWD-RP2350-BRINGUP.md) |
+| **An oscilloscope** | We loaded the chip's routed netlist onto the FPGA, using the FPGA's own memory for the SRAM. All 44 captures passed automated checks against the expected signals. [Record](docs/hardware/SCOPE-VERIFICATION.md#7-hardened-4x4--60-mhz-post-pr-asic-gate-level-netlist-live-hardware-verification-2026-12-02-append-only) |
+
+<p align="center">
+  <img src="docs/hardware/usb-cut-cable-bench-angle.jpg" height="290" alt="A Tang Nano 20K FPGA board wired to a cut USB cable through a few resistors on a prototype board.">
+  <img src="docs/hardware/scope_captures/hft_tick_trigger.png" height="290" alt="Oscilloscope capture of a serial stream, with one narrow pulse on each of the two target symbols.">
+</p>
+
+*Left: the USB device setup, with an FPGA board, a few resistors and a cut USB cable. Right: a measured serial stream (yellow) and the 20 ns pulses ProtoSeq fired on the two matching symbols (blue).*
+
+**The bench found bugs that simulation had missed:**
+
+- **SWD writes.** The RP2350 acknowledged a write but ignored its data. Our microcode started driving the wire one clock too early, and our simulated target had the same mistake. [Diagnosis](docs/hardware/SWD-RP2350-BRINGUP.md#71-real-silicon-hardware-in-the-loop-finding-swd_rwpasm-write-turnaround)
+- **Ethernet.** The scope showed that Manchester encoding was off. The simulation had used a test pattern that looks the same with or without it. [Diagnosis](docs/hardware/SCOPE-VERIFICATION.md#45-latent-line_mod_en-bug-caught-in-eth_10basetpasm)
+
+We fixed both in microcode, without touching the hardware design, and corrected the tests.
+
+A further 14 captures are [labeled by how much each one proves](docs/hardware/SCOPE-VERIFICATION.md#december-18-addendum--14-further-fpga-measurements), including five that are only partial. Ethernet has not yet been connected to a physical network device. In simulation, a Rust client completes a TLS 1.3 HTTPS request with its frames passing through the ProtoSeq RTL. [How that test works](docs/PROTOCOLS.md#an-https-request-over-emulated-10base-t)
+
 ## What it speaks
 
 | Area | Examples |
@@ -41,15 +70,6 @@ git diff 18493a2 -- rtl/
 | Audio, lighting and consumer | I²S, S/PDIF, MIDI, DMX512, DALI, WS2812B, HDMI-CEC, infrared remotes |
 
 Depth varies. In 28 of the 62 profiles, ProtoSeq completes at least one transaction with a responding device or model. The rest check a frame or part of one. The [depth table](docs/project/PROTOCOL_DEPTH.md) grades each profile, and the [protocol list](docs/PROTOCOLS.md) links the evidence.
-
-**On real hardware**, using the frozen design on a Tang Nano 20K FPGA:
-
-- **USB device.** macOS recognized it in seven configurations, including a mouse that drew a circle and a keyboard that typed "ProtoSeq". [Results and limits](docs/hardware/CUT-CABLE-TESTING.md)
-- **USB host.** It ran the hub and keyboard shown above with no external USB chip.
-- **Arm SWD.** It read a live RP2350 microcontroller, changed a word in its memory and restored it. [Bring-up report](docs/hardware/SWD-RP2350-BRINGUP.md)
-- **Measured signals.** We published 58 oscilloscope traces and labeled how much each one proves. [Scope report](docs/hardware/SCOPE-VERIFICATION.md)
-
-**In simulation**, a Rust client completes a TLS 1.3 HTTPS request with its Ethernet frames passing through the ProtoSeq RTL. [How the test works](docs/PROTOCOLS.md#an-https-request-over-emulated-10base-t)
 
 ## How it works
 
@@ -83,9 +103,9 @@ shift_load, tx_pop, timer0 start periodic
 
 **One specification for the whole stack.** A typed OCaml description of a protocol generates the chip's microcode, the microcontroller's bus settings and the Rust host code. The compiler rejects a specification that puts an action somewhere too slow for its deadline. [Compiler](compiler/proto-dsl/README.md) · [Assembler](compiler/proto-asm/README.md) · [Instruction set](spec/isa_csr.toml)
 
-## How we know it works
+## Verification: is the design correct?
 
-We checked each step from source to layout, using independent tools where we could.
+Validation shows that it works with real devices. Verification checks the design itself, at each step from source to layout, using independent tools where we could.
 
 | Question | Evidence |
 |---|---|
