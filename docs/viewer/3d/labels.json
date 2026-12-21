@@ -1,0 +1,5 @@
+[
+  {"name": "256x64 IHP SRAM Macro (u_sram)", "x": 396, "y": 63, "show": [0.5, 11.5]},
+  {"name": "ProtoSeq 64-bit VLIW + SBB-01..07 (17,984 cells, 60 MHz)", "x": 427, "y": 410, "show": [2.0, 11.5]},
+  {"name": "43 Tiny Tapeout Signal Pins (ui_in / uo_out / uio)", "x": 110, "y": 700, "show": [4.5, 11.5]}
+]

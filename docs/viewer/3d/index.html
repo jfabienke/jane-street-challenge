@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>gds-3d-render viewer</title>
+<meta name="description" content="Interactive 3D view of a chip layout converted from GDS with gds2glb.py: orbit, toggle layers, stretch heights, show labels.">
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#fff,#0d0e18);--ink:light-dark(#14110f,#e8e8ee);--mute:light-dark(#5b5f6a,#9aa0ad);--rule:light-dark(#e2e4ea,#262838);
+ --chip:light-dark(#f3f4f8,#181a28);--view:light-dark(#eef0f4,#0a0b14);--accent:light-dark(#2e6be6,#7aa2f7)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column}
+header{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--rule)}
+header h1{font-size:16px;margin:0 8px 0 0;font-weight:650}
+header button,header select,.layers button{font:inherit;font-size:14px;border:1px solid var(--rule);background:var(--bg);color:var(--ink);border-radius:8px;padding:4px 11px;min-height:32px;cursor:pointer}
+header label{display:inline-flex;gap:6px;align-items:center;font-size:14px;cursor:pointer}
+header input[type=range]{width:130px;accent-color:var(--accent)}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 270px;min-height:0}
+@media(max-width:820px){main{grid-template-columns:1fr;grid-template-rows:minmax(360px,1fr) auto}}
+.stage{position:relative;background:var(--view);overflow:hidden;min-height:360px}
+.stage canvas{display:block;width:100%;height:100%;touch-action:none}
+.stage.drop{outline:3px dashed var(--accent);outline-offset:-8px}
+#labels{position:absolute;inset:0;pointer-events:none}
+.lbl{position:absolute;left:0;top:0;font-size:12.5px;font-weight:600;white-space:nowrap;padding:2px 7px;border-radius:6px;
+ background:color-mix(in srgb,var(--bg) 82%,transparent);color:var(--ink);border:1px solid var(--rule)}
+.msg{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px;background:var(--view)}
+.msg[hidden]{display:none}
+.bar{width:min(320px,70%);height:6px;border-radius:3px;background:var(--rule);overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--accent)}
+.hint{position:absolute;left:10px;bottom:8px;font-size:12.5px;color:var(--mute);pointer-events:none;background:color-mix(in srgb,var(--view) 80%,transparent);padding:2px 6px;border-radius:6px;font-variant-numeric:tabular-nums}
+.layers{background:var(--chip);padding:10px 12px;font-size:14px;overflow:auto;border-left:1px solid var(--rule)}
+.layers h2{font-size:13px;margin:0 0 6px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.layers label{display:grid;grid-template-columns:18px 14px 1fr auto;gap:6px;align-items:center;min-height:28px;cursor:pointer}
+.layers .sw{width:14px;height:14px;border-radius:3px;border:1px solid rgba(0,0,0,.25)}
+.layers .n{font-variant-numeric:tabular-nums;color:var(--mute);font-size:12px;text-align:right}
+.layers .z{grid-column:3/5;color:var(--mute);font-size:11.5px;margin-top:-7px;font-variant-numeric:tabular-nums}
+.layers .btns{display:flex;gap:6px;margin:8px 0}
+.layers p{color:var(--mute);font-size:12.5px}
+a{color:var(--accent)}
+</style>
+</head>
+<body>
+<header>
+ <a href="../index.html" style="text-decoration:none;font-weight:600;margin-right:4px">← Trace Viewer</a>
+ <h1 id="title">ProtoSeq 4×4 @ 60 MHz (IHP SG13CMOS5L)</h1>
+ <button id="open">Open .glb / labels…</button>
+ <input id="file" type="file" accept=".glb,.json" multiple hidden>
+ <label>Height ×<span id="zv">10</span> <input id="z" type="range" min="1" max="50" step="1" value="10" aria-label="Height stretch"></label>
+ <label><input id="lb" type="checkbox" checked disabled> Labels</label>
+ <button id="reset">Reset view</button>
+ <button id="top">Top view</button>
+ <label>Theme <select id="theme" aria-label="Theme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+</header>
+<main>
+ <div class="stage" id="stage">
+  <canvas id="c" aria-label="3D view of the layout"></canvas>
+  <div id="labels"></div>
+  <div class="msg" id="msg">
+   <div id="mt">Open a <code>.glb</code> made by <code>gds2glb.py</code>: use the button, drop the file here, or add <code>?glb=URL</code> to the address.</div>
+   <div class="bar" id="mbar" hidden><i id="lbar"></i></div>
+   <div id="demo" hidden><a href="?glb=../examples/demo.glb&amp;labels=../examples/demo_labels.json">Open the demo layout</a></div>
+  </div>
+  <div class="hint" id="hint"></div>
+ </div>
+ <aside class="layers"><h2>Layers</h2><div id="ll"><p>No layout loaded.</p></div>
+  <div class="btns"><button id="all">All</button><button id="none">None</button><button id="boxes">3D only</button></div>
+  <p>Drag to orbit, right-drag or shift-drag to pan, scroll or pinch to zoom. Heights are stretched: a metal stack is a few micrometres tall on a die hundreds or thousands of micrometres wide.</p>
+ </aside>
+</main>
+<script type="module">
+import { THREE, LayoutScene, loadGlb, loadLabels, parseLabels } from "./scene.js";
+import { OrbitControls } from "./vendor/addons/controls/OrbitControls.js";
+
+const $ = id => document.getElementById(id);
+const q = new URLSearchParams(location.search);
+const stage = $("stage"), msg = $("msg"), mt = $("mt");
+
+let view;
+try { view = new LayoutScene($("c")); }
+catch (e) { mt.textContent = "WebGL is not available in this browser, so the 3D view cannot be shown."; window.__error = "WebGL is not available"; throw e; }
+const controls = new OrbitControls(view.camera, $("c"));
+controls.screenSpacePanning = true; controls.maxPolarAngle = Math.PI * 0.495;
+view.labelBox = $("labels");
+const render = () => view.render();
+controls.addEventListener("change", render);
+
+// theme: auto follows the system; the 3D background follows the page
+const probe = document.createElement("div"); probe.style.cssText = "position:absolute;visibility:hidden;background:var(--view)"; document.body.appendChild(probe);
+function applyTheme(t) {
+  if (t === "auto") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  view.setBackground(getComputedStyle(probe).backgroundColor); render();
+}
+$("theme").value = ["light", "dark"].includes(q.get("theme")) ? q.get("theme") : "auto";
+$("theme").onchange = e => applyTheme(e.target.value);
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => applyTheme($("theme").value));
+applyTheme($("theme").value);
+
+new ResizeObserver(() => { view.setSize(stage.clientWidth, stage.clientHeight); render(); }).observe(stage);
+
+function home() {
+  if (!view.meta) return;
+  const p = view.homePose();
+  view.camera.position.set(...p.pos); controls.target.set(...p.tgt);
+  const L = Math.max(...view.meta.die_um);
+  controls.minDistance = L * 0.01; controls.maxDistance = L * 8;
+  view.camera.near = L * 0.002; view.camera.far = L * 12; view.camera.updateProjectionMatrix();
+  controls.update(); render();
+}
+function topView() {
+  if (!view.meta) return;
+  const [W, H] = view.meta.die_um, c = view.camera;
+  const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(c.fov / 2)) * c.aspect);
+  const d = Math.max((W / 2) / Math.tan(hfov / 2), (H / 2) / Math.tan(THREE.MathUtils.degToRad(c.fov / 2))) * 1.08;
+  c.position.set(0, d, 0.001); controls.target.set(0, 0, 0); controls.update(); render();
+}
+$("reset").onclick = home; $("top").onclick = topView;
+
+function setZ(z) { view.setZ(z); $("z").value = z; $("zv").textContent = z; }
+setZ(+q.get("z") || 10);
+$("z").oninput = e => { view.setZ(+e.target.value); $("zv").textContent = e.target.value; hint(); render(); };
+$("lb").onchange = e => { view.showLabels = e.target.checked; render(); };
+
+const fmt = n => n.toLocaleString("en-US");
+function hint() {
+  if (!view.meta) return;
+  const m = view.meta, boxes = m.layers.reduce((s, l) => s + (l.kind === "boxes" ? l.count : 0), 0);
+  $("hint").textContent = `${m.die_um[0].toFixed(1)} × ${m.die_um[1].toFixed(1)} µm · ${fmt(boxes)} boxes · heights ×${view.zf}`;
+}
+
+const visible = {};
+function buildLayers() {
+  const ll = $("ll"); ll.replaceChildren();
+  for (const l of view.meta.layers) {
+    if (!(l.name in visible)) visible[l.name] = true;
+    view.setLayerVisible(l.name, visible[l.name]);
+    const lab = document.createElement("label");
+    const cb = document.createElement("input"); cb.type = "checkbox"; cb.checked = visible[l.name];
+    cb.onchange = () => { visible[l.name] = cb.checked; view.setLayerVisible(l.name, cb.checked); render(); };
+    const sw = document.createElement("span"); sw.className = "sw";
+    if (l.kind === "picture" && l.sources && l.sources.length > 1) {
+      const n = l.sources.length;
+      sw.style.background = `linear-gradient(135deg,${l.sources.map((s, i) => `${s.color} ${100 * i / n}% ${100 * (i + 1) / n}%`).join(",")})`;
+    } else sw.style.background = l.color;
+    const nm = document.createElement("span");
+    nm.textContent = l.kind === "picture" ? `Picture: ${(l.sources || []).map(s => s.name).join(", ")}` : l.name;
+    const cnt = document.createElement("span"); cnt.className = "n";
+    cnt.textContent = l.kind === "picture" ? `${l.image_px[0]} px` : `${fmt(l.count)}`;
+    const z = document.createElement("span"); z.className = "z";
+    z.textContent = l.kind === "picture" ? `flat, at ${l.z1.toFixed(2)} µm`
+      : `GDS ${l.gds} · ${l.z0.toFixed(2)} to ${l.z1.toFixed(2)} µm`;
+    lab.append(cb, sw, nm, cnt, z); ll.appendChild(lab);
+  }
+}
+function setAll(pred) { for (const l of view.meta.layers) visible[l.name] = pred(l); buildLayers(); render(); }
+$("all").onclick = () => view.meta && setAll(() => true);
+$("none").onclick = () => view.meta && setAll(() => false);
+$("boxes").onclick = () => view.meta && setAll(l => l.kind === "boxes");
+
+let labelList = [];
+function setLabels(list) {
+  labelList = list; view.setLabels(list);
+  $("lb").disabled = !list.length; render();
+}
+
+async function openModel(url, name) {
+  msg.hidden = false; $("mbar").hidden = false; $("demo").hidden = true; $("lbar").style.width = "0";
+  mt.textContent = `Loading ${name}…`;
+  try {
+    const m = await loadGlb(url, e => {
+      if (e.total) { $("lbar").style.width = `${100 * e.loaded / e.total}%`; mt.textContent = `Loading ${name}: ${(e.loaded / 1e6).toFixed(1)} of ${(e.total / 1e6).toFixed(1)} MB`; }
+    });
+    view.setModel(m);
+    if (!q.get("z")) setZ(view.autoZ());
+    for (const k of Object.keys(visible)) delete visible[k];
+    buildLayers(); setLabels(labelList);
+    const t = m.meta.title || m.meta.top_cell || name; $("title").textContent = t; document.title = `${t} · gds-3d-render`;
+    msg.hidden = true; hint(); home();
+    window.__ready = true;
+  } catch (e) {
+    $("mbar").hidden = true; mt.textContent = `Could not load ${name}: ${e.message || e}`; window.__error = String(e.message || e);
+  }
+}
+
+async function openFiles(files) {
+  const glb = [...files].find(f => /\.glb$/i.test(f.name)), js = [...files].find(f => /\.json$/i.test(f.name));
+  if (js) { try { setLabels(parseLabels(JSON.parse(await js.text()))); } catch (e) { alert(`Labels: ${e.message}`); } }
+  if (glb) await openModel(URL.createObjectURL(glb), glb.name);
+}
+$("open").onclick = () => $("file").click();
+$("file").onchange = e => openFiles(e.target.files);
+stage.addEventListener("dragover", e => { e.preventDefault(); stage.classList.add("drop"); });
+stage.addEventListener("dragleave", () => stage.classList.remove("drop"));
+stage.addEventListener("drop", e => { e.preventDefault(); stage.classList.remove("drop"); openFiles(e.dataTransfer.files); });
+
+window.__view = view; window.__controls = controls; window.__home = home; window.__top = topView;
+window.__setLayers = names => setAll(l => names.includes(l.name));
+
+(async () => {
+  const labelsUrl = q.get("labels") || "labels.json";
+  const glbUrl = q.get("glb") || "protoseq.glb";
+  try { labelList = await loadLabels(labelsUrl); } catch (e) { console.warn(e); }
+  await openModel(glbUrl, glbUrl.split("/").pop());
+})();
+</script>
+</body>
+</html>

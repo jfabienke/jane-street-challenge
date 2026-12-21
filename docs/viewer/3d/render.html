@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gds-3d-render frame renderer</title>
+<meta name="description" content="Full-window frame renderer driven by render_orbit.py and render_flythrough.py over the DevTools protocol.">
+<style>
+:root{--bg:#0a0b14;--ink:#e8e8ee;--lbg:rgba(13,14,24,.82);--lrule:#33364a}
+:root[data-theme=light]{--bg:#eef0f4;--ink:#14110f;--lbg:rgba(255,255,255,.86);--lrule:#d4d7e0}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg)}
+canvas{display:block;width:100vw;height:100vh}
+#labels{position:fixed;inset:0;pointer-events:none}
+.lbl{position:absolute;left:0;top:0;font:600 var(--fs,20px)/1.2 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",sans-serif;
+ white-space:nowrap;padding:4px 12px;border-radius:9px;background:var(--lbg);color:var(--ink);border:1px solid var(--lrule)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+<script type="module">
+import { LayoutScene, loadGlb, loadLabels } from "./scene.js";
+
+// URL parameters: glb (required), labels, theme=dark|light, bg=#rrggbb, fs (label font px)
+const q = new URLSearchParams(location.search);
+const theme = q.get("theme") === "light" ? "light" : "dark";
+document.documentElement.dataset.theme = theme;
+if (q.get("fs")) document.documentElement.style.setProperty("--fs", q.get("fs") + "px");
+
+let view;
+try { view = new LayoutScene(document.getElementById("c"), { pixelRatio: devicePixelRatio }); }
+catch (e) { window.__error = `WebGL is not available (${e.message || e}); try another --gpu mode`; throw e; }
+view.setBackground(q.get("bg") || getComputedStyle(document.documentElement).getPropertyValue("--bg").trim());
+function size() { view.setSize(innerWidth, innerHeight); }
+addEventListener("resize", size); size();
+
+// one frame: {pos, tgt, fov, zf, near, far, lab: [opacity per label]}
+window.__frame = p => {
+  const c = view.camera;
+  view.setZ(p.zf ?? view.zf);
+  c.fov = p.fov ?? c.fov; c.near = p.near ?? c.near; c.far = p.far ?? c.far; c.updateProjectionMatrix();
+  c.position.set(...p.pos); c.up.set(0, 1, 0); c.lookAt(...p.tgt);
+  view.labels.forEach((L, i) => { L.opacity = p.lab && p.lab[i] != null ? p.lab[i] : 1; });
+  view.render(true);
+  // wait two animation frames so the frame is composited (with a fallback: very small headless
+  // windows may not tick requestAnimationFrame)
+  return new Promise(r => { requestAnimationFrame(() => requestAnimationFrame(r)); setTimeout(r, 250); });
+};
+
+(async () => {
+  try {
+    if (!q.get("glb")) throw new Error("no ?glb= parameter");
+    view.setModel(await loadGlb(q.get("glb")));
+    view.setZ(+q.get("z") || view.autoZ());
+    view.setLabels(q.get("labels") ? await loadLabels(q.get("labels")) : [], document.getElementById("labels"));
+    window.__meta = view.meta;
+    const h = view.homePose(); window.__frame({ pos: h.pos, tgt: h.tgt, fov: 35, zf: view.zf });
+    window.__ready = true;
+  } catch (e) { window.__error = String(e && e.message || e); console.error(e); }
+})();
+</script>
+</body>
+</html>
