@@ -5,7 +5,7 @@
 > **Corner:** `nom_slow_1p08V_125C` (`1.08 V`, `125 °C`, OpenSTA `2.7.0` post-P&R extracted SDF)  
 > **Artifacts:** [`tt_um_jfabienke_proto_emu__nom_slow_1p08V_125C.sdf.gz`](../../tinytapeout/tt_submission/tt_um_jfabienke_proto_emu__nom_slow_1p08V_125C.sdf.gz) · [`tb_sdf_feasibility.sv`](../../tinytapeout/test/sdf/tb_sdf_feasibility.sv) · [`run_sdf_feasibility.py`](../../tinytapeout/test/sdf/run_sdf_feasibility.py)
 
-> **Reading the results.** This report preserves the original 8×4 study and the subsequent 4×4 runs. For the [USB verification and validation case study](../../README.md#full-speed-usb-verification-and-validation-case-study), see the [4×4 diagnosis](#full-speed-usb-turnaround-fix) and [RTL replay](#replay-the-failure-on-frozen-rtl).
+> **Reading the results.** This report preserves the original 8×4 study and the subsequent 4×4 runs. For the [USB verification and validation case study](../VERIFICATION.md#full-speed-usb-verification-and-validation-case-study), see the [4×4 diagnosis](#full-speed-usb-turnaround-fix) and [RTL replay](#replay-the-failure-on-frozen-rtl).
 
 ## 1. Objective
 

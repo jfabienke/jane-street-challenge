@@ -83,8 +83,8 @@ def render():
     captures = {c["name"] for c in evidence["live_hardware_verification"]["captures"]}
     vectors = {c["name"]: c["verdict"].lower() for c in evidence["live_hardware_verification"]["bench_vectors"]}
     rows = re.findall(
-        r"^\| (\d+) \| [^|\n]+\| [^|\n]+\| (\d+) \| .*?\(sim/regress/(tb_\w+)\.sv\)",
-        (ROOT / "README.md").read_text(), re.M,
+        r"^\| (\d+) \| [^|\n]+\| [^|\n]+\| (\d+) \| .*?\(\.\./sim/regress/(tb_\w+)\.sv\)",
+        (ROOT / "docs/PROTOCOLS.md").read_text(), re.M,
     )
     sessions = {"i3c": "storage", "sdcard_sd": "storage", "usb_ls_device": "usb",
                 "eth_10baset": "ethernet", "can_fd": "can_fd", "usb_pd": "usb_pd"}
@@ -98,7 +98,7 @@ def render():
     gl = {"can_2_0b": "can_frame_engine", "usb_fs": "usb_fs_post_freeze"}
     lines = ["""# Protocol depth
 
-This is a conservative assessment of the numbered [profiles](../../README.md#2-verified-protocols-and-line-coding-modes). A level describes the strongest reviewed example, without implying standard compliance.
+This is a conservative assessment of the numbered [profiles](../PROTOCOLS.md). A level describes the strongest reviewed example, without implying standard compliance.
 
 - **L1** checks a primitive or partial frame.
 - **L2** checks a complete frame or message against an independent expectation.
@@ -136,7 +136,7 @@ The [low-speed](../../sim/regress/tb_usb_ls_host.sv) and [full-speed](../../sim/
         cert = "—"
         if name not in ("uart_tx", "lin_2_2", "dmx512"):
             if len((ROOT / path).read_text().split()) != int(words):
-                raise ValueError(f"Update README word count for {name}")
+                raise ValueError(f"Update docs/PROTOCOLS.md word count for {name}")
             cert = f"[hex](../../{path})"
         cap = aliases.get(name, name)
         scope = f"[trace](../hardware/scope_captures/{cap}.png)" if cap in captures else "—"

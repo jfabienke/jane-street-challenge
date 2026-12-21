@@ -1,6 +1,6 @@
 # Engineering Roadmap: Phase 1 Completion & Submission Signoff
 
-**Submission update, 2026-12-13.** The current [4×4 submission](../../tinytapeout/README.md) closes at 60 MHz in LibreLane post-route timing on IHP SG13CMOS5L. The [matrix](../../README.md#2-verified-protocols-and-line-coding-modes) covers 62 profiles. The [evidence manifest](EVIDENCE_MANIFEST.json) tracks 65 OCaml specifications, 62 certified images, 85 SV benches, 61 black-box tests and 44 FPGA captures.
+**Submission update, 2026-12-13.** The current [4×4 submission](../../tinytapeout/README.md) closes at 60 MHz in LibreLane post-route timing on IHP SG13CMOS5L. The [matrix](../PROTOCOLS.md) covers 62 profiles. The [evidence manifest](EVIDENCE_MANIFEST.json) tracks 65 OCaml specifications, 62 certified images, 85 SV benches, 61 black-box tests and 44 FPGA captures.
 
 ### Historical planning snapshot, 2026-11-22
 

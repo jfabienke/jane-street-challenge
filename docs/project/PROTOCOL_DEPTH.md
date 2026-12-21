@@ -1,6 +1,6 @@
 # Protocol depth
 
-This is a conservative assessment of the numbered [profiles](../../README.md#2-verified-protocols-and-line-coding-modes). A level describes the strongest reviewed example, without implying standard compliance.
+This is a conservative assessment of the numbered [profiles](../PROTOCOLS.md). A level describes the strongest reviewed example, without implying standard compliance.
 
 - **L1** checks a primitive or partial frame.
 - **L2** checks a complete frame or message against an independent expectation.

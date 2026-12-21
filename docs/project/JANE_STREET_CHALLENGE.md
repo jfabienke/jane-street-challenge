@@ -67,7 +67,7 @@ As AI-assisted hardware design expands, **rigorous verification** becomes paramo
 - **Constrained Random Testing & Coverage:** Modern testbenches (e.g., cocotb, Hardcaml simulation).
 - **Cycle-Accurate Emulation:** Golden software models and FPGA prototyping prior to tapeout.
 
-**ProtoSeq case study.** The [full-speed USB verification and validation case](../../README.md#full-speed-usb-verification-and-validation-case-study) follows a descriptor failure from post-route simulation through a two-instruction microcode fix on frozen RTL. The [replay](../reviews/SDF_TIMING_FEASIBILITY.md#replay-the-failure-on-frozen-rtl) runs both programs against the same simulated hub.
+**ProtoSeq case study.** The [full-speed USB verification and validation case](../VERIFICATION.md#full-speed-usb-verification-and-validation-case-study) follows a descriptor failure from post-route simulation through a two-instruction microcode fix on frozen RTL. The [replay](../reviews/SDF_TIMING_FEASIBILITY.md#replay-the-failure-on-frozen-rtl) runs both programs against the same simulated hub.
 
 ### 4.2 Modern Hardware Description & Tooling
 Jane Street builds production trading hardware using [Hardcaml](https://hardcaml.org/) (their open-source OCaml hardware library). They are excited to see:
@@ -102,7 +102,7 @@ Jane Street builds production trading hardware using [Hardcaml](https://hardcaml
   - *Our Alignment:* Fully documented in [`hardware/tt-proto-wing/`](../../hardware/tt-proto-wing/README.md) (`TT-Proto-Wing` 2×6 PMOD PHY & target wing with CAN `SN65HVD230`, USB low-speed host with switched 5 V VBUS and 15 kΩ data pulldowns, 10BASE-T differential driver/comparator, I2C/SMBus/1-Wire pull-ups, SPI flash, and I2C EEPROM).
 - **Does it have to be a CPU?** No — CPU-style, eFPGA, or multiple engines sharing a pipeline are all fine as long as the chip is reprogrammable after fabrication to support new protocols and includes the software toolchain and example programs.
 - **Which protocols, and how fast?** Start with UART, SPI (modes 0–3), and I2C (100/400 kHz). Stretch goals are low-speed USB and 10 Mbit Ethernet. *"For USB and Ethernet, the more of the protocol work (line coding, CRC, clock recovery) your chip does itself, the better."*
-  - *Our alignment.* The [protocol matrix](../../README.md#2-verified-protocols-and-line-coding-modes) identifies the check for each profile. The same engine-lets handle line coding, bit stuffing, sync detection, CRCs and clock recovery across the examples.
+  - *Our alignment.* The [protocol matrix](../PROTOCOLS.md) identifies the check for each profile. The same engine-lets handle line coding, bit stuffing, sync detection, CRCs and clock recovery across the examples.
 - **How does the program get loaded?** The demo-board MCU (RP2040/RP2350) is the natural host.
   - *Our Alignment:* `SBB-07` bootloader loads the `256×64` SRAM macro and `128` CSRs over `ui_in[7:0]` while `rst_n = 0` or `CSR_CORE_CTRL.run = 0`, driven by our verified RP2040/RP2350 PIO `ParallelHostBus` (`firmware/host-bus/`).
 - **What about reset?** All flip-flops must initialize from `rst_n`, and the program must reload after deselection/power-down.
@@ -113,9 +113,9 @@ Jane Street builds production trading hardware using [Hardcaml](https://hardcaml
 - **What sign-off do I need?** Clean run through the Tiny Tapeout flow and precheck, plus strongly recommended gate-level simulation.
 - **Can I use AI tools?** Yes — describe how they were used in the write-up (documented in [`README.md`](../../README.md), [`TIMELOG.md`](TIMELOG.md), and [`docs/claude/DESIGN_ASSESSMENT.md`](../claude/DESIGN_ASSESSMENT.md)).
 - **How will entries be judged?**
-  1. **Flexibility (primary).** The [62 profiles](../../README.md#2-verified-protocols-and-line-coding-modes) include the [20-profile census](POST_FREEZE_CENSUS.md), [eight drawn profiles](HELD_OUT_ROUND.md), 12 later profiles and [six blind ISA trials](BLIND_ISA_TRIAL.md). Check the freeze with `git diff 18493a2 HEAD -- rtl/`.
+  1. **Flexibility (primary).** The [62 profiles](../PROTOCOLS.md) include the [20-profile census](POST_FREEZE_CENSUS.md), [eight drawn profiles](HELD_OUT_ROUND.md), 12 later profiles and [six blind ISA trials](BLIND_ISA_TRIAL.md). Check the freeze with `git diff 18493a2 HEAD -- rtl/`.
   2. **Demonstrated protocols and capabilities.** The compiler has 65 specifications and reproduces all 62 committed images. [FPGA results](../hardware/SCOPE-VERIFICATION.md) include 44 scope captures and [live RP2350 SWD](../hardware/SWD-RP2350-BRINGUP.md). The USB host and Ethernet ARP tests exercise simulated peers.
-  3. **Design and verification.** The [verification guide](../../README.md#4-verification-methodology--honest-audit) covers 85 SV benches, 61 black-box tests on both RTL and gate-level models, 534 OCaml checks, 39 independent decoder checks and [formal verification](../../formal/README.md). Lean checks all 62 images. The [mutation report](../reviews/MUTATION_REPORT.md) records 172 kills in 173 trials and an equivalence proof for the survivor.
+  3. **Design and verification.** The [verification guide](../VERIFICATION.md) covers 85 SV benches, 61 black-box tests on both RTL and gate-level models, 534 OCaml checks, 39 independent decoder checks and [formal verification](../../formal/README.md). Lean checks all 62 images. The [mutation report](../reviews/MUTATION_REPORT.md) records 172 kills in 173 trials and an equivalence proof for the survivor.
   4. **Write-up and reproducibility.** The [README](../../README.md) links to the [trace viewer](../viewer/index.html), [evidence manifest](EVIDENCE_MANIFEST.json), [Wing Rev B](../../hardware/tt-proto-wing/README.md) and [release checks](../../scripts/preflight.sh).
 
 ---
