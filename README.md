@@ -25,8 +25,6 @@ ProtoSeq is our open-source entry in the [Jane Street Protocol Emulator ASIC Com
 </tr>
 </table>
 
-*Timing, area and cell counts come from LibreLane 3.1 post-route reports. The chip has not been fabricated yet.*
-
 We froze the hardware on October 25, 2026. Of the **62 protocol profiles** it now runs, **51 were written after that date**, as microcode alone.
 
 Running on an FPGA, it has worked with a Mac, a USB hub and keyboard, and a live microcontroller. The routed netlist we are submitting for fabrication has also passed all 44 of its oscilloscope checks on that FPGA.
@@ -80,7 +78,7 @@ Simulation can only test a design against our own understanding of a protocol. S
 
 We fixed both in microcode, without touching the hardware design, and corrected the tests.
 
-A further 14 captures are [labeled by how much each one proves](docs/hardware/SCOPE-VERIFICATION.md#december-18-addendum--14-further-fpga-measurements), including five that are only partial. Ethernet has not yet been connected to a physical network device. In simulation, a Rust client completes a TLS 1.3 HTTPS request with its frames passing through the ProtoSeq RTL. [How that test works](docs/PROTOCOLS.md#an-https-request-over-emulated-10base-t)
+A further 14 captures are [labeled by how much each one proves](docs/hardware/SCOPE-VERIFICATION.md#december-18-addendum--14-further-fpga-measurements), including five that are only partial. Ethernet has not yet been connected to a physical network device, and the parallel link to a Pico has only been tested in simulation. In simulation, a Rust client completes a TLS 1.3 HTTPS request with its frames passing through the ProtoSeq RTL. [How that test works](docs/PROTOCOLS.md#an-https-request-over-emulated-10base-t)
 
 ## What it speaks
 
@@ -156,14 +154,6 @@ The ProtoSeq Wing gives the chip's eight pins real connectors. It plugs into the
 *This is a render of the V3 design. The board has not been tested on the bench yet.*
 
 [Board guide](hardware/tt-proto-wing/README.md) · [Schematic](hardware/tt-proto-wing/TT-Proto-Wing.pdf) · [Fabrication files](hardware/tt-proto-wing/TT-Proto-Wing-V3.zip)
-
-## What is still open
-
-- The chip has not been fabricated. Hardware results come from the FPGA, and the 60 MHz figure comes from timing analysis.
-- Ethernet has been measured on a scope and tested in simulation, but not yet connected to a physical network device.
-- The Wing board and the parallel link to a physical Pico still need bench testing.
-- The USB demonstrations are not compliance tests, and the host demo repeats a fixed frame number.
-- One program runs at a time, and it must fit in 256 instructions.
 
 ## Try it
 
