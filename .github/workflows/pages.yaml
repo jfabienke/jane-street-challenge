@@ -36,12 +36,17 @@ jobs:
           enablement: true
       - name: Stage viewer and scope PNG assets
         run: |
-          mkdir -p _site/viewer _site/hardware/scope_captures
+          mkdir -p _site/viewer _site/3d _site/hardware/scope_captures
           cp docs/viewer/index.html docs/viewer/viewer_data.js _site/viewer/
+          cp -R docs/viewer/3d _site/viewer/
           cp docs/hardware/scope_captures/*.png _site/hardware/scope_captures/
           cat > _site/index.html <<'EOF'
           <!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=viewer/">
           <a href="viewer/">Open ProtoSeq Interactive Trace Viewer</a>
+          EOF
+          cat > _site/3d/index.html <<'EOF'
+          <!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=../viewer/3d/">
+          <a href="../viewer/3d/">Open the ProtoSeq 3D chip viewer</a>
           EOF
       - uses: actions/upload-pages-artifact@v3
         with:
