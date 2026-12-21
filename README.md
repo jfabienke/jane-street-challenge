@@ -4,6 +4,29 @@
 
 ProtoSeq is our open-source entry in the [Jane Street Protocol Emulator ASIC Competition](https://blog.janestreet.com/protocol-emulator-asic-competition/). A 64-bit sequencer runs a program of up to 256 instructions and coordinates a set of shared hardware blocks, which we call *engine-lets*, to drive eight programmable pins.
 
+<table>
+<tr>
+<td width="50%">
+<a href="https://jfabienke.github.io/jane-street-challenge/3d/"><img src="docs/architecture/die-3d.png" alt="3D render of the routed ProtoSeq chip, showing its metal layers and SRAM."></a>
+</td>
+<td>
+
+**The chip**
+
+- **Process:** IHP SG13CMOS5L, 130 nm, through Tiny Tapeout
+- **Size:** 4×4 tiles (0.607 mm²), half of the 8×4 allowance
+- **Contents:** 17,984 standard cells and one 256×64 SRAM
+- **Clock:** 60 MHz, with +0.268 ns of slow-corner setup slack
+- **Signoff:** zero DRC, LVS or antenna errors, and all 9 Tiny Tapeout prechecks passed
+
+[Orbit it in 3D](https://jfabienke.github.io/jane-street-challenge/3d/) · [Signoff files](tinytapeout/README.md) · [Layout details](docs/IMPLEMENTATION.md)
+
+</td>
+</tr>
+</table>
+
+*Timing, area and cell counts come from LibreLane 3.1 post-route reports. The chip has not been fabricated yet.*
+
 We froze the hardware on October 25, 2026. Of the **62 protocol profiles** it now runs, **51 were written after that date**, as microcode alone.
 
 Running on an FPGA, it has worked with a Mac, a USB hub and keyboard, and a live microcontroller. The routed netlist we are submitting for fabrication has also passed all 44 of its oscilloscope checks on that FPGA.
@@ -12,7 +35,7 @@ Running on an FPGA, it has worked with a Mac, a USB hub and keyboard, and a live
 
 *On an FPGA, ProtoSeq enumerated a real USB hub at 12 Mbit/s. The host then loaded a second program, which switched to 1.5 Mbit/s, found the keyboard behind the hub and chased its lock LEDs. The FPGA bitstream never changed. [Watch the replay (30 s)](docs/architecture/usb-host.mp4) · [Bench record](docs/hardware/CUT-CABLE-TESTING.md#610-live-zero-ic-full-speed-usb-20-hub-05e30610--pid_pre-low-speed-keyboard-04d90006-host)*
 
-[Browse the scope traces](https://jfabienke.github.io/jane-street-challenge/) · [Orbit the chip in 3D](https://jfabienke.github.io/jane-street-challenge/3d/) · [Watch HTTPS over 10BASE-T (59 s)](https://protoseq.arqitekta.com/watch/ethernet) · [Read the architecture](docs/architecture/ADD.md)
+[Browse the scope traces](https://jfabienke.github.io/jane-street-challenge/) · [Watch HTTPS over 10BASE-T (59 s)](https://protoseq.arqitekta.com/watch/ethernet) · [Read the architecture](docs/architecture/ADD.md)
 
 ## Can it run protocols it wasn't designed for?
 
@@ -123,22 +146,6 @@ These checks found real bugs:
 - **Host bus.** TLA+ found lost-interrupt and FIFO pacing hazards before the freeze. [Models](formal/tla/README.md)
 
 The [verification guide](docs/VERIFICATION.md) covers every layer and its limits.
-
-## The chip
-
-[![3D render of the routed chip, showing its metal layers and SRAM. Play the 10-second orbit.](docs/architecture/die-3d.png)](docs/architecture/die-orbit.mp4)
-
-| | |
-|---|---|
-| Process | IHP SG13CMOS5L, 130 nm, through Tiny Tapeout |
-| Size | 4×4 tiles (0.607 mm²), half of the 8×4 allowance |
-| Contents | 17,984 standard cells and one 256×64 SRAM |
-| Clock | 60 MHz, with +0.268 ns of slow-corner setup slack in LibreLane post-route analysis |
-| Signoff | Zero DRC, LVS or antenna errors, and all 9 Tiny Tapeout prechecks passed |
-
-*Figures come from the LibreLane 3.1 post-route reports and the Tiny Tapeout precheck.*
-
-[Submission files and signoff](tinytapeout/README.md) · [Floorplan and layout details](docs/IMPLEMENTATION.md)
 
 ## The Wing board
 
