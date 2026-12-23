@@ -1,6 +1,6 @@
 # Reference Documentation: Data Processing Unit (DPU) Architectures
 
-This directory contains authoritative reference architectural slide decks and technical extracts from leading enterprise DPUs and SmartNICs:
+This page links to two Hot Chips presentations on enterprise DPUs and explains what we took from them:
 1. **NVIDIA BlueField-3 DPU** (Hot Chips 33 presentation by Idan Burstein, DPU Principal Architect)
 2. **AMD Pensando Distributed Services Architecture (DSC)** (Hot Chips 32 presentation by Francis Matus, VP Engineering)
 
@@ -15,18 +15,9 @@ This directory contains authoritative reference architectural slide decks and te
 
 ---
 
-## 2. Extracted Machine-Readable Texts
+## 2. How DPU Principles Directly Inform our ASIC + Pico Architecture
 
-| Extracted Text File | Size | Description |
-|---|---|---|
-| [`NVIDIA-BlueField-3.txt`](NVIDIA-BlueField-3.txt) | 11 KB | Full text extract from BlueField-3 Hot Chips deck. Outlines why naive software offload fails and why hardwired data-plane acceleration combined with isolated control-plane CPU cores is mandatory. |
-| [`AMD-Pensando.txt`](AMD-Pensando.txt) | 6.2 KB | Full text extract from Pensando Hot Chips deck. Details P4 match-action pipelines, hardware queues, and DMA ring-buffer handshakes. |
-
----
-
-## 3. How DPU Principles Directly Inform our ASIC + Pico Architecture
-
-Our hybrid architecture (**24-tile IHP 130nm ASIC + RP2040 Pico running Embassy**) is essentially an **open-source micro-scale DPU**:
+Our hybrid architecture (**16-tile IHP 130nm ASIC + RP2040 Pico running Embassy**) is essentially an **open-source micro-scale DPU**:
 
 | DPU Architectural Tenet | Enterprise DPU Implementation (BlueField / Pensando) | Our Protocol Emulator Implementation |
 |---|---|---|

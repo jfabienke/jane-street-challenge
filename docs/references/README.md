@@ -1,6 +1,6 @@
 # Comprehensive Reference Documentation Corpus
 
-This directory contains official reference documentation, technical application guides, extracted architectural texts, and formal verification specifications supporting the **Jane Street Protocol Emulator ASIC** project.
+This directory contains links to vendor documentation, our own technical notes and comparisons, and a few open-source project documents supporting the **Jane Street Protocol Emulator ASIC** project.
 
 ---
 
@@ -10,10 +10,10 @@ This directory contains official reference documentation, technical application 
 > - **[`ARCHITECTURE_COMPARISON_MATRIX.md`](ARCHITECTURE_COMPARISON_MATRIX.md)** — 14-dimension comparison contrasting **RP2040 PIO vs. NXP FlexIO vs. TI Sitara PRU vs. Enterprise DPUs vs. Our Protocol Emulator ASIC**.
 
 
-1. **[Programmable I/O Subsystems (Inspirations)](rp2040-pio/):**
-   - [RP2040 Datasheet (upstream PDF)](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf) & [`rp2040-pio/RP2040-PIO-Chapter3.txt`](rp2040-pio/RP2040-PIO-Chapter3.txt) (Raspberry Pi RP2040 PIO)
-   - [TI AM335x TRM SPRUH73Q (upstream PDF)](https://www.ti.com/lit/ug/spruh73q/spruh73q.pdf) & [`ti-sitara-pru/TI-Sitara-PRU-ICSS-Chapter4.txt`](ti-sitara-pru/TI-Sitara-PRU-ICSS-Chapter4.txt) (TI Sitara PRU-ICSS)
-   - [NXP AN12174 (upstream PDF)](https://www.nxp.com/docs/en/application-note/AN12174.pdf) & [`nxp-flexio/NXP-FlexIO-AN12174.txt`](nxp-flexio/NXP-FlexIO-AN12174.txt) (NXP FlexIO)
+1. **Programmable I/O Subsystems (Inspirations):**
+   - [RP2040 Datasheet (upstream PDF)](https://datasheets.raspberrypi.com/rp2040/rp2040-datasheet.pdf) (Raspberry Pi RP2040 PIO)
+   - [TI AM335x TRM SPRUH73Q (upstream PDF)](https://www.ti.com/lit/ug/spruh73q/spruh73q.pdf) (TI Sitara PRU-ICSS)
+   - [NXP AN12174 (upstream PDF)](https://www.nxp.com/docs/en/application-note/AN12174.pdf) (NXP FlexIO)
 2. **[DPU & SmartNIC Architectures (`dpu/`)](dpu/README.md):**
    - NVIDIA BlueField-3 (Hot Chips 33) & AMD Pensando DSC (Hot Chips 32)
 3. **[Tiny Tapeout & IHP 130nm PDK (`tinytapeout-ihp/`)](tinytapeout-ihp/):**
@@ -53,18 +53,7 @@ Vendor PDFs are linked directly to their publishers rather than redistributed in
 
 ---
 
-## 2. Extracted Chapter & Technical Texts (Searchable & Machine-Readable)
-
-| Extracted Text File | Lines / Size | Description |
-|---|---|---|
-| [`rp2040-pio/RP2040-PIO-Chapter3.txt`](rp2040-pio/RP2040-PIO-Chapter3.txt) | ~5,100 lines (171 KB) | Plain text extract of Chapter 3: PIO from the RP2040 datasheet. Covers state machines, FIFO coupling, clock dividers, side-set mechanisms, autopush/autopull, and complete instruction set (`JMP`, `WAIT`, `IN`, `OUT`, `PUSH`, `PULL`, `MOV`, `IRQ`, `SET`). |
-| [`ti-sitara-pru/TI-Sitara-PRU-ICSS-Chapter4.txt`](ti-sitara-pru/TI-Sitara-PRU-ICSS-Chapter4.txt) | ~4,200 lines (169 KB) | Plain text extract of Chapter 4: PRU-ICSS from the Sitara AM335x TRM. Covers dual 32-bit RISC cores (200 MHz, single-cycle execution), direct input/output modes via registers R30/R31, 16-bit parallel capture, 28-bit shift-in/out, interrupt controllers, and MII real-time Ethernet interfaces. |
-| [`nxp-flexio/NXP-FlexIO-AN12174.txt`](nxp-flexio/NXP-FlexIO-AN12174.txt) | ~2,450 lines (70 KB) | Plain text extract of AN12174. Documents FlexIO shifters (32-bit with match, transmit, receive modes), 16-bit timers (baud/baud-clock/pulse modes), pin routing matrix, and hardware state machine emulation. |
-| [`nxp-flexio/NXP-FlexIO-AN5034.txt`](nxp-flexio/NXP-FlexIO-AN5034.txt) | ~530 lines (14 KB) | Plain text extract of AN5034 detailing timer-shifter coupling for start bit detection, 8N1 serial framing, and DMA trigger generation. |
-
----
-
-## 3. Four-Way Architectural Comparison for our ASIC Design
+## 2. Four-Way Architectural Comparison for our ASIC Design
 
 | Feature / Dimension | RP2040 PIO Subsystem | TI Sitara PRU-ICSS | NXP FlexIO Module | Our ASIC Protocol Engine-Let Design |
 |---|---|---|---|---|
