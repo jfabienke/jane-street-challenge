@@ -5,14 +5,14 @@ This document specifies the low-cost breadboard physical-layer bring-up procedur
 > [!IMPORTANT]
 > ### Scope of Cut-Off Cable Bench Tests vs. Full Round-Trip Interop
 > * **Completed live cut-off cable tests with the BL616 USB-SPI bridge (Final USB Milestone — VERIFIED 2026-12-17, see §6):**
->   1. **10BASE-T physical link-up (`10Mb/s Half Duplex, Link detected: yes`)** via autonomous `16 ms` Normal Link Pulses (`sbb05_glitch_gen`), plus `4`-word (`128`-bit) Manchester TX bursts on an oscilloscope.
->   2. **USB 1.1/2.0 Device Mode (live against macOS, frozen Gate `G1` RTL):**
+>   1. **USB 1.1/2.0 Device Mode (live against macOS, frozen Gate `G1` RTL):**
 >      - **Low-Speed (`1.500 Mbit/s`, `0.000 ppm`, `24 MHz` + `USB_DEV_DIFF_PHY=1`):** Hands-free macOS USB 1.1 enumeration (`SET_ADDRESS(6)`, 18-byte Device + 34-byte Config/HID/EP `0x81`, `093A:2510`, verified in `ioreg` & `pyusb`) + live cursor circle.
 >      - **Full-Speed (`12.000 Mbit/s`, `0.000 ppm`, `60 MHz` + `USB_FS_DEV_DIFF_PHY=1`):** Six live macOS USB classes on the same frozen bitstream — **HID Boot Mouse** (`48/48` cursor circle), **CDC-ACM Virtual Serial** (`/dev/cu.usbmodem8301`, `64/64` B), **HID Boot Keyboard** (typed `"ProtoSeq"` live), **Mass Storage Class** (`IOUSBMassStorageDriver` + `GET_MAX_LUN=0x00`), **USB MIDI 1.0** (`CoreMIDI`, `14/14` notes), and **Vendor Bulk Benchmark** (`64/64` pkts, `512/512` B, `0` errors).
->   3. **USB 1.1/2.0 Host Mode — Final USB Milestone (Zero External ICs, `60 MHz` + `USB_FS_DEV_DIFF_PHY=1`, see §6.10):**
+>   2. **USB 1.1/2.0 Host Mode — Final USB Milestone (Zero External ICs, `60 MHz` + `USB_FS_DEV_DIFF_PHY=1`, see §6.10):**
 >      - Live `12.000 Mbit/s` Full-Speed enumeration of a physical **Genesys Logic `GL850G` (`05E3:0610`) 4-Port USB 2.0 Hub** (`51 ms` `SE0` Reset + `+228.7 mV` HS Chirp K verified on Rigol, exact `1.000 ms` `SOF(0)`, `ADDR=2`, `CONFIG=1`, `bNbrPorts=4`).
 >      - Live downstream port power-on, discovery (**Port 1** Low-Speed Keyboard + **Port 2** Low-Speed RPi Mouse), and Port 1 `PORT_RESET` (`0x0303`).
 >      - Live hardware Full-Speed **`PID_PRE` (`0x3C`)** → `1.500 Mbit/s` Low-Speed (`T=40`) enumeration of the **Holtek `04D9:0006` Raspberry Pi Keyboard** behind the hub (`ADDR=3`, `CONFIG=1`, 18-byte descriptor), **`11/11` live `HID SET_REPORT` NumLock / CapsLock / ScrollLock LED blink chase (visually confirmed)**, and live `EP 1 IN` boot-keyboard report polling (`DATA0`/`DATA1` + hardware `PRE` Auto-`ACK`).
+> * **Not yet tested: the Ethernet cable in §4.** The cable has not been made, so ProtoSeq has not been connected to a network adapter. The link-up described in §4 is what we expect, not a measurement. Ethernet transmission has been [checked on an oscilloscope](SCOPE-VERIFICATION.md).
 > * **What the FPGA wrapper adds:** with a `DIFF_PHY` option set, [`fpga_top.sv`](../../fpga/rtl/fpga_top.sv) drives the second USB data wire as the inverse of the first while the core transmits. This logic is outside the frozen RTL, which has no inverted output. "Zero external ICs" below describes the FPGA setup. The ASIC would need an external inverter and switch, like the two-chip circuit in §3.4.
 > * **What requires the parallel RP2040/RP2350 `PICO_HOST_BUS` + [ProtoSeq Wing Rev B](../../hardware/tt-proto-wing/README.md):**
 >   1. **Full `≥ 64`-byte Wireshark-accepted 10BASE-T frames & bidirectional ARP/UDP round-trip:** `SBB-06`'s TX FIFO holds `4` words (`16` bytes = `12.8 µs` at `10 Mbit/s`), whereas the BL616 USB-SPI bridge takes `~150 µs/word` (causing mid-frame underrun beyond 16 bytes), and a bare AC-coupled `RD+` cap cannot cross `3.3 V` LVCMOS `V_IH` into Pin 26's onboard `5.1 kΩ` pull-down `R46`. Full ARP/UDP round-trips stream through the parallel RP2350 host bus (`~300 ns/word`, [`firmware/host-bus/`](../../firmware/host-bus/README.md)) and `ProtoSeq Wing` Rev B's `HR911105A` MagJack + `U5` RX comparator (`~150 mV` squelch threshold).
@@ -183,19 +183,19 @@ Pin 27 (ext_uio[2])  ────────[ GND jumper ]                     
 ```
 
 * **Amplitude:** Pin 25 (`0 ↔ 3.3 V`) driving two `51 Ω` series resistors into the `100 Ω` twisted pair produces `±0.8 V` (`~1.6 Vpp`) across the partner's transformer, well above the IEEE 802.3 Clause 14 `±300 mV` squelch threshold.
-* **Link Establishment:** `sbb05_glitch_gen` emits autonomous `~100 ns` unipolar Normal Link Pulses (`5` clocks = `99.7 ns` at `50.143 MHz`) every `~16 ms`, causing a standard 10BASE-T-capable NIC to declare **10 Mbps Half Duplex link up**.
+* **Link Establishment:** `sbb05_glitch_gen` emits autonomous `~100 ns` unipolar Normal Link Pulses (`5` clocks = `99.7 ns` at `50.143 MHz`) every `~16 ms`, which should make a standard 10BASE-T-capable NIC declare **10 Mbps Half Duplex link up**. This has not been tested.
 
 ### 4.3 Software Runner & PC Verification
 
 ```bash
-# Continuous ~16 ms NLP link beacon only (brings up physical 10BASE-T link LED on NIC/switch):
+# Continuous ~16 ms NLP link beacon only (should light the 10BASE-T link LED on the NIC/switch):
 python3 scripts/demo_eth_hardware.py --beacon-only
 
 # Link beacon + 10 gapless 4-word (128-bit) Manchester bursts (for Rigol MHO954 / PHY inspection):
 python3 scripts/demo_eth_hardware.py --frames 10 --interval 0.5
 ```
 
-Expected host PC diagnostics:
+Expected host PC diagnostics (not yet measured):
 * **Physical Link LED:** Partner NIC / USB-Ethernet adapter LED turns **solid green/amber**.
 * **Linux (`ethtool eth0`):** `Speed: 10Mb/s`, `Duplex: Half`, `Link detected: yes`.
 * **macOS:** *System Settings → Network → Ethernet* shows **Connected (10BASE-T)**.
