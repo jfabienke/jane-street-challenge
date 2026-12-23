@@ -239,6 +239,6 @@ The [code reading tour](docs/IMPLEMENTATION.md#code-reading-tour) goes deeper.
 
 AI coding agents were used heavily for RTL iteration, microcode, the compiler, tests, tooling and documentation. Gemini models in Antigravity were the predominant AI, with Claude and GPT models mainly as reviewers. The reviewers also audited the work for overclaims and measurement errors.
 
-People set the architecture, decided to remove the fixed CAN controller, designed the Wing board and ran the FPGA and oscilloscope bench. The [time log](docs/project/TIMELOG.md) records the work, and the [reviews](docs/reviews/) record what the audits found.
+John Fabienke was the orchestrator and overseer of the project. That meant directing the AI agents, setting the architecture, deciding to remove the fixed CAN controller, designing the Wing board and running the FPGA and oscilloscope bench. The [time log](docs/project/TIMELOG.md) records the work, and the [reviews](docs/reviews/) record what the audits found.
 
 [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
