@@ -1,5 +1,7 @@
 # Engineering Roadmap: Phase 1 Completion & Submission Signoff
 
+**Submission update, 2026-12-23.** The submitted GDS passed all 10 checks in [Tiny Tapeout's hosted `ttihp27a` precheck](../../tinytapeout/README.md#hosted-precheck-2026-12-23). Submissions are open, and the entry has not been submitted yet.
+
 **Submission update, 2026-12-13.** The current [4×4 submission](../../tinytapeout/README.md) closes at 60 MHz in LibreLane post-route timing on IHP SG13CMOS5L. The [matrix](../PROTOCOLS.md) covers 62 profiles. The [evidence manifest](EVIDENCE_MANIFEST.json) tracks 65 OCaml specifications, 62 certified images, 85 SV benches, 61 black-box tests and 44 FPGA captures.
 
 ### Historical planning snapshot, 2026-11-22
@@ -183,3 +185,5 @@ Following Jane Street's November 9, 2026 confirmation that the maximum competiti
 | **Physical Signoff (`DRC`/`LVS`/`Antenna`)** | `0` DRC, `0` LVS, `0` Antenna, `9/9` TT prechecks, `6/6` GL cocotb PASS | Requires re-running full LibreLane PnR + signoff | **Historical Nov 16 recommendation (superseded below)** |
 
 > **Resolution Update (2026-11-21, Twelfth Harden — `8x4` Adopted for Final Submission):** Because the competition specification sets `tiles: "8x4"` as the target tile allocation, we re-hardened the exact same frozen Gate `G1` RTL (`18493a2`) on `8x4`. Contrary to the earlier wireload estimate above, expanding to `8x4` relieved placement congestion around the SRAM-to-sequencer paths, **cutting total routed wirelength by `14.4%`** (`908.38 mm` → `777.98 mm`), reducing slow-corner max-slew warnings from `57` to `6`, dropping utilization from `37.29%` to **`27.94%`**, and **tripling slow-corner setup margin** from `+1.204 ns` (`53.20 MHz`) to **`+3.613 ns` (`61.02 MHz`)** — with `0` DRC/LVS/antenna, `9/9` TT prechecks, unbounded Yosys+ABC `dprove` RTL↔GL equivalence, and `32/32` black-box GL cocotb tests passing. See [`tinytapeout/README.md`](../../tinytapeout/README.md) and [`docs/claude/TT_HARDENING.md`](../claude/TT_HARDENING.md) §14.
+
+> **Resolution Update (2026-12-01, Thirteenth Harden, `4x4` submitted):** This replaces the `8x4` decision above. The same frozen RTL was laid out again in `4x4` tiles (`854.40 × 710.64 µm`) at a `60 MHz` target. It halves the `8x4` die area and closes with `+0.268 ns` slow-corner setup slack (`61.01 MHz`), against `61.02 MHz` for `8x4`. Utilization is `56.44%`, with `0` DRC, LVS or antenna errors. The full record is in [`tinytapeout/README.md`](../../tinytapeout/README.md).

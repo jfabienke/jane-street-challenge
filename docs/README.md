@@ -12,4 +12,4 @@
 | [plans/](plans/) | Implementation plans: foundations, 10BASE-T, the OCaml DSL and its amendments, Hardcaml `SBB-03` (`P4-HARDCAML-SBB03.md`), and upper-layer Rust typestates (`UPPER-LAYER-TYPESTATE.md`) |
 | [reviews/](reviews/) | [USB verification and validation case study](VERIFICATION.md#full-speed-usb-verification-and-validation-case-study) and [before-and-after replay](reviews/SDF_TIMING_FEASIBILITY.md#replay-the-failure-on-frozen-rtl), architecture reviews `REVIEW-1` to `REVIEW-7`, [static timing certificates](reviews/TIMING_CERTIFICATES.md), [post-route timing results](reviews/SDF_TIMING_FEASIBILITY.md) and [mutation report](reviews/MUTATION_REPORT.md) |
 | [claude/](claude/) | Design assessment, design principles, TLA+ validation and TT hardening notes, plus patches in [outputs/](claude/outputs/) |
-| [references/](references/) | Vendor and background reference material |
+| [references/](references/) | Background notes, with links to vendor documentation |

@@ -2,9 +2,9 @@
 # Open-Source Reconfigurable Protocol Emulator ASIC
 
 > **Document Identifier:** `ARS-2027-PROTO-EMU`  
-> **Version:** 2.5 (Implementation, Dual-Target Signoff & In-Fabric Silicon Verification Complete)  
+> **Version:** 2.6 (as-built record added in [section 12](#12-as-built-record-2026-12-23); requirement text and limits unchanged from 2.5)  
 > **Target Process Node:** IHP 130nm CMOS5L (via Tiny Tapeout Shuttle)  
-> **Target Substrate:** 6×4 Tile Grid (24 Tiles Total, `1289.28 × 710.64 µm` = `0.916 mm²` die area; well within the Nov 9 `8×4` competition cap)  
+> **Submitted Layout:** 4×4 tiles (`854.40 × 710.64 µm` = `0.607 mm²` die area), within the 6×4 budget these requirements were written for  
 > **On-Chip Memory:** Tiny Tapeout 256×64 Single-Port SRAM Macro (4×1 Tile Footprint)  
 > **Companion Processing Unit:** RP2040 / RP2350 Microcontroller (Embassy Async Rust DPU with PIO-Assisted DMA)  
 > **Companion Specification:** [Architecture Definition Document (ADD)](ADD.md)  
@@ -43,7 +43,7 @@ In accordance with [docs/reviews/REVIEW-3.md](../reviews/REVIEW-3.md) and [ROADM
 |                    | PIO DMA Stream    | <=== uo_out[7]: IRQ_LINE (Interrupt Strobe)    |
 |                    v                   |      uo_out[6]: HOST_DREQ (Dedicated DREQ)     |
 |  +-------------------------------------+      uo_out[5:0]: ASIC_DATA_OUT[5:0]           |
-|  |  Data-Plane ASIC: IHP 130nm CMOS5L (6x4 Tile Grid, 18,029 Placed Standard Cells)     |
+|  |  Data-Plane ASIC: IHP 130nm CMOS5L (4x4 Tile Grid, 17,984 Placed Standard Cells)     |
 |  |                                                                                      |
 |  |  [SBB-07] Host Bus Bridge & 128-CSR <---> [SBB-06] Split TX/RX FIFOs (4x32 each)     |
 |  |  [SBB-05] Dual Timers & Frac-N Baud <---> [SBB-03] Sequencer & Delay Slot Engine     |
@@ -101,6 +101,8 @@ Requirement priority levels follow RFC 2119 keywords:
 ---
 
 ## 4. System & Physical Constraints
+
+The 6×4 allocation and October 25 signoff figures in this section and section 6 are the planning baseline. [Section 12](#12-as-built-record-2026-12-23) compares them with the submitted 4×4 layout.
 
 ```
 +-------------------------------------------------------------------------------+
@@ -373,6 +375,7 @@ Requirement priority levels follow RFC 2119 keywords:
   - **Timing & Gate-Level Signoff:** 50 MHz signoff corner (+0.84 ns setup slack typ, +10.7 ns reg-to-reg typ, +5.0 ns reg-to-reg slow), 2/2 cocotb gate-level tests passing.
   - **Eighth Harden with Full SBB-02 & IrDA SIR (2026-10-02):** setup +5.51 ns typ / +3.03 ns slow / +5.94 ns fast (0 violations @ 50 MHz), hold +0.10 ns worst, 0 routing DRC, 0 KLayout DRC, LVS clean, 0 antenna, 9/9 TT prechecks passed on GDS, 4/4 cocotb gate-level tests passing on submission netlist (`tinytapeout/README.md`, eighth harden).
   - **Eleventh Harden — Frozen Gate G1 Signoff (2026-10-25, F7):** 18,029 standard cells and 1,580 sequential cells at 37.29% utilization with macro (30.07% stdcell), setup **+5.45 ns** typ / **+1.20 ns** slow ($53.20\text{ MHz}$ at 1.08 V, 125 °C) / **+5.88 ns** fast (0 setup violations @ 50 MHz), hold **+0.106 ns** worst (0 hold violations), 0 routing DRC, 0 KLayout DRC, LVS clean, 0 antenna violations, 9/9 TT prechecks passed on `tt_submission/tt_um_proto_emu.gds`, and **6/6 cocotb gate-level tests passing** on `tt_submission/tt_um_proto_emu.v` (`tinytapeout/README.md`, eleventh harden).
+  - **Thirteenth Harden, submitted 4×4 layout (2026-12-01):** the same frozen RTL at 60 MHz, with 17,984 standard cells and 1,580 sequential cells at 56.44% utilization with macro (48.38% stdcell). Setup **+4.29 ns** typ / **+0.268 ns** slow ($61.01\text{ MHz}$ at 1.08 V, 125 °C) / **+4.72 ns** fast, hold **+0.108 ns** worst, 0 violations. 0 routing DRC, 0 KLayout DRC, LVS clean, 0 antenna violations, and 9/9 TT prechecks. The suite has since grown to 61 pin-level tests, which all pass on this netlist, and the hosted `ttihp27a` precheck passed 10/10 on 2026-12-23 (`tinytapeout/README.md`).
   - **RTL Hardening Rules:** Output flop on `uio_out[0]` (TX pin) with latched shift direction; 2-FF input synchronizers on all `uio_in` channels.
   - **Submission & Verification Flow:** `tinytapeout/Makefile` SHALL enforce canonical RTL freshness checking (`check-sync`) against `../rtl/` before linting or hardening; gate-level simulation SHALL load `sg13cmos5l_io`, `sg13cmos5l_udp`, and `sg13cmos5l_stdcell` models matching the LibreLane synthesis netlist.
 
@@ -480,3 +483,26 @@ Requirement priority levels follow RFC 2119 keywords:
 | **REQ-VER-TLA-02** | Credit-based flow control & retransmit model | SPI Transport | §10.4 | TLC model checker exhaustive run |
 | **REQ-VER-STA-01** | Static timing closure ($WNS \ge 0$) | P&R Netlist | §6.1, ADD | OpenSTA multi-frequency timing reports |
 | **REQ-VER-DRC-01** | Zero DRC / LVS physical signoff | Layout GDSII | §6.2, ADD | Magic & KLayout signoff logs |
+
+---
+
+## 12. As-Built Record (2026-12-23)
+
+This section compares the submitted 4×4 layout with the physical limits above and lists requirements that are not met. The limits have not been changed. Layout figures come from the LibreLane post-route [metrics](../../tinytapeout/signoff/metrics.json) on IHP SG13CMOS5L.
+
+| Requirement | Limit | Submitted layout | Result |
+|---|---|---|---|
+| CST-PHY-02, REQ-NFR-AREA-01 | At most 24 tiles | 16 tiles | Met |
+| REQ-NFR-PERF-01, REQ-VER-STA-01 | Timing closure at 40, 48 and 50 MHz | Closes at 60 MHz with +0.268 ns slow-corner setup slack and no hold violations | Met |
+| REQ-NFR-AREA-04, REQ-VER-DRC-01 | No DRC, LVS or antenna errors | None | Met |
+| CST-PHY-03, CST-PHY-04, REQ-NFR-AREA-02, REQ-NFR-AREA-03 | At most 45% density | 48.38% for standard cells, 56.44% with the SRAM macro | **Exceeded** |
+| REQ-NFR-PERF-03 | At most 400 ps clock skew | 381 to 523 ps, depending on the corner | **Exceeded** at the typical and slow corners |
+
+The density limit was meant to leave room for routing. The 4×4 layout routed with no DRC errors and slightly less wire than the 8×4 one (773.60 mm against 777.98 mm). The skew limit was meant to prevent hold violations, and post-route timing shows none at any corner.
+
+Two verification requirements also remain open:
+
+- **REQ-VER-VERIL-02:** the project has no recorded line, branch or toggle coverage figure to compare with the 95% threshold. [Mutation testing](../reviews/MUTATION_REPORT.md) measures how well the tests catch faults, which is a different check.
+- **REQ-VER-TLA-02:** the transport retransmission model has not been started.
+
+Several traceability rows name the tool that was planned. [VERIFICATION.md](../VERIFICATION.md) lists the tools and results actually used.

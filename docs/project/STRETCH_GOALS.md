@@ -1,7 +1,7 @@
 # High-Performance Stretch Goals & Capability Roadmap
 
-> **Document Status:** Architectural Feasibility & Extended Capabilities Roadmap (Release 2.5 — Phases 1–3 & USB Full-Speed Implemented on Frozen Gate G1 RTL)  
-> **Target Substrate:** IHP 130nm CMOS5L (Tiny Tapeout 6x4 Tile Allocation, 24 Tiles Total)  
+> **Document Status:** Planning record with current status in [section 4](#4-stretch-target-feature--verification-matrix), updated 2026-12-23. Sections 1 to 3 keep the original plan and its clock choices  
+> **Target Substrate:** IHP 130nm SG13CMOS5L (submitted in 4×4 Tiny Tapeout tiles; planned for 6×4)  
 > **Target On-Chip Memory:** 256×64 Single-Port SRAM Macro (4×1 Tile Footprint)  
 > **Companion Processing Unit:** RP2040 / RP2350 Microcontroller running Async Rust (`embassy-rp`) with PIO-assisted DMA  
 > **Primary References:** [ADD.md](../architecture/ADD.md), [ARS.md](../architecture/ARS.md), [docs/reviews/REVIEW-3.md](../reviews/REVIEW-3.md), [SBB-07.md](../architecture/SBB-07.md), [SBB-08.md](../architecture/SBB-08.md)  
@@ -103,11 +103,13 @@ Directly aligned with Jane Street's core engineering domain:
 
 ## 4. Stretch Target Feature & Verification Matrix
 
-| Target Application | Line Rate | Target Clock | Status (Gate G1 Frozen RTL) | Primary Verification Method |
+All of these run on the RTL frozen on October 25, 2026. The [depth table](PROTOCOL_DEPTH.md) shows how far each test goes.
+
+| Target | Line rate | Status | Not yet shown | Main evidence |
 |---|---|---|---|---|
-| **USB Low-Speed** | 1.5 Mbit/s | 24.0 / 48.0 MHz | **Implemented (`48` words, `usb_ls.pasm`)** | `sim/regress/tb_usb_ls.sv` + `usb_golden.json` |
-| **10BASE-T Ethernet** | 10.0 Mbit/s | 40 / 50 MHz | **Implemented (`111` words, `eth_10baset.pasm`)** | `tb_eth_10baset.sv`, `tb_eth_10baset_16ms.sv`, `e2e_tls13_10baset.rs` |
-| **20ns Glitch Injector**| 20 ns pulse | 50.0 MHz | **Implemented (`sbb05_glitch_gen.sv`)** | `tb_sbb05_time.sv`, `tb_sbb05_modes.sv` |
-| **HFT Market Filter** | Line rate | 50.0 MHz | **Implemented (`sbb01_hft_filter.sv`)** | `tb_proto_core.sv` + `sbb01` benches |
-| **USB Full-Speed** | 12.0 Mbit/s | 48.0 MHz | **Implemented (`52` words, `usb_fs.pasm`)** | `sim/regress/tb_usb_fs.sv` (`T=4` clocks/bit, 8/8 PASS) |
-| **CAN-FD** | 5.0 Mbit/s | 50.0 MHz | *Optional Phase 4 research* (CAN 2.0A/2.0B complete in `254` words) | `tb_proto_core.sv` Tests 15–19 (CAN 2.0B) |
+| **USB low-speed** | 1.5 Mbit/s | Device and host programs pass in simulation. Live on the FPGA | On the chip, the second data signal needs an external inverter and switch | [Live USB record](../hardware/CUT-CABLE-TESTING.md), [`tb_usb_ls.sv`](../../sim/regress/tb_usb_ls.sv) |
+| **USB full-speed** | 12 Mbit/s | Worked with a Mac as a device, and as host for a real hub and keyboard, on the FPGA at 60 MHz | As above. Electrical compliance is untested | [Live USB record](../hardware/CUT-CABLE-TESTING.md), [`tb_usb_fs.sv`](../../sim/regress/tb_usb_fs.sv) |
+| **10BASE-T Ethernet** | 10 Mbit/s | Collision handling, link pulses, an ARP exchange and HTTPS pass in simulation | Connection to a physical network device | [`tb_eth_10baset.sv`](../../sim/regress/tb_eth_10baset.sv), [longer sessions](../../sim/sessions/README.md#ethernet) |
+| **Glitch pulses** | One clock (20 ns at 50 MHz) | Measured on the FPGA | A fault injected into a real target device | [Measurement](../PROTOCOLS.md#triggering-on-a-symbol) |
+| **Symbol matching** | Line rate | A 16-bit match fired a pulse before the symbol's last bit ended, measured on the FPGA | Filtering of real SBE or ITCH messages | [Measurement](../PROTOCOLS.md#triggering-on-a-symbol) |
+| **CAN FD** | 1 Mbit/s, then 4.17 Mbit/s | The rate switch and hardware CRC-17 pass in one test. Fixed-rate transfers cover all 16 data lengths in another | The planned 5 Mbit/s data rate, and rate switching in a complete exchange | [`tb_can_fd.sv`](../../sim/regress/tb_can_fd.sv), [sessions](../../sim/sessions/can_fd.py) |
