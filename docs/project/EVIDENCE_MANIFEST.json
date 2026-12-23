@@ -1,5 +1,5 @@
 {
-  "schema_version": "1.2",
+  "schema_version": "1.3",
   "generator": "scripts/gen_evidence_manifest.py",
   "project": {
     "name": "ProtoSeq (tt_um_jfabienke_proto_emu)",
@@ -22,6 +22,8 @@
     "blackbox_cocotb_tests_rtl_and_gl": 61,
     "tinytapeout_prechecks_passed": 9,
     "tinytapeout_prechecks_total": 9,
+    "hosted_prechecks_passed": 10,
+    "hosted_prechecks_total": 10,
     "asic_tiles": "4x4",
     "asic_slow_setup_slack_ns": 0.268,
     "asic_slow_fmax_mhz": 61.01,
@@ -90,7 +92,7 @@
     "utilization_total_pct": 56.44,
     "utilization_stdcell_pct": 48.38,
     "wirelength_mm": 773.6,
-    "timing_50mhz_ns": {
+    "timing_60mhz_ns": {
       "setup_ws_slow_1p08v_125c": 0.268,
       "setup_ws_typ_1p20v_25c": 4.29,
       "setup_ws_fast_1p32v_m40c": 4.721,
@@ -159,6 +161,16 @@
           "time_s": 0.0
         }
       ]
+    },
+    "hosted_precheck": {
+      "passed": 10,
+      "total": 10,
+      "action": "TinyTapeout/tt-gds-action/precheck@ttihp27a",
+      "pdk_revision": "e73adb4045731ddec21634146d536380057f6a26",
+      "gds_sha256": "6166633d0a8b1c96832c5097434d7078a5dd9b20e9dc215834279d1e88854e50",
+      "commit": "85fcfaa68dd20475cf256f0896b29a8fea09f65d",
+      "run": "https://github.com/jfabienke/jane-street-challenge/actions/runs/51346993175",
+      "workflow": ".github/workflows/precheck.yaml"
     },
     "submission_artifacts": {
       "gds": {

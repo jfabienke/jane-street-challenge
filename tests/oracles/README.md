@@ -1,20 +1,18 @@
 # Automated Protocol Oracles & Golden Vectors
 
-> **Verification Tier:** Tier 2 (Cycle-Accurate Reference Models & Golden Invariants)  
-> **Target Process:** IHP 130nm CMOS5L (Tiny Tapeout 6x4 tile ASIC)  
-> **Companion MCU:** RP2040 / RP2350 (Embassy Async Rust)  
-> **Reference Specs:** ISO 11898-1, USB 2.0 Ch 7 & 8, IEEE 802.3 Cl 14 & 147, ARM ADIv5, IEEE 1149.1, NXP UM10204
+Python reference models that generate and check expected waveforms, checksums and frames for seven protocol families. They share no code with the RTL.
+
+> **Reference specs:** ISO 11898-1, USB 2.0 Ch 7 & 8, IEEE 802.3 Cl 14 & 147, ARM ADIv5, IEEE 1149.1, NXP UM10204
 
 ---
 
-## 1. Executive Summary
+## 1. Quick check
 
-This directory contains the cycle-accurate reference models, mathematical checksum generators, and golden framing oracles for the **Jane Street Protocol Emulator ASIC**. 
+```sh
+python3 tests/oracles/verify_oracles.py
+```
 
-In accordance with the 3-tier formal verification strategy defined in [`ADD.md`](../../docs/architecture/ADD.md) (§6), these oracles serve as the authoritative source of truth for:
-1. **Cocotb & Python-based testbenches** driving simulation models of `SBB-01` through `SBB-08`.
-2. **Formal SymbiYosys bounded model checking (BMC)** asserting line-coding invariants and CRC residue values.
-3. **Embassy Companion MCU software validation**, supplying known-good DMA stream buffers across the `ui_in[7:0]` / `uo_out[7:0]` host interface.
+It ends with `ALL PROTOCOL GOLDEN ORACLES VERIFIED CLEAN (0 errors)`. [Section 5](#5-where-the-vectors-are-used) lists the RTL benches and tools that use the vectors.
 
 ---
 
@@ -168,53 +166,16 @@ Expected output:
 
 ---
 
-## 5. Testbench Integration Guide
+## 5. Where the vectors are used
 
-### 5.1 Cocotb Simulation Integration
-Cocotb testbenches load the JSON vectors directly and drive the ASIC inputs (`ui_in`, `uio` pins) while asserting cycle-accurate outputs:
+| User | What it checks |
+|---|---|
+| [`verify_oracles.py`](verify_oracles.py) | All seven JSON files against their framing rules, checksums and receiver residues |
+| [`gen_sbb02_golden.py`](gen_sbb02_golden.py) and [`tb_sbb02_golden.sv`](../../sim/regress/tb_sbb02_golden.sv) | CAN and USB bit stuffing, NRZI and CRC in the frozen RTL |
+| [`compare.py`](../../sim/scope/compare.py) | Oscilloscope captures from the FPGA |
+| [`gen_crc_width_vectors.py`](gen_crc_width_vectors.py) and [`tb_sbb01_crc_widths.sv`](../../sim/regress/tb_sbb01_crc_widths.sv) | The CRC engine at every width from 1 to 32 |
 
-```python
-import json
-import cocotb
-from cocotb.triggers import RisingEdge, ClockCycles
-
-@cocotb.test()
-async def test_can_tx_golden(dut):
-    with open("tests/golden_vectors/can_golden.json") as f:
-        can_data = json.load(f)
-
-    # Pick standard 0x123 frame vector
-    vec = can_data["vectors"][0]
-    expected_wire_bits = vec["wire_bit_sequence"]
-
-    # Trigger ASIC CAN microcode transmission
-    await dut.start_tx.set(1)
-    
-    # Assert each wire bit matches the oracle
-    for bit_idx, exp_bit in enumerate(expected_wire_bits):
-        await RisingEdge(dut.bit_clk)
-        actual_bit = dut.uio_out[0].value.integer
-        assert actual_bit == exp_bit, f"Bit mismatch at index {bit_idx}: got {actual_bit}, expected {exp_bit}"
-```
-
-### 5.2 SymbiYosys Formal Property Verification
-The mathematical residues verified by this oracle are directly written into SystemVerilog Assertions (`SVA`):
-
-```systemverilog
-// Formal invariant: CAN CRC-15 accumulator upon reading final CRC bit must equal 0
-always @(posedge clk) begin
-    if (fsm_state == ST_CAN_CRC_END) begin
-        assert (can_crc15_accum == 15'h0000);
-    end
-end
-
-// Formal invariant: USB Token CRC-5 accumulator upon reading 5th CRC bit must equal 5'b01100
-always @(posedge clk) begin
-    if (fsm_state == ST_USB_TOKEN_CRC_END) begin
-        assert (usb_crc5_accum == 5'b01100);
-    end
-end
-```
+The JSON files also contain cases that no RTL test uses, such as 10BASE-T1S. A vector here is not a claim that ProtoSeq supports that protocol. See the [depth table](../../docs/project/PROTOCOL_DEPTH.md) for what each profile has shown.
 
 ## CRC width oracle (`gen_crc_width_vectors.py`)
 

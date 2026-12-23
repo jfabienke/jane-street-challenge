@@ -68,6 +68,34 @@ python3 scripts/run_mutations.py --release
 ./scripts/preflight.sh --full
 ```
 
+## Change a program
+
+This example changes a protocol without touching the RTL. It needs Cargo, `uv` and Icarus Verilog. Run everything from the repository root.
+
+1. Run the pin-level test for the APA102 LED program. It loads the program through the chip's host pins, starts it, and reads four words from the data pin. It should pass.
+
+   ```sh
+   uv run --with-requirements tinytapeout/test/requirements.txt make -C tinytapeout/test COCOTB_TEST_FILTER=test_apa102_gl
+   ```
+
+2. In [`apa102.pasm`](../compiler/proto-asm/examples/apa102.pasm), change `csr_write 0x10, 0xC5` to `csr_write 0x10, 0xC1`. The chip will now send the least significant bit first.
+
+3. Assemble the program.
+
+   ```sh
+   cargo run -q --locked --manifest-path compiler/proto-asm/Cargo.toml -- compiler/proto-asm/examples/apa102.pasm -o compiler/proto-asm/examples/apa102.hex
+   ```
+
+4. Run the test from step 1 again. It should now **fail**, because it still expects the original bit order. The message shows the bits of each word reversed on the pin. For example, `0xff3c5aa5` becomes `0xa55a3cff`.
+
+5. Restore the original program.
+
+   ```sh
+   git checkout compiler/proto-asm/examples/apa102.pasm compiler/proto-asm/examples/apa102.hex
+   ```
+
+To write a new protocol, start from the [example programs](../compiler/proto-asm/examples/), the [instruction set and registers](../spec/isa_csr.toml) and the [assembler guide](../compiler/proto-asm/README.md). The [test file](../tinytapeout/test/test.py) shows how to load a program and observe its pins.
+
 ## Keeping a release reproducible
 
 Run `make check-generated` from a full clone with Python 3.11 or newer. It checks the submitted chip files, ISA bindings, Lean inputs, evidence manifest, protocol table and viewer data offline. To check each outgoing branch tip automatically, run `make install-hooks` once per clone. Existing hooks are preserved.

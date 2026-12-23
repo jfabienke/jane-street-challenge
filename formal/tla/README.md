@@ -368,5 +368,6 @@ bounds limit only burst length.
 
 1. REQ-VER-TLA-02 transport protocol.
 2. Trace validation: feed `tb_tla_replay` or FPGA logic-analyser traces back into TLC as behaviours to check conformance, not only replay counterexamples.
-3. Hardware confirmation of the RX path on the Tang Nano 20K with `scripts/demo_uart_rx_hardware.py` (SPI shim command `0x05`, `HostBus::read_rx_fifo`); the same sequence passes in simulation on `fpga_top` (`sim/regress/tb_fpga_uart_loopback.sv`).
-4. Prove the `sbb06_fifo` `FORMAL_SBB06` assertions (occupancy bound, pointer consistency) with SymbiYosys.
+3. **Done.** Hardware confirmation of the RX path on the Tang Nano 20K with `scripts/demo_uart_rx_hardware.py` (SPI shim command `0x05`, `HostBus::read_rx_fifo`); the same sequence passes in simulation on `fpga_top` (`sim/regress/tb_fpga_uart_loopback.sv`).
+   On the FPGA, 52 of 52 bytes arrived intact and in order through pad read-back. [FPGA record](../../fpga/README.md#27-staging-fifos--dma-verification)
+4. **Done with Yosys SAT.** Check the `sbb06_fifo` `FORMAL_SBB06` assertions (occupancy bound, pointer consistency). [Runner](../sbb06/run_formal.sh)

@@ -94,6 +94,20 @@ def collect_asic_signoff() -> dict:
             "sha256": sha256_file(p),
         }
 
+    # The hosted run checked this exact GDS. A new layout needs a new run here.
+    hosted_precheck = {
+        "passed": 10,
+        "total": 10,
+        "action": "TinyTapeout/tt-gds-action/precheck@ttihp27a",
+        "pdk_revision": "e73adb4045731ddec21634146d536380057f6a26",
+        "gds_sha256": "6166633d0a8b1c96832c5097434d7078a5dd9b20e9dc215834279d1e88854e50",
+        "commit": "85fcfaa68dd20475cf256f0896b29a8fea09f65d",
+        "run": "https://github.com/jfabienke/jane-street-challenge/actions/runs/51346993175",
+        "workflow": ".github/workflows/precheck.yaml",
+    }
+    if submission_files["gds"]["sha256"] != hosted_precheck["gds_sha256"]:
+        raise ValueError("The submitted GDS changed after the recorded hosted precheck")
+
     tt_cfg = json.loads((REPO_ROOT / "tinytapeout/src/config.json").read_text())
     clock_period_ns = float(tt_cfg.get("CLOCK_PERIOD", 20.0))
 
@@ -115,7 +129,7 @@ def collect_asic_signoff() -> dict:
         "utilization_total_pct": round(float(metrics["design__instance__utilization"]) * 100.0, 2),
         "utilization_stdcell_pct": round(float(metrics["design__instance__utilization__stdcell"]) * 100.0, 2),
         "wirelength_mm": round(float(metrics["route__wirelength"]) / 1000.0, 2),
-        "timing_50mhz_ns": {
+        "timing_60mhz_ns": {
             "setup_ws_slow_1p08v_125c": slow_slack_ns,
             "setup_ws_typ_1p20v_25c": typ_slack_ns,
             "setup_ws_fast_1p32v_m40c": fast_slack_ns,
@@ -139,6 +153,7 @@ def collect_asic_signoff() -> dict:
             "report_xml": "tinytapeout/signoff/precheck_results.xml",
             "checks": prechecks,
         },
+        "hosted_precheck": hosted_precheck,
         "submission_artifacts": submission_files,
         "metrics_json": "tinytapeout/signoff/metrics.json",
     }
@@ -499,7 +514,7 @@ def build_manifest() -> dict:
     held_out, sigrok = collect_held_out_and_sigrok()
 
     return {
-        "schema_version": "1.2",
+        "schema_version": "1.3",
         "generator": "scripts/gen_evidence_manifest.py",
         "project": {
             "name": "ProtoSeq (tt_um_jfabienke_proto_emu)",
@@ -522,9 +537,11 @@ def build_manifest() -> dict:
             "blackbox_cocotb_tests_rtl_and_gl": sim_cocotb["tinytapeout_blackbox_cocotb"]["count"],
             "tinytapeout_prechecks_passed": asic["tinytapeout_precheck"]["passed"],
             "tinytapeout_prechecks_total": asic["tinytapeout_precheck"]["total"],
+            "hosted_prechecks_passed": asic["hosted_precheck"]["passed"],
+            "hosted_prechecks_total": asic["hosted_precheck"]["total"],
             "asic_tiles": asic["tiles"],
-            "asic_slow_setup_slack_ns": asic["timing_50mhz_ns"]["setup_ws_slow_1p08v_125c"],
-            "asic_slow_fmax_mhz": asic["timing_50mhz_ns"]["slow_corner_fmax_mhz"],
+            "asic_slow_setup_slack_ns": asic["timing_60mhz_ns"]["setup_ws_slow_1p08v_125c"],
+            "asic_slow_fmax_mhz": asic["timing_60mhz_ns"]["slow_corner_fmax_mhz"],
             "live_scope_captures_passed": scope["passed"],
             "live_scope_captures_total": scope["total"],
             "viewer_scope_traces": scope["total"] + len(scope["bench_vectors"]),

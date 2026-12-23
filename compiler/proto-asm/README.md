@@ -9,6 +9,17 @@ Two-pass assembler, validator, and round-trip disassembler for the `SBB-03` / `S
 - **100% round-trip disassembly:** Self-checking `disassemble_word` verified across 10,000 random 64-bit words and all 39 instruction variants.
 - The [example library](examples/) contains **63 `.pasm` sources and 62 committed `.hex` images**. The [OCaml compiler](../proto-dsl/README.md) reproduces all 62 images byte for byte. Each passes the [timing and control-flow checks](../../docs/reviews/TIMING_CERTIFICATES.md).
 
+## Assemble and disassemble
+
+Run these from the repository root. Without `-o`, output goes to the terminal.
+
+```sh
+cargo run -q --locked --manifest-path compiler/proto-asm/Cargo.toml -- compiler/proto-asm/examples/apa102.pasm -o /tmp/apa102.hex
+cargo run -q --locked --manifest-path compiler/proto-asm/Cargo.toml -- --disasm /tmp/apa102.hex
+```
+
+Use `--format` for `hex`, `bin`, `rust`, `python` or `json`. To load an edited program into the simulated chip, follow [Change a program](../../docs/BUILD.md#change-a-program). [SBB-08](../../docs/architecture/SBB-08.md) describes the instruction word and delay-slot rules.
+
 ## Build & Test (`19/19` Tests)
 
 ```sh

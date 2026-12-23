@@ -19,7 +19,7 @@ with `make export DEST=<checkout>` and push; the template's GitHub Actions
 | `odb_stripes.py`, `odb_sram_diodes.py` | OpenDB scripts for those steps (vendored, see Credits) |
 | `test/` | [61 black-box cocotb tests](test/test.py) run against both RTL and the routed `4x4` netlist. The PDK SRAM model lives in `test/ihp_sram/`. |
 | `tt_submission/` | Tracked Tiny Tapeout submission outputs (`tt_um_jfabienke_proto_emu.{gds,oas,lef,v}`, `commit_id.json`, `pdk.json`, `resolved.json`, `stats/`) |
-| `signoff/` | Tracked Tiny Tapeout 9/9 precheck report (`precheck_results.{md,xml}`), LibreLane `metrics.json`, and KLayout die renders (`tt_um_jfabienke_proto_emu_4x4.png`, `tt_um_jfabienke_proto_emu_4x4_annotated.png`; historical `8x4` render retained) |
+| `signoff/` | Tracked Tiny Tapeout 9/9 precheck report from the pinned tools (`precheck_results.{md,xml}`), LibreLane `metrics.json`, and KLayout die renders (`tt_um_jfabienke_proto_emu_4x4.png`, `tt_um_jfabienke_proto_emu_4x4_annotated.png`; historical `8x4` render retained) |
 | `docs/info.md` | Datasheet text |
 
 The three plugin files must stay at the repository root: LibreLane imports
@@ -518,12 +518,22 @@ Hardened the exact same frozen Gate G1 RTL (`git diff 18493a2 HEAD -- rtl/` empt
 
 Die renders saved to `signoff/tt_um_jfabienke_proto_emu_4x4.png` (raw KLayout) and `signoff/tt_um_jfabienke_proto_emu_4x4_annotated.png` (post-P&R SBB module overlay), slow-corner SDF compressed to `tt_submission/tt_um_jfabienke_proto_emu__nom_slow_1p08V_125C.sdf.gz`.
 
+## Hosted precheck (2026-12-23)
+
+The [precheck workflow](../.github/workflows/precheck.yaml) packages the committed GDS, LEF and netlist with Tiny Tapeout's `custom_gds` action, then runs its hosted `ttihp27a` precheck. It does not rebuild the layout.
+
+| Check | Result |
+|-------|--------|
+| Hosted precheck | **10/10 pass** ([run](https://github.com/jfabienke/jane-street-challenge/actions/runs/51346993175), commit `85fcfaa`), including a Verilog syntax check that our pinned version lacks |
+| PDK used by the precheck | `IHP-Open-PDK` @ `e73adb4`, newer than the `2bbec75` used to build the layout |
+| File checked | A checksum confirmed it is the GDS in `tt_submission/` |
+
 ## Before submission
 
 - **COMPLETED:** Top module renamed to `tt_um_jfabienke_proto_emu` in `info.yaml`, `src/tt_um_proto_emu.sv`, and `test/tb.v`.
 - **COMPLETED:** Upgraded `info.yaml` to `tiles: "8x4"`, re-hardened cleanly, passed 9/9 Tiny Tapeout prechecks, proved unbounded RTL↔GL equivalence, passed 32/32 black-box gate-level cocotb tests, and committed the submission GDS/OAS/netlist + precheck reports.
 - **COMPLETED (2026-12-01):** Compacted to `tiles: "4x4"` (`854.40 × 710.64 µm`) at `60 MHz` (`16.66 ns`) with zero RTL edits, passed 9/9 TT prechecks, unbounded RTL↔GL `dprove`, `32/32` true `4x4` GL cocotb, `15/15` full preflight, and `60.02 MHz` slow-corner SDF causal perturbation proof, and promoted to `main`.
-- If the TT GDS action moves to another LibreLane version, re-derive
+- The `ttihp27a` GDS action now uses LibreLane `3.1.0rc1`. We keep the pinned `3.1.0.dev3` build, which passes the hosted precheck. To rebuild with another version, re-derive
   `src/pdn_cfg.tcl` from that version's `scripts/openroad/common/pdn_cfg.tcl`
   (delete the `define_pdn_grid -macro` block and its `add_pdn_connect`).
 

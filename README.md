@@ -17,7 +17,7 @@ ProtoSeq is our open-source entry in the [Jane Street Protocol Emulator ASIC Com
 - **Size:** 4×4 tiles (0.607 mm²), half of the 8×4 allowance
 - **Contents:** 17,984 standard cells and one 256×64 SRAM
 - **Clock:** 60 MHz, with +0.268 ns of slow-corner setup slack
-- **Signoff:** zero DRC, LVS or antenna errors, and all 9 Tiny Tapeout prechecks passed
+- **Signoff:** zero DRC, LVS or antenna errors, and all 10 checks passed in [Tiny Tapeout's hosted precheck](https://github.com/jfabienke/jane-street-challenge/actions/runs/51346993175)
 
 [Orbit it in 3D](https://jfabienke.github.io/jane-street-challenge/3d/) · [Signoff files](tinytapeout/README.md) · [Layout details](docs/IMPLEMENTATION.md)
 
@@ -221,7 +221,9 @@ With Cargo, run the HTTPS test offline. By default it uses a fast software model
 cargo test --manifest-path firmware/host-bus/Cargo.toml --test e2e_tls13_10baset
 ```
 
-To send the same request through the RTL, run `bash sim/sessions/run.sh`, which needs Verilator. `./scripts/preflight.sh --full` runs the complete release check. [All commands and requirements](docs/BUILD.md)
+To change a protocol yourself, [edit a 40-line program](docs/BUILD.md#change-a-program), load it into the simulated chip and see the output pin change.
+
+To send the same HTTPS request through the RTL, run `bash sim/sessions/run.sh`, which needs Verilator. `./scripts/preflight.sh --full` runs the complete release check. [All commands and requirements](docs/BUILD.md)
 
 ## Find your way around
 
@@ -232,6 +234,7 @@ To send the same request through the RTL, run `bash sim/sessions/run.sh`, which 
 | Protocol specifications | [`specs.ml`](compiler/proto-dsl/lib/specs.ml) |
 | Host firmware | [`firmware/host-bus/`](firmware/host-bus/README.md) and the [Pico bridge](firmware/pico-bridge/README.md) |
 | Proofs | [`formal/`](formal/README.md) |
+| A guide for AI agents | [`AGENTS.md`](AGENTS.md) |
 | Every result, machine-readable | [`EVIDENCE_MANIFEST.json`](docs/project/EVIDENCE_MANIFEST.json) |
 | Where the design could go next | [Scaling up](docs/architecture/SCALING_UP.md) |
 
