@@ -569,6 +569,7 @@ python3 scripts/verify_sigrok.py               # run all independent sigrok-cli 
           <div class="k">Rate Error</div><div class="v">${tm.rate_error_pct != null ? tm.rate_error_pct.toFixed(3) + "%" : "—"}</div>
         </div>
         <div class="ann-box" style="color:var(--text);">${checksHtml || "All checks passed."}</div>
+        ${t.correction ? `<p style="margin:10px 0 0; font-size:13px; line-height:1.5;"><strong style="color:var(--gold);">Correction, 2026-12-23:</strong> ${escapeHtml(t.correction.text)} <a href="${t.correction.url}" style="color:var(--accent);">Details</a></p>` : ""}
       </div>`);
     }
 

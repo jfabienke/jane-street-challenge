@@ -47,6 +47,17 @@ def load_scope_csv_compact(csv_path: Path) -> dict:
     }
 
 
+# Later corrections, shown beside the comparator result as it was recorded.
+CORRECTIONS = {
+    "hft_tick_trigger": {
+        "text": "The trigger leads the end of the last bit by about 40 ns on the wire. "
+                "The recorded -21.3 ns uses a nominal bit grid that misses the start bit's extra clock.",
+        "url": "https://github.com/jfabienke/jane-street-challenge/blob/main/docs/hardware/"
+               "SCOPE-VERIFICATION.md#2026-12-23-correction-to-capture-44",
+    },
+}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Fail if the viewer bundle is stale")
@@ -146,6 +157,12 @@ def main() -> None:
             },
             "waveform": load_scope_csv_compact(REPO_ROOT / cap["csv"]),
         })
+
+    for trace in traces:
+        if trace["id"] in CORRECTIONS:
+            trace["correction"] = CORRECTIONS[trace["id"]]
+    if not CORRECTIONS.keys() <= {t["id"] for t in traces}:
+        raise ValueError("Correction refers to an unknown trace")
 
     if any(t["verdict"] != "PASS" or t["waveform"]["n"] < 2 for t in traces):
         raise ValueError("Missing samples or failing scope verdict")
