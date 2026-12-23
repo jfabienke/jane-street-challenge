@@ -1,0 +1,65 @@
+name: precheck
+
+# Tiny Tapeout's hosted ttihp27a precheck, run on the committed layout.
+# gds.yaml rebuilds the layout from source with the submitted tool versions.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tinytapeout/tt_submission/*.gds'
+      - 'tinytapeout/tt_submission/*.lef'
+      - 'tinytapeout/tt_submission/*.v'
+      - 'tinytapeout/info.yaml'
+      - 'tinytapeout/docs/info.md'
+      - '.github/workflows/precheck.yaml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gds:
+    name: Package the committed layout
+    runs-on: ubuntu-26.04
+    outputs:
+      top: ${{ steps.layout.outputs.top }}
+      sha256: ${{ steps.layout.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Record the layout and stage the project files
+        id: layout
+        run: |
+          top=$(yq '.project.top_module' tinytapeout/info.yaml)
+          sha=$(sha256sum "tinytapeout/tt_submission/$top.gds" | cut -d' ' -f1)
+          echo "top=$top" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "Layout \`$top.gds\`, SHA-256 \`$sha\`" >> "$GITHUB_STEP_SUMMARY"
+          # The action expects these at the root and uploads everything in docs/.
+          rm -rf docs && mkdir docs
+          cp tinytapeout/docs/info.md docs/
+          cp tinytapeout/info.yaml .
+          cp -R tinytapeout/src src
+
+      - uses: TinyTapeout/tt-gds-action/custom_gds@ttihp27a
+        with:
+          pdk: ihp-sg13cmos5l
+          top_module: ${{ steps.layout.outputs.top }}
+          gds_path: tinytapeout/tt_submission/${{ steps.layout.outputs.top }}.gds
+          lef_path: tinytapeout/tt_submission/${{ steps.layout.outputs.top }}.lef
+          verilog_path: tinytapeout/tt_submission/${{ steps.layout.outputs.top }}.v
+
+  precheck:
+    name: Hosted ttihp27a precheck
+    needs: gds
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: TinyTapeout/tt-gds-action/precheck@ttihp27a
+
+      - name: Confirm the checked layout is the committed one
+        if: always()
+        env:
+          TOP: ${{ needs.gds.outputs.top }}
+          SHA: ${{ needs.gds.outputs.sha256 }}
+        run: echo "$SHA  tt_submission/$TOP.gds" | sha256sum -c
