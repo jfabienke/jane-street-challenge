@@ -116,8 +116,24 @@ and IHP Open PDK `2bbec75` from [the submitted recipe](tt_submission/pdk.json).
 It uses Tiny Tapeout tools `d66cf179`, runs `--create-user-config --ihp`
 and `--harden --ihp`, and checks the rebuilt metadata, raw SPEF and all nine
 prechecks. Raw SPEF stays local to the build. Clean checkouts use the committed
-slow-corner SDF for timing simulation. Matching the recipe does not guarantee
-byte-identical placement and routing.
+slow-corner SDF for timing simulation. The workflow does not compare the new
+layout with the submitted one. We did that separately, as described below.
+
+### Rebuild comparison
+
+On 2026-12-23 we compared the output of the
+[2026-12-16 workflow run](https://github.com/jfabienke/jane-street-challenge/actions/runs/49751713157)
+with the files in `tt_submission/`:
+
+| File | Result |
+|---|---|
+| Netlist (`.v`) and LEF | Byte-identical |
+| GDS | 1,775,400 records in the same order. Only the 181 library and cell date records differ |
+| Raw SPEF | Identical except for its `*DATE` line |
+
+The OAS files have different hashes, and we did not compare their contents.
+This shows that one rebuild matched. The recipe alone does not guarantee that
+every machine will produce the same result.
 
 For local hardening, install the pinned PDK under `$PDK_ROOT` (defaults to
 `$HOME/.pdk`) and install `tt/requirements.txt` and `librelane==3.1.0.dev3`

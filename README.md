@@ -182,6 +182,19 @@ These checks found real bugs:
 
 The [verification guide](docs/VERIFICATION.md) covers every layer and its limits.
 
+## From source to layout
+
+The chip is built with open-source tools: LibreLane and IHP's open process design kit.
+
+[![Frame from a video of the routed chip. One instruction starts a timer, loads the transmit shifter and pops the FIFO, with the wires carrying each signal highlighted.](docs/architecture/silicon-replay.jpg)](https://jfabienke.github.io/jane-street-challenge/silicon.mp4)
+
+*An SPI flash command moves through the routed chip, from one instruction to the output pin. The highlighted wires come from the submitted layout, and their signals from simulation with post-route delays. The package around the chip is illustrative. [Watch the video (28 s)](https://jfabienke.github.io/jane-street-challenge/silicon.mp4) · [How it was made](sim/flythrough/README.md#spi-flash)*
+
+- **Rebuilt on GitHub.** A [workflow](.github/workflows/gds.yaml) with pinned tool versions builds the layout again from source. The [December 16 run](https://github.com/jfabienke/jane-street-challenge/actions/runs/49751713157) took about an hour. Apart from embedded dates, its [layout and netlist are identical](tinytapeout/README.md#rebuild-comparison) to the ones we are submitting, and it passed all nine Tiny Tapeout prechecks.
+- **Fitting the SRAM.** The standard flow cuts the power stripes short around this memory, and has no antenna data for its inputs. A small [LibreLane plugin](tinytapeout/librelane_plugin_proto_emu.py) runs the stripes over the memory and adds a protective diode to each input. Most of the plugin comes from [kdp1965's PRISM entry](https://github.com/kdp1965/ihp-um-janestreet-prism).
+
+[Build it yourself](tinytapeout/README.md#running-it) · [Layout details](docs/IMPLEMENTATION.md)
+
 ## The Wing board
 
 [![3D render of the ProtoSeq Wing, showing its Ethernet jack, USB port, CAN and DMX screw terminal, and mode switches.](hardware/tt-proto-wing/TT-Proto-Wing.png)](hardware/tt-proto-wing/README.md)
