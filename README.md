@@ -59,6 +59,8 @@ shift_load, tx_pop, timer0 start periodic
 
 **One specification for the whole stack.** A typed OCaml description of a protocol generates the chip's microcode, the microcontroller's bus settings and the Rust host code. The compiler rejects a specification that puts an action somewhere too slow for its deadline. The generated Rust types catch misuse too: code that tries to send on CAN while the node is bus-off does not compile. [Compiler](compiler/proto-dsl/README.md) · [Assembler](compiler/proto-asm/README.md) · [Instruction set](spec/isa_csr.toml)
 
+[![One OCaml specification for SPI flash compiles to Rust host code, PIO bus settings and chip microcode, each shown with the checks that cover it.](docs/architecture/protocol-toolchain.svg)](docs/architecture/protocol-toolchain.svg)
+
 **A new protocol without a reset.** In this simulation, pad 0 sends a UART character. The host pauses the sequencer and loads 13 instructions, and the same pad starts reading an SPI flash.
 
 [![One simulated chip sends a UART character on pad 0, reloads its program, then uses pad 0 to read an SPI flash ID.](docs/architecture/protocol-switch.svg)](docs/architecture/protocol-switch.svg)
