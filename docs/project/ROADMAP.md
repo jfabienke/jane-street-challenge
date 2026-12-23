@@ -1,6 +1,6 @@
 # Engineering Roadmap: Phase 1 Completion & Submission Signoff
 
-**Submission update, 2026-12-23.** The submitted GDS passed all 10 checks in [Tiny Tapeout's hosted `ttihp27a` precheck](../../tinytapeout/README.md#hosted-precheck-2026-12-23). Submissions are open, and the entry has not been submitted yet.
+**Submission update, 2026-12-23.** The submitted GDS passed all 10 checks in [Tiny Tapeout's hosted `ttihp27a` precheck](../../tinytapeout/README.md#hosted-precheck-2026-12-23). The entry was submitted the same day for commit `4e76342`.
 
 **Submission update, 2026-12-13.** The current [4×4 submission](../../tinytapeout/README.md) closes at 60 MHz in LibreLane post-route timing on IHP SG13CMOS5L. The [matrix](../PROTOCOLS.md) covers 62 profiles. The [evidence manifest](EVIDENCE_MANIFEST.json) tracks 65 OCaml specifications, 62 certified images, 85 SV benches, 61 black-box tests and 44 FPGA captures.
 
