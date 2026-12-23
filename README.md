@@ -49,7 +49,11 @@ shift_load, tx_pop, timer0 start periodic
 
 **Reactions faster than a bit.** On the FPGA, a 16-bit pattern match fired a 20 ns pulse on both target symbols in the capture. Each pulse began about 21 ns *before* the symbol's last bit had ended. [Measurement](docs/PROTOCOLS.md#triggering-on-a-symbol)
 
-**Precise pulses and timestamps.** Pulses can be as short as one clock, triggered by a pin edge, a timer or a pattern match. The same generator produces Ethernet's link pulses. A 32-bit counter can also timestamp pin edges and matches, which we have tested in simulation. [Timing block](docs/architecture/SBB-05.md)
+**Built-in glitching.** For fault-injection work, a pulse generator can fire a glitch as short as one clock, triggered by a pin edge, a timer or a pattern match. On the FPGA, a one-clock glitch measured 20.2 ns. The same generator produces Ethernet's link pulses. [Measurement](docs/hardware/SCOPE-VERIFICATION.md#316-20-ns-single-cycle-fault-injection-glitcher-sbb05_glitch_gensv)
+
+**Pulses shorter than a bit.** The line coder can send a bit as a pulse of programmable width instead of a steady level. That covers IrDA SIR infrared, where a zero is a pulse lasting 3/16 of a bit. At 115.2 kbit/s on the FPGA, the oscilloscope decoded every byte correctly. [Measurement](docs/hardware/SCOPE-VERIFICATION.md#37-irda-sir-115200-316-bit-active-low-pulse)
+
+**Timestamps to the clock.** A 32-bit counter can record when a pin edge or pattern match happens. We have tested this in simulation. [Timing block](docs/architecture/SBB-05.md)
 
 **Either side of the bus.** ProtoSeq has worked as both a USB host and a USB device with real equipment. It also has controller and target programs for SPI and I²C, with the targets tested in simulation.
 
@@ -124,7 +128,7 @@ A further 14 captures are [labeled by how much each one proves](docs/hardware/SC
 | Networks and packets | 10BASE-T Ethernet, USB low and full speed, USB Power Delivery, CAN 2.0, CAN FD framing, HDLC |
 | Debug ports | Arm SWD, JTAG, STM8 SWIM, AVR PDI |
 | Automotive, industrial and aerospace | LIN, SENT, Modbus RTU, IO-Link, BiSS-C, MIL-STD-1553B |
-| Audio, lighting and consumer | I²S, S/PDIF, MIDI, DMX512, DALI, WS2812B, HDMI-CEC, infrared remotes |
+| Audio, lighting and consumer | I²S, S/PDIF, MIDI, DMX512, DALI, WS2812B, HDMI-CEC, IrDA, infrared remotes |
 
 Depth varies. In 28 of the 62 profiles, ProtoSeq completes at least one transaction with a responding device or model. The rest check a frame or part of one. The [depth table](docs/project/PROTOCOL_DEPTH.md) grades each profile, and the [protocol list](docs/PROTOCOLS.md) links the evidence.
 
@@ -206,7 +210,7 @@ The [code reading tour](docs/IMPLEMENTATION.md#code-reading-tour) goes deeper.
 
 ## How we used AI
 
-AI coding agents (Antigravity/Gemini, Claude and Codex, with review passes by Grok) were used heavily for RTL iteration, microcode, the compiler, tests, tooling and documentation. They also audited one another's work for overclaims and measurement errors.
+AI coding agents were used heavily for RTL iteration, microcode, the compiler, tests, tooling and documentation. Gemini models in Antigravity were the predominant AI, with Claude and GPT models mainly as reviewers. The reviewers also audited the work for overclaims and measurement errors.
 
 People set the architecture, decided to remove the fixed CAN controller, designed the Wing board and ran the FPGA and oscilloscope bench. The [time log](docs/project/TIMELOG.md) records the work, and the [reviews](docs/reviews/) record what the audits found.
 
