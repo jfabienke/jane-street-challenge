@@ -1,10 +1,10 @@
 # ProtoSeq from instruction to pin
 
-[SPI flash (28 s)](../../docs/architecture/protoseq-silicon.mp4) · [USB low-speed with VLIW overlay (35 s)](../../docs/architecture/protoseq-usb.mp4) · [Ethernet with Rust and Pico PIO (59 s)](../../docs/architecture/protoseq-ethernet.mp4) · [Submitted layout, netlist and delays](../../tinytapeout/tt_submission/)
+[SPI flash (28 s)](https://jfabienke.github.io/jane-street-challenge/silicon.mp4) · [USB low-speed with VLIW overlay (35 s)](https://jfabienke.github.io/jane-street-challenge/usb.mp4) · [Ethernet with Rust and Pico PIO (59 s)](https://protoseq.arqitekta.com/watch/ethernet) · [Submitted layout, netlist and delays](../../tinytapeout/tt_submission/)
 
 ## Ethernet
 
-The [Ethernet film](../../docs/architecture/protoseq-ethernet.mp4) follows the offline [Rust HTTPS test](../../firmware/host-bus/tests/e2e_tls13_10baset.rs) with [Pico PIO simulation](../sessions/README.md#pico-pio-transport). Rust runs on the computer. The Pico board and ribbon illustrate the data path. The ribbon shows logical ASIC bus levels in signal order. The board and package use different scales.
+The [Ethernet film](https://protoseq.arqitekta.com/watch/ethernet) follows the offline [Rust HTTPS test](../../firmware/host-bus/tests/e2e_tls13_10baset.rs) with [Pico PIO simulation](../sessions/README.md#pico-pio-transport). Rust runs on the computer. The Pico board and ribbon illustrate the data path. The ribbon shows logical ASIC bus levels in signal order. The board and package use different scales.
 
 | Film time | What to watch |
 |---|---|
@@ -20,7 +20,7 @@ The full exchange uses a Verilated core. For the close-up, [Icarus replays the p
 
 ## USB low-speed
 
-The [USB film](../../docs/architecture/protoseq-usb.mp4) follows one **SETUP token**. The [stimulus](usb_stimulus.sv) loads the [51-word Wing Rev A profile](../../hardware/tt-proto-wing/profiles/usb_ls.hex) through the host bus. Its [three extra instructions](../../hardware/tt-proto-wing/profiles/usb_ls.patch) configure UIO7 to select the external inverter that generates D+ from D− during data. The bench models that inverter digitally. This pin mapping belongs to Rev A.
+The [USB film](https://jfabienke.github.io/jane-street-challenge/usb.mp4) follows one **SETUP token**. The [stimulus](usb_stimulus.sv) loads the [51-word Wing Rev A profile](../../hardware/tt-proto-wing/profiles/usb_ls.hex) through the host bus. Its [three extra instructions](../../hardware/tt-proto-wing/profiles/usb_ls.patch) configure UIO7 to select the external inverter that generates D+ from D− during data. The bench models that inverter digitally. This pin mapping belongs to Rev A.
 
 | Film time | What to watch |
 |---|---|
@@ -40,7 +40,7 @@ The [independent decoder](usb.py) samples the simulated pair, reverses NRZI, rem
 
 ## SPI flash
 
-[Watch the SPI film](../../docs/architecture/protoseq-silicon.mp4) · [SPI program](../../compiler/proto-asm/examples/spi_flash.pasm)
+[Watch the SPI film](https://jfabienke.github.io/jane-street-challenge/silicon.mp4) · [SPI program](../../compiler/proto-asm/examples/spi_flash.pasm)
 
 At **00:06**, watch the colored fields in the sequencer's 64-bit instruction light up. At **00:07.9**, the rising core clock issues PC 3, `0000400000025000`. Three engine-lets act on that edge. The display holds the issued word while the registered results settle.
 

@@ -47,9 +47,9 @@ ProtoSeq achieves **approximately twice the functional density** while preservin
 
 *Post-P&R module territories computed directly from the final LibreLane DEF placement via [`scripts/annotate_die_shot.py`](../scripts/annotate_die_shot.py) ([unannotated KLayout GDS render](../tinytapeout/signoff/tt_um_jfabienke_proto_emu_4x4.png)).*
 
-[![3D render of the 4x4 IHP SG13CMOS5L routed GDS showing Metal 1–4, Vias 1–3, and the 256x64 SRAM macro. Play the 10-second orbit video.](architecture/die-3d.png)](architecture/die-orbit.mp4)
+[![3D render of the 4x4 IHP SG13CMOS5L routed GDS showing Metal 1–4, Vias 1–3, and the 256x64 SRAM macro. Play the 10-second orbit video.](architecture/die-3d.png)](https://jfabienke.github.io/jane-street-challenge/die-orbit.mp4)
 
-*[Orbit the 3D GDS die in your browser](https://jfabienke.github.io/jane-street-challenge/3d/) · [Watch the 10-second 3D orbit (MP4)](architecture/die-orbit.mp4) · Rendered from [`tt_um_jfabienke_proto_emu.gds`](../tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.gds) (`411,644` instanced boxes across 8 IHP SG13CMOS5L layers) using [`No1089/gds-3d-render`](https://github.com/No1089/gds-3d-render) (MIT).*
+*[Orbit the 3D GDS die in your browser](https://jfabienke.github.io/jane-street-challenge/3d/) · [Watch the 10-second 3D orbit (MP4)](https://jfabienke.github.io/jane-street-challenge/die-orbit.mp4) · Rendered from [`tt_um_jfabienke_proto_emu.gds`](../tinytapeout/tt_submission/tt_um_jfabienke_proto_emu.gds) (`411,644` instanced boxes across 8 IHP SG13CMOS5L layers) using [`No1089/gds-3d-render`](https://github.com/No1089/gds-3d-render) (MIT).*
 
 * **Companion PMOD PHY Board ([`hardware/tt-proto-wing/`](../hardware/tt-proto-wing/README.md)):** Editable KiCad schematic, routed four-layer PCB, fabrication files, netlist, and BOM for a 2×6 PMOD transceiver wing (`SN65HVD230` CAN PHY, 10BASE-T differential driver/comparator, USB low-speed host with switched 5 V VBUS and 15 kΩ data pulldowns, I2C/1-Wire pull-ups, SPI flash, and I2C EEPROM).
 

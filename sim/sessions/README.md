@@ -37,7 +37,7 @@ With `PROTOSEQ_ETH_RTL=1`, the [Rust client](../../firmware/host-bus/tests/e2e_t
 
 ### Pico PIO transport
 
-[Watch the exchange](../../docs/architecture/protoseq-ethernet.mp4) · [Reproduce the trace](../flythrough/README.md#ethernet)
+[Watch the exchange](https://protoseq.arqitekta.com/watch/ethernet) · [Reproduce the trace](../flythrough/README.md#ethernet)
 
 With `PROTOSEQ_ETH_RTL=pio`, the Rust test passes the [firmware’s compiled PIO instructions](../../firmware/host-bus/src/parallel.rs) to the [PIO subset interpreter](pico.py). Rust packs each TX word into two DMA words with `encode_tx_word_dma`. The interpreter runs the shift, side-set, loop and delay operations against the same Verilated core. RX checks the alternating phase tags and branches on GPIO 15 to flag the status word. The existing Manchester, CRC, TLS and HTTP assertions still run.
 

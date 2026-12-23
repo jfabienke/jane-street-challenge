@@ -22,7 +22,7 @@ All captures were taken on unmodified **Frozen Gate `G1`** core RTL (`rtl/` unto
 | Scope Channel | Probe Setting | Tang Nano 20K Pin | `fpga_top` Port | Constraint Citation | Role Across Tests |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **CH1** (Yellow) | `10X`, `20M`/`250M BWL` | **Pin 25** (`GP25`) | `ext_uio[0]` | [`fpga/constraints/tangnano20k.cst#L49-L50`](../../fpga/constraints/tangnano20k.cst#L49-L50) | Single-wire TX (SENT, 1-Wire, DMX512, LIN, UART, IrDA SIR, CAN, 10BASE-T `TD+`, Glitch); `SCL` (SMBus/I²C); `SCLK` (SPI); `SWCLK` (SWD); `D-` (USB); `CLK` (PS/2) |
-| **CH2** (Cyan) | `10X`, `20M`/`250M BWL` | **Pin 26** (`GP26`) | `ext_uio[1]` | [`fpga/constraints/tangnano20k.cst#L51-L52`](../../fpga/constraints/tangnano20k.cst#L51-L52) | `SDA` (SMBus/I²C); `MOSI` (SPI); `SWDIO` (SWD, matching John's swapped SWD cable documented in [`SWD-RP2350-BRINGUP.md#L21-L31`](SWD-RP2350-BRINGUP.md#L21-L31)); `D+` (USB); `DATA` (PS/2) |
+| **CH2** (Cyan) | `10X`, `20M`/`250M BWL` | **Pin 26** (`GP26`) | `ext_uio[1]` | [`fpga/constraints/tangnano20k.cst#L51-L52`](../../fpga/constraints/tangnano20k.cst#L51-L52) | `SDA` (SMBus/I²C); `MOSI` (SPI); `SWDIO` (SWD, matching John's swapped SWD cable documented in [`SWD-RP2350-BRINGUP.md`](SWD-RP2350-BRINGUP.md#physical-3-pin-jst-sh-wiring--swapped-cable-finding)); `D+` (USB); `DATA` (PS/2) |
 
 ---
 
@@ -239,7 +239,7 @@ All 16 captures below were recaptured on 2026-11-20 after physically shortening 
 
 ### 4.1 Open-Drain Electrical Behavior on GP25 / GP26
 
-- **GP26 (`ext_uio[1]`):** The Tang Nano 20K carries an onboard `R46 = 5.1 kΩ` HDMI HPD pull-down resistor on Pin 26 (previously characterized in [`SWD-RP2350-BRINGUP.md#L56`](SWD-RP2350-BRINGUP.md#L56)). With `OE_SRC = 3` (open-drain), GP26 cannot pull itself high without an external pull-up resistor stronger than `5.1 kΩ` (or moving `SDA` to another `ext_uio` pin).
+- **GP26 (`ext_uio[1]`):** The Tang Nano 20K carries an onboard `R46 = 5.1 kΩ` HDMI HPD pull-down resistor on Pin 26 (previously characterized in [`SWD-RP2350-BRINGUP.md`](SWD-RP2350-BRINGUP.md#23-asymmetric-pull-readings-and-finding-the-swapped-cable)). With `OE_SRC = 3` (open-drain), GP26 cannot pull itself high without an external pull-up resistor stronger than `5.1 kΩ` (or moving `SDA` to another `ext_uio` pin).
 - **GP25 (`ext_uio[0]`):** Under open-drain (`OE_SRC = 3`) with no external pull-up beyond onboard `R40 = 27 kΩ`, GP25 idled at `0.90 V` (clamped by the attached unpowered cable/load).
 - Consequently, all single-wire and 2-wire captures in this report were driven in push-pull (`OE_SRC = 4`), producing clean `3.24–3.31 V` logic levels. True open-drain multi-master bus testing should be performed with external `2.2–4.7 kΩ` pull-ups on pins free of onboard pull-downs (or on the `tt-proto-wing` once fabricated).
 

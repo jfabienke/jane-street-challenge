@@ -1,6 +1,6 @@
 # ProtoSeq documentation
 
-[SPI flythrough (28 s)](architecture/protoseq-silicon.mp4) · [USB flythrough with VLIW overlay (35 s)](architecture/protoseq-usb.mp4) · [Rust, Pico PIO and 10BASE-T (59 s)](architecture/protoseq-ethernet.mp4) · [Reproduce the simulations and renders](../sim/flythrough/README.md)
+[SPI flythrough (28 s)](https://jfabienke.github.io/jane-street-challenge/silicon.mp4) · [USB flythrough with VLIW overlay (35 s)](https://jfabienke.github.io/jane-street-challenge/usb.mp4) · [Rust, Pico PIO and 10BASE-T (59 s)](https://protoseq.arqitekta.com/watch/ethernet) · [Reproduce the simulations and renders](../sim/flythrough/README.md)
 
 **Start here:** [Protocols and evidence](PROTOCOLS.md) · [Verification](VERIFICATION.md) · [Toolchain, chip and Wing](IMPLEMENTATION.md) · [Build and reproduce](BUILD.md)
 

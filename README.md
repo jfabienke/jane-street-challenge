@@ -29,9 +29,9 @@ We froze the hardware on October 25, 2026. Of the **62 protocol profiles** it no
 
 Running on an FPGA, it has worked with a Mac, a USB hub and keyboard, and a live microcontroller. The routed netlist we are submitting for fabrication has also passed all 44 of its oscilloscope checks on that FPGA.
 
-[![Illustrated replay of ProtoSeq driving a USB hub and keyboard. Play the 30-second video.](docs/architecture/usb-host.png)](docs/architecture/usb-host.mp4)
+[![Illustrated replay of ProtoSeq driving a USB hub and keyboard. Play the 30-second video.](docs/architecture/usb-host.png)](https://jfabienke.github.io/jane-street-challenge/usb-host.mp4)
 
-*On an FPGA, ProtoSeq enumerated a real USB hub at 12 Mbit/s. The host then loaded a second program, which switched to 1.5 Mbit/s, found the keyboard behind the hub and chased its lock LEDs. The FPGA bitstream never changed. [Watch the replay (30 s)](docs/architecture/usb-host.mp4) · [Bench record](docs/hardware/CUT-CABLE-TESTING.md#610-live-zero-ic-full-speed-usb-20-hub-05e30610--pid_pre-low-speed-keyboard-04d90006-host)*
+*On an FPGA, ProtoSeq enumerated a real USB hub at 12 Mbit/s. The host then loaded a second program, which switched to 1.5 Mbit/s, found the keyboard behind the hub and chased its lock LEDs. The FPGA bitstream never changed. [Watch the replay (30 s)](https://jfabienke.github.io/jane-street-challenge/usb-host.mp4) · [Bench record](docs/hardware/CUT-CABLE-TESTING.md#610-live-zero-ic-full-speed-usb-20-hub-05e30610--pid_pre-low-speed-keyboard-04d90006-host)*
 
 [Browse the scope traces](https://jfabienke.github.io/jane-street-challenge/) · [Watch HTTPS over 10BASE-T (59 s)](https://protoseq.arqitekta.com/watch/ethernet) · [Read the architecture](docs/architecture/ADD.md)
 

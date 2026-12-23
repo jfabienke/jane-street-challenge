@@ -49,7 +49,7 @@ The goal is **not** to simply place separate fixed-function UART, SPI, and I2C b
 | **Silicon Area** | **`8x4` Tiles (32 Tiles Total — Confirmed Final)** | Confirmed Nov 9, 2026 for the March 2027 shuttle (`1724.16 µm × 710.64 µm` die area in `tile_sizes.yaml`; ~202 µm × 155 µm per tile, ~1.0 mm² nominal tile area; upgraded from initial `6x4` / `1289.28 µm × 710.64 µm`). |
 | **Logic Capacity** | **~1,000 Cells / Tile** | Budget of ~32,000 equivalent logic standard cells across `8x4` (~24,000 across `6x4`). |
 | **I/O & Clocking** | **24 Digital Pins + `clk` + `rst_n`** | `ui_in[7:0]`, `uo_out[7:0]`, `uio[7:0]` (3.3 V digital I/O on demo board; ~10 ns pad+mux round-trip, ~66 MHz max output). RP2350 on demo board generates `clk` (up to 60 MHz confirmed OK by Tiny Tapeout). |
-| **Instruction Memory** | **IHP SRAM Macros** | One or more IHP SRAM macros allowed as long as they fit in the tiles and pass precheck ([Ken Pettit's walkthrough](https://tinytapeout.com/sram/)). |
+| **Instruction Memory** | **IHP SRAM Macros** | One or more IHP SRAM macros allowed as long as they fit in the tiles and pass precheck ([Ken Pettit's walkthrough](https://kdp1965.github.io/ihp-um-janestreet-prism/ihp_sram_macro.html)). |
 | **License** | **Open Source** | All RTL, tooling, scripts, and firmware must be publicly accessible at submission. |
 | **Team Size** | **No Limit (Teams Recommended)** | Students and professionals welcome; solo or team entries allowed (one entry per team). |
 | **Important Dates** | **Submission: January 18, 2027** | Selection announcement: Early February 2027 (~4 designs taped out). Shuttle Fabrication: March 2027 CMOS5L shuttle. |

@@ -6,7 +6,7 @@ on:
     paths:
       - 'docs/viewer/**'
       - 'docs/hardware/scope_captures/*.png'
-      - 'docs/architecture/protoseq-silicon.mp4'
+      - 'docs/architecture/*.mp4'
       - '.github/workflows/pages.yaml'
   workflow_dispatch:
 
@@ -41,8 +41,10 @@ jobs:
           cp docs/viewer/index.html docs/viewer/viewer_data.js _site/viewer/
           cp -R docs/viewer/3d _site/viewer/
           cp docs/hardware/scope_captures/*.png _site/hardware/scope_captures/
-          # GitHub's file page does not play videos this large.
+          # GitHub's file page does not play these videos.
           cp docs/architecture/protoseq-silicon.mp4 _site/silicon.mp4
+          cp docs/architecture/protoseq-usb.mp4 _site/usb.mp4
+          cp docs/architecture/usb-host.mp4 docs/architecture/die-orbit.mp4 docs/architecture/protocol-switch.mp4 _site/
           cat > _site/index.html <<'EOF'
           <!DOCTYPE html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=viewer/">
           <a href="viewer/">Open ProtoSeq Interactive Trace Viewer</a>

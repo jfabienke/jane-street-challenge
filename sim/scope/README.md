@@ -36,7 +36,7 @@ FIFO. The sweep speeds and upload interval are scaled separately for playback.
 The same run produces [protocol-switch.json](protocol-switch.json) for the viewer.
 Run `python3 scripts/build_viewer_data.py` to refresh the offline bundle.
 Run `node sim/scope/render-tour.mjs` with `rsvg-convert` and FFmpeg (libx264)
-to render the [18-second walkthrough](../../docs/architecture/protocol-switch.mp4).
+to render the [18-second walkthrough](https://jfabienke.github.io/jane-street-challenge/protocol-switch.mp4).
 The UART, upload and SPI sections use separate time scales. The independent
 pad-7 timestamp is checked in the [bench](../regress/tb_spi_flash.sv).
 

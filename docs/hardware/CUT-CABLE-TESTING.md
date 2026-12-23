@@ -379,7 +379,7 @@ Using the **exact same `60.000 MHz` (`T = 5`, `0.000 ppm`) Zero-IC Tang Nano 20K
 
 ### 6.11 Replaying the host demonstration · December 18
 
-[Play the 30-second illustrated replay](../architecture/usb-host.mp4).
+[Play the 30-second illustrated replay](https://jfabienke.github.io/jane-street-challenge/usb-host.mp4).
 The diagram shows transaction direction with compressed timing. The LED masks
 come from the nine entries in the checked-in runner. The lab notes above report
 11 ACKs without a per-command transcript. The replay uses the recorded totals

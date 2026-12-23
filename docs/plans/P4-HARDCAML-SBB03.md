@@ -10,7 +10,7 @@
 
 ## 1. Executive Summary & Architectural Goals
 
-In [`docs/plans/OCAML-DSL.md` §11](OCAML-DSL.md#L328), post-`C7` Milestone `P4` specifies:
+In [`docs/plans/OCAML-DSL.md` §11](OCAML-DSL.md#11-milestones), post-`C7` Milestone `P4` specifies:
 
 | Step | Content | Exit Criterion |
 | :--- | :--- | :--- |
@@ -18,7 +18,7 @@ In [`docs/plans/OCAML-DSL.md` §11](OCAML-DSL.md#L328), post-`C7` Milestone `P4`
 
 Implementing `P4` achieves three high-leverage objectives for the Jane Street Protocol Emulator ASIC submission:
 
-1. **Direct Alignment with Jane Street's Hardware Engineering Stack ([`JANE_STREET_CHALLENGE.md` §4.2](../project/JANE_STREET_CHALLENGE.md#L66-L70)):**
+1. **Direct Alignment with Jane Street's Hardware Engineering Stack ([`JANE_STREET_CHALLENGE.md` §4.2](../project/JANE_STREET_CHALLENGE.md#42-modern-hardware-description--tooling)):**
    - Demonstrates typed OCaml hardware description (`Signal`, `Bits`, `Cyclesim`, `Waveterm`, and `Rtl.Verilog` emission) side-by-side with our OCaml protocol compiler (`compiler/proto-dsl`) and frozen SystemVerilog RTL (`rtl/sbb03_seq/`).
 2. **Closes the Cycle-Accurate Reference Simulator Gap (`ARS.md` `REQ-VER-SIM-01` vs. `REQ-VER-SIM-04`):**
    - While `Golden.extract_trace_from_pasm` (`REQ-VER-SIM-04`) interprets protocol specifications at the *event level*, `Sbb03_hardcaml` provides a *cycle-accurate* hardware execution model of the `SBB-03` sequencer coupled to the 1-cycle-latency `256×64` synchronous SRAM macro and `SBB-01`/`SBB-04`/`SBB-05` timer/shifter/pin state.
