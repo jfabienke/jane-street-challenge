@@ -2,6 +2,8 @@
 
 > **Goal:** Empirically test whether an author with **zero visibility into `rtl/`, existing protocol examples, the OCaml DSL compiler, or simulation testbenches** can implement six unseen real-world wire protocols on the frozen Gate `G1` (`18493a2`) ProtoSeq ASIC using only the public ISA and architecture documentation.
 
+> **Result:** all six programs work on the frozen design, but none ran exactly as written. All six needed translating into our assembler's syntax, and four also needed changes to their setup or timing. [Section 3](#3-transparent-normalization--post-trial-adjustments) lists every change.
+
 ---
 
 ## 1. Strict Isolation Protocol
@@ -27,13 +29,13 @@ The blind author was asked to implement **six unseen protocols** spanning six di
 
 ---
 
-## 2. What the Blind Author Achieved First-Try
+## 2. What the Blind Author Got Right
 
 Without seeing a single line of RTL or a single existing `.pasm` / `.ml` protocol:
 
-- **100% accurate CSR addressing and bitfield layout** across all six protocols (timers, line coder, CRC engine, pin mux, TX/RX shifters, loop counters).
+- **Correct CSR addresses and bitfield layouts** across all six protocols (timers, line coder, CRC engine, pin mux, TX/RX shifters, loop counters). Some of the values written to them needed correcting, as section 3 explains.
 - **Correct non-obvious hardware idioms discovered directly from the spec:**
-  - **Dummy TX clock burst for RX-only synchronous buses (`nes_snes`, `biss_c`):** Used `CSR_TX_SHIFTER_CTRL = 0x15` to drive clean hardware-paced clock trains while sampling incoming data on `SBB-01` RX.
+  - **Dummy TX clock burst for RX-only synchronous buses (`nes_snes`, `biss_c`):** Used `CSR_TX_SHIFTER_CTRL = 0x15` to drive clean hardware-paced clock trains while sampling incoming data on `SBB-01` RX. The receive side of both programs needed a fix.
   - **Atomic 2-wire SpaceWire DS transitions (`spacewire`):** Encoded Data and Strobe transitions as single-cycle `PIO_OUT` updates guaranteeing zero simultaneous dual-pin toggles.
   - **Hardware CRC-6 offload (`biss_c`):** Configured `SBB-01` CRC engine for 6-bit polynomial `0x03` directly from `spec/isa_csr.toml`.
   - **36 kHz carrier gating (`rc6_ir`):** Configured `SBB-02` carrier modulator (`CSR_LINE_MOD_CFG`) + Manchester encoder without custom RTL.

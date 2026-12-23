@@ -125,6 +125,8 @@ Simulation can only test a design against our own understanding of a protocol. S
 
 *Left: the USB device setup, with an FPGA board, a few resistors and a cut USB cable. Right: a measured serial stream (yellow) and the 20 ns pulses ProtoSeq fired on the two matching symbols (blue).*
 
+**What the FPGA adds for USB.** USB sends data as two opposite signals. While a packet was being sent, extra logic in the FPGA, outside the frozen design, produced the second one. The chip has no inverted output of its own, so it would need a small external inverter and switch.
+
 **The bench found bugs that simulation had missed:**
 
 - **SWD writes.** The RP2350 acknowledged a write but ignored its data. Our microcode started driving the wire one clock too early, and our simulated target had the same mistake. [Diagnosis](docs/hardware/SWD-RP2350-BRINGUP.md#71-real-silicon-hardware-in-the-loop-finding-swd_rwpasm-write-turnaround)
