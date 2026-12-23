@@ -35,6 +35,42 @@ Running on an FPGA, it has worked with a Mac, a USB hub and keyboard, and a live
 
 [Browse the scope traces](https://jfabienke.github.io/jane-street-challenge/) · [Watch HTTPS over 10BASE-T (59 s)](https://protoseq.arqitekta.com/watch/ethernet) · [Read the architecture](docs/architecture/ADD.md)
 
+## What makes it different
+
+**Several actions on one clock edge.** Each 64-bit instruction can control several hardware blocks at once. This one, used by both SPI and SWD, loads the shifter, pops the FIFO and starts a timer:
+
+```text
+shift_load, tx_pop, timer0 start periodic
+```
+
+[Watch it execute](docs/PROTOCOLS.md#watch-the-vliw-sequencer-execute-a-flash-read)
+
+**Shared hardware for the hard parts.** Line coding, bit stuffing, CRC and clock recovery run in engine-lets that any program can configure. USB, CAN and Ethernet each combine the ones they need.
+
+**Reactions faster than a bit.** On the FPGA, a 16-bit pattern match fired a 20 ns pulse on both target symbols in the capture. Each pulse began about 21 ns *before* the symbol's last bit had ended. [Measurement](docs/PROTOCOLS.md#triggering-on-a-symbol)
+
+**Precise pulses and timestamps.** Pulses can be as short as one clock, triggered by a pin edge, a timer or a pattern match. The same generator produces Ethernet's link pulses. A 32-bit counter can also timestamp pin edges and matches, which we have tested in simulation. [Timing block](docs/architecture/SBB-05.md)
+
+**Either side of the bus.** ProtoSeq has worked as both a USB host and a USB device with real equipment. It also has controller and target programs for SPI and I²C, with the targets tested in simulation.
+
+**One specification for the whole stack.** A typed OCaml description of a protocol generates the chip's microcode, the microcontroller's bus settings and the Rust host code. The compiler rejects a specification that puts an action somewhere too slow for its deadline. The generated Rust types catch misuse too: code that tries to send on CAN while the node is bus-off does not compile. [Compiler](compiler/proto-dsl/README.md) · [Assembler](compiler/proto-asm/README.md) · [Instruction set](spec/isa_csr.toml)
+
+**A new protocol without a reset.** In this simulation, pad 0 sends a UART character. The host pauses the sequencer and loads 13 instructions, and the same pad starts reading an SPI flash.
+
+[![One simulated chip sends a UART character on pad 0, reloads its program, then uses pad 0 to read an SPI flash ID.](docs/architecture/protocol-switch.svg)](docs/architecture/protocol-switch.svg)
+
+### Compared with the RP2040's PIO
+
+The competition brief points to the Raspberry Pi's programmable I/O (PIO) as an inspiration. ProtoSeq makes a different trade: fewer programs at once, with more help for each one.
+
+| | One RP2040 PIO block | ProtoSeq |
+|---|---|---|
+| **Program space** | 32 instructions, shared by four state machines | 256 instructions for one sequencer |
+| **CRC, bit stuffing and line coding** | Done in PIO instructions or on the CPU | Dedicated hardware blocks |
+| **Running at once** | Up to four state machines | One protocol program |
+
+Our compiler can also target PIO directly, and does so for 14 of its 65 specifications, mostly simpler links such as UART, SPI and WS2812B. The others use the ASIC. That is the reach of our compiler, not a limit of PIO, which can handle more with help from the CPU. [Backend for each protocol](firmware/pico-bridge/PROTOCOLS.md)
+
 ## Can it run protocols it wasn't designed for?
 
 That is the question we most wanted to answer, so we tested it in three ways that make cherry-picking difficult. All three ran on the frozen RTL.
@@ -106,24 +142,6 @@ The design rests on one rule: **put each decision in the slowest place that can 
 
 We applied the rule to our own design. An early version had a fixed-function CAN controller. We removed it before the freeze and rebuilt CAN from microcode and shared blocks. It fits, using 254 of the 256 instructions.
 
-### What this makes possible
-
-**Several actions on one clock edge.** This single instruction, used by both SPI and SWD, loads the shifter, pops the FIFO and starts a timer:
-
-```text
-shift_load, tx_pop, timer0 start periodic
-```
-
-[Watch it execute](docs/PROTOCOLS.md#watch-the-vliw-sequencer-execute-a-flash-read)
-
-**A new protocol without a reset.** In this simulation, pad 0 sends a UART character. The host pauses the sequencer and loads 13 instructions, and the same pad starts reading an SPI flash.
-
-[![One simulated chip sends a UART character on pad 0, reloads its program, then uses pad 0 to read an SPI flash ID.](docs/architecture/protocol-switch.svg)](docs/architecture/protocol-switch.svg)
-
-**Reactions faster than a bit.** On the FPGA, a 16-bit pattern match fired a 20 ns pulse on both target symbols in the capture. Each pulse began about 21 ns *before* the symbol's last bit had ended. [Measurement](docs/PROTOCOLS.md#triggering-on-a-symbol)
-
-**One specification for the whole stack.** A typed OCaml description of a protocol generates the chip's microcode, the microcontroller's bus settings and the Rust host code. The compiler rejects a specification that puts an action somewhere too slow for its deadline. [Compiler](compiler/proto-dsl/README.md) · [Assembler](compiler/proto-asm/README.md) · [Instruction set](spec/isa_csr.toml)
-
 ## Verification: is the design correct?
 
 Validation shows that it works with real devices. Verification checks the design itself, at each step from source to layout, using independent tools where we could.
@@ -131,6 +149,7 @@ Validation shows that it works with real devices. Verification checks the design
 | Question | Evidence |
 |---|---|
 | Does the design behave correctly? | 85 self-checking RTL benches, including constrained-random tests that reach all 36 coverage bins |
+| Does a second model agree? | A [Hardcaml-style OCaml model](compiler/proto-dsl/lib/sbb03_hardcaml.ml) of the sequencer matches the RTL for all 1,657 cycles compared in simulation. It borrows Hardcaml's style, not the library |
 | Is the shipped microcode safe to run? | Lean checks control flow and timing directly in all 62 program images |
 | Did place-and-route change the logic? | Two separate proofs, in ABC and Lean, match the routed netlist to the RTL. The same 61 pin-level tests pass on both |
 | Would the tests notice a bug? | We injected 173 faults. The tests caught 172, and we proved the last one changes nothing |
