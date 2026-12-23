@@ -495,6 +495,12 @@ Running the unmodified **`4x4 @ 60 MHz` post-P&R ASIC gate-level bitstream** (`f
 
 The two leading-edge offsets relative to the final bit differ by roughly 21 ps. The two measured widths differ by 88 ps. These are pairwise differences in a single capture. Two observations cannot establish a jitter distribution or picosecond timing accuracy. This clarification supersedes the jitter wording above.
 
+### 2026-12-23 correction to capture 44
+
+The 21.3 ns offsets above are measured to a nominal bit grid that starts at the frame's first edge. All four start bits in [`hft_tick_trigger.csv`](scope_captures/hft_tick_trigger.csv) are 18–21 ns longer than nominal, which matches the one extra clock described in [SBB-02 §4, limit 3](../architecture/SBB-02.md#4-known-limits). The last bit therefore ends about one clock later than the grid predicts.
+
+Adding that clock gives about **41 ns** from each pulse's leading edge to the end of the last bit on the wire. The CSV has one sample every 8 ns. In both matches, the samples on either side of each edge put the gap between 40 and 56 ns. The pulse widths and the stored comparator results are unchanged.
+
 ## December 18 addendum · 14 further FPGA measurements
 
 The [viewer](../viewer/index.html) now contains **58 traces**. The first 44

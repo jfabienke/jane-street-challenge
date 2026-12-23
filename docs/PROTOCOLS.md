@@ -119,7 +119,7 @@ The [two-core low-speed test](../sim/sessions/usb.py) runs the host and device i
 The [USB verification and validation case study](VERIFICATION.md#full-speed-usb-verification-and-validation-case-study) shows how a valid descriptor exposed a receive timing bug. The models use specific packet sizes and a shortened reset. The physical host demonstration uses a fixed SOF frame number. Continuous general-purpose hub operation and electrical compliance remain unverified.
 
 ## Triggering on a symbol
-[The trigger program](../compiler/proto-asm/examples/hft_tick_trigger.pasm) arms a 16-bit comparator and a one-clock pulse generator. In a [2 GSa/s FPGA capture](hardware/SCOPE-VERIFICATION.md), the sequence `1111 CAFE 2222 CAFE` produced two pulses, both on `CAFE`. They measured 19.908 ns and 19.820 ns. Their leading edges occurred about 21.3 ns before the last bit ended. Those two offsets differed by 21 ps, too few observations to estimate a jitter distribution.
+[The trigger program](../compiler/proto-asm/examples/hft_tick_trigger.pasm) arms a 16-bit comparator and a one-clock pulse generator. In a [2 GSa/s FPGA capture](hardware/SCOPE-VERIFICATION.md), the sequence `1111 CAFE 2222 CAFE` produced two pulses, both on `CAFE`. They measured 19.908 ns and 19.820 ns. Their leading edges occurred about 40 ns before the last bit ended on the wire. The original report gave 21.3 ns, measured to a nominal bit grid. The [start bit is one clock longer](hardware/SCOPE-VERIFICATION.md#2026-12-23-correction-to-capture-44) than that grid assumes, so the bit really ends about 20 ns later.
 
 [![FPGA measurement showing two trigger pulses on the two CAFE symbols](hardware/scope_captures/hft_tick_trigger.png)](hardware/scope_captures/hft_tick_trigger.png)
 

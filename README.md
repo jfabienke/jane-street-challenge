@@ -43,15 +43,27 @@ Running on an FPGA, it has worked with a Mac, a USB hub and keyboard, and a live
 shift_load, tx_pop, timer0 start periodic
 ```
 
-[Watch it execute](docs/PROTOCOLS.md#watch-the-vliw-sequencer-execute-a-flash-read)
+[![Animated replay of the SPI flash program. One instruction loads the shifter, pops the FIFO and starts a timer on the same clock edge, and the command bits appear on the data pin.](docs/architecture/vliw-execution.svg)](docs/architecture/vliw-execution.svg)
 
-**Shared hardware for the hard parts.** Line coding, bit stuffing, CRC and clock recovery run in engine-lets that any program can configure. USB, CAN and Ethernet each combine the ones they need.
+*Replayed from simulation. [Step-by-step explanation](docs/PROTOCOLS.md#watch-the-vliw-sequencer-execute-a-flash-read)*
 
-**Reactions faster than a bit.** On the FPGA, a 16-bit pattern match fired a 20 ns pulse on both target symbols in the capture. Each pulse began about 21 ns *before* the symbol's last bit had ended. [Measurement](docs/PROTOCOLS.md#triggering-on-a-symbol)
+**Shared hardware for the hard parts.** Line coding, bit stuffing, CRC and clock recovery run in engine-lets that any program can configure. Each protocol combines the ones it needs:
+
+| Protocol | Line coding | Bit stuffing | CRC or parity | Clock recovery |
+|---|---|---|---|---|
+| **USB full speed** | NRZI | After six 1s | CRC-16 | Yes |
+| **CAN 2.0** | – | After five equal bits | CRC-15 | Yes |
+| **10BASE-T Ethernet** | Manchester | – | CRC-32 | Yes |
+| **HDLC** | – | After five 1s | CRC-16 | Yes |
+| **Arm SWD** | – | – | Parity | – |
+
+**Reactions faster than a bit.** On the FPGA, a 16-bit pattern match fired a 20 ns pulse on both target symbols in the capture. Each pulse began about 40 ns *before* the symbol's last bit had ended. [Measurement](docs/PROTOCOLS.md#triggering-on-a-symbol)
 
 **Built-in glitching.** For fault-injection work, a pulse generator can fire a glitch as short as one clock, triggered by a pin edge, a timer or a pattern match. On the FPGA, a one-clock glitch measured 20.2 ns. The same generator produces Ethernet's link pulses. [Measurement](docs/hardware/SCOPE-VERIFICATION.md#316-20-ns-single-cycle-fault-injection-glitcher-sbb05_glitch_gensv)
 
 **Pulses shorter than a bit.** The line coder can send a bit as a pulse of programmable width instead of a steady level. That covers IrDA SIR infrared, where a zero is a pulse lasting 3/16 of a bit. At 115.2 kbit/s on the FPGA, the oscilloscope decoded every byte correctly. [Measurement](docs/hardware/SCOPE-VERIFICATION.md#37-irda-sir-115200-316-bit-active-low-pulse)
+
+[![Three measured pulses. A trigger starts about 40 ns before the last bit of its pattern ends, a one-clock glitch lasts 20.2 ns, and an IrDA zero is a pulse lasting 3/16 of a bit.](docs/architecture/sub-bit-timing.svg)](docs/architecture/sub-bit-timing.svg)
 
 **Timestamps to the clock.** A 32-bit counter can record when a pin edge or pattern match happens. We have tested this in simulation. [Timing block](docs/architecture/SBB-05.md)
 
