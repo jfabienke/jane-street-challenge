@@ -1,0 +1,11 @@
+(library
+ (name sbb03)
+ (modules sbb03)
+ (libraries hardcaml)
+ (preprocess
+  (pps ppx_hardcaml)))
+
+(executable
+ (name emit)
+ (modules emit)
+ (libraries hardcaml sbb03))

@@ -51,6 +51,24 @@ jobs:
       - name: Prove unbounded sequential equivalence (RTL <-> Post-P&R netlist)
         run: PDK_ROOT="$HOME/.pdk" ./formal/equiv/check_equiv.sh
 
+  hardcaml-sequencer:
+    name: Hardcaml sequencer equivalence
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-cad
+
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: 5.3.0
+
+      - name: Install Hardcaml
+        run: opam install -y hardcaml.v0.17.1 ppx_hardcaml.v0.17.1
+
+      - name: Prove the Hardcaml sequencer equivalent to the frozen RTL
+        run: opam exec -- ./compiler/hardcaml-sbb03/check.sh --regenerate
+
   tla-host-bus:
     name: TLA+ Host-Bus & IRQ Model Checking (TLC)
     runs-on: ubuntu-24.04

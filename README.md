@@ -167,7 +167,7 @@ Validation shows that it works with real devices. Verification checks the design
 | Question | Evidence |
 |---|---|
 | Does the design behave correctly? | 85 self-checking RTL benches, including constrained-random tests that reach all 36 coverage bins |
-| Does a second model agree? | A [Hardcaml-style OCaml model](compiler/proto-dsl/lib/sbb03_hardcaml.ml) of the sequencer matches the RTL for all 1,657 cycles compared in simulation. It borrows Hardcaml's style, not the library |
+| Does a second description agree? | We described the sequencer again in [Hardcaml](compiler/hardcaml-sbb03/README.md) and proved it equivalent to the RTL for every input sequence after reset |
 | Is the shipped microcode safe to run? | Lean checks control flow and timing directly in all 62 program images |
 | Did place-and-route change the logic? | Two separate proofs, in ABC and Lean, match the routed netlist to the RTL. The same 61 pin-level tests pass on both |
 | Would the tests notice a bug? | We injected 173 faults. The tests caught 172, and we proved the last one changes nothing |

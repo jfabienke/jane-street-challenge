@@ -11,6 +11,7 @@ Layered formal methods covering asynchronous host-bus protocols, datapath bit-st
 | **I/O Crossbar Open-Drain & Arb-Loss Proofs** | [`formal/sbb04/`](sbb04/) | Yosys `sat` (`-tempinduct` + BMC + cover) | **PROVED UNBOUNDED (k-induction)** across all 8 pads: open-drain pads never drive logic-1 (`!(uio_oe[p] && uio_out[p])`) & arbitration loss forces pad Hi-Z; 24-cycle BMC proves exact OD drive-low/release across all 6 data sources + **3/3 non-vacuous cover witnesses** (`drive_low`, `release_after_low`, `arb_loss_release`) |
 | **Engine-let induction** | [`contracts.sv`](enginelets/contracts.sv) | Yosys `sat -tempinduct` | Reset at step 1. SBB-01 checks the USB CRC-16 recurrence and residue. SBB-03 checks fall-through, pause, illegal delay slots and trap redirection. SBB-05 checks fractional accumulator carry, hold and clear. Inputs are symbolic within each monitor's profile. |
 | **RTL and 4×4 gate-level equivalence** | [`check_equiv.sh`](equiv/check_equiv.sh) | Yosys + ABC `dprove` | Unbounded sequential equivalence between the frozen core and the submitted LibreLane post-route netlist under the [miter](equiv/equiv_miter.sv) assumptions. |
+| **Hardcaml sequencer equivalence** | [`hardcaml-sbb03/`](../compiler/hardcaml-sbb03/README.md) | Hardcaml v0.17.1, Yosys + ABC `dprove` | Unbounded sequential equivalence between the frozen `SBB-03` RTL and a separate Hardcaml description, on all 17 outputs after reset. A broken copy is rejected. |
 | **Mutation Equivalence Proof (`A114`)** | [`formal/equiv/prove_a114_equiv.sh`](equiv/prove_a114_equiv.sh) | Yosys + ABC `dprove` | **PROVED (unbounded, `0.04 s`)** — proves sole surviving RTL mutant `A114` (`sbb02_rx_decode.sv:287`) is sequentially equivalent, bringing full non-equivalent mutation kill rate to **`162/162` (`100.0%`)** |
 | **Rust Codec & Typestate CBMC Proofs** | [`firmware/host-bus/src/generated_host.rs`](../firmware/host-bus/src/generated_host.rs) | Kani `0.68.0` / CBMC | **5/5 harnesses (`307/307` CBMC checks)** including `K5` arbitrary 32-bit `RxStatus` round-trip proof |
 | **Whole-Program Static CFG Timing Certifier** | [`compiler/proto-dsl/lib/timing_cert.ml`](../compiler/proto-dsl/lib/timing_cert.ml) | OCaml `Timing_cert` | **`62/62` committed `.hex` images CERTIFIED** (`0` late paced edges, `0` illegal delay slots, `0` OOB branches — [`TIMING_CERTIFICATES.md`](../docs/reviews/TIMING_CERTIFICATES.md)) |
@@ -25,6 +26,9 @@ Layered formal methods covering asynchronous host-bus protocols, datapath bit-st
 
 # Unbounded equivalence proof of sole surviving RTL mutant A114
 ./formal/equiv/prove_a114_equiv.sh
+
+# Hardcaml sequencer against the frozen RTL
+./compiler/hardcaml-sbb03/check.sh
 
 # CRC, sequencer and timer induction
 ./formal/enginelets/run_formal.sh
